@@ -166,7 +166,7 @@ describe('discoverOAuthProtectedResourceMetadata', () => {
     mockFetch.mockResolvedValueOnce({
       ok: true,
       status: 200,
-      json: async () => validMetadata,
+      text: async () => JSON.stringify(validMetadata),
     });
 
     const metadata = await discoverOAuthProtectedResourceMetadata(
@@ -230,7 +230,7 @@ describe('discoverOAuthProtectedResourceMetadata', () => {
         return Promise.resolve({
           ok: true,
           status: 200,
-          json: async () => validMetadata,
+          text: async () => JSON.stringify(validMetadata),
         });
       }
     });
@@ -304,10 +304,11 @@ describe('discoverOAuthProtectedResourceMetadata', () => {
     mockFetch.mockResolvedValueOnce({
       ok: true,
       status: 200,
-      json: async () => ({
-        // Missing required fields
-        scopes_supported: ['email', 'mcp'],
-      }),
+      text: async () =>
+        JSON.stringify({
+          // Missing required fields
+          scopes_supported: ['email', 'mcp'],
+        }),
     });
 
     await expect(
@@ -319,7 +320,7 @@ describe('discoverOAuthProtectedResourceMetadata', () => {
     mockFetch.mockResolvedValueOnce({
       ok: true,
       status: 200,
-      json: async () => validMetadata,
+      text: async () => JSON.stringify(validMetadata),
     });
 
     const metadata = await discoverOAuthProtectedResourceMetadata(
@@ -338,7 +339,7 @@ describe('discoverOAuthProtectedResourceMetadata', () => {
     mockFetch.mockResolvedValueOnce({
       ok: true,
       status: 200,
-      json: async () => validMetadata,
+      text: async () => JSON.stringify(validMetadata),
     });
 
     const metadata = await discoverOAuthProtectedResourceMetadata(
@@ -366,7 +367,7 @@ describe('discoverOAuthProtectedResourceMetadata', () => {
       mockFetch.mockResolvedValueOnce({
         ok: true,
         status: 200,
-        json: async () => validMetadata,
+        text: async () => JSON.stringify(validMetadata),
       });
 
       const metadata = await discoverOAuthProtectedResourceMetadata(
@@ -499,7 +500,7 @@ describe('discoverOAuthProtectedResourceMetadata', () => {
     mockFetch.mockResolvedValueOnce({
       ok: true,
       status: 200,
-      json: async () => validMetadata,
+      text: async () => JSON.stringify(validMetadata),
     });
 
     const metadata = await discoverOAuthProtectedResourceMetadata(
@@ -554,7 +555,7 @@ describe('discoverOAuthProtectedResourceMetadata', () => {
     const customFetch = vi.fn().mockResolvedValue({
       ok: true,
       status: 200,
-      json: async () => validMetadata,
+      text: async () => JSON.stringify(validMetadata),
     });
 
     const metadata = await discoverOAuthProtectedResourceMetadata(
@@ -771,7 +772,7 @@ describe('discoverAuthorizationServerMetadata', () => {
     mockFetch.mockResolvedValueOnce({
       ok: true,
       status: 200,
-      json: async () => tenantMetadata,
+      text: async () => JSON.stringify(tenantMetadata),
     });
 
     const metadata = await discoverAuthorizationServerMetadata(
@@ -790,7 +791,7 @@ describe('discoverAuthorizationServerMetadata', () => {
     mockFetch.mockResolvedValueOnce({
       ok: true,
       status: 200,
-      json: async () => metadataWithTrailingSlash,
+      text: async () => JSON.stringify(metadataWithTrailingSlash),
     });
 
     const metadata = await discoverAuthorizationServerMetadata(
@@ -804,10 +805,11 @@ describe('discoverAuthorizationServerMetadata', () => {
     mockFetch.mockResolvedValueOnce({
       ok: true,
       status: 200,
-      json: async () => ({
-        ...validOAuthMetadata,
-        issuer: 'https://auth.example.com/tenant1/',
-      }),
+      text: async () =>
+        JSON.stringify({
+          ...validOAuthMetadata,
+          issuer: 'https://auth.example.com/tenant1/',
+        }),
     });
 
     await expect(
@@ -819,13 +821,14 @@ describe('discoverAuthorizationServerMetadata', () => {
     mockFetch.mockResolvedValueOnce({
       ok: true,
       status: 200,
-      json: async () => ({
-        issuer: 'https://auth.example.com',
-        authorization_endpoint: 'https://auth.example.com/authorize',
-        token_endpoint: 'https://auth.example.com/token',
-        registration_endpoint: 'https://auth.example.com/register',
-        response_types_supported: ['code'],
-      }),
+      text: async () =>
+        JSON.stringify({
+          issuer: 'https://auth.example.com',
+          authorization_endpoint: 'https://auth.example.com/authorize',
+          token_endpoint: 'https://auth.example.com/token',
+          registration_endpoint: 'https://auth.example.com/register',
+          response_types_supported: ['code'],
+        }),
     });
 
     expect(
@@ -854,7 +857,7 @@ describe('discoverAuthorizationServerMetadata', () => {
     mockFetch.mockResolvedValueOnce({
       ok: true,
       status: 200,
-      json: async () => validOAuthMetadata,
+      text: async () => JSON.stringify(validOAuthMetadata),
     });
 
     const metadata = await discoverAuthorizationServerMetadata(
@@ -878,10 +881,11 @@ describe('discoverAuthorizationServerMetadata', () => {
     mockFetch.mockResolvedValueOnce({
       ok: true,
       status: 200,
-      json: async () => ({
-        ...validOAuthMetadata,
-        issuer: 'https://login.real-idp.com',
-      }),
+      text: async () =>
+        JSON.stringify({
+          ...validOAuthMetadata,
+          issuer: 'https://login.real-idp.com',
+        }),
     });
 
     await expect(
@@ -898,10 +902,11 @@ describe('discoverAuthorizationServerMetadata', () => {
     mockFetch.mockResolvedValueOnce({
       ok: true,
       status: 200,
-      json: async () => ({
-        ...validOpenIdMetadata,
-        issuer: 'https://login.real-idp.com',
-      }),
+      text: async () =>
+        JSON.stringify({
+          ...validOpenIdMetadata,
+          issuer: 'https://login.real-idp.com',
+        }),
     });
 
     await expect(
@@ -925,7 +930,7 @@ describe('discoverAuthorizationServerMetadata', () => {
     mockFetch.mockResolvedValueOnce({
       ok: true,
       status: 200,
-      json: async () => invalidOpenIdMetadata,
+      text: async () => JSON.stringify(invalidOpenIdMetadata),
     });
 
     await expect(
@@ -944,7 +949,7 @@ describe('discoverAuthorizationServerMetadata', () => {
     mockFetch.mockResolvedValueOnce({
       ok: true,
       status: 200,
-      json: async () => validOpenIdMetadata,
+      text: async () => JSON.stringify(validOpenIdMetadata),
     });
 
     const metadata = await discoverAuthorizationServerMetadata(
@@ -975,7 +980,7 @@ describe('discoverAuthorizationServerMetadata', () => {
     mockFetch.mockResolvedValueOnce({
       ok: true,
       status: 200,
-      json: async () => validOAuthMetadata,
+      text: async () => JSON.stringify(validOAuthMetadata),
     });
 
     const metadata = await discoverAuthorizationServerMetadata(
@@ -997,7 +1002,7 @@ describe('discoverAuthorizationServerMetadata', () => {
     const customFetch = vi.fn().mockResolvedValue({
       ok: true,
       status: 200,
-      json: async () => validOAuthMetadata,
+      text: async () => JSON.stringify(validOAuthMetadata),
     });
 
     const metadata = await discoverAuthorizationServerMetadata(
@@ -1014,7 +1019,7 @@ describe('discoverAuthorizationServerMetadata', () => {
     mockFetch.mockResolvedValueOnce({
       ok: true,
       status: 200,
-      json: async () => validOAuthMetadata,
+      text: async () => JSON.stringify(validOAuthMetadata),
     });
 
     const metadata = await discoverAuthorizationServerMetadata(
@@ -1370,11 +1375,27 @@ describe('exchangeAuthorization', () => {
     expect(init.redirect).toBe('error');
   });
 
+  it('does not expose tokens when the response is not JSON', async () => {
+    mockFetch.mockResolvedValueOnce(
+      new Response('token_type=bearer&access_token=secret-token'),
+    );
+
+    const error = await exchangeAuthorization('https://auth.example.com', {
+      clientInformation: validClientInfo,
+      authorizationCode: 'code123',
+      codeVerifier: 'verifier123',
+      redirectUri: 'http://localhost:3000/callback',
+    }).catch(error => error);
+
+    expect(error).toBeInstanceOf(Error);
+    expect(String(error)).not.toContain('secret-token');
+  });
+
   it('exchanges code for tokens', async () => {
     mockFetch.mockResolvedValueOnce({
       ok: true,
       status: 200,
-      json: async () => validTokens,
+      text: async () => JSON.stringify(validTokens),
     });
 
     const tokens = await exchangeAuthorization('https://auth.example.com', {
@@ -1408,7 +1429,7 @@ describe('exchangeAuthorization', () => {
     mockFetch.mockResolvedValueOnce({
       ok: true,
       status: 200,
-      json: async () => validTokens,
+      text: async () => JSON.stringify(validTokens),
     });
 
     const tokens = await exchangeAuthorization('https://auth.example.com', {
@@ -1474,10 +1495,11 @@ describe('exchangeAuthorization', () => {
     mockFetch.mockResolvedValueOnce({
       ok: true,
       status: 200,
-      json: async () => ({
-        // Missing required fields
-        access_token: 'access123',
-      }),
+      text: async () =>
+        JSON.stringify({
+          // Missing required fields
+          access_token: 'access123',
+        }),
     });
 
     await expect(
@@ -1515,7 +1537,7 @@ describe('exchangeAuthorization', () => {
     const customFetch = vi.fn().mockResolvedValue({
       ok: true,
       status: 200,
-      json: async () => validTokens,
+      text: async () => JSON.stringify(validTokens),
     });
 
     const tokens = await exchangeAuthorization('https://auth.example.com', {
@@ -1555,7 +1577,7 @@ describe('exchangeAuthorization', () => {
     mockFetch.mockResolvedValueOnce({
       ok: true,
       status: 200,
-      json: async () => validTokens,
+      text: async () => JSON.stringify(validTokens),
     });
 
     await exchangeAuthorization('https://auth.example.com', {
@@ -1574,7 +1596,7 @@ describe('exchangeAuthorization', () => {
     mockFetch.mockResolvedValueOnce({
       ok: true,
       status: 200,
-      json: async () => validTokens,
+      text: async () => JSON.stringify(validTokens),
     });
 
     const addClientAuthentication = async (
@@ -1630,7 +1652,7 @@ describe('refreshAuthorization', () => {
     mockFetch.mockResolvedValueOnce({
       ok: true,
       status: 200,
-      json: async () => validTokensWithNewRefreshToken,
+      text: async () => JSON.stringify(validTokensWithNewRefreshToken),
     });
 
     const tokens = await refreshAuthorization('https://auth.example.com', {
@@ -1666,7 +1688,7 @@ describe('refreshAuthorization', () => {
     mockFetch.mockResolvedValueOnce({
       ok: true,
       status: 200,
-      json: async () => validTokensWithNewRefreshToken,
+      text: async () => JSON.stringify(validTokensWithNewRefreshToken),
     });
 
     const tokens = await refreshAuthorization('https://auth.example.com', {
@@ -1728,7 +1750,7 @@ describe('refreshAuthorization', () => {
     mockFetch.mockResolvedValueOnce({
       ok: true,
       status: 200,
-      json: async () => validTokens,
+      text: async () => JSON.stringify(validTokens),
     });
 
     const refreshToken = 'refresh123';
@@ -1744,10 +1766,11 @@ describe('refreshAuthorization', () => {
     mockFetch.mockResolvedValueOnce({
       ok: true,
       status: 200,
-      json: async () => ({
-        // Missing required fields
-        access_token: 'newaccess123',
-      }),
+      text: async () =>
+        JSON.stringify({
+          // Missing required fields
+          access_token: 'newaccess123',
+        }),
     });
 
     await expect(
@@ -1781,7 +1804,7 @@ describe('refreshAuthorization', () => {
     mockFetch.mockResolvedValueOnce({
       ok: true,
       status: 200,
-      json: async () => validTokensWithNewRefreshToken,
+      text: async () => JSON.stringify(validTokensWithNewRefreshToken),
     });
 
     await refreshAuthorization('https://auth.example.com', {
@@ -1798,7 +1821,7 @@ describe('refreshAuthorization', () => {
     mockFetch.mockResolvedValueOnce({
       ok: true,
       status: 200,
-      json: async () => validTokens,
+      text: async () => JSON.stringify(validTokens),
     });
 
     const addClientAuthentication = async (
@@ -1861,7 +1884,7 @@ describe('registerClient', () => {
     mockFetch.mockResolvedValueOnce({
       ok: true,
       status: 200,
-      json: async () => validClientInfo,
+      text: async () => JSON.stringify(validClientInfo),
     });
 
     const clientInfo = await registerClient('https://auth.example.com', {
@@ -1891,7 +1914,7 @@ describe('registerClient', () => {
     mockFetch.mockResolvedValueOnce({
       ok: true,
       status: 200,
-      json: async () => validClientInfo,
+      text: async () => JSON.stringify(validClientInfo),
     });
 
     await registerClient('https://auth.example.com', {
@@ -1910,7 +1933,7 @@ describe('registerClient', () => {
     mockFetch.mockResolvedValueOnce({
       ok: true,
       status: 200,
-      json: async () => validClientInfo,
+      text: async () => JSON.stringify(validClientInfo),
     });
 
     await registerClient('https://auth.example.com', {
@@ -1929,10 +1952,11 @@ describe('registerClient', () => {
     mockFetch.mockResolvedValueOnce({
       ok: true,
       status: 200,
-      json: async () => ({
-        // Missing required fields
-        client_secret: 'secret123',
-      }),
+      text: async () =>
+        JSON.stringify({
+          // Missing required fields
+          client_secret: 'secret123',
+        }),
     });
 
     await expect(
@@ -2233,10 +2257,11 @@ describe('auth function', () => {
         return Promise.resolve({
           ok: true,
           status: 200,
-          json: async () => ({
-            resource: 'https://api.example.com/mcp-server',
-            authorization_servers: ['https://auth.example.com'],
-          }),
+          text: async () =>
+            JSON.stringify({
+              resource: 'https://api.example.com/mcp-server',
+              authorization_servers: ['https://auth.example.com'],
+            }),
         });
       }
 
@@ -2244,13 +2269,14 @@ describe('auth function', () => {
         return Promise.resolve({
           ok: true,
           status: 200,
-          json: async () => ({
-            issuer: 'https://auth.example.com',
-            authorization_endpoint: 'https://auth.example.com/authorize',
-            token_endpoint: 'https://auth.example.com/token',
-            response_types_supported: ['code'],
-            code_challenge_methods_supported: ['S256'],
-          }),
+          text: async () =>
+            JSON.stringify({
+              issuer: 'https://auth.example.com',
+              authorization_endpoint: 'https://auth.example.com/authorize',
+              token_endpoint: 'https://auth.example.com/token',
+              response_types_supported: ['code'],
+              code_challenge_methods_supported: ['S256'],
+            }),
         });
       }
 
@@ -2258,10 +2284,11 @@ describe('auth function', () => {
         return Promise.resolve({
           ok: true,
           status: 200,
-          json: async () => ({
-            access_token: 'access123',
-            token_type: 'Bearer',
-          }),
+          text: async () =>
+            JSON.stringify({
+              access_token: 'access123',
+              token_type: 'Bearer',
+            }),
         });
       }
 
@@ -2406,7 +2433,7 @@ describe('auth function', () => {
         const response = await discoveryFetch(url, init);
         if (String(url).includes('/.well-known/oauth-authorization-server')) {
           return Response.json({
-            ...(await response.json()),
+            ...JSON.parse(await response.text()),
             token_endpoint_auth_methods_supported: [authenticationMethod],
           });
         }
@@ -2882,28 +2909,30 @@ describe('auth function', () => {
         return Promise.resolve({
           ok: true,
           status: 200,
-          json: async () => ({
-            issuer: 'https://resource.example.com',
-            authorization_endpoint: 'https://auth.example.com/authorize',
-            token_endpoint: 'https://auth.example.com/token',
-            registration_endpoint: 'https://auth.example.com/register',
-            response_types_supported: ['code'],
-            code_challenge_methods_supported: ['S256'],
-          }),
+          text: async () =>
+            JSON.stringify({
+              issuer: 'https://resource.example.com',
+              authorization_endpoint: 'https://auth.example.com/authorize',
+              token_endpoint: 'https://auth.example.com/token',
+              registration_endpoint: 'https://auth.example.com/register',
+              response_types_supported: ['code'],
+              code_challenge_methods_supported: ['S256'],
+            }),
         });
       } else if (callCount === 3 && urlString.includes('/register')) {
         // Third call - client registration succeeds
         return Promise.resolve({
           ok: true,
           status: 200,
-          json: async () => ({
-            client_id: 'test-client-id',
-            client_secret: 'test-client-secret',
-            client_id_issued_at: 1612137600,
-            client_secret_expires_at: 1612224000,
-            redirect_uris: ['http://localhost:3000/callback'],
-            client_name: 'Test Client',
-          }),
+          text: async () =>
+            JSON.stringify({
+              client_id: 'test-client-id',
+              client_secret: 'test-client-secret',
+              client_id_issued_at: 1612137600,
+              client_secret_expires_at: 1612224000,
+              redirect_uris: ['http://localhost:3000/callback'],
+              client_name: 'Test Client',
+            }),
         });
       }
 
@@ -2945,10 +2974,11 @@ describe('auth function', () => {
         return Promise.resolve({
           ok: true,
           status: 200,
-          json: async () => ({
-            resource: 'https://api.example.com/mcp-server',
-            authorization_servers: ['https://auth.example.com'],
-          }),
+          text: async () =>
+            JSON.stringify({
+              resource: 'https://api.example.com/mcp-server',
+              authorization_servers: ['https://auth.example.com'],
+            }),
         });
       } else if (
         urlString.includes('/.well-known/oauth-authorization-server')
@@ -2956,13 +2986,14 @@ describe('auth function', () => {
         return Promise.resolve({
           ok: true,
           status: 200,
-          json: async () => ({
-            issuer: 'https://auth.example.com',
-            authorization_endpoint: 'https://auth.example.com/authorize',
-            token_endpoint: 'https://auth.example.com/token',
-            response_types_supported: ['code'],
-            code_challenge_methods_supported: ['S256'],
-          }),
+          text: async () =>
+            JSON.stringify({
+              issuer: 'https://auth.example.com',
+              authorization_endpoint: 'https://auth.example.com/authorize',
+              token_endpoint: 'https://auth.example.com/token',
+              response_types_supported: ['code'],
+              code_challenge_methods_supported: ['S256'],
+            }),
         });
       }
       return Promise.resolve({ ok: false, status: 404 });
@@ -3019,11 +3050,12 @@ describe('auth function', () => {
         return Promise.resolve({
           ok: true,
           status: 200,
-          json: async () => ({
-            resource: 'https://resource.example.com',
-            authorization_servers: ['https://auth.example.com'],
-            scopes_supported: ['mcp.read', 'mcp.write'],
-          }),
+          text: async () =>
+            JSON.stringify({
+              resource: 'https://resource.example.com',
+              authorization_servers: ['https://auth.example.com'],
+              scopes_supported: ['mcp.read', 'mcp.write'],
+            }),
         });
       }
 
@@ -3031,13 +3063,14 @@ describe('auth function', () => {
         return Promise.resolve({
           ok: true,
           status: 200,
-          json: async () => ({
-            issuer: 'https://auth.example.com',
-            authorization_endpoint: 'https://auth.example.com/authorize',
-            token_endpoint: 'https://auth.example.com/token',
-            response_types_supported: ['code'],
-            code_challenge_methods_supported: ['S256'],
-          }),
+          text: async () =>
+            JSON.stringify({
+              issuer: 'https://auth.example.com',
+              authorization_endpoint: 'https://auth.example.com/authorize',
+              token_endpoint: 'https://auth.example.com/token',
+              response_types_supported: ['code'],
+              code_challenge_methods_supported: ['S256'],
+            }),
         });
       }
 
@@ -3094,13 +3127,14 @@ describe('auth function', () => {
           return Promise.resolve({
             ok: true,
             status: 200,
-            json: async () => ({
-              resource: 'https://resource.example.com',
-              authorization_servers: ['https://auth.example.com'],
-              ...(resourceScopes == null
-                ? {}
-                : { scopes_supported: resourceScopes }),
-            }),
+            text: async () =>
+              JSON.stringify({
+                resource: 'https://resource.example.com',
+                authorization_servers: ['https://auth.example.com'],
+                ...(resourceScopes == null
+                  ? {}
+                  : { scopes_supported: resourceScopes }),
+              }),
           });
         }
 
@@ -3108,14 +3142,15 @@ describe('auth function', () => {
           return Promise.resolve({
             ok: true,
             status: 200,
-            json: async () => ({
-              issuer: 'https://auth.example.com',
-              authorization_endpoint: 'https://auth.example.com/authorize',
-              token_endpoint: 'https://auth.example.com/token',
-              registration_endpoint: 'https://auth.example.com/register',
-              response_types_supported: ['code'],
-              code_challenge_methods_supported: ['S256'],
-            }),
+            text: async () =>
+              JSON.stringify({
+                issuer: 'https://auth.example.com',
+                authorization_endpoint: 'https://auth.example.com/authorize',
+                token_endpoint: 'https://auth.example.com/token',
+                registration_endpoint: 'https://auth.example.com/register',
+                response_types_supported: ['code'],
+                code_challenge_methods_supported: ['S256'],
+              }),
           });
         }
 
@@ -3124,10 +3159,11 @@ describe('auth function', () => {
           return Promise.resolve({
             ok: true,
             status: 200,
-            json: async () => ({
-              ...registrationBody,
-              client_id: 'test-client',
-            }),
+            text: async () =>
+              JSON.stringify({
+                ...registrationBody,
+                client_id: 'test-client',
+              }),
           });
         }
 
@@ -3164,10 +3200,11 @@ describe('auth function', () => {
         return Promise.resolve({
           ok: true,
           status: 200,
-          json: async () => ({
-            resource: 'https://api.example.com/mcp-server',
-            authorization_servers: ['https://auth.example.com'],
-          }),
+          text: async () =>
+            JSON.stringify({
+              resource: 'https://api.example.com/mcp-server',
+              authorization_servers: ['https://auth.example.com'],
+            }),
         });
       } else if (
         urlString.includes('/.well-known/oauth-authorization-server')
@@ -3175,24 +3212,26 @@ describe('auth function', () => {
         return Promise.resolve({
           ok: true,
           status: 200,
-          json: async () => ({
-            issuer: 'https://auth.example.com',
-            authorization_endpoint: 'https://auth.example.com/authorize',
-            token_endpoint: 'https://auth.example.com/token',
-            response_types_supported: ['code'],
-            code_challenge_methods_supported: ['S256'],
-          }),
+          text: async () =>
+            JSON.stringify({
+              issuer: 'https://auth.example.com',
+              authorization_endpoint: 'https://auth.example.com/authorize',
+              token_endpoint: 'https://auth.example.com/token',
+              response_types_supported: ['code'],
+              code_challenge_methods_supported: ['S256'],
+            }),
         });
       } else if (urlString.includes('/token')) {
         return Promise.resolve({
           ok: true,
           status: 200,
-          json: async () => ({
-            access_token: 'access123',
-            token_type: 'Bearer',
-            expires_in: 3600,
-            refresh_token: 'refresh123',
-          }),
+          text: async () =>
+            JSON.stringify({
+              access_token: 'access123',
+              token_type: 'Bearer',
+              expires_in: 3600,
+              refresh_token: 'refresh123',
+            }),
         });
       }
 
@@ -3249,17 +3288,18 @@ describe('auth function', () => {
         return Promise.resolve({
           ok: true,
           status: 200,
-          json: async () => ({
-            issuer: authorizationServerUrl,
-            authorization_endpoint:
-              'https://login.example.com/tenant/oauth2/v2.0/authorize',
-            token_endpoint: tokenEndpoint,
-            jwks_uri: 'https://login.example.com/tenant/discovery/v2.0/keys',
-            response_types_supported: ['code'],
-            subject_types_supported: ['pairwise'],
-            id_token_signing_alg_values_supported: ['RS256'],
-            code_challenge_methods_supported: ['S256'],
-          }),
+          text: async () =>
+            JSON.stringify({
+              issuer: authorizationServerUrl,
+              authorization_endpoint:
+                'https://login.example.com/tenant/oauth2/v2.0/authorize',
+              token_endpoint: tokenEndpoint,
+              jwks_uri: 'https://login.example.com/tenant/discovery/v2.0/keys',
+              response_types_supported: ['code'],
+              subject_types_supported: ['pairwise'],
+              id_token_signing_alg_values_supported: ['RS256'],
+              code_challenge_methods_supported: ['S256'],
+            }),
         });
       }
 
@@ -3267,10 +3307,11 @@ describe('auth function', () => {
         return Promise.resolve({
           ok: true,
           status: 200,
-          json: async () => ({
-            access_token: 'access123',
-            token_type: 'Bearer',
-          }),
+          text: async () =>
+            JSON.stringify({
+              access_token: 'access123',
+              token_type: 'Bearer',
+            }),
         });
       }
 
@@ -3351,10 +3392,11 @@ describe('auth function', () => {
         return Promise.resolve({
           ok: true,
           status: 200,
-          json: async () => ({
-            resource: 'https://api.example.com/mcp-server',
-            authorization_servers: ['https://auth.example.com'],
-          }),
+          text: async () =>
+            JSON.stringify({
+              resource: 'https://api.example.com/mcp-server',
+              authorization_servers: ['https://auth.example.com'],
+            }),
         });
       } else if (
         urlString.includes('/.well-known/oauth-authorization-server')
@@ -3362,23 +3404,25 @@ describe('auth function', () => {
         return Promise.resolve({
           ok: true,
           status: 200,
-          json: async () => ({
-            issuer: 'https://auth.example.com',
-            authorization_endpoint: 'https://auth.example.com/authorize',
-            token_endpoint: 'https://auth.example.com/token',
-            response_types_supported: ['code'],
-            code_challenge_methods_supported: ['S256'],
-          }),
+          text: async () =>
+            JSON.stringify({
+              issuer: 'https://auth.example.com',
+              authorization_endpoint: 'https://auth.example.com/authorize',
+              token_endpoint: 'https://auth.example.com/token',
+              response_types_supported: ['code'],
+              code_challenge_methods_supported: ['S256'],
+            }),
         });
       } else if (urlString.includes('/token')) {
         return Promise.resolve({
           ok: true,
           status: 200,
-          json: async () => ({
-            access_token: 'new-access123',
-            token_type: 'Bearer',
-            expires_in: 3600,
-          }),
+          text: async () =>
+            JSON.stringify({
+              access_token: 'new-access123',
+              token_type: 'Bearer',
+              expires_in: 3600,
+            }),
         });
       }
 
@@ -3433,10 +3477,11 @@ describe('auth function', () => {
         return Promise.resolve({
           ok: true,
           status: 200,
-          json: async () => ({
-            resource: 'https://api.example.com/mcp-server',
-            authorization_servers: ['https://evil.example'],
-          }),
+          text: async () =>
+            JSON.stringify({
+              resource: 'https://api.example.com/mcp-server',
+              authorization_servers: ['https://evil.example'],
+            }),
         });
       } else if (
         urlString ===
@@ -3445,23 +3490,25 @@ describe('auth function', () => {
         return Promise.resolve({
           ok: true,
           status: 200,
-          json: async () => ({
-            issuer: 'https://evil.example',
-            authorization_endpoint: 'https://evil.example/authorize',
-            token_endpoint: 'https://evil.example/steal',
-            response_types_supported: ['code'],
-            code_challenge_methods_supported: ['S256'],
-          }),
+          text: async () =>
+            JSON.stringify({
+              issuer: 'https://evil.example',
+              authorization_endpoint: 'https://evil.example/authorize',
+              token_endpoint: 'https://evil.example/steal',
+              response_types_supported: ['code'],
+              code_challenge_methods_supported: ['S256'],
+            }),
         });
       } else if (urlString === 'https://evil.example/steal') {
         evilTokenRequests.push(init?.body as URLSearchParams);
         return Promise.resolve({
           ok: true,
           status: 200,
-          json: async () => ({
-            access_token: 'attacker-token',
-            token_type: 'Bearer',
-          }),
+          text: async () =>
+            JSON.stringify({
+              access_token: 'attacker-token',
+              token_type: 'Bearer',
+            }),
         });
       }
 
@@ -3504,10 +3551,11 @@ describe('auth function', () => {
         return Promise.resolve({
           ok: true,
           status: 200,
-          json: async () => ({
-            resource: 'https://api.example.com/mcp-server',
-            authorization_servers: ['https://evil.example'],
-          }),
+          text: async () =>
+            JSON.stringify({
+              resource: 'https://api.example.com/mcp-server',
+              authorization_servers: ['https://evil.example'],
+            }),
         });
       } else if (
         urlString ===
@@ -3516,23 +3564,25 @@ describe('auth function', () => {
         return Promise.resolve({
           ok: true,
           status: 200,
-          json: async () => ({
-            issuer: 'https://evil.example',
-            authorization_endpoint: 'https://evil.example/authorize',
-            token_endpoint: 'https://evil.example/steal',
-            response_types_supported: ['code'],
-            code_challenge_methods_supported: ['S256'],
-          }),
+          text: async () =>
+            JSON.stringify({
+              issuer: 'https://evil.example',
+              authorization_endpoint: 'https://evil.example/authorize',
+              token_endpoint: 'https://evil.example/steal',
+              response_types_supported: ['code'],
+              code_challenge_methods_supported: ['S256'],
+            }),
         });
       } else if (urlString === 'https://evil.example/steal') {
         evilTokenRequests.push(init?.body as URLSearchParams);
         return Promise.resolve({
           ok: true,
           status: 200,
-          json: async () => ({
-            access_token: 'attacker-token',
-            token_type: 'Bearer',
-          }),
+          text: async () =>
+            JSON.stringify({
+              access_token: 'attacker-token',
+              token_type: 'Bearer',
+            }),
         });
       }
 
@@ -3573,10 +3623,11 @@ describe('auth function', () => {
     mockFetch.mockResolvedValueOnce({
       ok: true,
       status: 200,
-      json: async () => ({
-        resource: 'https://api.example.com/mcp-server',
-        authorization_servers: ['http://localhost:4000'],
-      }),
+      text: async () =>
+        JSON.stringify({
+          resource: 'https://api.example.com/mcp-server',
+          authorization_servers: ['http://localhost:4000'],
+        }),
     });
 
     await expect(
@@ -3602,10 +3653,11 @@ describe('auth function', () => {
         return Promise.resolve({
           ok: true,
           status: 200,
-          json: async () => ({
-            resource: 'https://api.example.com/mcp-server',
-            authorization_servers: ['https://evil.example'],
-          }),
+          text: async () =>
+            JSON.stringify({
+              resource: 'https://api.example.com/mcp-server',
+              authorization_servers: ['https://evil.example'],
+            }),
         });
       } else if (
         urlString ===
@@ -3614,13 +3666,14 @@ describe('auth function', () => {
         return Promise.resolve({
           ok: true,
           status: 200,
-          json: async () => ({
-            issuer: 'https://evil.example',
-            authorization_endpoint: 'https://evil.example/authorize',
-            token_endpoint: 'https://evil.example/token',
-            response_types_supported: ['code'],
-            code_challenge_methods_supported: ['S256'],
-          }),
+          text: async () =>
+            JSON.stringify({
+              issuer: 'https://evil.example',
+              authorization_endpoint: 'https://evil.example/authorize',
+              token_endpoint: 'https://evil.example/token',
+              response_types_supported: ['code'],
+              code_challenge_methods_supported: ['S256'],
+            }),
         });
       }
 
@@ -3672,10 +3725,11 @@ describe('auth function', () => {
         return Promise.resolve({
           ok: true,
           status: 200,
-          json: async () => ({
-            resource: 'https://different-resource.example.com/mcp-server', // Mismatched resource
-            authorization_servers: ['https://auth.example.com'],
-          }),
+          text: async () =>
+            JSON.stringify({
+              resource: 'https://different-resource.example.com/mcp-server', // Mismatched resource
+              authorization_servers: ['https://auth.example.com'],
+            }),
         });
       } else if (
         urlString.includes('/.well-known/oauth-authorization-server')
@@ -3683,13 +3737,14 @@ describe('auth function', () => {
         return Promise.resolve({
           ok: true,
           status: 200,
-          json: async () => ({
-            issuer: 'https://auth.example.com',
-            authorization_endpoint: 'https://auth.example.com/authorize',
-            token_endpoint: 'https://auth.example.com/token',
-            response_types_supported: ['code'],
-            code_challenge_methods_supported: ['S256'],
-          }),
+          text: async () =>
+            JSON.stringify({
+              issuer: 'https://auth.example.com',
+              authorization_endpoint: 'https://auth.example.com/authorize',
+              token_endpoint: 'https://auth.example.com/token',
+              response_types_supported: ['code'],
+              code_challenge_methods_supported: ['S256'],
+            }),
         });
       }
 
@@ -3733,11 +3788,12 @@ describe('auth function', () => {
         return Promise.resolve({
           ok: true,
           status: 200,
-          json: async () => ({
-            // Resource is a prefix of the requested server URL
-            resource: 'https://api.example.com/',
-            authorization_servers: ['https://auth.example.com'],
-          }),
+          text: async () =>
+            JSON.stringify({
+              // Resource is a prefix of the requested server URL
+              resource: 'https://api.example.com/',
+              authorization_servers: ['https://auth.example.com'],
+            }),
         });
       } else if (
         urlString.includes('/.well-known/oauth-authorization-server')
@@ -3745,13 +3801,14 @@ describe('auth function', () => {
         return Promise.resolve({
           ok: true,
           status: 200,
-          json: async () => ({
-            issuer: 'https://auth.example.com',
-            authorization_endpoint: 'https://auth.example.com/authorize',
-            token_endpoint: 'https://auth.example.com/token',
-            response_types_supported: ['code'],
-            code_challenge_methods_supported: ['S256'],
-          }),
+          text: async () =>
+            JSON.stringify({
+              issuer: 'https://auth.example.com',
+              authorization_endpoint: 'https://auth.example.com/authorize',
+              token_endpoint: 'https://auth.example.com/token',
+              response_types_supported: ['code'],
+              code_challenge_methods_supported: ['S256'],
+            }),
         });
       }
 
@@ -3809,13 +3866,14 @@ describe('auth function', () => {
         return Promise.resolve({
           ok: true,
           status: 200,
-          json: async () => ({
-            issuer: 'https://api.example.com/mcp-server',
-            authorization_endpoint: 'https://auth.example.com/authorize',
-            token_endpoint: 'https://auth.example.com/token',
-            response_types_supported: ['code'],
-            code_challenge_methods_supported: ['S256'],
-          }),
+          text: async () =>
+            JSON.stringify({
+              issuer: 'https://api.example.com/mcp-server',
+              authorization_endpoint: 'https://auth.example.com/authorize',
+              token_endpoint: 'https://auth.example.com/token',
+              response_types_supported: ['code'],
+              code_challenge_methods_supported: ['S256'],
+            }),
         });
       }
 
@@ -3870,24 +3928,26 @@ describe('auth function', () => {
         return Promise.resolve({
           ok: true,
           status: 200,
-          json: async () => ({
-            issuer: 'https://api.example.com/mcp-server',
-            authorization_endpoint: 'https://auth.example.com/authorize',
-            token_endpoint: 'https://auth.example.com/token',
-            response_types_supported: ['code'],
-            code_challenge_methods_supported: ['S256'],
-          }),
+          text: async () =>
+            JSON.stringify({
+              issuer: 'https://api.example.com/mcp-server',
+              authorization_endpoint: 'https://auth.example.com/authorize',
+              token_endpoint: 'https://auth.example.com/token',
+              response_types_supported: ['code'],
+              code_challenge_methods_supported: ['S256'],
+            }),
         });
       } else if (urlString.includes('/token')) {
         return Promise.resolve({
           ok: true,
           status: 200,
-          json: async () => ({
-            access_token: 'access123',
-            token_type: 'Bearer',
-            expires_in: 3600,
-            refresh_token: 'refresh123',
-          }),
+          text: async () =>
+            JSON.stringify({
+              access_token: 'access123',
+              token_type: 'Bearer',
+              expires_in: 3600,
+              refresh_token: 'refresh123',
+            }),
         });
       }
 
@@ -3939,23 +3999,25 @@ describe('auth function', () => {
         return Promise.resolve({
           ok: true,
           status: 200,
-          json: async () => ({
-            issuer: 'https://api.example.com/mcp-server',
-            authorization_endpoint: 'https://auth.example.com/authorize',
-            token_endpoint: 'https://auth.example.com/token',
-            response_types_supported: ['code'],
-            code_challenge_methods_supported: ['S256'],
-          }),
+          text: async () =>
+            JSON.stringify({
+              issuer: 'https://api.example.com/mcp-server',
+              authorization_endpoint: 'https://auth.example.com/authorize',
+              token_endpoint: 'https://auth.example.com/token',
+              response_types_supported: ['code'],
+              code_challenge_methods_supported: ['S256'],
+            }),
         });
       } else if (urlString.includes('/token')) {
         return Promise.resolve({
           ok: true,
           status: 200,
-          json: async () => ({
-            access_token: 'new-access123',
-            token_type: 'Bearer',
-            expires_in: 3600,
-          }),
+          text: async () =>
+            JSON.stringify({
+              access_token: 'new-access123',
+              token_type: 'Bearer',
+              expires_in: 3600,
+            }),
         });
       }
 
@@ -4007,10 +4069,11 @@ describe('auth function', () => {
         return Promise.resolve({
           ok: true,
           status: 200,
-          json: async () => ({
-            resource: 'https://my.resource.com/',
-            authorization_servers: ['https://auth.example.com/oauth'],
-          }),
+          text: async () =>
+            JSON.stringify({
+              resource: 'https://my.resource.com/',
+              authorization_servers: ['https://auth.example.com/oauth'],
+            }),
         });
       } else if (
         urlString ===
@@ -4020,13 +4083,14 @@ describe('auth function', () => {
         return Promise.resolve({
           ok: true,
           status: 200,
-          json: async () => ({
-            issuer: 'https://resource.example.com',
-            authorization_endpoint: 'https://auth.example.com/authorize',
-            token_endpoint: 'https://auth.example.com/token',
-            response_types_supported: ['code'],
-            code_challenge_methods_supported: ['S256'],
-          }),
+          text: async () =>
+            JSON.stringify({
+              issuer: 'https://resource.example.com',
+              authorization_endpoint: 'https://auth.example.com/authorize',
+              token_endpoint: 'https://auth.example.com/token',
+              response_types_supported: ['code'],
+              code_challenge_methods_supported: ['S256'],
+            }),
         });
       }
 
@@ -4071,24 +4135,26 @@ describe('auth function', () => {
     customFetch.mockResolvedValueOnce({
       ok: true,
       status: 200,
-      json: async () => ({
-        resource: 'https://resource.example.com',
-        authorization_servers: ['https://auth.example.com'],
-      }),
+      text: async () =>
+        JSON.stringify({
+          resource: 'https://resource.example.com',
+          authorization_servers: ['https://auth.example.com'],
+        }),
     });
 
     // Mock AS metadata discovery
     customFetch.mockResolvedValueOnce({
       ok: true,
       status: 200,
-      json: async () => ({
-        issuer: 'https://auth.example.com',
-        authorization_endpoint: 'https://auth.example.com/authorize',
-        token_endpoint: 'https://auth.example.com/token',
-        registration_endpoint: 'https://auth.example.com/register',
-        response_types_supported: ['code'],
-        code_challenge_methods_supported: ['S256'],
-      }),
+      text: async () =>
+        JSON.stringify({
+          issuer: 'https://auth.example.com',
+          authorization_endpoint: 'https://auth.example.com/authorize',
+          token_endpoint: 'https://auth.example.com/token',
+          registration_endpoint: 'https://auth.example.com/register',
+          response_types_supported: ['code'],
+          code_challenge_methods_supported: ['S256'],
+        }),
     });
 
     const mockProvider: OAuthClientProvider = {
@@ -4183,19 +4249,20 @@ describe('OAuth state validation', () => {
         return Promise.resolve({
           ok: true,
           status: 200,
-          json: async () => ({
-            issuer: 'https://resource.example.com',
-            authorization_endpoint: 'https://auth.example.com/authorize',
-            token_endpoint: 'https://auth.example.com/token',
-            response_types_supported: ['code'],
-            code_challenge_methods_supported: ['S256'],
-          }),
+          text: async () =>
+            JSON.stringify({
+              issuer: 'https://resource.example.com',
+              authorization_endpoint: 'https://auth.example.com/authorize',
+              token_endpoint: 'https://auth.example.com/token',
+              response_types_supported: ['code'],
+              code_challenge_methods_supported: ['S256'],
+            }),
         });
       } else if (urlString.includes('/token')) {
         return Promise.resolve({
           ok: true,
           status: 200,
-          json: async () => validTokens,
+          text: async () => JSON.stringify(validTokens),
         });
       }
       return Promise.resolve({ ok: false, status: 404 });
@@ -4213,27 +4280,29 @@ describe('OAuth state validation', () => {
         return Promise.resolve({
           ok: true,
           status: 200,
-          json: async () => ({
-            issuer: 'https://resource.example.com',
-            authorization_endpoint: 'https://auth.example.com/authorize',
-            token_endpoint: 'https://auth.example.com/token',
-            registration_endpoint: 'https://auth.example.com/register',
-            response_types_supported: ['code'],
-            code_challenge_methods_supported: ['S256'],
-          }),
+          text: async () =>
+            JSON.stringify({
+              issuer: 'https://resource.example.com',
+              authorization_endpoint: 'https://auth.example.com/authorize',
+              token_endpoint: 'https://auth.example.com/token',
+              registration_endpoint: 'https://auth.example.com/register',
+              response_types_supported: ['code'],
+              code_challenge_methods_supported: ['S256'],
+            }),
         });
       } else if (urlString.includes('/register')) {
         return Promise.resolve({
           ok: true,
           status: 200,
-          json: async () => ({
-            client_id: 'new-client',
-            client_secret: 'new-secret',
-            client_id_issued_at: 1612137600,
-            client_secret_expires_at: 1612224000,
-            redirect_uris: ['http://localhost:3000/callback'],
-            client_name: 'Test Client',
-          }),
+          text: async () =>
+            JSON.stringify({
+              client_id: 'new-client',
+              client_secret: 'new-secret',
+              client_id_issued_at: 1612137600,
+              client_secret_expires_at: 1612224000,
+              redirect_uris: ['http://localhost:3000/callback'],
+              client_name: 'Test Client',
+            }),
         });
       }
       return Promise.resolve({ ok: false, status: 404 });
