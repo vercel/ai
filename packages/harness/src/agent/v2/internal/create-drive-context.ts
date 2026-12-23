@@ -4,6 +4,7 @@ import {
   generateId,
   type Experimental_SandboxSession as SandboxSession,
 } from '@ai-sdk/provider-utils';
+import { getRootSandboxSession } from '../../../utils/sandbox-home-dir';
 import { joinSandboxPath, normalizeSandboxRootPath } from './sandbox-path';
 import type {
   HarnessV2DriveContext,
@@ -380,6 +381,8 @@ export function createDriveContext(options: {
   };
 }
 
+const createdWorkDirsBySession = new WeakMap<SandboxSession, Set<string>>();
+
 /**
  * Resolves a session's absolute work directory in its sandbox and ensures it
  * exists.
@@ -433,6 +436,11 @@ export async function resolveSessionWorkDir(options: {
     ],
   });
 
+  const cacheKey = getRootSandboxSession(sandboxSession);
+  if (createdWorkDirsBySession.get(cacheKey)?.has(sessionWorkDir)) {
+    return sessionWorkDir;
+  }
+
   const result = await sandboxSession.run({
     command: 'mkdir -p "$WORK_DIR"',
     env: { WORK_DIR: sessionWorkDir },
@@ -443,6 +451,12 @@ export async function resolveSessionWorkDir(options: {
       `Failed to create sandbox work directory ${sessionWorkDir} (exit ${result.exitCode}): ${result.stderr || result.stdout}`,
     );
   }
+  let created = createdWorkDirsBySession.get(cacheKey);
+  if (created == null) {
+    created = new Set();
+    createdWorkDirsBySession.set(cacheKey, created);
+  }
+  created.add(sessionWorkDir);
   return sessionWorkDir;
 }
 
