@@ -1,4 +1,4 @@
-import { createGetSandboxSession } from '@/lib/sandbox';
+import { getSandboxSession } from '@/lib/sandbox';
 import { stockPriceLookupSkill } from '@/lib/stock-price-skill';
 import { getWorld } from '@/lib/world';
 import { HarnessAgent } from '@ai-sdk/harness/agent';
@@ -10,6 +10,6 @@ export const agent = new HarnessAgent({
   harness: fx,
   model: 'anthropic/claude-sonnet-5.5',
   world: getWorld(),
-  getSandboxSession: createGetSandboxSession({ harness: fx }),
+  getSandboxSession,
   skills: [stockPriceLookupSkill],
 });

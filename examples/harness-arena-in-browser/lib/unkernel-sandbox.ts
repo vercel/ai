@@ -6,6 +6,7 @@ import {
   loadWorkDirEntries,
   putWorkDirEntry,
 } from '@/lib/workdir-idb-store';
+import type { HarnessAgentSandboxSessionResolver } from '@ai-sdk/harness/agent';
 import type {
   Experimental_SandboxDirectoryEntry as SandboxDirectoryEntry,
   Experimental_SandboxFileStat as SandboxFileStat,
@@ -485,29 +486,33 @@ async function bootUnkernelSandbox({
   return session;
 }
 
-export function createUnkernelSandboxSession(options?: {
-  sandboxId?: string;
-}): Promise<UnkernelSandboxSession> {
-  const sandboxId = options?.sandboxId ?? crypto.randomUUID();
-  return getUnkernelSandboxSession({ sandboxId });
-}
-
-export function getUnkernelSandboxSession({
+export const getUnkernelSandboxSession: HarnessAgentSandboxSessionResolver = ({
   sandboxId,
-}: {
-  sandboxId: string;
-  abortSignal?: AbortSignal;
-}): Promise<UnkernelSandboxSession> {
+  abortSignal,
+  getSandboxTemplate,
+}) => {
   let promise = activeSandboxes.get(sandboxId);
   if (promise == null) {
-    promise = bootUnkernelSandbox({ sandboxId }).catch(error => {
+    promise = (async () => {
+      const session = await bootUnkernelSandbox({ sandboxId });
+      const template = await getSandboxTemplate();
+      if (template != null) {
+        try {
+          await template.prepare({ session, abortSignal });
+        } catch (error) {
+          await session.stop().catch(() => {});
+          throw error;
+        }
+      }
+      return session;
+    })().catch(error => {
       activeSandboxes.delete(sandboxId);
       throw error;
     });
     activeSandboxes.set(sandboxId, promise);
   }
   return promise;
-}
+};
 
 export async function destroyUnkernelSandbox({
   sandboxId,
