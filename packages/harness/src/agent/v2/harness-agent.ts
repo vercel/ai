@@ -3491,12 +3491,13 @@ async function runDrivePass(options: {
       if (scopedSandboxSession == null) {
         const resolution = (async () => {
           const sandboxSession = await session.getSandboxSession();
-          await bootstrapSandbox({
-            sandboxSession,
-            bootstrap: harness.bootstrap,
-            abortSignal: stopAbortSignal,
-          });
+          let sessionWorkDir: string;
           if (options.onBootstrap != null && options.bootstrapHash != null) {
+            await bootstrapSandbox({
+              sandboxSession,
+              bootstrap: harness.bootstrap,
+              abortSignal: stopAbortSignal,
+            });
             await runSandboxOnBootstrap({
               session: sandboxSession,
               /*
@@ -3510,8 +3511,17 @@ async function runDrivePass(options: {
               onBootstrap: options.onBootstrap,
               abortSignal: stopAbortSignal,
             });
+            sessionWorkDir = await getWorkDir();
+          } else {
+            [, sessionWorkDir] = await Promise.all([
+              bootstrapSandbox({
+                sandboxSession,
+                bootstrap: harness.bootstrap,
+                abortSignal: stopAbortSignal,
+              }),
+              getWorkDir(),
+            ]);
           }
-          const sessionWorkDir = await getWorkDir();
           const scoped = createScopedSandboxSession({
             session: sandboxSession,
             workDir: sessionWorkDir,

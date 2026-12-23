@@ -698,6 +698,7 @@ export class CodexDrive {
    * Codex home directory of the session, once the app-server started.
    */
   private codexHome: CodexHome | undefined;
+  private codexHomeJustReset = false;
 
   private loadedThread: CodexThread | undefined;
 
@@ -1258,13 +1259,14 @@ export class CodexDrive {
       sandbox: sandboxSession,
       abortSignal: this.context.stopAbortSignal,
     });
+    const codexHomePath = harnessSessionDataDirectoryPathV2({
+      homeDir: sandboxHomeDir,
+      sessionId: this.sessionId,
+      relativePath: 'codex-home',
+    });
     const codexHome = await resetCodexHome({
       sandboxSession,
-      path: harnessSessionDataDirectoryPathV2({
-        homeDir: sandboxHomeDir,
-        sessionId: this.sessionId,
-        relativePath: 'codex-home',
-      }),
+      path: codexHomePath,
       abortSignal: this.context.stopAbortSignal,
     });
     this.codexHome = codexHome;
@@ -1275,6 +1277,9 @@ export class CodexDrive {
         bridgeType: APP_SERVER_TYPE,
         abortSignal: this.context.stopAbortSignal,
       });
+      this.codexHomeJustReset = false;
+    } else {
+      this.codexHomeJustReset = true;
     }
     const server = await CodexAppServer.start({
       sandboxSession,
@@ -1375,6 +1380,8 @@ export class CodexDrive {
         });
         if (this.halted) return undefined;
       }
+      const alreadyReset = this.codexHomeJustReset;
+      this.codexHomeJustReset = false;
       await hydrateCodexSandboxSkills({
         server,
         sandboxSession,
@@ -1384,6 +1391,7 @@ export class CodexDrive {
           configured: settings.skills,
           workDir: workDirResources.skills,
         }),
+        alreadyReset,
         abortSignal: this.context.stopAbortSignal,
       });
       return this.halted ? undefined : thread;
