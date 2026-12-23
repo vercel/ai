@@ -95,19 +95,19 @@ console.log(text);`,
     tags: ['search', 'web', 'extraction'],
     apiKeyEnvName: 'PARALLEL_API_KEY',
     installCommand: {
-      pnpm: 'pnpm add @parallel-web/ai-sdk-tools@1.1.0-rc.2',
-      npm: 'npm install @parallel-web/ai-sdk-tools@1.1.0-rc.2',
-      yarn: 'yarn add @parallel-web/ai-sdk-tools@1.1.0-rc.2',
-      bun: 'bun add @parallel-web/ai-sdk-tools@1.1.0-rc.2',
+      pnpm: 'pnpm add @parallel-web/ai-sdk-tools',
+      npm: 'npm install @parallel-web/ai-sdk-tools',
+      yarn: 'yarn add @parallel-web/ai-sdk-tools',
+      bun: 'bun add @parallel-web/ai-sdk-tools',
     },
     codeExample: `import { generateText, isStepCount } from 'ai';
-import { searchTool, extractTool } from '@parallel-web/ai-sdk-tools';
+import { createSearchTool, extractTool } from '@parallel-web/ai-sdk-tools';
 
 const { text } = await generateText({
   model: 'openai/gpt-5-mini',
   prompt: 'Find the Python proposal for inline script metadata. Read the proposal and cite its block delimiters.',
   tools: {
-    webSearch: searchTool,
+    webSearch: createSearchTool({ mode: 'fast' }),
     webFetch: extractTool,
   },
   stopWhen: isStepCount(3),
