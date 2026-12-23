@@ -155,13 +155,6 @@ import * as z4 from 'zod/v4';
 
 Installed versions are a separate matter: every first-party `package.json` (packages, harness bridges, examples, tools) must declare `zod` in `dependencies` or `devDependencies` at exactly the version used in `packages/ai/package.json` (Zod 4, optionally with `^`), never Zod 3. Only published `peerDependencies` keep the Zod 3 and Zod 4 compatibility range. See `.agents/guidelines/zod-dependency-version.md`. `pnpm run-verifiers` enforces this.
 
-### JSON parsing
-
-Never use `JSON.parse` or `response.json()` directly in production code to prevent security risks.
-Instead use `parseJSON` or `safeParseJSON` from `@ai-sdk/provider-utils` (`secureJsonParse` if the code must be synchronous).
-For provider API calls, use `postJsonToApi` or `getFromApi` with `createJsonResponseHandler`.
-The `ai-sdk/no-direct-json-parse` oxlint rule enforces this. When a direct use is correct (e.g. round-tripping tool data that may contain `__proto__` keys), disable the rule for that line and state the reason.
-
 ### File Naming Conventions
 
 - Source files: `kebab-case.ts`
