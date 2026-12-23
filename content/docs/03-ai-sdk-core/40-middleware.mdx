@@ -294,6 +294,33 @@ const model = wrapLanguageModel({
 
 Find more examples at this [link](https://github.com/minpeter/ai-sdk-tool-call-middleware/tree/main/examples/core/src).
 
+### UnTwice
+
+[UnTwice](https://github.com/BiVelio/bivelio-savings-layer) (`@bivelio/savings-layer`, Apache-2.0) provides a language model middleware for `ai` 6 and 7. It answers an exact repeat of a request that already ran from your own cache (in memory by default, or a store you provide, such as Redis), joins an identical call that is already in flight in the same process (nothing joins a stream), and attaches a cost report to every call. A request that offers tools is never answered from the cache unless every tool it offers is listed in `readOnlyTools`. It runs without an account or API key.
+
+```ts
+import { generateText, wrapLanguageModel } from 'ai';
+import { openai } from '@ai-sdk/openai';
+import {
+  savingsMiddleware,
+  getSavingsReport,
+} from '@bivelio/savings-layer/ai-sdk';
+
+const model = wrapLanguageModel({
+  model: openai('gpt-4o-mini'),
+  middleware: savingsMiddleware({}), // keep it last in the middleware list
+});
+
+const result = await generateText({
+  model,
+  prompt: 'Summarize our refund policy in one sentence.',
+  // on a server with several users, scope cached answers per user
+  providerOptions: { bivelio: { context: { sessionId: 'user-42' } } },
+});
+
+console.log(getSavingsReport(result)?.cost.basis);
+```
+
 ## Implementing Language Model Middleware
 
 <Note>
