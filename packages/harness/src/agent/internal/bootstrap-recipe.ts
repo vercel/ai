@@ -294,13 +294,16 @@ function buildBootstrapCommand(options: {
     BOOTSTRAP_DIR: bootstrapDir,
     BOOTSTRAP_MARKER: markerPath,
   });
-  const lines: string[] = ['set -e'];
+  const lines: string[] = [];
   if (includeMarkerCheck) {
+    // Run the marker probe before `set -e`: some shell interpreters (including
+    // `just-bash`) exit early on a non-zero `test -e` inside an `if` condition
+    // when `errexit` is active.
     lines.push(
       'if test -e "$BOOTSTRAP_MARKER"; then exit 0; else _rc=$?; [ "$_rc" -eq 1 ] || exit "$_rc"; fi',
     );
   }
-  lines.push('mkdir -p "$BOOTSTRAP_DIR"');
+  lines.push('set -e', 'mkdir -p "$BOOTSTRAP_DIR"');
 
   for (let i = 0; i < files.length; i++) {
     const file = files[i];

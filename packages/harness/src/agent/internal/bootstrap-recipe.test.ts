@@ -1,5 +1,10 @@
+import { execFile } from 'node:child_process';
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { promisify } from 'node:util';
 import type { Experimental_SandboxSession as SandboxSession } from '@ai-sdk/provider-utils';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { HarnessV1Bootstrap } from '../../v1';
 import { MAX_DIAGNOSTIC_OUTPUT_LENGTH } from '../../utils/sandbox-output-limits';
 import {
@@ -171,8 +176,8 @@ describe('applyBootstrapRecipe', () => {
     });
     expect(call.command).toBe(
       [
-        'set -e',
         'if test -e "$BOOTSTRAP_MARKER"; then exit 0; else _rc=$?; [ "$_rc" -eq 1 ] || exit "$_rc"; fi',
+        'set -e',
         'mkdir -p "$BOOTSTRAP_DIR"',
         "printf '%s' 'one' > \"$BOOTSTRAP_FILE_PATH_0\"",
         "printf '%s' 'two' > \"$BOOTSTRAP_FILE_PATH_1\"",
@@ -462,5 +467,146 @@ describe('BOOTSTRAP_SCHEMA_VERSION', () => {
   it('is a positive integer', () => {
     expect(Number.isInteger(BOOTSTRAP_SCHEMA_VERSION)).toBe(true);
     expect(BOOTSTRAP_SCHEMA_VERSION).toBeGreaterThan(0);
+  });
+});
+
+describe('applyBootstrapRecipe shell execution', () => {
+  const execFileAsync = promisify(execFile);
+  const tempDirs: string[] = [];
+
+  afterEach(async () => {
+    for (const dir of tempDirs.splice(0)) {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+
+  function createLocalBashSession(): SandboxSession {
+    return {
+      description: 'local-bash',
+      readTextFile: async ({ path }: { path: string }) => {
+        try {
+          return await readFile(path, 'utf8');
+        } catch {
+          return null;
+        }
+      },
+      writeTextFile: async ({
+        path,
+        content,
+      }: {
+        path: string;
+        content: string;
+      }) => {
+        await writeFile(path, content, 'utf8');
+      },
+      run: async ({
+        command,
+        workingDirectory,
+        env,
+      }: {
+        command: string;
+        workingDirectory?: string;
+        env?: Record<string, string>;
+      }) => {
+        try {
+          const { stdout, stderr } = await execFileAsync(
+            'bash',
+            ['-c', command],
+            {
+              cwd: workingDirectory,
+              env: { ...process.env, ...env },
+              encoding: 'utf8',
+              maxBuffer: 1024 * 1024,
+            },
+          );
+          return { exitCode: 0, stdout, stderr };
+        } catch (error) {
+          const err = error as {
+            code?: number;
+            stdout?: string;
+            stderr?: string;
+          };
+          return {
+            exitCode: typeof err.code === 'number' ? err.code : 1,
+            stdout: err.stdout ?? '',
+            stderr: err.stderr ?? '',
+          };
+        }
+      },
+    } as unknown as SandboxSession;
+  }
+
+  it('executes the generated script for cold bootstrap and skips idempotently on warm rerun', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'harness-bootstrap-recipe-'));
+    tempDirs.push(dir);
+    const session = createLocalBashSession();
+    const recipe: HarnessV1Bootstrap = {
+      harnessId: 'demo',
+      bootstrapDir: 'demo',
+      files: [
+        {
+          path: 'demo/nested/config.txt',
+          content: "it's $HOME `literal`",
+        },
+      ],
+      commands: [
+        { command: '' },
+        { command: '# comment only' },
+        {
+          command:
+            'false; rc=$?; if [ "$rc" -eq 1 ]; then echo ready >> result; fi',
+        },
+      ],
+    };
+    const recipeIdentity = await hashHarnessBootstrap(recipe);
+
+    await applyBootstrapRecipe({
+      session,
+      recipe,
+      identity: recipeIdentity,
+      stateDirectory: dir,
+    });
+    await applyBootstrapRecipe({
+      session,
+      recipe,
+      identity: recipeIdentity,
+      stateDirectory: dir,
+    });
+
+    expect(await readFile(join(dir, 'demo/nested/config.txt'), 'utf8')).toBe(
+      "it's $HOME `literal`",
+    );
+    expect(await readFile(join(dir, 'demo/result'), 'utf8')).toBe('ready\n');
+  });
+
+  it('fails without creating the marker when a recipe command exits non-zero', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'harness-bootstrap-recipe-'));
+    tempDirs.push(dir);
+    const session = createLocalBashSession();
+    const recipe: HarnessV1Bootstrap = {
+      harnessId: 'demo',
+      bootstrapDir: 'demo',
+      files: [],
+      commands: [{ command: 'echo fail-msg >&2; exit 7' }],
+    };
+    const recipeIdentity = await hashHarnessBootstrap(recipe);
+
+    await expect(
+      applyBootstrapRecipe({
+        session,
+        recipe,
+        identity: recipeIdentity,
+        stateDirectory: dir,
+      }),
+    ).rejects.toThrow(
+      /Bootstrap failed for harness 'demo' \(exit 7\):\nfail-msg/,
+    );
+
+    const markerPath = bootstrapMarkerPath({
+      recipe,
+      identity: recipeIdentity,
+      stateDirectory: dir,
+    });
+    await expect(readFile(markerPath, 'utf8')).rejects.toThrow();
   });
 });
