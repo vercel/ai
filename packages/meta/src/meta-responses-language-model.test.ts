@@ -536,6 +536,67 @@ describe('MetaResponsesLanguageModel', () => {
       expect(result.warnings).toEqual([]);
     });
 
+    it('replays legacy aliased web search history even when tools are omitted on the follow-up turn', async () => {
+      const { body, result } = await generateRequestBody({
+        prompt: [
+          ...TEST_PROMPT,
+          {
+            role: 'assistant',
+            content: [
+              {
+                type: 'tool-call',
+                toolCallId: 'ws_call_aliased',
+                toolName: 'search',
+                input: {},
+                providerExecuted: true,
+              },
+              {
+                type: 'tool-result',
+                toolCallId: 'ws_call_aliased',
+                toolName: 'search',
+                output: {
+                  type: 'json',
+                  value: {
+                    action: { type: 'search', query: 'latest Node.js version' },
+                    sources: [{ type: 'url', url: 'https://nodejs.org/en' }],
+                  },
+                },
+              },
+              { type: 'text', text: 'The latest version is 26.' },
+            ],
+          },
+          {
+            role: 'user',
+            content: [{ type: 'text', text: 'Which sources did you use?' }],
+          },
+        ],
+      });
+
+      expect(body.input.slice(1)).toEqual([
+        {
+          type: 'web_search_call',
+          id: 'ws_call_aliased',
+          status: 'completed',
+          action: {
+            type: 'search',
+            query: 'latest Node.js version',
+            sources: [{ type: 'url', url: 'https://nodejs.org/en' }],
+          },
+        },
+        {
+          type: 'message',
+          role: 'assistant',
+          content: 'The latest version is 26.',
+        },
+        {
+          type: 'message',
+          role: 'user',
+          content: [{ type: 'input_text', text: 'Which sources did you use?' }],
+        },
+      ]);
+      expect(result.warnings).toEqual([]);
+    });
+
     it('sends images and PDFs as URLs and as data', async () => {
       const { body, result } = await generateRequestBody({
         prompt: [

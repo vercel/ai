@@ -7,7 +7,10 @@ import type {
 } from '@ai-sdk/provider';
 import { mapReasoningToProviderEffort } from '@ai-sdk/provider-utils';
 import { getMetaLanguageModelEntry } from './meta-model-catalog';
-import { encodeMetaWebSearchCallItem } from './meta-web-search-extension';
+import {
+  encodeMetaWebSearchCallItem,
+  isMetaWebSearchToolResult,
+} from './meta-web-search-extension';
 
 /**
  * Fixed header of the encrypted reasoning that Meta models return. It
@@ -150,16 +153,16 @@ function prepareMessage(
   const metaReasoningItemIds = getMetaReasoningItemIds(message);
 
   // Legacy web_search history (saved before migrating to Open Responses) has
-  // provider-executed `tool-call` / `tool-result` pairs named `web_search`
-  // without an `openResponsesExtension` replay carrier. Attach the carrier so
-  // they replay as `web_search_call` items even when `tools` is omitted on a
-  // follow-up request.
+  // provider-executed `tool-call` / `tool-result` pairs (under `web_search` or
+  // a caller alias like `search`) without an `openResponsesExtension` replay
+  // carrier. Attach the carrier so they replay as `web_search_call` items even
+  // when `tools` is omitted on a follow-up request.
   const legacyWebSearchResultIds = new Set<string>();
   for (const part of message.content) {
     if (
       part.type === 'tool-result' &&
-      part.toolName === 'web_search' &&
-      part.providerOptions?.meta?.openResponsesExtension == null
+      part.providerOptions?.meta?.openResponsesExtension == null &&
+      isMetaWebSearchToolResult(part)
     ) {
       legacyWebSearchResultIds.add(part.toolCallId);
     }
@@ -174,7 +177,6 @@ function prepareMessage(
     if (
       part.type === 'tool-call' &&
       part.providerExecuted === true &&
-      part.toolName === 'web_search' &&
       part.providerOptions?.meta?.openResponsesExtension == null &&
       legacyWebSearchResultIds.has(part.toolCallId)
     ) {
@@ -197,8 +199,8 @@ function prepareMessage(
 
     if (
       part.type === 'tool-result' &&
-      part.toolName === 'web_search' &&
-      part.providerOptions?.meta?.openResponsesExtension == null
+      part.providerOptions?.meta?.openResponsesExtension == null &&
+      legacyWebSearchResultIds.has(part.toolCallId)
     ) {
       changed = true;
       content.push({

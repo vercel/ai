@@ -107,8 +107,9 @@ const metaWebSearchToolFactory = createProviderExecutedToolFactory<
   outputSchema: metaWebSearchOutputSchema,
 });
 
-export const metaWebSearch = (args: MetaWebSearchArgs = {}) =>
-  metaWebSearchToolFactory(args);
+export const metaWebSearch = (
+  args: Parameters<typeof metaWebSearchToolFactory>[0] = {},
+) => metaWebSearchToolFactory(args);
 
 export const metaTools: {
   /**

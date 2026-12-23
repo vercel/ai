@@ -116,6 +116,16 @@ function encodeWebSearchAction(value: unknown): JSONObject | undefined {
   }
 }
 
+export function isMetaWebSearchToolResult(
+  part: LanguageModelV4ToolResultPart,
+): boolean {
+  return (
+    part.toolName === 'web_search' ||
+    (part.output.type === 'json' &&
+      encodeWebSearchAction(part.output.value) != null)
+  );
+}
+
 export function encodeMetaWebSearchCallItem(
   part: LanguageModelV4ToolResultPart,
 ): Experimental_OpenResponsesExtensionItem<string> {
