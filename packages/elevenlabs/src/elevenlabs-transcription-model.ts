@@ -1,5 +1,6 @@
 import { getElevenLabsTranscriptionModelEntry } from './elevenlabs-model-catalog';
 import {
+  APICallError,
   InvalidArgumentError,
   type JSONObject,
   type SharedV4Warning,
@@ -42,13 +43,18 @@ import type {
   ElevenLabsStreamingTranscriptionProviderMetadata,
 } from './elevenlabs-transcription-provider-metadata';
 
+// A realtime word as received; `characters` (null on diarized words) is
+// dropped before it is stored.
+type ElevenLabsRealtimeTranscriptionEventWord =
+  ElevenLabsRealtimeTranscriptionWord & { characters?: unknown };
+
 type ElevenLabsRealtimeTranscriptionEvent = {
   message_type?: string;
   session_id?: string;
   segment_index?: number;
   text?: string;
   language_code?: string | null;
-  words?: Array<ElevenLabsRealtimeTranscriptionWord> | null;
+  words?: Array<ElevenLabsRealtimeTranscriptionEventWord> | null;
   entities?:
     | NonNullable<
         ElevenLabsStreamingTranscriptionProviderMetadata['elevenlabs']['committedTranscriptEntities']
@@ -58,6 +64,8 @@ type ElevenLabsRealtimeTranscriptionEvent = {
   edited_text?: string;
   from_speaker_id?: string;
   to_speaker_id?: string;
+  turn_probability?: number;
+  warning?: string;
   error?: string;
 };
 
@@ -82,6 +90,17 @@ const elevenLabsLateFinalizationErrorTypes = new Set([
   'commit_throttled',
   'input_error',
   'insufficient_audio_activity',
+]);
+
+// Error types that ElevenLabs describes as capacity limits or server-side
+// failures, where the same request can succeed later. Like a 5xx response,
+// the generic error is retryable.
+const elevenLabsRetryableRealtimeErrorTypes = new Set([
+  'error',
+  'queue_overflow',
+  'rate_limited',
+  'resource_exhausted',
+  'transcriber_error',
 ]);
 
 const finalCommitGracePeriodMs = 250;
@@ -286,6 +305,14 @@ export class ElevenLabsTranscriptionModel implements TranscriptionModelV4 {
       fetch: this.config.fetch,
     });
 
+    // ElevenLabs reports the credits the request used in its character-cost
+    // header; credits were formerly called characters.
+    const creditsHeader = responseHeaders?.['character-cost'];
+    const credits =
+      creditsHeader != null && creditsHeader !== ''
+        ? Number(creditsHeader)
+        : undefined;
+
     return {
       text: response.text,
       segments:
@@ -306,13 +333,17 @@ export class ElevenLabsTranscriptionModel implements TranscriptionModelV4 {
         headers: responseHeaders,
         body: rawResponse,
       },
-      ...(response.words != null && {
-        providerMetadata: {
-          elevenlabs: {
-            words: response.words,
-          },
+      ...(credits != null &&
+        Number.isFinite(credits) && { usage: { credits } }),
+      providerMetadata: {
+        elevenlabs: {
+          ...(response.words != null && { words: response.words }),
+          languageProbability: response.language_probability,
+          ...(response.transcription_id != null && {
+            transcriptionId: response.transcription_id,
+          }),
         },
-      }),
+      },
     };
   }
 
@@ -608,6 +639,7 @@ function createElevenLabsRealtimeTranscriptionStream({
       const committedTranscriptsWithTimestamps: NonNullable<
         Metadata['committedTranscriptsWithTimestamps']
       > = [];
+      const providerWarnings: string[] = [];
       const committedTranscriptEntities: NonNullable<
         Metadata['committedTranscriptEntities']
       > = [];
@@ -679,6 +711,7 @@ function createElevenLabsRealtimeTranscriptionStream({
         finished = true;
         const metadata: Metadata = {
           ...(sessionId != null && { sessionId }),
+          ...(providerWarnings.length > 0 && { warnings: providerWarnings }),
           ...(includeLanguageDetection && {
             committedTranscriptsWithTimestamps,
           }),
@@ -790,15 +823,23 @@ function createElevenLabsRealtimeTranscriptionStream({
         abortSignal,
         headers,
         onAbort: finishWithError,
-        onClose: () => {
+        onClose: ({ code, reason }) => {
           if (finished) return;
           if (endOfInput && receivedPostInputCommit) {
             finish();
             return;
           }
+          const closeInfo = [
+            code != null ? `code ${code}` : undefined,
+            reason != null && reason !== '' ? reason : undefined,
+          ]
+            .filter(part => part != null)
+            .join(': ');
           finishWithError(
             new Error(
-              'ElevenLabs realtime transcription stream closed before completion.',
+              `ElevenLabs realtime transcription stream closed before completion${
+                closeInfo === '' ? '' : ` (${closeInfo})`
+              }.`,
             ),
           );
         },
@@ -813,9 +854,12 @@ function createElevenLabsRealtimeTranscriptionStream({
             controller.enqueue({ type: 'raw', rawValue: raw });
           }
 
+          // A message_type this provider does not know yet still fails the
+          // stream when it carries an error message.
           if (
             raw.message_type != null &&
-            elevenLabsRealtimeErrorTypes.has(raw.message_type)
+            (elevenLabsRealtimeErrorTypes.has(raw.message_type) ||
+              typeof raw.error === 'string')
           ) {
             if (
               endOfInput &&
@@ -831,8 +875,21 @@ function createElevenLabsRealtimeTranscriptionStream({
               }
               return;
             }
+            // The event is the provider's error response: its message_type
+            // tells apart e.g. auth_error, rate_limited, and invalid_request.
             finishWithError(
-              new Error(raw.error ?? 'ElevenLabs realtime transcription error'),
+              new APICallError({
+                message: raw.error ?? 'ElevenLabs realtime transcription error',
+                // Without the query, which holds caller-supplied values such as
+                // keyterms and transcript_edit.
+                url: `${url.origin}${url.pathname}`,
+                requestBodyValues: undefined,
+                responseBody: text,
+                data: raw,
+                isRetryable: elevenLabsRetryableRealtimeErrorTypes.has(
+                  raw.message_type,
+                ),
+              }),
             );
             return;
           }
@@ -854,21 +911,40 @@ function createElevenLabsRealtimeTranscriptionStream({
                 type: 'transcript-partial',
                 id: `${sessionId ?? 'session'}:${segmentIndex}`,
                 text: raw.text ?? '',
-                // With diarization, partials carry draft speaker labels.
-                ...(raw.words != null && {
+                // Scribe v3 Live reports the probability that the speaker has
+                // finished their turn and, with diarization, draft speaker
+                // labels.
+                ...((raw.words != null || raw.turn_probability != null) && {
                   providerMetadata: {
-                    elevenlabs: { words: raw.words as Array<JSONObject> },
+                    elevenlabs: {
+                      ...(raw.words != null && {
+                        words: raw.words as Array<JSONObject>,
+                      }),
+                      ...(raw.turn_probability != null && {
+                        turnProbability: raw.turn_probability,
+                      }),
+                    },
                   },
                 }),
               });
               break;
             }
+            case 'warning': {
+              if (raw.warning != null) {
+                providerWarnings.push(raw.warning);
+              }
+              break;
+            }
             case 'diarized_transcript': {
               // Copied because a later speakers_merged event relabels them.
+              // ElevenLabs sends `characters: null` on these words; the field
+              // is dropped, as the words are held for the whole session.
               diarizedTranscripts.push({
                 segment_index: raw.segment_index,
                 text: raw.text ?? '',
-                words: (raw.words ?? []).map(word => ({ ...word })),
+                words: (raw.words ?? []).map(
+                  ({ characters: _characters, ...word }) => word,
+                ),
               });
               receivedFollowUpEvent();
               break;
@@ -969,6 +1045,8 @@ function createElevenLabsRealtimeTranscriptionStream({
                   typeof word.end === 'number',
               );
               detectedLanguage = raw.language_code ?? detectedLanguage;
+              // Word timing is already returned as segments, so only the
+              // per-commit language is kept for the finish metadata.
               if (includeLanguageDetection && text.length > 0) {
                 committedTranscriptsWithTimestamps.push({
                   text,
@@ -1062,6 +1140,7 @@ const elevenlabsTranscriptionResponseSchema = lazySchema(() =>
       language_code: z.string(),
       language_probability: z.number(),
       text: z.string(),
+      transcription_id: z.string().nullish(),
       words: z
         .array(
           z.object({
@@ -1070,6 +1149,7 @@ const elevenlabsTranscriptionResponseSchema = lazySchema(() =>
             start: z.number().nullish(),
             end: z.number().nullish(),
             speaker_id: z.string().nullish(),
+            logprob: z.number().nullish(),
             characters: z
               .array(
                 z.object({

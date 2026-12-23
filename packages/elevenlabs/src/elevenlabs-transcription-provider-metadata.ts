@@ -1,6 +1,7 @@
 /**
  * A word of a realtime transcript, with ElevenLabs' field names (as in the
- * batch `words` metadata).
+ * batch `words` metadata). ElevenLabs sends no per-character timing on
+ * diarized words (`characters` is `null`), so the field is not kept.
  */
 export type ElevenLabsRealtimeTranscriptionWord = {
   text?: string;
@@ -10,11 +11,6 @@ export type ElevenLabsRealtimeTranscriptionWord = {
   /** `speaker_0`, `speaker_1`, ..., or `null` when no speaker is identified. */
   speaker_id?: string | null;
   logprob?: number | null;
-  characters?: Array<{
-    text: string;
-    start?: number | null;
-    end?: number | null;
-  }> | null;
 };
 
 /**
@@ -27,6 +23,8 @@ export type ElevenLabsStreamingTranscriptionProviderMetadata = {
   elevenlabs: {
     /** The ElevenLabs session id. */
     sessionId?: string;
+    /** The `warning` events ElevenLabs sent during the session, if any. */
+    warnings?: Array<string>;
     /** With `includeLanguageDetection`: the language of each commit. */
     committedTranscriptsWithTimestamps?: Array<{
       text: string;

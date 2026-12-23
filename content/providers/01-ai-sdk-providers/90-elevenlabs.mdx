@@ -620,7 +620,8 @@ The following provider options are available:
 
   ISO-639-1 or ISO-639-3 codes of other languages that may be spoken in the audio, alongside `languageCode`.
   Can improve transcription of audio where speakers switch between languages.
-  ElevenLabs requires `languageCode` with it.
+  ElevenLabs requires `languageCode` with it, and skips codes it does not
+  recognize without reporting an error.
   Supported by `scribe_v3` only: other listed models return a warning and the
   option is not sent.
 
@@ -654,10 +655,23 @@ providerOptions: {
 ```
 
 `result.providerMetadata.elevenlabs.words` preserves each token's native
-`start`, `end`, `type`, `speaker_id`, and optional `characters` array. Each
-character has `text`, `start`, and `end`; these times are in seconds.
+`start`, `end`, `type`, `speaker_id`, `logprob`, and optional `characters`
+array. Each character has `text`, `start`, and `end`; these times are in
+seconds. `logprob` is the log of the probability with which the token was
+predicted.
 For realtime Scribe, set `streaming.includeTimestamps: true` and read the
 timestamped word segments from `await result.segments` after the stream finishes.
+
+`result.providerMetadata.elevenlabs` also contains `languageProbability`, the
+confidence of the detected language from 0 to 1, and `transcriptionId`, the
+ElevenLabs id of the transcript.
+
+ElevenLabs reports the credits a request used in its `character-cost` response
+header (ElevenLabs formerly called its credits characters). Transcription uses
+credits by audio duration, so the value is not a count of characters or a price.
+The provider passes it on as `usage.credits`, which
+[telemetry integrations](/docs/ai-sdk-core/telemetry) receive. The header is
+also available in `result.responses[0].headers`.
 
 ### Model Capabilities
 
@@ -741,19 +755,74 @@ arrives as a `transcript-final` part:
   speaker has finished their turn, in addition to silence commits. Supported by
   `scribe_v3_live` only; other models reject it before connecting.
 
+`scribe_v3_live` reports the estimated probability that the speaker has finished
+their turn on every `transcript-partial` part, as
+`providerMetadata.elevenlabs.turnProbability`, with every commit strategy.
+
 ElevenLabs delivers detected language on its timestamp-bearing committed event.
 When `includeLanguageDetection` is enabled, the provider requests that event
 internally, but only returns timestamp segments when `includeTimestamps` is also
 enabled. `filterBackgroundAudio` cannot be combined with either option.
 
-`result.language` is the language of the last committed transcript. With
-`includeLanguageDetection`, the language of each committed transcript is
+ElevenLabs sets the detected `language_code` on that event only with
+`includeLanguageDetection`. With `includeTimestamps` alone it is `null`, and
+`result.language` is the `languageCode` you passed, if any.
+
+With `includeLanguageDetection`, `result.language` is the language of the last
+committed transcript, and the language of each committed transcript is
 returned in `providerMetadata.elevenlabs.committedTranscriptsWithTimestamps`
 when the stream finishes, as entries with `text` and `language_code`. Use it for
-audio in more than one language.
+audio in more than one language. Word timing is returned as `segments`; to read
+each word's native `type`, `logprob`, and per-character timing (`characters`),
+set `includeRawChunks: true` and read the `committed_transcript_with_timestamps`
+events from the `raw` parts. These events are the only ones on which ElevenLabs
+sends per-character timing, and only with `includeTimestamps` (which
+`includeLanguageDetection` turns on).
 
-The ElevenLabs session id is returned as `providerMetadata.elevenlabs.sessionId`
-when the stream finishes.
+The finish metadata also contains `sessionId`, the ElevenLabs session id, and
+`warnings`, the warnings ElevenLabs sent during the session, if any. They are
+returned only with the `finish` part; to see a warning as it arrives (for
+example one that comes before a `rate_limited` error), set
+`includeRawChunks: true` and read the `warning` events from the `raw` parts.
+
+### Realtime Errors
+
+When ElevenLabs reports an error on the realtime connection, the stream fails
+with an `APICallError` whose message is the ElevenLabs error message.
+`error.data.message_type` is the ElevenLabs error type, such as `auth_error`,
+`invalid_request`, `quota_exceeded`, or `rate_limited`. `error.isRetryable` is
+`true` for the capacity errors `rate_limited`, `queue_overflow`, and
+`resource_exhausted`, and for the server errors `transcriber_error` and `error`.
+An error event of a type not listed here also fails the stream with its message,
+and is not retryable. `streamTranscription` does not retry on its own, so use
+`isRetryable` to decide whether to start a new session. `error.url` is the
+realtime endpoint without its query, and `error.statusCode` is `undefined`,
+because the error arrives on an open WebSocket, not as an HTTP response.
+
+When the connection closes before the stream completes, the stream fails with a
+plain `Error` instead. Its message includes the close code and reason when the
+connection reported them, for example `ElevenLabs realtime transcription stream
+closed before completion (code 1011: internal error).` When the WebSocket itself
+fails, the stream also fails with a plain `Error`, which has no close code or
+reason.
+
+```ts
+import { APICallError } from 'ai';
+
+try {
+  for await (const part of result.fullStream) {
+    // ...
+  }
+} catch (error) {
+  if (APICallError.isInstance(error)) {
+    const { message_type } = error.data as { message_type: string };
+    console.error(message_type, error.message, error.isRetryable);
+  } else {
+    // An unexpected close or a WebSocket error.
+    console.error(error);
+  }
+}
+```
 
 See [Transcription](/docs/ai-sdk-core/transcription) for more information about
 streaming transcription.
@@ -890,6 +959,17 @@ full 5 seconds, because ElevenLabs can send a `speakers_merged` event at any
 point in the session. An error event from ElevenLabs during that wait, such as
 `transcriber_error`, fails the stream, and the transcript that was already
 complete is not returned.
+
+The provider holds these entries for the whole session and returns them in the
+single `finish` part, so its size grows with the length of the session. For
+long sessions, or to process the events as they arrive, set
+`includeRawChunks: true` and read the `raw` parts instead.
+
+The words in `diarizedTranscripts` have no per-character timing: ElevenLabs
+sends `characters: null` on diarized words. It sends per-character timing only
+on the words of `committed_transcript_with_timestamps` events, which require
+`includeTimestamps`; read them from the `raw` parts with
+`includeRawChunks: true`.
 
 ### Model Capabilities
 

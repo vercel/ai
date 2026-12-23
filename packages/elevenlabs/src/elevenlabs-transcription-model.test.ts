@@ -54,9 +54,9 @@ class MockWebSocket {
     this.onmessage?.({ data: JSON.stringify(value) });
   }
 
-  remoteClose() {
+  remoteClose(event: { code?: number; reason?: string } = {}) {
     this.readyState = 3;
-    this.onclose?.({});
+    this.onclose?.(event);
   }
 
   error() {
@@ -265,8 +265,59 @@ describe('doGenerate', () => {
               speaker_id: 'speaker_1',
             },
           ],
+          languageProbability: 1,
         },
       });
+    });
+
+    it('should return the language probability, transcription id, and word log probabilities', async () => {
+      const result = await model.doGenerate({
+        audio: audioData,
+        mediaType: 'audio/wav',
+      });
+
+      expect(result.providerMetadata?.elevenlabs).toMatchObject({
+        languageProbability: 0.8905608654022217,
+        transcriptionId: 'dRgXxwt3SzzliHA3nDAQ',
+        words: expect.arrayContaining([
+          expect.objectContaining({ text: 'Hello', logprob: 0 }),
+        ]),
+      });
+    });
+
+    it('should report the character cost header as usage', async () => {
+      prepareJsonFixtureResponse('elevenlabs-transcription', {
+        'character-cost': '7',
+      });
+
+      const result = await model.doGenerate({
+        audio: audioData,
+        mediaType: 'audio/wav',
+      });
+
+      expect(result.usage).toEqual({ credits: 7 });
+    });
+
+    it('should not report usage for a non-numeric character cost header', async () => {
+      prepareJsonFixtureResponse('elevenlabs-transcription', {
+        'character-cost': 'n/a',
+      });
+
+      const result = await model.doGenerate({
+        audio: audioData,
+        mediaType: 'audio/wav',
+      });
+
+      expect(result.usage).toBeUndefined();
+    });
+
+    it('should not report usage without the character cost header', async () => {
+      const result = await model.doGenerate({
+        audio: audioData,
+        mediaType: 'audio/wav',
+      });
+
+      expect(result.usage).toBeUndefined();
     });
 
     it('should pass provider options correctly', async () => {
@@ -1014,6 +1065,81 @@ describe('doStream', () => {
     }
   });
 
+  it('drops per-character timing from diarized words', async () => {
+    vi.useFakeTimers();
+    try {
+      const result = await createElevenLabs({
+        apiKey: 'test-api-key',
+        webSocket: MockWebSocket,
+      }).transcription('scribe_v3_live').doStream!({
+        audio: convertArrayToReadableStream([new Uint8Array([1])]),
+        inputAudioFormat: { type: 'audio/pcm', rate: 16000 },
+        providerOptions: {
+          elevenlabs: { streaming: { diarize: true } },
+        },
+      });
+
+      const partsPromise = convertReadableStreamToArray(result.stream);
+      const ws = MockWebSocket.instances[0];
+      ws.open();
+      ws.message({ message_type: 'session_started', session_id: 'session-1' });
+      await vi.advanceTimersByTimeAsync(0);
+      ws.message({
+        message_type: 'committed_transcript',
+        text: 'Hi.',
+        segment_index: 0,
+      });
+      ws.message({
+        message_type: 'diarized_transcript',
+        segment_index: 0,
+        text: 'Hi.',
+        words: [
+          {
+            text: 'Hi.',
+            start: 0,
+            end: 0.3,
+            type: 'word',
+            speaker_id: 'speaker_0',
+            logprob: -0.1,
+            characters: [{ text: 'H', start: 0, end: 0.1 }],
+          },
+        ],
+      });
+      await vi.advanceTimersByTimeAsync(5000);
+
+      expect((await partsPromise).at(-1)).toEqual({
+        type: 'finish',
+        text: 'Hi.',
+        segments: [],
+        language: undefined,
+        durationInSeconds: undefined,
+        providerMetadata: {
+          elevenlabs: {
+            sessionId: 'session-1',
+            diarizedTranscripts: [
+              {
+                segment_index: 0,
+                text: 'Hi.',
+                words: [
+                  {
+                    text: 'Hi.',
+                    start: 0,
+                    end: 0.3,
+                    type: 'word',
+                    speaker_id: 'speaker_0',
+                    logprob: -0.1,
+                  },
+                ],
+              },
+            ],
+          },
+        },
+      });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('waits for entity and redaction events that follow the final commit', async () => {
     const result = await createElevenLabs({
       apiKey: 'test-api-key',
@@ -1744,6 +1870,43 @@ describe('doStream', () => {
     ]);
   });
 
+  it('keeps the requested language when timestamps carry no language code', async () => {
+    const result = await createElevenLabs({
+      apiKey: 'test-api-key',
+      webSocket: MockWebSocket,
+    }).transcription('scribe_v3_live').doStream!({
+      audio: convertArrayToReadableStream([new Uint8Array([1])]),
+      inputAudioFormat: { type: 'audio/pcm', rate: 16000 },
+      providerOptions: {
+        elevenlabs: {
+          languageCode: 'en',
+          streaming: { includeTimestamps: true },
+        },
+      },
+    });
+
+    const partsPromise = convertReadableStreamToArray(result.stream);
+    const ws = MockWebSocket.instances[0];
+    ws.open();
+    ws.message({ message_type: 'session_started', session_id: 'session-1' });
+    await flush();
+    ws.message({ message_type: 'committed_transcript', text: 'Hello' });
+    // Without include_language_detection, ElevenLabs sends a null language.
+    ws.message({
+      message_type: 'committed_transcript_with_timestamps',
+      text: 'Hello',
+      language_code: null,
+      words: [{ text: 'Hello', start: 0, end: 0.4, type: 'word' }],
+    });
+
+    expect((await partsPromise).at(-1)).toMatchObject({
+      type: 'finish',
+      text: 'Hello',
+      language: 'en',
+      providerMetadata: { elevenlabs: { sessionId: 'session-1' } },
+    });
+  });
+
   it('finishes with committed text when the socket closes before timestamps arrive', async () => {
     const result = await createElevenLabs({
       apiKey: 'test-api-key',
@@ -2268,6 +2431,26 @@ describe('doStream', () => {
     );
   });
 
+  it('includes the close code and reason when the upstream closes early', async () => {
+    const result = await createElevenLabs({
+      apiKey: 'test-api-key',
+      webSocket: MockWebSocket,
+    }).transcription('scribe_v3_live').doStream!({
+      audio: new ReadableStream<Uint8Array>(),
+      inputAudioFormat: { type: 'audio/pcm', rate: 16000 },
+    });
+
+    const partsPromise = convertReadableStreamToArray(result.stream);
+    const ws = MockWebSocket.instances[0];
+    ws.open();
+    ws.message({ message_type: 'session_started', session_id: 'session-1' });
+    ws.remoteClose({ code: 1011, reason: 'internal error' });
+
+    await expect(partsPromise).rejects.toThrow(
+      'ElevenLabs realtime transcription stream closed before completion (code 1011: internal error).',
+    );
+  });
+
   it('supports 8 kHz mu-law input', async () => {
     const model = createElevenLabs({
       apiKey: 'test-api-key',
@@ -2502,6 +2685,268 @@ describe('doStream', () => {
     ws.message({ message_type: 'quota_exceeded', error: 'quota exhausted' });
     await assertion;
     expect(ws.close).toHaveBeenCalled();
+  });
+
+  it.each([
+    { messageType: 'auth_error', isRetryable: false },
+    { messageType: 'invalid_request', isRetryable: false },
+    { messageType: 'quota_exceeded', isRetryable: false },
+    { messageType: 'rate_limited', isRetryable: true },
+    { messageType: 'queue_overflow', isRetryable: true },
+    { messageType: 'resource_exhausted', isRetryable: true },
+    { messageType: 'transcriber_error', isRetryable: true },
+    { messageType: 'error', isRetryable: true },
+  ])(
+    'errors with an API call error that carries the $messageType event',
+    async ({ messageType, isRetryable }) => {
+      const result = await createElevenLabs({
+        apiKey: 'test-api-key',
+        webSocket: MockWebSocket,
+      }).transcription('scribe_v3_live').doStream!({
+        audio: convertArrayToReadableStream([new Uint8Array([1])]),
+        inputAudioFormat: { type: 'audio/pcm', rate: 16000 },
+      });
+
+      const partsPromise = convertReadableStreamToArray(result.stream);
+      const ws = MockWebSocket.instances[0];
+      ws.open();
+      const event = { message_type: messageType, error: 'Provider message.' };
+      const assertion = partsPromise.then(
+        () => undefined,
+        (error: unknown) => error,
+      );
+      ws.message(event);
+      const error = await assertion;
+
+      expect(APICallError.isInstance(error)).toBe(true);
+      expect(error).toMatchObject({
+        message: 'Provider message.',
+        url: 'wss://api.elevenlabs.io/v1/speech-to-text/realtime',
+        data: event,
+        responseBody: JSON.stringify(event),
+        isRetryable,
+      });
+    },
+  );
+
+  it('keeps caller-supplied query values off the error', async () => {
+    const result = await createElevenLabs({
+      apiKey: 'test-api-key',
+      webSocket: MockWebSocket,
+    }).transcription('scribe_v3_live').doStream!({
+      audio: convertArrayToReadableStream([new Uint8Array([1])]),
+      inputAudioFormat: { type: 'audio/pcm', rate: 16000 },
+      providerOptions: {
+        elevenlabs: {
+          languageCode: 'en',
+          streaming: {
+            keyterms: ['Project Bluebird'],
+            transcriptEdit: 'Write dates as YYYY-MM-DD.',
+          },
+        },
+      },
+    });
+
+    const partsPromise = convertReadableStreamToArray(result.stream).then(
+      () => undefined,
+      (error: unknown) => error,
+    );
+    const ws = MockWebSocket.instances[0];
+    expect(new URL(ws.url).searchParams.get('keyterms')).toBe(
+      'Project Bluebird',
+    );
+    ws.open();
+    ws.message({ message_type: 'rate_limited', error: 'Too many requests.' });
+    const error = (await partsPromise) as APICallError;
+
+    expect(error.url).toBe(
+      'wss://api.elevenlabs.io/v1/speech-to-text/realtime',
+    );
+    expect(JSON.stringify(error)).not.toContain('Bluebird');
+    expect(JSON.stringify(error)).not.toContain('YYYY');
+  });
+
+  it('fails with the provider message for an unknown error type', async () => {
+    const result = await createElevenLabs({
+      apiKey: 'test-api-key',
+      webSocket: MockWebSocket,
+    }).transcription('scribe_v3_live').doStream!({
+      audio: convertArrayToReadableStream([new Uint8Array([1])]),
+      inputAudioFormat: { type: 'audio/pcm', rate: 16000 },
+    });
+
+    const partsPromise = convertReadableStreamToArray(result.stream).then(
+      () => undefined,
+      (error: unknown) => error,
+    );
+    const ws = MockWebSocket.instances[0];
+    ws.open();
+    ws.message({ message_type: 'session_started', session_id: 'session-1' });
+    await flush();
+    const event = {
+      message_type: 'model_overloaded',
+      error: 'The model is overloaded.',
+    };
+    ws.message(event);
+    const error = await partsPromise;
+
+    expect(APICallError.isInstance(error)).toBe(true);
+    expect(error).toMatchObject({
+      message: 'The model is overloaded.',
+      data: event,
+      isRetryable: false,
+    });
+  });
+
+  it('fails with a generic message for an error event without one', async () => {
+    const result = await createElevenLabs({
+      apiKey: 'test-api-key',
+      webSocket: MockWebSocket,
+    }).transcription('scribe_v3_live').doStream!({
+      audio: convertArrayToReadableStream([new Uint8Array([1])]),
+      inputAudioFormat: { type: 'audio/pcm', rate: 16000 },
+    });
+
+    const partsPromise = convertReadableStreamToArray(result.stream).then(
+      () => undefined,
+      (error: unknown) => error,
+    );
+    const ws = MockWebSocket.instances[0];
+    ws.open();
+    ws.message({ message_type: 'transcriber_error' });
+    const error = await partsPromise;
+
+    expect(APICallError.isInstance(error)).toBe(true);
+    expect(error).toMatchObject({
+      message: 'ElevenLabs realtime transcription error',
+      isRetryable: true,
+    });
+  });
+
+  it.each([
+    [{ code: 1011 }, '(code 1011)'],
+    [{ reason: 'Server shutting down' }, '(Server shutting down)'],
+    [{}, ''],
+  ])('reports a close with %j as %s', async (closeEvent, suffix) => {
+    const result = await createElevenLabs({
+      apiKey: 'test-api-key',
+      webSocket: MockWebSocket,
+    }).transcription('scribe_v3_live').doStream!({
+      audio: new ReadableStream<Uint8Array>(),
+      inputAudioFormat: { type: 'audio/pcm', rate: 16000 },
+    });
+
+    const partsPromise = convertReadableStreamToArray(result.stream);
+    const ws = MockWebSocket.instances[0];
+    ws.open();
+    ws.message({ message_type: 'session_started', session_id: 'session-1' });
+    ws.remoteClose(closeEvent);
+
+    await expect(partsPromise).rejects.toThrow(
+      `ElevenLabs realtime transcription stream closed before completion${
+        suffix === '' ? '' : ` ${suffix}`
+      }.`,
+    );
+  });
+
+  it('keeps a turn probability of 0 and omits a null one', async () => {
+    const result = await createElevenLabs({
+      apiKey: 'test-api-key',
+      webSocket: MockWebSocket,
+    }).transcription('scribe_v3_live').doStream!({
+      audio: convertArrayToReadableStream([new Uint8Array([1])]),
+      inputAudioFormat: { type: 'audio/pcm', rate: 16000 },
+    });
+
+    const partsPromise = convertReadableStreamToArray(result.stream);
+    const ws = MockWebSocket.instances[0];
+    ws.open();
+    ws.message({ message_type: 'session_started', session_id: 'session-1' });
+    await flush();
+    ws.message({
+      message_type: 'partial_transcript',
+      text: 'My',
+      turn_probability: 0,
+    });
+    ws.message({
+      message_type: 'partial_transcript',
+      text: 'My phone',
+      turn_probability: null,
+    });
+    ws.message({ message_type: 'committed_transcript', text: 'My phone.' });
+
+    const parts = await partsPromise;
+    expect(parts[1]).toEqual({
+      type: 'transcript-partial',
+      id: 'session-1:0',
+      text: 'My',
+      providerMetadata: { elevenlabs: { turnProbability: 0 } },
+    });
+    expect(parts[2]).toEqual({
+      type: 'transcript-partial',
+      id: 'session-1:0',
+      text: 'My phone',
+    });
+  });
+
+  it('returns provider warnings in provider metadata', async () => {
+    const result = await createElevenLabs({
+      apiKey: 'test-api-key',
+      webSocket: MockWebSocket,
+    }).transcription('scribe_v3_live').doStream!({
+      audio: convertArrayToReadableStream([new Uint8Array([1])]),
+      inputAudioFormat: { type: 'audio/pcm', rate: 16000 },
+    });
+
+    const partsPromise = convertReadableStreamToArray(result.stream);
+    const ws = MockWebSocket.instances[0];
+    ws.open();
+    ws.message({ message_type: 'session_started', session_id: 'session-1' });
+    await flush();
+    ws.message({ message_type: 'warning', warning: 'Provider warning.' });
+    ws.message({ message_type: 'committed_transcript', text: 'Hello' });
+
+    expect((await partsPromise).at(-1)).toMatchObject({
+      type: 'finish',
+      providerMetadata: {
+        elevenlabs: {
+          sessionId: 'session-1',
+          warnings: ['Provider warning.'],
+        },
+      },
+    });
+  });
+
+  it('returns the turn probability of partial transcripts', async () => {
+    const result = await createElevenLabs({
+      apiKey: 'test-api-key',
+      webSocket: MockWebSocket,
+    }).transcription('scribe_v3_live').doStream!({
+      audio: convertArrayToReadableStream([new Uint8Array([1])]),
+      inputAudioFormat: { type: 'audio/pcm', rate: 16000 },
+    });
+
+    const partsPromise = convertReadableStreamToArray(result.stream);
+    const ws = MockWebSocket.instances[0];
+    ws.open();
+    ws.message({ message_type: 'session_started', session_id: 'session-1' });
+    await flush();
+    ws.message({
+      message_type: 'partial_transcript',
+      text: 'My phone number is 415',
+      turn_probability: 0.08,
+    });
+    ws.message({
+      message_type: 'committed_transcript',
+      text: 'My phone number is 415 555 0142.',
+    });
+
+    expect((await partsPromise)[1]).toEqual({
+      type: 'transcript-partial',
+      id: 'session-1:0',
+      text: 'My phone number is 415',
+      providerMetadata: { elevenlabs: { turnProbability: 0.08 } },
+    });
   });
 
   it('errors the stream when entity redaction fails after the final commit', async () => {
