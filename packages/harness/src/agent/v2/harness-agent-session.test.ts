@@ -6,7 +6,7 @@ import {
 import { describe, expect, test, vi } from 'vitest';
 import {
   DefaultHarnessAgentSession,
-  type HarnessAgentSandboxSessionResolver,
+  type HarnessAgentSessionSandboxResolver,
 } from './harness-agent-session';
 
 describe('DefaultHarnessAgentSession', () => {
@@ -75,7 +75,7 @@ describe('DefaultHarnessAgentSession', () => {
     });
     const sandboxSession = {} as SandboxSession;
     let resolutionAbortSignal: AbortSignal | undefined;
-    const staleResolver: HarnessAgentSandboxSessionResolver = ({
+    const staleResolver: HarnessAgentSessionSandboxResolver = ({
       abortSignal,
     }) => {
       resolutionAbortSignal = abortSignal;
@@ -87,7 +87,7 @@ describe('DefaultHarnessAgentSession', () => {
         );
       });
     };
-    const currentResolver: HarnessAgentSandboxSessionResolver = async ({
+    const currentResolver: HarnessAgentSessionSandboxResolver = async ({
       abortSignal,
     }) => {
       expect(abortSignal.aborted).toBe(false);
