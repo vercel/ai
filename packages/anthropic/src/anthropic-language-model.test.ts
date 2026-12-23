@@ -92,6 +92,145 @@ describe('AnthropicLanguageModel', () => {
       stop_reason: 'end_turn',
     };
 
+    const listing = {
+      type: 'mcp_tool_listing',
+      mcp_server_name: connection.name,
+      tools: [
+        {
+          name: 'chart',
+          description: 'Draw a chart',
+          input_schema: {
+            type: 'object',
+            properties: {
+              values: { type: 'array', items: { type: 'number' } },
+            },
+          },
+        },
+      ],
+    };
+    const listingPart = {
+      type: 'custom' as const,
+      kind: 'anthropic.mcp_tool_listing' as const,
+      providerMetadata: { anthropic: listing },
+    };
+    const listingOptions = {
+      prompt: TEST_PROMPT,
+      providerOptions: { anthropic: { mcpServers, anthropicBeta: [beta] } },
+    };
+
+    it('preserves an MCP tool listing before the tool call and result', async () => {
+      server.urls['https://api.anthropic.com/v1/messages'].response = {
+        type: 'json-value',
+        body: { ...message, content: [listing, ...blocks] },
+      };
+
+      const result = await model.doGenerate(listingOptions);
+      expect(result.content).toEqual([
+        listingPart,
+        expect.objectContaining({ type: 'tool-call', toolName: 'chart' }),
+        expect.objectContaining({ type: 'tool-result', result: content }),
+      ]);
+    });
+
+    it('streams each MCP tool listing in server order', async () => {
+      const second = { ...listing, mcp_server_name: 'second', tools: [] };
+      const events = [
+        {
+          type: 'message_start',
+          message: { ...message, content: [], stop_reason: null },
+        },
+        ...[listing, second].flatMap((content_block, index) => [
+          { type: 'content_block_start', index, content_block },
+          { type: 'content_block_stop', index },
+        ]),
+        {
+          type: 'message_delta',
+          delta: { stop_reason: 'end_turn' },
+          usage: { output_tokens: 1 },
+        },
+        { type: 'message_stop' },
+      ];
+      server.urls['https://api.anthropic.com/v1/messages'].response = {
+        type: 'stream-chunks',
+        chunks: events.map(event => `data: ${JSON.stringify(event)}\n\n`),
+      };
+
+      const result = await model.doStream({
+        prompt: TEST_PROMPT,
+        providerOptions: {
+          anthropic: {
+            mcpServers: [...mcpServers, { ...connection, name: 'second' }],
+            anthropicBeta: [beta],
+          },
+        },
+      });
+      const parts = await convertReadableStreamToArray(result.stream);
+      expect(parts.filter(part => part.type === 'error')).toEqual([]);
+      expect(
+        parts.filter(
+          part => part.type === 'custom' && part.kind === listingPart.kind,
+        ),
+      ).toEqual([
+        listingPart,
+        { ...listingPart, providerMetadata: { anthropic: second } },
+      ]);
+    });
+
+    it('replays the complete MCP tool listing on the next turn', async () => {
+      prepareJsonFixtureResponse('anthropic-text');
+      await model.doGenerate({
+        ...listingOptions,
+        prompt: [
+          ...TEST_PROMPT,
+          {
+            role: 'assistant',
+            content: [
+              {
+                type: 'custom',
+                kind: listingPart.kind,
+                providerOptions: listingPart.providerMetadata,
+              },
+              { type: 'text', text: 'I can draw charts.' },
+            ],
+          },
+          ...TEST_PROMPT,
+        ],
+      });
+
+      expect(
+        (await server.calls[0].requestBodyJson).messages[1].content,
+      ).toEqual([listing, { type: 'text', text: 'I can draw charts.' }]);
+    });
+
+    it('warns and skips malformed MCP tool listing metadata', async () => {
+      prepareJsonFixtureResponse('anthropic-text');
+      const result = await model.doGenerate({
+        ...listingOptions,
+        prompt: [
+          ...TEST_PROMPT,
+          {
+            role: 'assistant',
+            content: [
+              {
+                type: 'custom',
+                kind: listingPart.kind,
+                providerOptions: { anthropic: { type: 'mcp_tool_listing' } },
+              },
+              { type: 'text', text: 'Hello' },
+            ],
+          },
+          ...TEST_PROMPT,
+        ],
+      });
+      expect(result.warnings).toContainEqual({
+        type: 'other',
+        message: 'Invalid Anthropic MCP tool listing metadata.',
+      });
+      expect(
+        (await server.calls[0].requestBodyJson).messages[1].content,
+      ).toEqual([{ type: 'text', text: 'Hello' }]);
+    });
+
     it('preserves image results and replays them with a single connector beta', async () => {
       server.urls['https://api.anthropic.com/v1/messages'].response = {
         type: 'json-value',

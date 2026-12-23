@@ -46,6 +46,7 @@ import {
 import { anthropicFailedResponseHandler } from './anthropic-error';
 import {
   createCitationSource,
+  createMcpToolListing,
   AnthropicLanguageModel,
   type AnthropicLanguageModelConfig,
 } from './anthropic-language-model';
@@ -111,6 +112,7 @@ const knownAnthropicBatchContentTypes = new Set([
   'compaction',
   'container_upload',
   'fallback',
+  'mcp_tool_listing',
   'mcp_tool_result',
   'mcp_tool_use',
   'redacted_thinking',
@@ -887,6 +889,9 @@ function convertAnthropicBatchResponse(
         });
         break;
       }
+      case 'mcp_tool_listing':
+        content.push(createMcpToolListing(part));
+        break;
       case 'mcp_tool_use': {
         const toolCall = {
           type: 'tool-call' as const,
