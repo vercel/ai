@@ -87,8 +87,13 @@ describe('createHarnessSandboxTemplate', () => {
     expect(
       run.mock.calls
         .map(([args]) => args.command)
-        .filter(command => command.startsWith('echo')),
-    ).toEqual(['echo alpha', 'echo beta']);
+        .filter(command => command.includes('echo ')),
+    ).toEqual([
+      expect.stringContaining('echo alpha'),
+      expect.stringContaining('echo beta'),
+      expect.stringContaining('echo alpha'),
+      expect.stringContaining('echo beta'),
+    ]);
     expect(settings.onBootstrap).toHaveBeenCalledTimes(1);
   });
 
@@ -102,7 +107,9 @@ describe('createHarnessSandboxTemplate', () => {
     await template?.prepare({ session });
     expect(first.getBootstrap).not.toHaveBeenCalled();
     expect(last.getBootstrap).toHaveBeenCalledOnce();
-    expect(run.mock.calls.map(([args]) => args.command)).toContain('last');
+    expect(
+      run.mock.calls.some(([args]) => args.command.includes('(\nlast\n)')),
+    ).toBe(true);
   });
 
   it('uses the sandbox default working directory for dot and includes it in the template identity', async () => {

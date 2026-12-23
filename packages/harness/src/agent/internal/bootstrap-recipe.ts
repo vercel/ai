@@ -6,7 +6,6 @@ import {
   MAX_DIAGNOSTIC_OUTPUT_LENGTH,
   sandboxOutputTruncationNote,
 } from '../../utils/sandbox-output-limits';
-import { sandboxPathExists } from '../../utils/sandbox-path-exists';
 
 /**
  * Version of the bootstrap recipe shape itself. Bump to force every existing
@@ -91,10 +90,11 @@ export function bootstrapMarkerPath({
 }
 
 /**
- * Apply a bootstrap recipe to a sandbox session idempotently. Checks the
- * marker file's existence without reading it; if it exists, returns
- * immediately. Otherwise creates the bootstrap directory, writes the recipe's
- * files, runs its commands sequentially, and writes the marker on success.
+ * Apply a bootstrap recipe to a sandbox session idempotently in a single shell
+ * command. Checks the marker file's existence without reading it; if it exists,
+ * exits immediately with 0. Otherwise creates the bootstrap directory, writes
+ * the recipe's files, runs its commands sequentially from the bootstrap
+ * directory, and writes the marker on success.
  *
  * Safe to call multiple times. For sandboxes that already contain the
  * recipe (resumed from snapshot, reused across sessions, or applied by
@@ -118,66 +118,101 @@ export async function applyBootstrapRecipe({
     identity,
     stateDirectory,
   });
-
-  // The marker is sandbox-writable, so only probe for its existence instead of
-  // loading its contents into the host.
-  if (
-    await sandboxPathExists({ sandbox: session, path: markerPath, abortSignal })
-  ) {
-    return;
-  }
-
   const bootstrapDir = resolveBootstrapPath({
     path: recipe.bootstrapDir,
     stateDirectory,
   });
-  const mkdirResult = await session.run({
-    command: 'mkdir -p "$BOOTSTRAP_DIR"',
-    env: { BOOTSTRAP_DIR: bootstrapDir },
-    // The output is only used in the error message below.
-    maxOutputLength: MAX_DIAGNOSTIC_OUTPUT_LENGTH,
-    abortSignal,
-  });
-  if (mkdirResult.exitCode !== 0) {
-    throw new Error(
-      `Failed to create bootstrap directory for harness '${recipe.harnessId}' (exit ${mkdirResult.exitCode}): ${bootstrapDir}\n${mkdirResult.stderr || mkdirResult.stdout}${sandboxOutputTruncationNote(mkdirResult)}`,
-    );
-  }
 
-  for (const file of recipe.files) {
-    await session.writeTextFile({
+  const { command, env } = buildBootstrapCommand({
+    bootstrapDir,
+    markerPath,
+    files: recipe.files.map(file => ({
       path: resolveBootstrapPath({
         path: file.path,
         stateDirectory,
       }),
       content: file.content,
-      abortSignal,
-    });
-  }
+    })),
+    commands: recipe.commands.map(cmd => cmd.command),
+  });
 
-  for (const cmd of recipe.commands) {
-    const result = await session.run({
-      command: cmd.command,
-      workingDirectory: bootstrapDir,
-      // Recipe commands can print a lot; keep only a bounded prefix for the
-      // error message below.
-      maxOutputLength: MAX_DIAGNOSTIC_OUTPUT_LENGTH,
-      abortSignal,
-    });
-    if (result.exitCode !== 0) {
-      throw new Error(
-        `Bootstrap command failed for harness '${recipe.harnessId}' (exit ${result.exitCode}): ${cmd.command}\n${result.stderr || result.stdout}${sandboxOutputTruncationNote(result)}`,
-      );
-    }
-  }
-
-  await session.writeTextFile({
-    path: markerPath,
-    content: '',
+  const result = await session.run({
+    command,
+    env,
+    // Recipe commands can print a lot; keep only a bounded prefix for the
+    // error message below.
+    maxOutputLength: MAX_DIAGNOSTIC_OUTPUT_LENGTH,
     abortSignal,
   });
+  if (result.exitCode !== 0) {
+    throw new Error(
+      `Bootstrap failed for harness '${recipe.harnessId}' (exit ${result.exitCode}):\n${result.stderr || result.stdout}${sandboxOutputTruncationNote(result)}`,
+    );
+  }
 }
 
+/**
+ * Escapes a string for safe inclusion inside POSIX single quotes (`'...'`).
+ */
+function escapePosixSingleQuotes(value: string): string {
+  return value.replace(/'/g, "'\\''");
+}
+
+/**
+ * Builds a single POSIX shell script and environment map that idempotently
+ * checks the bootstrap marker, creates directories, writes recipe files, runs
+ * each command in a subshell from `$BOOTSTRAP_DIR`, and creates the marker on
+ * success.
+ */
+function buildBootstrapCommand(options: {
+  bootstrapDir: string;
+  markerPath: string;
+  files: ReadonlyArray<{ path: string; content: string }>;
+  commands: ReadonlyArray<string>;
+}): { command: string; env: Record<string, string> } {
+  const { bootstrapDir, markerPath, files, commands } = options;
+  const env: Record<string, string> = Object.assign(Object.create(null), {
+    BOOTSTRAP_DIR: bootstrapDir,
+    BOOTSTRAP_MARKER: markerPath,
+  });
+  const lines: string[] = [
+    'set -e',
+    'if test -e "$BOOTSTRAP_MARKER"; then exit 0; else _rc=$?; [ "$_rc" -eq 1 ] || exit "$_rc"; fi',
+    'mkdir -p "$BOOTSTRAP_DIR"',
+  ];
+
+  for (let i = 0; i < files.length; i++) {
+    const file = files[i];
+    const pathVar = `BOOTSTRAP_FILE_PATH_${i}`;
+    env[pathVar] = file.path;
+    const parentDir = posix.dirname(file.path);
+    if (parentDir !== bootstrapDir) {
+      const dirVar = `BOOTSTRAP_FILE_DIR_${i}`;
+      env[dirVar] = parentDir;
+      lines.push(`mkdir -p "$${dirVar}"`);
+    }
+    lines.push(
+      `printf '%s' '${escapePosixSingleQuotes(file.content)}' > "$${pathVar}"`,
+    );
+  }
+
+  lines.push('cd "$BOOTSTRAP_DIR"');
+
+  for (const cmd of commands) {
+    lines.push(`(\n${cmd}\n)`);
+  }
+
+  lines.push(': > "$BOOTSTRAP_MARKER"');
+
+  return {
+    command: lines.join('\n'),
+    env,
+  };
+}
+
+/**
+ * Resolves a bootstrap recipe path against `stateDirectory` when relative.
+ */
 function resolveBootstrapPath({
   path,
   stateDirectory,
