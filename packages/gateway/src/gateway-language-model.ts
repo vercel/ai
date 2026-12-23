@@ -59,7 +59,12 @@ export class GatewayLanguageModel implements LanguageModelV4 {
   }
 
   private async getArgs(options: LanguageModelV4CallOptions) {
-    const { abortSignal: _abortSignal, ...optionsWithoutSignal } = options;
+    const {
+      abortSignal: _abortSignal,
+      // the gateway server does not load tools from a client-side tool search:
+      toolSearch: _toolSearch,
+      ...optionsWithoutSignal
+    } = options;
 
     return {
       args: withGatewayRequestTelemetryRedaction(

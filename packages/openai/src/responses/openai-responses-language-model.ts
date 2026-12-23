@@ -376,6 +376,78 @@ function mapVideoReadCallOutput(part: {
   };
 }
 
+/**
+ * Keeps the request tools unchanged when a client-side tool search loads
+ * tools: the loaded tools are left out of the request tools, and each search
+ * result loads its tools through an `additional_tools` item.
+ */
+function loadToolsAfterSearchResults({
+  tools,
+  toolChoice,
+  prompt,
+  toolSearch: { loadedTools },
+}: Required<Pick<LanguageModelV4CallOptions, 'prompt' | 'toolSearch'>> &
+  Pick<LanguageModelV4CallOptions, 'tools' | 'toolChoice'>): Pick<
+  LanguageModelV4CallOptions,
+  'prompt' | 'tools'
+> {
+  const loadedNames = new Set(Object.values(loadedTools).flat());
+  // tools with OpenAI options or a forced tool choice stay in the request tools:
+  const names = new Set(
+    tools
+      ?.filter(
+        tool =>
+          tool.type === 'function' &&
+          loadedNames.has(tool.name) &&
+          tool.providerOptions?.openai == null &&
+          !(toolChoice?.type === 'tool' && toolChoice.toolName === tool.name),
+      )
+      .map(tool => tool.name),
+  );
+
+  return {
+    tools: tools?.map(tool =>
+      tool.type === 'function' && names.has(tool.name)
+        ? {
+            ...tool,
+            providerOptions: {
+              ...tool.providerOptions,
+              openai: { omitFromRequestTools: true },
+            },
+          }
+        : tool,
+    ),
+    prompt: prompt.map(message =>
+      message.role !== 'tool'
+        ? message
+        : {
+            ...message,
+            content: message.content.map(part =>
+              part.type === 'tool-result' &&
+              Object.hasOwn(loadedTools, part.toolCallId)
+                ? {
+                    ...part,
+                    providerOptions: {
+                      ...part.providerOptions,
+                      openai: {
+                        ...part.providerOptions?.openai,
+                        additionalTools: loadedTools[part.toolCallId]
+                          .filter(name => names.has(name))
+                          .map(name => ({
+                            type: 'function',
+                            name,
+                            parameters: {},
+                          })),
+                      },
+                    },
+                  }
+                : part,
+            ),
+          },
+    ),
+  };
+}
+
 export const openaiResponsesSupportedUrls: Record<string, RegExp[]> = {
   'image/*': [/^https?:\/\/.*$/],
   'application/pdf': [/^https?:\/\/.*$/],
@@ -461,6 +533,7 @@ export class OpenAIResponsesLanguageModel implements LanguageModelV4 {
       providerOptions,
       tools,
       toolChoice,
+      toolSearch,
       responseFormat,
     },
   }: {
@@ -530,6 +603,19 @@ export class OpenAIResponsesLanguageModel implements LanguageModelV4 {
         feature: 'conversation',
         details: 'conversation and previousResponseId cannot be used together',
       });
+    }
+
+    if (
+      toolSearch != null &&
+      config.provider.split('.')[0] === 'openai' &&
+      openaiOptions?.allowedTools == null
+    ) {
+      ({ tools, prompt } = loadToolsAfterSearchResults({
+        tools,
+        toolChoice,
+        prompt,
+        toolSearch,
+      }));
     }
 
     const toolNameMapping = createToolNameMapping({

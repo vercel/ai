@@ -3,6 +3,7 @@ import {
   InvalidArgumentError,
   InvalidResponseDataError,
   NoSuchProviderReferenceError,
+  type LanguageModelV4CallOptions,
   type LanguageModelV4GenerateResult,
   type LanguageModelV4Prompt,
   type LanguageModelV4StreamPart,
@@ -1368,6 +1369,162 @@ describe('AnthropicLanguageModel', () => {
       );
     },
   );
+
+  describe('client-side tool search', () => {
+    const search = {
+      type: 'function' as const,
+      name: 'search',
+      inputSchema: { type: 'object' as const, properties: {} },
+    };
+    const weather = {
+      type: 'function' as const,
+      name: 'weather',
+      description: 'Weather forecast',
+      inputSchema: { type: 'object' as const, properties: {} },
+      providerOptions: { anthropic: { cacheControl: { type: 'ephemeral' } } },
+    };
+    const email = {
+      type: 'function' as const,
+      name: 'email',
+      inputSchema: { type: 'object' as const, properties: {} },
+    };
+    const prompt: LanguageModelV4Prompt = [
+      ...TEST_PROMPT,
+      {
+        role: 'assistant',
+        content: [
+          {
+            type: 'tool-call',
+            toolCallId: 'search-1',
+            toolName: 'search',
+            input: { query: 'weather' },
+          },
+        ],
+      },
+      {
+        role: 'tool',
+        content: [
+          {
+            type: 'tool-result',
+            toolCallId: 'search-1',
+            toolName: 'search',
+            output: { type: 'json', value: { tools: [{ name: 'weather' }] } },
+          },
+        ],
+      },
+    ];
+
+    async function request(
+      options: Partial<LanguageModelV4CallOptions>,
+      modelId = 'claude-sonnet-5-6',
+    ) {
+      prepareJsonFixtureResponse('anthropic-text');
+      await provider(modelId).doGenerate({ prompt, ...options });
+      return await server.calls.at(-1)!.requestBodyJson;
+    }
+
+    it('loads found tools through tool references without changing the tools', async () => {
+      const before = await request({
+        prompt: TEST_PROMPT,
+        tools: [search],
+        toolSearch: { deferredTools: [weather, email], loadedTools: {} },
+      });
+      const after = await request({
+        tools: [search, weather],
+        toolSearch: {
+          deferredTools: [weather, email],
+          loadedTools: { 'search-1': ['weather'] },
+        },
+      });
+
+      expect(after.tools).toEqual(before.tools);
+      expect(after.tools).toMatchInlineSnapshot(`
+        [
+          {
+            "input_schema": {
+              "properties": {},
+              "type": "object",
+            },
+            "name": "search",
+          },
+          {
+            "defer_loading": true,
+            "description": "Weather forecast",
+            "input_schema": {
+              "properties": {},
+              "type": "object",
+            },
+            "name": "weather",
+          },
+          {
+            "defer_loading": true,
+            "input_schema": {
+              "properties": {},
+              "type": "object",
+            },
+            "name": "email",
+          },
+        ]
+      `);
+      expect(after.messages.at(-1)).toMatchInlineSnapshot(`
+        {
+          "content": [
+            {
+              "content": [
+                {
+                  "tool_name": "weather",
+                  "type": "tool_reference",
+                },
+              ],
+              "tool_use_id": "search-1",
+              "type": "tool_result",
+            },
+          ],
+          "role": "user",
+        }
+      `);
+    });
+
+    it('sends a loaded tool in full when no search result loaded it', async () => {
+      const body = await request({
+        tools: [search, weather],
+        toolSearch: { deferredTools: [weather, email], loadedTools: {} },
+      });
+
+      expect(
+        body.tools.map((tool: { name: string; defer_loading?: boolean }) => [
+          tool.name,
+          tool.defer_loading,
+        ]),
+      ).toEqual([
+        ['search', undefined],
+        ['weather', undefined],
+        ['email', true],
+      ]);
+    });
+
+    it.each([
+      { reason: 'a model without tool search support', options: {} },
+      {
+        reason: 'a forced tool choice',
+        modelId: 'claude-sonnet-5-6',
+        options: { toolChoice: { type: 'tool' as const, toolName: 'weather' } },
+      },
+    ])(
+      'ignores the tool search for $reason',
+      async ({ modelId = 'claude-3-haiku-20240307', options }) => {
+        const call = { tools: [search, weather], ...options };
+        const toolSearch = {
+          deferredTools: [weather, email],
+          loadedTools: { 'search-1': ['weather'] },
+        };
+
+        expect(await request({ ...call, toolSearch }, modelId)).toEqual(
+          await request(call, modelId),
+        );
+      },
+    );
+  });
 
   describe('doGenerate', () => {
     describe('forced tool choice with thinking', () => {

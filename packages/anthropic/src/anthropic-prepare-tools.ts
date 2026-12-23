@@ -129,7 +129,8 @@ export async function prepareTools({
             strictSchemaEnforcement && supportsStrictTools && tool.strict
               ? sanitizeJsonSchema(tool.inputSchema)
               : tool.inputSchema,
-          cache_control: cacheControl,
+          // the API rejects cache control on deferred tools:
+          cache_control: deferLoading ? undefined : cacheControl,
           ...(eagerInputStreaming ? { eager_input_streaming: true } : {}),
           ...(supportsStrictTools === true && tool.strict != null
             ? { strict: tool.strict }

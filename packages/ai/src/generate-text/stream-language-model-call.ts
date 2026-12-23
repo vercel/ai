@@ -4,6 +4,7 @@ import {
 } from '../telemetry/get-request-origin';
 import {
   getErrorMessage,
+  type LanguageModelV4CallOptions,
   type LanguageModelV4Prompt,
   type LanguageModelV4StreamPart,
   type LanguageModelV4ToolChoice,
@@ -232,6 +233,7 @@ export async function streamLanguageModelCall<
   experimental_sandbox: sandbox,
   _internal: {
     preparedTools,
+    toolSearch,
     generateId = originalGenerateId,
     generateCallId = originalGenerateCallId,
     now = originalNow,
@@ -266,6 +268,7 @@ export async function streamLanguageModelCall<
   experimental_sandbox?: SandboxSession;
   _internal?: {
     preparedTools?: Awaited<ReturnType<typeof prepareTools>>;
+    toolSearch?: LanguageModelV4CallOptions['toolSearch'];
     generateId?: IdGenerator;
     generateCallId?: IdGenerator;
     now?: () => number;
@@ -376,6 +379,7 @@ export async function streamLanguageModelCall<
         ...callSettings,
         tools: stepTools,
         toolChoice: stepToolChoice,
+        ...(toolSearch && { toolSearch }),
         responseFormat: await output?.responseFormat,
         prompt: promptMessages,
         providerOptions,

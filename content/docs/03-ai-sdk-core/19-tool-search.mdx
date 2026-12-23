@@ -18,9 +18,14 @@ cache-preserving code mode.
 
 ## Direct Tool Calling
 
-The model initially sees only `search`. After searching, matching definitions are
-added to the provider's tool list and the model calls those tools directly. This
-changes the tool definitions and can invalidate the cached prompt prefix.
+The model initially sees only `search`. After searching, the model can call the
+matching tools directly on the next step.
+
+With Anthropic models that support tool search and with the OpenAI Responses API,
+the matching definitions load at the search result. The tool definitions sent to
+the provider stay the same, so the cached prompt prefix is kept. Other providers,
+and `WorkflowAgent`, add the matching definitions to the tool list, which can
+invalidate the cached prompt prefix.
 
 ```ts
 import { generateText, isStepCount, tool, toolSearch } from 'ai';

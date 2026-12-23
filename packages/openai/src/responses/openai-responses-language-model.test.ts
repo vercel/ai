@@ -1,5 +1,6 @@
 import {
   InvalidArgumentError,
+  type LanguageModelV4CallOptions,
   type LanguageModelV4Content,
   type LanguageModelV4FunctionTool,
   type LanguageModelV4GenerateResult,
@@ -14652,5 +14653,161 @@ describe('replayed additionalTools', () => {
         details: expect.stringContaining('"unregistered_tool"'),
       },
     ]);
+  });
+});
+
+describe('client-side tool search', () => {
+  const server = createTestServer({
+    'https://api.openai.com/v1/responses': {},
+  });
+  const search: LanguageModelV4FunctionTool = {
+    type: 'function',
+    name: 'search',
+    inputSchema: { type: 'object', properties: {} },
+  };
+  const weather: LanguageModelV4FunctionTool = {
+    type: 'function',
+    name: 'weather',
+    description: 'Weather forecast',
+    inputSchema: { type: 'object', properties: {} },
+  };
+  const prompt: LanguageModelV4Prompt = [
+    ...TEST_PROMPT,
+    {
+      role: 'assistant',
+      content: [
+        {
+          type: 'tool-call',
+          toolCallId: 'search-1',
+          toolName: 'search',
+          input: { query: 'weather' },
+        },
+      ],
+    },
+    {
+      role: 'tool',
+      content: [
+        {
+          type: 'tool-result',
+          toolCallId: 'search-1',
+          toolName: 'search',
+          output: { type: 'json', value: { tools: [{ name: 'weather' }] } },
+        },
+      ],
+    },
+  ];
+  const toolSearch = {
+    deferredTools: [weather],
+    loadedTools: { 'search-1': ['weather'] },
+  };
+
+  async function request(
+    options: Partial<LanguageModelV4CallOptions>,
+    provider = 'openai.responses',
+  ) {
+    server.urls['https://api.openai.com/v1/responses'].response = {
+      type: 'json-value',
+      body: {
+        id: 'resp_1',
+        object: 'response',
+        created_at: 0,
+        status: 'completed',
+        error: null,
+        incomplete_details: null,
+        model: 'gpt-4o',
+        output: [
+          {
+            id: 'msg_1',
+            type: 'message',
+            status: 'completed',
+            role: 'assistant',
+            content: [{ type: 'output_text', text: 'ok', annotations: [] }],
+          },
+        ],
+        usage: { input_tokens: 1, output_tokens: 1 },
+      },
+    };
+    await new OpenAIResponsesLanguageModel('gpt-4o', {
+      provider,
+      url: ({ path }) => `https://api.openai.com/v1${path}`,
+      headers: () => ({ Authorization: `Bearer APIKEY` }),
+      generateId: mockId(),
+    }).doGenerate({ prompt, ...options });
+    return await server.calls.at(-1)!.requestBodyJson;
+  }
+
+  it('loads found tools after the search result without changing the tools', async () => {
+    const before = await request({
+      prompt: TEST_PROMPT,
+      tools: [search],
+      toolSearch: { deferredTools: [weather], loadedTools: {} },
+    });
+    const after = await request({ tools: [search, weather], toolSearch });
+
+    expect(after.tools).toEqual(before.tools);
+    expect(after.input.slice(-3)).toMatchInlineSnapshot(`
+      [
+        {
+          "arguments": "{"query":"weather"}",
+          "call_id": "search-1",
+          "name": "search",
+          "type": "function_call",
+        },
+        {
+          "call_id": "search-1",
+          "output": "{"tools":[{"name":"weather"}]}",
+          "type": "function_call_output",
+        },
+        {
+          "role": "developer",
+          "tools": [
+            {
+              "description": "Weather forecast",
+              "name": "weather",
+              "parameters": {
+                "properties": {},
+                "type": "object",
+              },
+              "strict": false,
+              "type": "function",
+            },
+          ],
+          "type": "additional_tools",
+        },
+      ]
+    `);
+  });
+
+  it.each([
+    {
+      reason: 'no search result loaded it',
+      options: { toolSearch: { deferredTools: [weather], loadedTools: {} } },
+    },
+    {
+      reason: 'the tool choice forces it',
+      options: {
+        toolSearch,
+        toolChoice: { type: 'tool' as const, toolName: 'weather' },
+      },
+    },
+  ])(
+    'keeps a loaded tool in the request tools when $reason',
+    async ({ options }) => {
+      const body = await request({ tools: [search, weather], ...options });
+
+      expect(body.tools.map((tool: { name: string }) => tool.name)).toEqual([
+        'search',
+        'weather',
+      ]);
+      expect(JSON.stringify(body.input)).not.toContain('additional_tools');
+    },
+  );
+
+  it('ignores the tool search for other providers', async () => {
+    const options = { tools: [search, weather] };
+
+    expect(
+      await request({ ...options, toolSearch }, 'azure.responses'),
+    ).toEqual(await request(options, 'azure.responses'));
   });
 });
