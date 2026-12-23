@@ -30,6 +30,8 @@ const elevenLabsTranscriptionModelOptionsSchema = lazySchema(() =>
       diarize: z.boolean().nullish().default(false),
       fileFormat: z.enum(['pcm_s16le_16', 'other']).nullish().default('other'),
       sourceUrl: z.string().nullish(),
+      numbersFormat: z.enum(['digits', 'words']).nullish(),
+      secondaryLanguageCodes: z.array(z.string()).nullish(),
     }),
   ),
 );
@@ -110,10 +112,17 @@ export class ElevenLabsTranscriptionModel implements TranscriptionModelV3 {
         timestamps_granularity:
           elevenlabsOptions.timestampsGranularity ?? undefined,
         file_format: elevenlabsOptions.fileFormat ?? undefined,
+        numbers_format: elevenlabsOptions.numbersFormat ?? undefined,
       };
 
       if (typeof elevenlabsOptions.diarize === 'boolean') {
         formData.append('diarize', String(elevenlabsOptions.diarize));
+      }
+
+      // ElevenLabs reads list fields as repeated form fields.
+      for (const languageCode of elevenlabsOptions.secondaryLanguageCodes ??
+        []) {
+        formData.append('secondary_language_codes', languageCode);
       }
 
       for (const key in transcriptionModelOptions) {
