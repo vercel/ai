@@ -1,0 +1,73 @@
+---
+title: Muken
+description: Use Muken's OpenAI-compatible Chat Completions API with the AI SDK.
+---
+
+# Muken Provider
+
+[Muken](https://muken.ai) hosts open-weight models including Qwen and DeepSeek.
+Use `@ai-sdk/openai-compatible` to send requests directly to Muken's Chat Completions API.
+
+## Setup
+
+<InstallPackages packages="@ai-sdk/openai-compatible" />
+
+Create a project API key in the [Muken console](https://console.muken.ai) and
+set `MUKEN_API_KEY` in your server environment.
+
+## Provider Instance
+
+```ts
+import { createOpenAICompatible } from '@ai-sdk/openai-compatible';
+
+const muken = createOpenAICompatible({
+  name: 'muken',
+  baseURL: 'https://api.muken.ai/v1',
+  apiKey: process.env.MUKEN_API_KEY,
+  includeUsage: true,
+});
+```
+
+`includeUsage` requests token counts when streaming.
+
+## Language Models
+
+Pass the model ID to `muken`. The `-base` suffix selects the original model.
+Without the suffix, Muken can switch models after a refusal and may delay the
+first text chunk while it checks the start of the answer.
+
+### Generate Text
+
+```ts
+import { generateText } from 'ai';
+
+const { text } = await generateText({
+  model: muken('qwen4-35b-a3b-base'),
+  prompt: 'What is a solar eclipse?',
+});
+
+console.log(text);
+```
+
+### Stream Text
+
+```ts
+import { streamText } from 'ai';
+
+const result = streamText({
+  model: muken('qwen4-35b-a3b-base'),
+  prompt: 'Describe the phases of the moon.',
+});
+
+for await (const part of result.textStream) {
+  process.stdout.write(part);
+}
+
+console.log(await result.usage);
+```
+
+## Resources
+
+- [Muken AI SDK guide](https://muken.ai/agents/vercel-ai-sdk)
+- [Model IDs and capabilities](https://muken.ai/docs/getting-started/models)
+- [Pricing](https://muken.ai/pricing)
