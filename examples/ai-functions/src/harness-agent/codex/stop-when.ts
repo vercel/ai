@@ -10,28 +10,30 @@ import { getHarnessAgentAuth } from '../_auth';
 import { run } from '../../lib/run';
 
 run(async () => {
-  const sandbox = await createVercelNetworkSandboxSession();
-  try {
-    const agent = new HarnessAgent({
-      harness: createCodex(),
-      auth: getHarnessAgentAuth(),
-      getSandboxSession: ({ sandboxId }) =>
-        resumeVercelNetworkSandboxSession({ sandboxId }),
-      stopWhen: stepCountIs(1),
-      tools: {
-        getFirstCode: tool({
-          description: 'Returns the first verification code.',
-          inputSchema: z.object({}),
-          execute: async () => ({ code: 'STEP_ONE_11' }),
-        }),
-        getSecondCode: tool({
-          description: 'Returns the second verification code.',
-          inputSchema: z.object({}),
-          execute: async () => ({ code: 'STEP_TWO_22' }),
-        }),
-      },
-    });
+  const agent = new HarnessAgent({
+    harness: createCodex(),
+    auth: getHarnessAgentAuth(),
+    getSandboxSession: ({ sandboxId }) =>
+      resumeVercelNetworkSandboxSession({ sandboxId }),
+    stopWhen: stepCountIs(1),
+    tools: {
+      getFirstCode: tool({
+        description: 'Returns the first verification code.',
+        inputSchema: z.object({}),
+        execute: async () => ({ code: 'STEP_ONE_11' }),
+      }),
+      getSecondCode: tool({
+        description: 'Returns the second verification code.',
+        inputSchema: z.object({}),
+        execute: async () => ({ code: 'STEP_TWO_22' }),
+      }),
+    },
+  });
 
+  const sandbox = await createVercelNetworkSandboxSession({
+    template: await agent.getSandboxTemplate(),
+  });
+  try {
     const session = await agent.createSession({ sandboxSession: sandbox });
 
     let slice = 1;

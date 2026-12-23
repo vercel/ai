@@ -10,21 +10,23 @@ import { getHarnessAgentAuth } from '../_auth';
 import { run } from '../../lib/run';
 
 run(async () => {
-  const sandbox = await createVercelNetworkSandboxSession();
+  const getUserName = tool({
+    description: 'Ask the user to enter their name in the client.',
+    inputSchema: z.object({}),
+  });
+
+  const agent = new HarnessAgent({
+    harness: createPi(),
+    auth: getHarnessAgentAuth(),
+    getSandboxSession: ({ sandboxId }) =>
+      resumeVercelNetworkSandboxSession({ sandboxId }),
+    tools: { getUserName },
+  });
+
+  const sandbox = await createVercelNetworkSandboxSession({
+    template: await agent.getSandboxTemplate(),
+  });
   try {
-    const getUserName = tool({
-      description: 'Ask the user to enter their name in the client.',
-      inputSchema: z.object({}),
-    });
-
-    const agent = new HarnessAgent({
-      harness: createPi(),
-      auth: getHarnessAgentAuth(),
-      getSandboxSession: ({ sandboxId }) =>
-        resumeVercelNetworkSandboxSession({ sandboxId }),
-      tools: { getUserName },
-    });
-
     const session = await agent.createSession({ sandboxSession: sandbox });
     const first = await agent.generate({
       session,
