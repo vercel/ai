@@ -27,6 +27,22 @@ describe('elevenLabsModelCapabilities', () => {
     });
   });
 
+  it.each([
+    ['scribe_v3', true],
+    ['scribe_v2', false],
+    ['scribe_v1', false],
+    ['scribe_v3_live', false],
+  ] as const)(
+    'should report numbersFormat and secondaryLanguageCodes support for %s as %s',
+    (modelId, support) => {
+      const providerOptions =
+        elevenLabsModelCapabilities(modelId)?.endpoints.transcription
+          ?.providerOptions;
+      expect(providerOptions?.numbersFormat?.support).toBe(support);
+      expect(providerOptions?.secondaryLanguageCodes?.support).toBe(support);
+    },
+  );
+
   it('should report no turn prediction for Scribe v2 Realtime', () => {
     expect(
       elevenLabsModelCapabilities('scribe_v2_realtime')?.endpoints.transcription
@@ -37,13 +53,15 @@ describe('elevenLabsModelCapabilities', () => {
 
 describe('getElevenLabsTranscriptionModelEntry', () => {
   it('should keep unlisted model ids on the batch endpoint', () => {
-    expect(
-      getElevenLabsTranscriptionModelEntry('scribe_v9').capabilities
-        .transcription,
-    ).toMatchObject({
+    const entry = getElevenLabsTranscriptionModelEntry('scribe_v9');
+    expect(entry.capabilities.transcription).toMatchObject({
       transcription: true,
       streaming: false,
       turnPrediction: false,
+    });
+    expect(entry.providerOptions.transcription).toMatchObject({
+      numbersFormat: 'unknown',
+      secondaryLanguageCodes: 'unknown',
     });
   });
 });

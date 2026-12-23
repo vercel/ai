@@ -63,6 +63,12 @@ export const elevenLabsProviderOptions = {
     sourceUrl: {
       description: 'Transcribe a remote audio source in batch mode.',
     },
+    numbersFormat: {
+      description: 'Write numbers as digits or words in batch transcripts.',
+    },
+    secondaryLanguageCodes: {
+      description: 'Other languages that may be spoken in batch audio.',
+    },
     streaming: { description: 'Scribe realtime transcription settings.' },
   } satisfies Record<
     keyof ElevenLabsTranscriptionModelOptions,
@@ -97,21 +103,34 @@ export const elevenLabsTranscriptionModelIds = [
   'scribe_v3_live',
 ] as const;
 
-/**
- * Per-model transcription facts. `streaming` models use the realtime WebSocket
- * endpoint; `turnPrediction` is support for the `turn_prediction` commit
- * strategy.
- */
+type TranscriptionModelFacts = {
+  /** Uses the realtime WebSocket endpoint. */
+  streaming: boolean;
+  /** Supports the `turn_prediction` commit strategy. */
+  turnPrediction: boolean;
+  /** Supports the batch `numbersFormat` option. */
+  numbersFormat: boolean;
+  /** Supports the batch `secondaryLanguageCodes` option. */
+  secondaryLanguageCodes: boolean;
+};
+
+const batch = {
+  streaming: false,
+  turnPrediction: false,
+  numbersFormat: false,
+  secondaryLanguageCodes: false,
+} as const satisfies TranscriptionModelFacts;
+
 const transcriptionModels = {
-  scribe_v1: { streaming: false, turnPrediction: false },
-  scribe_v1_experimental: { streaming: false, turnPrediction: false },
-  scribe_v2: { streaming: false, turnPrediction: false },
-  scribe_v2_realtime: { streaming: true, turnPrediction: false },
-  scribe_v3: { streaming: false, turnPrediction: false },
-  scribe_v3_live: { streaming: true, turnPrediction: true },
+  scribe_v1: batch,
+  scribe_v1_experimental: batch,
+  scribe_v2: batch,
+  scribe_v2_realtime: { ...batch, streaming: true },
+  scribe_v3: { ...batch, numbersFormat: true, secondaryLanguageCodes: true },
+  scribe_v3_live: { ...batch, streaming: true, turnPrediction: true },
 } as const satisfies Record<
   (typeof elevenLabsTranscriptionModelIds)[number],
-  { streaming: boolean; turnPrediction: boolean }
+  TranscriptionModelFacts
 >;
 
 export const elevenLabsTextToSpeechOnlyOptions = [
@@ -260,6 +279,8 @@ export function getElevenLabsTranscriptionModelEntry(modelId: string) {
           ),
         ),
         languageCode: known ? true : 'unknown',
+        numbersFormat: model?.numbersFormat ?? 'unknown',
+        secondaryLanguageCodes: model?.secondaryLanguageCodes ?? 'unknown',
         streaming,
       },
     },
