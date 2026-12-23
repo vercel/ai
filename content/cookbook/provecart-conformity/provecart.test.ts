@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { makeCheckCartBeforePayment } from "./check-cart-before-payment";
-import { routeVerdict, type SignedMandate, type VerifyResponse } from "./provecart";
+import { createMandate, routeVerdict, verifyCart, type CartSubject, type SignedMandate, type VerifyResponse } from "./provecart";
 
 const mandate: SignedMandate = {
   id: "mandate-a", user_id: "buyer-a", item_description: "washing machine",
@@ -68,7 +68,7 @@ test("MATCH requires a signed gate for the exact cart and unknown charges stop",
   try {
     const bound = makeCheckCartBeforePayment("offline-test-key", mandate);
     const args = {mandateId: mandate.id, merchant: {name: "Test", domain: "example.com"},
-      items: [{name:"washing machine",quantity:1,unit_price:100}], totalPrice:105, currency:"USD",
+      items: [{name:"washing machine",quantity:1,unit_price:100,attributes:{color:"black"},attribute_claims:{color:["navy"]}}], selectedAddOns:[], estimatedDeliveryDate:"2026-12-25", totalPrice:105, currency:"USD",
       tax:5,shipping:0,fees:0,chargesComplete:true};
     const options = {toolCallId:"test",messages:[],abortSignal:undefined,context:{}};
     assert.deepEqual(await bound.execute!({...args,chargesComplete:false}, options), {decision:"escalate",reason:"Mandatory checkout charges are not established"});
@@ -85,8 +85,45 @@ test("MATCH requires a signed gate for the exact cart and unknown charges stop",
     assert.deepEqual(await bound.execute!(args, options), {decision:"proceed",record_id:"r-1"});
     assert.equal(calls.length,5);
     assert.deepEqual(calls[4].body.subject,calls[3].body);
+    assert.deepEqual((calls[3].body.items as unknown[])[0],args.items[0]);
+    assert.deepEqual(calls[3].body.selected_add_ons,[]);
+    assert.equal(calls[3].body.estimated_delivery_date,"2026-12-25");
     assert.equal(routeVerdict(result, mandate).decision,"escalate");
   } finally {
     globalThis.fetch=original;
   }
+});
+
+
+test("malformed correction and failed checks cannot proceed", () => {
+  const subject: CartSubject = {mandate_id:mandate.id, merchant:{name:"Shop",domain:"shop.example"},
+    items:[{name:"washer",quantity:2,unit_price:100}],total_price:200,currency:"USD",tax:0,shipping:0,fees:0,charges_complete:true,cart_changed:false};
+  for (const [field, action, expected] of [["items[0].quantity","reduce_quantity",0],["items[0].quantity","reduce_quantity",2],["total_price","reduce_total",250]]) {
+    assert.equal(routeVerdict({...response,corrections:[{field,action:String(action),expected}]},mandate,false,subject).decision,"escalate");
+  }
+  const reduction = {...response,corrections:[{field:"items[0].quantity",action:"reduce_quantity",expected:1}]};
+  assert.equal(routeVerdict(reduction,mandate,false,subject).decision,"fix");
+  assert.equal(routeVerdict(reduction,{...mandate,required_total_units:4},false,subject).decision,"escalate");
+  assert.equal(routeVerdict({...response,verdict:"MATCH",verdict_token:"signed",error:true},mandate,true,subject).decision,"escalate");
+});
+
+test("signed mandate is retained and exact checkout retries use an idempotency key", async () => {
+  const original = globalThis.fetch;
+  const keys: string[] = [];
+  const returned = {...mandate,signature:"synthetic-sig",created_at:"2026-12-22T00:00:00Z",kind:"cart"};
+  globalThis.fetch = async (url,init) => {
+    if (String(url).endsWith("/mandates")) return Response.json(returned);
+    keys.push(new Headers(init?.headers).get("Idempotency-Key") ?? "");
+    return Response.json(response);
+  };
+  try {
+    assert.deepEqual(await createMandate("offline-test-key",mandate),returned);
+    const subject: CartSubject = {mandate_id:mandate.id,merchant:{name:"Shop",domain:"shop.example"},
+      items:[{name:"washer",quantity:1,unit_price:100,attributes:{color:"black"},attribute_claims:{color:["navy"]}}],
+      total_price:100,currency:"USD",tax:0,shipping:0,fees:0,charges_complete:true,cart_changed:false};
+    await verifyCart("offline-test-key",subject);
+    await verifyCart("offline-test-key",subject);
+    await verifyCart("offline-test-key",{...subject,total_price:101,shipping:1});
+    assert.match(keys[0],/^[0-9a-f]{64}$/);assert.equal(keys[0],keys[1]);assert.notEqual(keys[0],keys[2]);
+  } finally {globalThis.fetch=original;}
 });

@@ -31,7 +31,9 @@ npx tsx check-cart-before-payment.ts --model
 ```
 
 ProveCart returns a verdict and a sealed evidence record. An unknown mandate, unresolved charges, unverifiable correction, missing or expired signed verdict, or unavailable verification must halt checkout. The host must keep transaction authorization and payment control, independently approve the exact current cart, and revalidate a signed verdict immediately before any payment. This demonstration performs no payment operations.
-The example binds the tool to the customer's mandate and forwards the actual cart currency and previous record ID.
+The example binds the tool to the customer's mandate and forwards the actual cart currency and previous record ID. Supply independently observed `attributes`, `attribute_claims`, seller evidence, pack counts, SKU, delivery and checkout add-ons whenever relevant. A conflicting claim is evidence to preserve, not a value to discard. The client retains the server's signed mandate response and forwards these fields to verification and to the exact-subject gate.
+
+`verifyCart` uses an idempotency key derived from the exact proposal and an optional host-supplied logical attempt ID. Reuse that ID and proposal for retries of the same check; use a new host-owned ID for a deliberately new verification. An HTTP error preserves its status, response detail and Retry-After header for the host. The tool escalates on failures. The server and host govern repair attempts; complex quantity and price rules require separate host approval.
 
 Published by ProveCart, a verification service for agent commerce
 based in the Bay Area. Patent pending.

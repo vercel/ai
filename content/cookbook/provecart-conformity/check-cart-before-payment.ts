@@ -12,6 +12,11 @@ import { openai } from "@ai-sdk/openai";
 import { z } from "zod";
 import { createMandate, routeVerdict, verifyCart, validateCartVerdict, type CartSubject, type SignedMandate } from "./provecart";
 
+const merchantEvidence = z.object({ name: z.string(), domain: z.string(), sold_by: z.string().optional(), fulfilled_by: z.string().optional() });
+const attributeValue = z.union([z.boolean(), z.number(), z.string()]);
+const positiveInt = z.number().int().positive();
+const optionalTexts = z.array(z.string()).optional();
+
 export function makeCheckCartBeforePayment(apiKey: string, mandate: SignedMandate) {
   return tool({
     description:
@@ -20,22 +25,35 @@ export function makeCheckCartBeforePayment(apiKey: string, mandate: SignedMandat
       "exact corrections to apply), or escalate (ask the buyer).",
     inputSchema: z.object({
       mandateId: z.string(),
-      merchant: z.object({ name: z.string(), domain: z.string() }),
+      merchant: merchantEvidence,
       items: z.array(z.object({
         name: z.string(), quantity: z.number().int().positive(), unit_price: z.number().nonnegative(),
         brand: z.string().optional(), category: z.string().optional(), variant: z.string().optional(),
+        units_per_pack: positiveInt.optional(), net_weight_grams: z.number().positive().optional(),
+        ingredients: optionalTexts, brightness_lumens: positiveInt.optional(), recalled: z.boolean().optional(),
+        capacity_mah: positiveInt.optional(), compatibility_claims: optionalTexts, compatible_models: optionalTexts,
+        certifications: optionalTexts, condition: z.string().optional(), condition_claims: optionalTexts,
+        sku: z.string().optional(), sku_claims: optionalTexts, external_dimensions_inches: z.array(z.number().positive()).length(3).optional(),
+        warranty_months: positiveInt.optional(), warranty_lifetime: z.boolean().optional(), mandate_line_id: z.string().optional(),
+        attributes: z.record(z.string(), attributeValue).optional(),
+        attribute_claims: z.record(z.string(), z.array(attributeValue)).optional(), line_merchant: merchantEvidence.optional(),
+        estimated_delivery_date: z.string().optional(), estimated_delivery_start_date: z.string().optional(),
+        purchase_mode: z.enum(["one_time", "subscription", "unknown"]).optional(),
       })),
       totalPrice: z.number().nonnegative(),
       tax: z.number().nonnegative(),
       shipping: z.number().nonnegative(),
       fees: z.number().nonnegative(),
       chargesComplete: z.boolean().describe("True only when all mandatory charges and the all-in checkout total are established"),
+      selectedAddOns: optionalTexts,
+      estimatedDeliveryDate: z.string().optional(),
+      estimatedDeliveryStartDate: z.string().optional(),
       currency: z.string().describe("Currency of the proposed cart"),
       previousRecordId: z.string().min(1).optional().describe(
         "Record ID returned by the preceding blocked verification when retrying a corrected cart",
       ),
     }),
-    execute: async ({ mandateId, merchant, items, totalPrice, currency, tax, shipping, fees, chargesComplete, previousRecordId }) => {
+    execute: async ({ mandateId, merchant, items, totalPrice, currency, tax, shipping, fees, chargesComplete, previousRecordId, selectedAddOns, estimatedDeliveryDate, estimatedDeliveryStartDate }) => {
       if (mandateId !== mandate.id) {
         return { decision: "escalate" as const, reason: "No matching signed mandate" };
       }
@@ -46,11 +64,13 @@ export function makeCheckCartBeforePayment(apiKey: string, mandate: SignedMandat
         mandate_id: mandateId, merchant, items, total_price: totalPrice, currency,
         tax, shipping, fees, charges_complete: chargesComplete,
         previous_record_id: previousRecordId, cart_changed: Boolean(previousRecordId),
+        selected_add_ons: selectedAddOns, estimated_delivery_date: estimatedDeliveryDate,
+        estimated_delivery_start_date: estimatedDeliveryStartDate,
       };
       try {
         const res = await verifyCart(apiKey, subject);
         const permit = await validateCartVerdict(apiKey, subject, res);
-        return routeVerdict(res, mandate, permit);
+        return routeVerdict(res, mandate, permit, subject);
       } catch {
         return { decision: "escalate" as const, reason: "Verification or signed verdict validation unavailable" };
       }
