@@ -363,7 +363,12 @@ export type HarnessAgentReadStreamEnd =
  *   id: 'support-agent',
  *   harness,
  *   world,
- *   getSandboxSession: ({ sandboxId }) => sandboxProvider.getSession({ sandboxId }),
+ *   getSandboxSession: async ({ sandboxId, abortSignal, getSandboxTemplate }) =>
+ *     sandboxProvider.getOrCreateSession({
+ *       sandboxId,
+ *       abortSignal,
+ *       template: await getSandboxTemplate(),
+ *     }),
  * });
  * ```
  */
@@ -412,6 +417,10 @@ export class HarnessAgent<
   private readonly getSandboxSession: NonNullable<
     HarnessAgentSettings['getSandboxSession']
   >;
+
+  private sandboxTemplatePromise:
+    | ReturnType<typeof createHarnessSandboxTemplate>
+    | undefined;
 
   /**
    * The app's own tools from the `tools` setting, without the harness's
@@ -855,25 +864,38 @@ export class HarnessAgent<
    * neither the harness nor `sandboxConfig` requires bootstrap preparation.
    */
   getSandboxTemplate(): ReturnType<typeof createHarnessSandboxTemplate> {
-    const { onSession: _onSession, onBootstrap, ...rest } = this.sandboxConfig;
-    return createHarnessSandboxTemplate({
-      harnesses: [this.harness],
-      sandboxConfig: {
-        ...rest,
-        ...(onBootstrap != null && {
-          onBootstrap: async ({ session, workDir, abortSignal }) => {
-            await onBootstrap({
-              session: createScopedSandboxSession({
-                session: restrictSandboxSession({ session }),
+    if (this.sandboxTemplatePromise == null) {
+      const {
+        onSession: _onSession,
+        onBootstrap,
+        ...rest
+      } = this.sandboxConfig;
+      const promise = createHarnessSandboxTemplate({
+        harnesses: [this.harness],
+        sandboxConfig: {
+          ...rest,
+          ...(onBootstrap != null && {
+            onBootstrap: async ({ session, workDir, abortSignal }) => {
+              await onBootstrap({
+                session: createScopedSandboxSession({
+                  session: restrictSandboxSession({ session }),
+                  workDir,
+                }),
                 workDir,
-              }),
-              workDir,
-              abortSignal,
-            });
-          },
-        }),
-      },
-    });
+                abortSignal,
+              });
+            },
+          }),
+        },
+      });
+      this.sandboxTemplatePromise = promise;
+      promise.catch(() => {
+        if (this.sandboxTemplatePromise === promise) {
+          this.sandboxTemplatePromise = undefined;
+        }
+      });
+    }
+    return this.sandboxTemplatePromise;
   }
 
   /**
@@ -1093,7 +1115,13 @@ export class HarnessAgent<
    * Binds this agent's sandbox resolver before operating on a session.
    */
   private bindSession(options: { session: HarnessAgentSession }): void {
-    options.session.setSandboxSessionResolver(this.getSandboxSession);
+    options.session.setSandboxSessionResolver(({ sandboxId, abortSignal }) =>
+      this.getSandboxSession({
+        sandboxId,
+        abortSignal,
+        getSandboxTemplate: () => this.getSandboxTemplate(),
+      }),
+    );
   }
 
   /**

@@ -4,6 +4,7 @@ import { describe, expectTypeOf, test } from 'vitest';
 import { z } from 'zod/v4';
 import type { HarnessV2 } from '../../v2/harness-v2';
 import type { HarnessV2BuiltinTool } from '../../v2/harness-v2-builtin-tool';
+import type { HarnessSandboxTemplate } from '../harness-agent-types';
 import type { HarnessAgentSandboxSessionResolver } from './harness-agent-session';
 import {
   HarnessAgent,
@@ -152,6 +153,38 @@ describe('HarnessAgent v2 tool types', () => {
           inactiveTools: ['writeFile'],
         };
       },
+    });
+  });
+
+  test('passes getSandboxTemplate into getSandboxSession while remaining backward compatible', () => {
+    new HarnessAgent({
+      harness,
+      getSandboxSession: async ({
+        sandboxId,
+        abortSignal,
+        getSandboxTemplate,
+      }) => {
+        expectTypeOf(sandboxId).toEqualTypeOf<string>();
+        expectTypeOf(abortSignal).toEqualTypeOf<AbortSignal>();
+        expectTypeOf(getSandboxTemplate).toEqualTypeOf<
+          () => Promise<HarnessSandboxTemplate | undefined>
+        >();
+        return getSandboxSession({
+          sandboxId,
+          abortSignal,
+          getSandboxTemplate,
+        });
+      },
+    });
+
+    new HarnessAgent({
+      harness,
+      getSandboxSession: ({ sandboxId }) =>
+        getSandboxSession({
+          sandboxId,
+          abortSignal: new AbortController().signal,
+          getSandboxTemplate: async () => undefined,
+        }),
     });
   });
 });

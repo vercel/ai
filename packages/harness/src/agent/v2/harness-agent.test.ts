@@ -1424,11 +1424,73 @@ describe('HarnessAgent', () => {
     expect(firstResolver).toHaveBeenCalledWith({
       sandboxId: 'sandbox-id',
       abortSignal: expect.any(AbortSignal),
+      getSandboxTemplate: expect.any(Function),
     });
     expect(currentResolver).toHaveBeenCalledWith({
       sandboxId: 'sandbox-id',
       abortSignal: expect.any(AbortSignal),
+      getSandboxTemplate: expect.any(Function),
     });
+  });
+
+  test('passes getSandboxTemplate into getSandboxSession matching agent.getSandboxTemplate()', async () => {
+    const sandboxSession = {} as SandboxSession;
+    let templateFromCallback:
+      | Awaited<ReturnType<HarnessAgent['getSandboxTemplate']>>
+      | undefined;
+
+    const agentWithBootstrap = new HarnessAgent({
+      harness: {
+        ...createFakeHarness(),
+        bootstrap: {
+          harnessId: 'fake',
+          bootstrapDir: 'fake',
+          files: [],
+          commands: [{ command: 'echo install' }],
+        },
+      },
+      sandboxConfig: {
+        workDir: 'repo',
+        bootstrapHash: 'v1',
+        onBootstrap: async () => {},
+      },
+      getSandboxSession: async ({ getSandboxTemplate }) => {
+        templateFromCallback = await getSandboxTemplate();
+        return sandboxSession;
+      },
+    });
+
+    const sessionWithBootstrap = await agentWithBootstrap.createSession({
+      sandboxId: 'sandbox-with-bootstrap',
+    });
+    await expect(sessionWithBootstrap.getSandboxSession()).resolves.toBe(
+      sandboxSession,
+    );
+    const directTemplate = await agentWithBootstrap.getSandboxTemplate();
+    expect(templateFromCallback).toBeDefined();
+    expect(templateFromCallback?.identity).toBe(directTemplate?.identity);
+
+    let plainTemplateCalled = false;
+    let plainTemplateResult:
+      | Awaited<ReturnType<HarnessAgent['getSandboxTemplate']>>
+      | undefined;
+    const plainAgent = new HarnessAgent({
+      harness: createFakeHarness(),
+      getSandboxSession: async ({ getSandboxTemplate }) => {
+        plainTemplateCalled = true;
+        plainTemplateResult = await getSandboxTemplate();
+        return sandboxSession;
+      },
+    });
+
+    const plainSession = await plainAgent.createSession({
+      sandboxId: 'sandbox-plain',
+    });
+    await expect(plainSession.getSandboxSession()).resolves.toBe(
+      sandboxSession,
+    );
+    expect(plainTemplateCalled).toBe(true);
+    expect(plainTemplateResult).toBeUndefined();
   });
 
   test('requires a stable sandbox id when creating a session without a sandbox id', async () => {

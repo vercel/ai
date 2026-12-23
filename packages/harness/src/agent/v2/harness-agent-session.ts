@@ -4,15 +4,33 @@ import {
   type Experimental_SandboxSession as SandboxSession,
 } from '@ai-sdk/provider-utils';
 import type { HarnessV2NetworkSandboxSession } from '../../v2/harness-v2-network-sandbox-session';
+import type { HarnessSandboxTemplate } from '../harness-agent-types';
 
 /**
- * Resolves a sandbox session from its stable sandbox ID.
+ * Session-level resolver bound by `HarnessAgent` to resolve a sandbox session
+ * from its stable sandbox ID.
  */
-export type HarnessAgentSandboxSessionResolver = (options: {
+export type HarnessAgentSessionSandboxResolver = (options: {
   /** Stable identifier used to look up the sandbox session. */
   sandboxId: string;
   /** Aborts sandbox lookup when the resolver is replaced. */
   abortSignal: AbortSignal;
+}) => Promise<SandboxSession | HarnessV2NetworkSandboxSession>;
+
+/**
+ * Resolves (resumes or creates) a sandbox session from its stable sandbox ID.
+ */
+export type HarnessAgentSandboxSessionResolver = (options: {
+  /** Stable identifier used to look up or create the sandbox session. */
+  sandboxId: string;
+  /** Aborts sandbox lookup when the resolver is replaced. */
+  abortSignal: AbortSignal;
+  /**
+   * Returns the sandbox template for this agent's harness and
+   * `sandboxConfig.onBootstrap`, or `undefined` if neither requires bootstrap
+   * preparation. Pass the resolved template when creating a fresh sandbox.
+   */
+  getSandboxTemplate: () => Promise<HarnessSandboxTemplate | undefined>;
 }) => Promise<SandboxSession | HarnessV2NetworkSandboxSession>;
 
 /**
@@ -48,7 +66,7 @@ export type HarnessAgentSession = {
    * Rebinds lazy lookup to the current agent and aborts any in-progress lookup.
    */
   setSandboxSessionResolver(
-    sandboxSessionResolver: HarnessAgentSandboxSessionResolver,
+    sandboxSessionResolver: HarnessAgentSessionSandboxResolver,
   ): void;
 
   /**
@@ -72,7 +90,7 @@ export class DefaultHarnessAgentSession implements HarnessAgentSession {
     | HarnessV2NetworkSandboxSession
     | undefined;
   private sandboxSessionResolver:
-    | HarnessAgentSandboxSessionResolver
+    | HarnessAgentSessionSandboxResolver
     | undefined;
   private sandboxSessionResolutionPromise:
     | Promise<SandboxSession | HarnessV2NetworkSandboxSession>
@@ -128,7 +146,7 @@ export class DefaultHarnessAgentSession implements HarnessAgentSession {
    * Rebinds lookup to the current agent and aborts any in-progress lookup.
    */
   setSandboxSessionResolver(
-    sandboxSessionResolver: HarnessAgentSandboxSessionResolver,
+    sandboxSessionResolver: HarnessAgentSessionSandboxResolver,
   ): void {
     const activeResolutionAbortController =
       this.sandboxSessionResolutionAbortController;
