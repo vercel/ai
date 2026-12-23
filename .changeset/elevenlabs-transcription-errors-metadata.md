@@ -1,0 +1,5 @@
+---
+'@ai-sdk/elevenlabs': patch
+---
+
+Report more of what ElevenLabs returns for transcription. Realtime error events now fail the stream with an `APICallError` that carries the ElevenLabs event as `data`, so the error type (`auth_error`, `invalid_request`, `rate_limited`, ...) can be read from `error.data.message_type`, and `isRetryable` is set for capacity and server errors; the message is unchanged. An error event of a type the provider does not know yet also fails the stream with ElevenLabs' message, and the error's `url` is the endpoint without its query. An unexpected close reports its close code and reason. Realtime transcription returns provider warnings in the finish provider metadata and the turn probability on partial transcripts, and diarized words omit the `characters` field, which ElevenLabs sends as `null` on them. Batch transcription returns `languageProbability`, `transcriptionId`, and word `logprob` in provider metadata, and reports the credits from the `character-cost` response header as `usage.credits`.
