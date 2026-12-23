@@ -1234,4 +1234,112 @@ describe('doStream', () => {
       ).rejects.toThrow('AssemblyAI streaming transcription supports');
     }
   });
+
+  it('surfaces the close code and reason when the socket closes before sendAudio finishes', async () => {
+    class StrictMockWebSocket extends MockWebSocket {
+      override send = vi.fn((data: unknown) => {
+        if (this.readyState !== 1) {
+          throw new Error(
+            `WebSocket is not open: readyState ${this.readyState}`,
+          );
+        }
+        return data;
+      });
+    }
+
+    const model = createAssemblyAI({
+      apiKey: 'test-api-key',
+      webSocket: StrictMockWebSocket,
+    }).transcription('assemblyai-stt-3-7-realtime');
+
+    let audioController!: ReadableStreamDefaultController<Uint8Array>;
+    const result = await model.doStream!({
+      audio: new ReadableStream<Uint8Array>({
+        start(controller) {
+          audioController = controller;
+        },
+      }),
+      inputAudioFormat: { type: 'audio/pcm', rate: 16000 },
+    });
+
+    const partsPromise = convertReadableStreamToArray(result.stream);
+    const ws = MockWebSocket.instances[0];
+    ws.open();
+    ws.message({ type: 'Begin', id: 'session-1' });
+    await flush();
+
+    // Queue a text frame ahead of close while audio finishes concurrently so
+    // sendAudio reaches EOF with readyState !== 1 before onClose runs on tail.
+    audioController.enqueue(new Uint8Array(640).fill(1));
+    audioController.close();
+    ws.message({
+      type: 'Turn',
+      turn_order: 0,
+      end_of_turn: false,
+      transcript: 'hi',
+    });
+    ws.remoteClose(3005, 'Session Cancelled');
+
+    await expect(partsPromise).rejects.toThrow(
+      'AssemblyAI streaming transcription closed before the session terminated (code 3005: Session Cancelled)',
+    );
+  });
+
+  it('ignores non-object JSON frames and does not crash on valid sessions', async () => {
+    const model = createStreamingModel();
+    const result = await model.doStream!({
+      audio: convertArrayToReadableStream([]),
+      inputAudioFormat: { type: 'audio/pcm', rate: 16000 },
+    });
+
+    const partsPromise = convertReadableStreamToArray(result.stream);
+    const ws = MockWebSocket.instances[0];
+    ws.open();
+    ws.message({ type: 'Begin', id: 'session-1' });
+    await flush();
+    ws.message(null);
+    ws.message('ping');
+    ws.message(['unexpected']);
+    ws.message({ type: 'Termination' });
+
+    const parts = await partsPromise;
+    expect(parts.at(-1)).toMatchObject({ type: 'finish', text: '' });
+  });
+
+  it('ignores in-flight and late messages after the stream is cancelled', async () => {
+    const model = createStreamingModel();
+    let audioStarted = false;
+    const result = await model.doStream!({
+      audio: new ReadableStream<Uint8Array>({
+        pull() {
+          audioStarted = true;
+        },
+      }),
+      inputAudioFormat: { type: 'audio/pcm', rate: 16000 },
+      includeRawChunks: true,
+    });
+
+    // Reset after initial ReadableStream highWaterMark pull on construction.
+    audioStarted = false;
+
+    const reader = result.stream.getReader();
+    const ws = MockWebSocket.instances[0];
+    ws.open();
+    ws.message({ type: 'Begin', id: 'session-1' });
+
+    // Cancel immediately while Begin is still decoding asynchronously.
+    await reader.cancel();
+    await flush();
+
+    // Subsequent frames after terminal state must not start audio reads or fail.
+    ws.message({
+      type: 'Turn',
+      turn_order: 0,
+      end_of_turn: false,
+      transcript: 'late',
+    });
+    await flush();
+    expect(audioStarted).toBe(false);
+    expect(ws.send).not.toHaveBeenCalled();
+  });
 });
