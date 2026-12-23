@@ -1,5 +1,12 @@
 # @ai-sdk/vue
 
+## 4.0.210
+
+### Patch Changes
+
+- Updated dependencies [a49fdd1]
+  - ai@7.1.20
+
 ## 4.0.209
 
 ### Patch Changes
