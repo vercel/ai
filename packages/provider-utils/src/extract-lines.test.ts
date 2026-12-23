@@ -30,6 +30,11 @@ describe('extractLines', () => {
     );
   });
 
+  it('returns an empty string when endLine is before the first line', () => {
+    expect(extractLines({ text: 'a\nb\nc', endLine: -1 })).toBe('');
+    expect(extractLines({ text: 'a\nb\nc', endLine: 0 })).toBe('');
+  });
+
   it('defaults startLine to 1 when only endLine is set', () => {
     expect(extractLines({ text: 'a\nb\nc', endLine: 2 })).toBe('a\nb');
   });
