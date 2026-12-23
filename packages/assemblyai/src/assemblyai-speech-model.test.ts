@@ -357,5 +357,56 @@ describe('AssemblyAISpeechModel', () => {
       );
       expect((error as APICallError).statusCode).toBe(422);
     });
+
+    it('should surface TTS error envelopes that carry message without an error field', async () => {
+      server.urls['https://tts.us.assemblyai.com/v1/speech'].response = {
+        type: 'error',
+        status: 422,
+        body: JSON.stringify({
+          code: 'voice_not_found',
+          message: 'voice_id: no voice with this ID or slug',
+          param: 'voice_id',
+          request_id: 'test-request-id',
+          errors: null,
+          retryable: false,
+          retry_after_seconds: null,
+        }),
+      };
+
+      const error = await model
+        .doGenerate({ text: 'Hello, world!', voice: 'missing' })
+        .then(
+          () => {
+            throw new Error('expected doGenerate to reject');
+          },
+          e => e,
+        );
+
+      expect(APICallError.isInstance(error)).toBe(true);
+      expect((error as APICallError).message).toBe(
+        'voice_id: no voice with this ID or slug',
+      );
+      expect((error as APICallError).statusCode).toBe(422);
+    });
+
+    it('should ignore blank or non-finite numeric response headers', async () => {
+      prepareAudioResponse({
+        headers: {
+          'x-request-id': 'test-request-id',
+          'x-tts-sample-rate': 'Infinity',
+          'x-tts-audio-duration-ms': '   ',
+          'x-tts-billed-characters': '',
+        },
+      });
+
+      const result = await model.doGenerate({ text: 'Hello, world!' });
+
+      expect(result.usage).toBeUndefined();
+      expect(result.providerMetadata).toStrictEqual({
+        assemblyai: {
+          requestId: 'test-request-id',
+        },
+      });
+    });
   });
 });
