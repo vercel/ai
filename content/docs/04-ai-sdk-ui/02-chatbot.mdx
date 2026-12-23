@@ -1085,9 +1085,11 @@ These are available as `reasoning-file` parts (`ReasoningFileUIPart`) with
 ## Sources
 
 Some providers such as [Perplexity](/providers/ai-sdk-providers/perplexity#sources) and
-[Google](/providers/ai-sdk-providers/google#sources) include sources in the response.
+[Google with Search grounding](/providers/ai-sdk-providers/google#google-search) include sources in the response.
 
-You can forward sources to the client with the `sendSources` option. This example uses the Perplexity Agent API's `fast` preset to search the web. Install `@ai-sdk/perplexity` and set `PERPLEXITY_API_KEY` in your environment:
+By default, `toUIMessageStream` omits sources. Set `sendSources: true` to forward them to the client.
+
+This example uses the Perplexity Agent API's `fast` preset to search the web. Install `@ai-sdk/perplexity` and set `PERPLEXITY_API_KEY` in your environment:
 
 <InstallPackages packages="@ai-sdk/perplexity" />
 
