@@ -1,5 +1,14 @@
 # @ai-sdk/mcp
 
+## 2.0.122
+
+### Patch Changes
+
+- b6942d3: fix: parse API responses with the secure JSON helpers instead of `response.json()`
+- 05831f1: fix(mcp): require `cross-spawn` 7.1.1 or later in the 7.x series to include the Windows command and argument injection fixes.
+- Updated dependencies [b6942d3]
+  - @ai-sdk/provider-utils@5.0.99
+
 ## 2.0.121
 
 ### Patch Changes

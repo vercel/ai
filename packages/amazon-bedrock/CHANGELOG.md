@@ -1,5 +1,18 @@
 # @ai-sdk/amazon-bedrock
 
+## 5.0.172
+
+### Patch Changes
+
+- dff6a1a: Send plain text documents as text when citations are enabled, because Bedrock rejects them as bytes.
+- Updated dependencies [b6942d3]
+- Updated dependencies [a4646a7]
+- Updated dependencies [8a979ba]
+- Updated dependencies [8e8f022]
+  - @ai-sdk/provider-utils@5.0.99
+  - @ai-sdk/openai@4.0.144
+  - @ai-sdk/anthropic@4.0.128
+
 ## 5.0.171
 
 ### Patch Changes

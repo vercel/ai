@@ -1,5 +1,16 @@
 # @ai-sdk/openai
 
+## 4.0.144
+
+### Patch Changes
+
+- b6942d3: fix: parse API responses with the secure JSON helpers instead of `response.json()`
+- a4646a7: feat(provider/openai): support image results in `webSearch` tool (`searchContentTypes`, `imageSettings`, and `web_search_call.results`)
+- 8a979ba: fix(openai): preserve Code Interpreter calls and outputs in follow-up Responses requests when `store` is false
+- 8e8f022: Forward `keywords` and `prompt` to supported OpenAI realtime transcription models instead of dropping them and emitting unsupported option warnings.
+- Updated dependencies [b6942d3]
+  - @ai-sdk/provider-utils@5.0.99
+
 ## 4.0.143
 
 ### Patch Changes
