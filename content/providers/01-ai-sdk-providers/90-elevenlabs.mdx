@@ -797,11 +797,12 @@ and is not retryable. `streamTranscription` does not retry on its own, so use
 realtime endpoint without its query, and `error.statusCode` is `undefined`,
 because the error arrives on an open WebSocket, not as an HTTP response.
 
-When the connection closes before the stream completes, or the WebSocket itself
-fails, the stream fails with a plain `Error` instead. Its message includes the
-close code and reason when the connection reported them, for example
-`ElevenLabs realtime transcription stream closed before completion (code 1011:
-internal error).`
+When the connection closes before the stream completes, the stream fails with a
+plain `Error` instead. Its message includes the close code and reason when the
+connection reported them, for example `ElevenLabs realtime transcription stream
+closed before completion (code 1011: internal error).` When the WebSocket itself
+fails, the stream also fails with a plain `Error`, which has no close code or
+reason.
 
 ```ts
 import { APICallError } from 'ai';
