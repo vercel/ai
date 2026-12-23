@@ -13,14 +13,14 @@ Models run through [Vercel AI Gateway](/providers/ai-sdk-providers/ai-gateway) b
 
 First-party model SDKs such as `openai`, `@anthropic-ai/sdk`, and `@google/genai` wrap each vendor's HTTP API, leaving you to write your own schema validation, tool-calling loops, stream parsing, retries, mocks, and tracing. Switching models or adding another modality means repeating that work.
 
-Even when your application targets one vendor, the AI SDK gives you a single TypeScript API for:
+The AI SDK gives you a single TypeScript API for:
 
 - Validated [structured outputs](/docs/ai-sdk-core/generating-structured-data) with `Output.object()` and `Output.array()` using Zod, Valibot, or JSON Schema
 - Multi-step [tool calling](/docs/ai-sdk-core/tools-and-tool-calling) loops and message state through `tool()`, `generateText`, `streamText`, and [`ToolLoopAgent`](/docs/agents/building-agents)
 - Async-iterable [streaming](/docs/foundations/streaming) (`textStream`, `fullStream`, `partialOutputStream`) without manual SSE parsing
 - [Embeddings](/docs/ai-sdk-core/embeddings), [reranking](/docs/ai-sdk-core/reranking), [image generation](/docs/ai-sdk-core/image-generation), [speech](/docs/ai-sdk-core/speech), [transcription](/docs/ai-sdk-core/transcription), [video](/docs/ai-sdk-core/video-generation), and [realtime audio](/docs/ai-sdk-core/realtime) in the same package
 - Offline [unit testing](/docs/ai-sdk-core/testing) (`ai/test`), [middleware](/docs/ai-sdk-core/middleware), [MCP clients](/docs/ai-sdk-core/mcp-tools), [OpenTelemetry](/docs/ai-sdk-core/telemetry), [batch jobs](/docs/ai-sdk-core/batch), [file uploads](/docs/ai-sdk-core/file-uploads), and local [DevTools](/docs/ai-sdk-core/devtools)
-- Access to 100+ models through [Vercel AI Gateway](/providers/ai-sdk-providers/ai-gateway) or [direct vendor packages](/providers)
+- Access to 100+ models through one unified API, via [Vercel AI Gateway](/providers/ai-sdk-providers/ai-gateway) or [direct vendor packages](/providers)
 
 <PreviewSwitchProviders />
 
@@ -46,13 +46,7 @@ The `ai` package also bundles version-matched documentation and source code insi
 
 The AI SDK uses [Vercel AI Gateway](/providers/ai-sdk-providers/ai-gateway) by default and supports dedicated packages for [dozens of model providers](/providers).
 
-<OfficialModelCards limit={4} />
-
-<div className="mt-4">
-  <ButtonLink href="/providers" type="secondary">
-    See all providers
-  </ButtonLink>
-</div>
+<OfficialModelCards />
 
 ## Templates
 
