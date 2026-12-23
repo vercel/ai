@@ -1,0 +1,37 @@
+name: Prefix Release Pull Request Titles
+
+# Prefixes the titles of pull requests that target a release branch with the
+# major version, e.g. `[v6] fix(openai): ...`, so they are easy to identify.
+
+on:
+  # Required to edit pull requests from forks. This is safe because the job never
+  # checks out or runs code from the pull request.
+  pull_request_target:
+    types: [opened, reopened, edited]
+    branches:
+      - release-v5.0
+      - release-v6.0
+
+permissions: {}
+
+jobs:
+  prefix:
+    runs-on: ubuntu-latest
+    permissions:
+      pull-requests: write
+    steps:
+      - name: Prefix pull request title
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PULL_REQUEST_URL: ${{ github.event.pull_request.html_url }}
+          TITLE: ${{ github.event.pull_request.title }}
+          BASE_REF: ${{ github.event.pull_request.base.ref }}
+        run: |
+          version="${BASE_REF#release-}" # e.g. v6.0
+          prefix="[${version%%.*}]"      # e.g. [v6]
+
+          if [[ "$TITLE" != "$prefix "* ]]; then
+            # Replace any existing version prefix, e.g. after changing the base branch.
+            title=$(sed -E 's/^\[v[0-9]+\] *//' <<< "$TITLE")
+            gh pr edit "$PULL_REQUEST_URL" --title "$prefix $title"
+          fi
