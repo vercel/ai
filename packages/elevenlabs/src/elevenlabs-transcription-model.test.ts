@@ -321,10 +321,20 @@ describe('doGenerate', () => {
       expect(formData?.has('numbers_format')).toBe(false);
       expect(formData?.has('secondary_language_codes')).toBe(false);
     });
+
     it.each([
       ['without provider options', undefined, ['true']],
       ['with empty provider options', {}, ['true']],
       ['with an unrelated provider option', { languageCode: 'en' }, ['true']],
+      [
+        'with an unrelated option, the number format and secondary language codes',
+        {
+          languageCode: 'en',
+          numbersFormat: 'words',
+          secondaryLanguageCodes: ['es', 'fr'],
+        },
+        ['true'],
+      ],
       ['when explicitly disabled', { diarize: false }, ['false']],
     ])(
       'should send diarize once %s',
