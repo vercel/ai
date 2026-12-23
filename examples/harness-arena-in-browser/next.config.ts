@@ -2,6 +2,9 @@ import type { NextConfig } from 'next';
 
 const nextConfig = {
   agentRules: false,
+  experimental: {
+    turbopackDetectGlobalVirtualStore: true,
+  },
   turbopack: {
     resolveAlias: {
       'node:path': { browser: 'path-browserify' },
