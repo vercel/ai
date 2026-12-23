@@ -679,10 +679,9 @@ async function replayTurnToDispatcher(options: {
     ),
   );
 
-  async function ensureStepOpen(fallbackTimestamp: number): Promise<void> {
+  async function ensureStepOpen(timestamp: number): Promise<void> {
     if (stepOpen) return;
     stepOpen = true;
-    const timestamp = stepStart?.timestamp ?? fallbackTimestamp;
     await dispatcher.onStepStart?.(
       Object.assign(
         {
@@ -768,7 +767,6 @@ async function replayTurnToDispatcher(options: {
         continue;
 
       case 'finish-step': {
-        await ensureStepOpen(timestamp);
         const content: Array<ContentPart<ToolSet>> = [];
         const textParts = new Map<string, { type: 'text'; text: string }>();
         const reasoningParts = new Map<
@@ -894,7 +892,11 @@ async function replayTurnToDispatcher(options: {
           usage: stepUsage,
         });
         const performance = part.performance ?? computed.performance;
+        const stepStartTimestamp =
+          computed.stepStartTimestamp ?? stepStart?.timestamp ?? timestamp;
         const responseEndTimestamp = computed.responseEndTimestamp ?? timestamp;
+
+        await ensureStepOpen(stepStartTimestamp);
 
         await dispatcher.onLanguageModelCallEnd?.(
           Object.assign(
@@ -1066,7 +1068,6 @@ async function replayTurnToDispatcher(options: {
     });
     for (const translatedPart of translated) {
       if (translatedPart.type !== 'error' && translatedPart.type !== 'raw') {
-        await ensureStepOpen(timestamp);
         stepParts.push({ part: translatedPart, timestamp, toolExecutionMs });
         stepPerformanceRecords.push({
           part: translatedPart,
