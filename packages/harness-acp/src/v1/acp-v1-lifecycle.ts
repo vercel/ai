@@ -26,7 +26,7 @@ export type ACPBridgeCoordinates = {
 };
 
 export type ACPLifecycleData = ACPPromptGuidanceLifecycleState & {
-  readonly agentIdentity: string;
+  readonly agentIdentity?: string;
   readonly authenticationProfile?: ACPAuthenticationProfileIdentity;
   readonly sandboxCredentialEnvironment?: Readonly<Record<string, string>>;
   readonly acpSessionId?: string;
@@ -54,10 +54,11 @@ export function resolveACPInitialGuidanceApplied({
 }
 
 /*
- * Digest of every non-secret input that determines how the ACP agent is
- * installed, launched, and configured. Lifecycle state produced under one
- * identity cannot be resumed under another because the agent's persisted
- * session may depend on any of these inputs.
+ * Digest of non-secret inputs describing how the ACP agent is installed,
+ * launched, and configured. Stored in lifecycle state for backward schema
+ * compatibility, but not enforced during resume because routine adapter
+ * upgrades (such as package version bumps, new CLI flags, or additional client
+ * capabilities) legitimately change these inputs.
  */
 export function createACPAgentIdentity({
   settings,
@@ -94,14 +95,12 @@ export function createACPAgentIdentity({
 export function validateACPLifecycleCompatibility({
   harnessId,
   lifecycleHarnessId,
-  agentIdentity,
   authenticationProfile,
   lifecycleData,
   sandboxId,
 }: {
   harnessId: string;
   lifecycleHarnessId: string;
-  agentIdentity: string;
   authenticationProfile: ACPAuthenticationProfileIdentity;
   lifecycleData: ACPLifecycleData;
   sandboxId: string | undefined;
@@ -111,11 +110,6 @@ export function validateACPLifecycleCompatibility({
       `ACP lifecycle state was produced by harness ${JSON.stringify(
         lifecycleHarnessId,
       )}, but this harness is ${JSON.stringify(harnessId)}.`,
-    );
-  }
-  if (lifecycleData.agentIdentity !== agentIdentity) {
-    throw new Error(
-      'ACP lifecycle state is incompatible with the configured agent.',
     );
   }
   if (

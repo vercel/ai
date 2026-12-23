@@ -1,3 +1,4 @@
+import { asyncToolStepFields } from '../ui/async-tool-step';
 import { createCitationSchema, type Citation } from '../types/citation';
 import type { JSONObject } from '@ai-sdk/provider';
 import type { ProviderMetadata } from '../types/provider-metadata';
@@ -16,7 +17,7 @@ import {
 } from '../util/mini-json-value-schemas';
 import type { ValueOf } from '../util/value-of';
 import { z } from '../util/zod';
-import { lazySchema } from '@ai-sdk/provider-utils';
+import { lazySchema, type ToolResultPart } from '@ai-sdk/provider-utils';
 
 export const uiMessageChunkSchema = lazySchema(() => {
   const { toolMetadataSchema, providerMetadataSchema } =
@@ -167,6 +168,7 @@ export const uiMessageChunkSchema = lazySchema(() => {
       }),
       z.looseObject({
         type: z.literal('file'),
+        filename: z.optional(z.string()),
         url: z.string(),
         mediaType: z.string(),
         providerMetadata: z.optional(providerMetadataSchema),
@@ -213,6 +215,7 @@ export const uiMessageChunkSchema = lazySchema(() => {
       }),
       z.looseObject({
         type: z.literal('finish-step'),
+        ...asyncToolStepFields(providerMetadataSchema),
       }),
       z.looseObject({
         type: z.literal('reset-step'),
@@ -402,6 +405,7 @@ export type UIMessageChunk<
     }
   | {
       type: 'file';
+      filename?: string;
       url: string;
       mediaType: string;
       providerMetadata?: ProviderMetadata;
@@ -426,6 +430,8 @@ export type UIMessageChunk<
     }
   | {
       type: 'finish-step';
+      runningToolResults?: ToolResultPart[];
+      lateToolCallIds?: string[];
     }
   | {
       /**

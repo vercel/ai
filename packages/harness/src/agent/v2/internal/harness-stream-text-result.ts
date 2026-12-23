@@ -1,3 +1,4 @@
+import { fromHarnessV2UserMessage } from './user-message';
 import {
   convertUint8ArrayToBase64,
   DelayedPromise,
@@ -10,6 +11,7 @@ import {
 import {
   createUIMessageStreamResponse,
   NoOutputGeneratedError,
+  toTextStream,
   toUIMessageStream as toUIMessageStreamHelper,
   type AsyncIterableStream,
   type CallWarning,
@@ -26,7 +28,6 @@ import {
   type StreamTextResult,
   type TextStreamPart,
   type UIMessage,
-  type UIMessageChunk,
   type UIMessageStreamOptions,
 } from 'ai';
 import {
@@ -47,17 +48,15 @@ import {
   translateFinishReason,
   translateStreamPart,
 } from './translate-stream-part';
+import {
+  computeStepPerformance,
+  extractToolExecutionMs,
+  type TimestampedAnchor,
+} from './step-performance';
 import type {
   HarnessAgentStreamPart,
   HarnessAgentStreamPartRecord,
 } from './create-stream-writer';
-
-/**
- * Kind of the `custom` part that marks, in the stream feeding
- * `toUIMessageStream()`, where the UI message stream gets a `reset-step`
- * chunk.
- */
-const RESET_STEP_KIND = 'harness.reset-step';
 
 /**
  * Kind of the `custom` part that marks the start of a turn.
@@ -136,39 +135,6 @@ type CollectedReasoningContent = {
   providerMetadata?: ProviderMetadata;
 };
 
-/*
- * TODO: Replace `HarnessStreamEntry`, `StepPart` and `RESET_STEP_KIND` with a
- * reset that `ai`'s `toUIMessageStream()` understands natively. Today
- * `TextStreamPart` has no variant that maps to the UI `reset-step` chunk, so
- * a retraction travels through the helper as a `custom` marker that is
- * converted afterwards, followed by the step's surviving parts, all tagged
- * `uiOnly` so `fullStream` stays free of them. This also means the messages
- * that the helper builds for `onEnd` and `onStepEnd` still contain retracted
- * parts. The more ideal change in `ai`:
- * - add a `reset-step` (or more targeted retraction) `TextStreamPart` that
- *   `toUIMessageStream()` maps to the UI `reset-step` chunk and applies in the
- *   message it builds for its callbacks;
- * - ideally let it retract individual parts of the current step (e.g. by
- *   part ID), so surviving parts do not need to be sent again.
- * Then this result could emit the reset into its regular stream and drop the
- * UI-only entries.
- */
-/**
- * Entry of the result's internal stream.
- */
-type HarnessStreamEntry<TOOLS extends ToolSet> = {
-  /**
-   * Translated part.
-   */
-  part: TextStreamPart<TOOLS>;
-
-  /**
-   * Whether the part is only for `toUIMessageStream()`: the reset marker and
-   * the surviving parts it is followed by after a retraction.
-   */
-  uiOnly?: true;
-};
-
 /**
  * Translated part of the current step and the effect attempt that produced
  * it.
@@ -183,6 +149,26 @@ type StepPart<TOOLS extends ToolSet> = {
    * Effect attempt that emitted the part, if any.
    */
   startId?: string;
+
+  /**
+   * Log key of the record, if any.
+   */
+  key?: string;
+
+  /**
+   * Epoch timestamp in milliseconds when the part was emitted, if recorded.
+   */
+  timestamp?: number;
+
+  /**
+   * Process ID of the realm that recorded `timestamp`, if recorded.
+   */
+  pid?: string;
+
+  /**
+   * Engine-measured tool execution duration in milliseconds, if recorded.
+   */
+  toolExecutionMs?: number;
 };
 
 /**
@@ -241,9 +227,9 @@ export class HarnessStreamTextResult<
   private readonly callId: string;
   private modelId: string;
   private stepWarnings: CallWarning[] = [];
-  private baseStream: ReadableStream<HarnessStreamEntry<TOOLS>>;
+  private baseStream: ReadableStream<TextStreamPart<TOOLS>>;
   private readonly controller: ReadableStreamDefaultController<
-    HarnessStreamEntry<TOOLS>
+    TextStreamPart<TOOLS>
   >;
 
   private readonly _steps = new DelayedPromise<
@@ -259,6 +245,7 @@ export class HarnessStreamTextResult<
   private stepTextContent = new Map<string, CollectedTextContent>();
   private stepReasoningContent = new Map<string, CollectedReasoningContent>();
   private stepParts: Array<StepPart<TOOLS>> = [];
+  private stepStart: TimestampedAnchor | undefined;
   private readonly seenKeys = new Set<string>();
   private readonly retractedStartIds = new Set<string>();
   private readonly toolModelOutputs = new Map<string, ToolResultOutput>();
@@ -387,8 +374,8 @@ export class HarnessStreamTextResult<
     this.maxAccumulatedTextChars =
       options.maxAccumulatedTextChars ?? DEFAULT_MAX_ACCUMULATED_TEXT_CHARS;
 
-    let controller!: ReadableStreamDefaultController<HarnessStreamEntry<TOOLS>>;
-    this.baseStream = new ReadableStream<HarnessStreamEntry<TOOLS>>({
+    let controller!: ReadableStreamDefaultController<TextStreamPart<TOOLS>>;
+    this.baseStream = new ReadableStream<TextStreamPart<TOOLS>>({
       start(streamController) {
         controller = streamController;
       },
@@ -409,13 +396,8 @@ export class HarnessStreamTextResult<
      * Translated part.
      */
     part: TextStreamPart<TOOLS>;
-
-    /**
-     * Whether the part is only for `toUIMessageStream()`.
-     */
-    uiOnly?: true;
   }): void {
-    this.controller.enqueue(options);
+    this.controller.enqueue(options.part);
   }
 
   /**
@@ -470,7 +452,13 @@ export class HarnessStreamTextResult<
           continue;
         }
         if (this.finish == null && !this.yielded) {
-          await this.handlePart({ part: value.part, startId: value.startId });
+          await this.handlePart({
+            part: value.part,
+            startId: value.startId,
+            key: value.key,
+            timestamp: value.timestamp,
+            pid: value.pid,
+          });
         }
       }
     } catch (error) {
@@ -527,8 +515,23 @@ export class HarnessStreamTextResult<
      * Effect attempt that emitted the part, if any.
      */
     startId?: string;
+
+    /**
+     * Log key of the record, if any.
+     */
+    key?: string;
+
+    /**
+     * Epoch timestamp in milliseconds when the part was emitted, if recorded.
+     */
+    timestamp?: number;
+
+    /**
+     * Process ID of the realm that recorded `timestamp`, if recorded.
+     */
+    pid?: string;
   }): Promise<void> {
-    const { part, startId } = options;
+    const { part, startId, key, timestamp, pid } = options;
     switch (part.type) {
       case 'stream-start':
         if (part.modelId != null) this.modelId = part.modelId;
@@ -540,9 +543,15 @@ export class HarnessStreamTextResult<
         return;
 
       case 'reset-step':
+        if (this.stepStarted && this.stepParts.length > 0) {
+          this.enqueue({ part: { type: 'reset-step' } });
+        }
         this.resetStepContent();
         this.stepParts = [];
         this.stepWarnings = [];
+        if (timestamp != null) {
+          this.stepStart = { timestamp, pid };
+        }
         return;
 
       case 'yield':
@@ -554,12 +563,13 @@ export class HarnessStreamTextResult<
         return;
 
       case 'finish-step':
-        await this.finishStep({ part });
+        await this.finishStep({ part, timestamp, pid });
         return;
 
       case 'start-turn':
         this.startTurnCount++;
         this.turnFinish = undefined;
+        this.stepStart = timestamp != null ? { timestamp, pid } : undefined;
         if (this.resolveTurnContext != null) {
           const turnContext = await this.resolveTurnContext({
             submissionIds: part.submissionIds,
@@ -578,7 +588,7 @@ export class HarnessStreamTextResult<
           part: {
             type: 'steering-message',
             id: part.id,
-            message: part.message,
+            message: fromHarnessV2UserMessage({ message: part.message }),
             stepNumber: this.steps_.length,
           },
         });
@@ -589,7 +599,7 @@ export class HarnessStreamTextResult<
           part: {
             type: 'steering-message',
             id: part.id,
-            message: part.message,
+            message: fromHarnessV2UserMessage({ message: part.message }),
             stepNumber: this.steps_.length,
           },
         });
@@ -643,6 +653,7 @@ export class HarnessStreamTextResult<
       );
     }
 
+    const toolExecutionMs = extractToolExecutionMs(part);
     const translated = await translateStreamPart({
       part,
       tools: this.tools,
@@ -658,7 +669,14 @@ export class HarnessStreamTextResult<
             `Harness stream exceeded the maximum of ${this.maxStepParts} parts in a single step.`,
           );
         }
-        this.stepParts.push({ part: translatedPart, startId });
+        this.stepParts.push({
+          part: translatedPart,
+          startId,
+          key,
+          timestamp,
+          pid,
+          toolExecutionMs,
+        });
       }
       this.enqueue({ part: translatedPart });
       this.collectContent({ part: translatedPart });
@@ -690,12 +708,9 @@ export class HarnessStreamTextResult<
 
     this.stepParts = surviving;
     this.resetStepContent();
-    this.enqueue({
-      part: { type: 'custom', kind: RESET_STEP_KIND },
-      uiOnly: true,
-    });
+    this.enqueue({ part: { type: 'reset-step' } });
     for (const { part } of surviving) {
-      this.enqueue({ part, uiOnly: true });
+      this.enqueue({ part });
       this.collectContent({ part });
     }
   }
@@ -745,8 +760,19 @@ export class HarnessStreamTextResult<
      * Engine `finish-step` part.
      */
     part: Extract<HarnessAgentStreamPart, { type: 'finish-step' }>;
+
+    /**
+     * Epoch timestamp in milliseconds when `finish-step` was emitted, if
+     * recorded.
+     */
+    timestamp?: number;
+
+    /**
+     * Process ID of the realm that recorded `timestamp`, if recorded.
+     */
+    pid?: string;
   }): Promise<void> {
-    const { part } = options;
+    const { part, timestamp, pid } = options;
     this.startStep();
 
     const stepNumber = this.steps_.length;
@@ -754,10 +780,16 @@ export class HarnessStreamTextResult<
     const { finishReason, rawFinishReason } = translateFinishReason({
       finishReason: part.finishReason,
     });
-    const providerMetadata = part.harnessMetadata as
-      | ProviderMetadata
-      | undefined;
-    const performance = createEmptyPerformance();
+    const providerMetadata = part.harnessMetadata;
+    const stepEnd = timestamp != null ? { timestamp, pid } : undefined;
+    const performance =
+      part.performance ??
+      computeStepPerformance({
+        stepStart: this.stepStart,
+        stepEnd,
+        records: this.stepParts,
+        usage,
+      }).performance;
     const messages = await toResponseMessages<TOOLS>({
       content: this.stepContent,
       tools: this.getResponseTools(),
@@ -779,7 +811,7 @@ export class HarnessStreamTextResult<
       request: {},
       response: {
         id: `${this.callId}-${stepNumber}`,
-        timestamp: new Date(),
+        timestamp: new Date(timestamp ?? Date.now()),
         modelId: this.modelId,
         messages,
       },
@@ -804,6 +836,7 @@ export class HarnessStreamTextResult<
     this.stepParts = [];
     this.stepWarnings = [];
     this.stepStarted = false;
+    this.stepStart = stepEnd;
   }
 
   /**
@@ -1226,27 +1259,12 @@ export class HarnessStreamTextResult<
   }
 
   /**
-   * Splits off an independent copy of the internal stream.
+   * Splits off an independent copy of the translated parts.
    */
-  private teeEntries(): ReadableStream<HarnessStreamEntry<TOOLS>> {
+  private teeStream(): ReadableStream<TextStreamPart<TOOLS>> {
     const [stream, remainingStream] = this.baseStream.tee();
     this.baseStream = remainingStream;
     return stream;
-  }
-
-  /**
-   * Splits off an independent copy of the translated parts, without the
-   * parts that are only for `toUIMessageStream()`.
-   */
-  private teeStream(): ReadableStream<TextStreamPart<TOOLS>> {
-    return this.teeEntries().pipeThrough(
-      new TransformStream<HarnessStreamEntry<TOOLS>, TextStreamPart<TOOLS>>({
-        // oxlint-disable-next-line ai-sdk/require-object-parameter -- `TransformStream` transformer signature.
-        transform(entry, controller) {
-          if (entry.uiOnly !== true) controller.enqueue(entry.part);
-        },
-      }),
-    );
   }
 
   /**
@@ -1268,14 +1286,7 @@ export class HarnessStreamTextResult<
    */
   get textStream(): AsyncIterableStream<string> {
     return createAsyncIterableStream(
-      this.teeStream().pipeThrough(
-        new TransformStream<TextStreamPart<TOOLS>, string>({
-          // oxlint-disable-next-line ai-sdk/require-object-parameter -- `TransformStream` transformer signature.
-          transform(part, controller) {
-            if (part.type === 'text-delta') controller.enqueue(part.text);
-          },
-        }),
-      ),
+      toTextStream({ stream: this.teeStream() }),
     );
   }
 
@@ -1305,35 +1316,12 @@ export class HarnessStreamTextResult<
   toUIMessageStream<UI_MESSAGE extends UIMessage>(
     options: UIMessageStreamOptions<UI_MESSAGE> = {},
   ): AsyncIterableStream<InferUIMessageChunk<UI_MESSAGE>> {
-    const parts = this.teeEntries().pipeThrough(
-      new TransformStream<HarnessStreamEntry<TOOLS>, TextStreamPart<TOOLS>>({
-        // oxlint-disable-next-line ai-sdk/require-object-parameter -- `TransformStream` transformer signature.
-        transform(entry, controller) {
-          controller.enqueue(entry.part);
-        },
-      }),
-    );
     return createAsyncIterableStream<InferUIMessageChunk<UI_MESSAGE>>(
       toUIMessageStreamHelper<TOOLS, UI_MESSAGE>({
         ...options,
-        stream: parts,
+        stream: this.teeStream(),
         tools: this.tools,
-      }).pipeThrough(
-        new TransformStream<
-          InferUIMessageChunk<UI_MESSAGE>,
-          InferUIMessageChunk<UI_MESSAGE>
-        >({
-          // oxlint-disable-next-line ai-sdk/require-object-parameter -- `TransformStream` transformer signature.
-          transform(chunk, controller) {
-            const uiChunk = chunk as UIMessageChunk;
-            controller.enqueue(
-              uiChunk.type === 'custom' && uiChunk.kind === RESET_STEP_KIND
-                ? { type: 'reset-step' }
-                : chunk,
-            );
-          },
-        }),
-      ),
+      }),
     );
   }
 
@@ -1467,7 +1455,7 @@ function createOutputTransformStream<
   return new TransformStream({
     // oxlint-disable-next-line ai-sdk/require-object-parameter -- `TransformStream` transformer signature.
     async transform(chunk, controller) {
-      if (chunk.type === 'start-step') {
+      if (chunk.type === 'start-step' || chunk.type === 'reset-step') {
         resetStep();
         controller.enqueue({ part: chunk, partialOutput: undefined });
         return;
@@ -1538,22 +1526,6 @@ function createOutputTransformStream<
       }
     },
   });
-}
-
-/**
- * Returns step performance data for a step whose timing is not measured.
- */
-function createEmptyPerformance(): StepResult<ToolSet>['performance'] {
-  return {
-    effectiveOutputTokensPerSecond: 0,
-    outputTokensPerSecond: undefined,
-    inputTokensPerSecond: undefined,
-    effectiveTotalTokensPerSecond: 0,
-    stepTimeMs: 0,
-    responseTimeMs: 0,
-    toolExecutionMs: {},
-    timeToFirstOutputMs: undefined,
-  };
 }
 
 /**

@@ -63,6 +63,12 @@ export const elevenLabsProviderOptions = {
     sourceUrl: {
       description: 'Transcribe a remote audio source in batch mode.',
     },
+    numbersFormat: {
+      description: 'Write numbers as digits or words in batch transcripts.',
+    },
+    secondaryLanguageCodes: {
+      description: 'Other languages that may be spoken in batch audio.',
+    },
     streaming: { description: 'Scribe realtime transcription settings.' },
   } satisfies Record<
     keyof ElevenLabsTranscriptionModelOptions,
@@ -93,7 +99,39 @@ export const elevenLabsTranscriptionModelIds = [
   'scribe_v1_experimental',
   'scribe_v2',
   'scribe_v2_realtime',
+  'scribe_v3',
+  'scribe_v3_live',
 ] as const;
+
+type TranscriptionModelFacts = {
+  /** Uses the realtime WebSocket endpoint. */
+  streaming: boolean;
+  /** Supports the `turn_prediction` commit strategy. */
+  turnPrediction: boolean;
+  /** Supports the batch `numbersFormat` option. */
+  numbersFormat: boolean;
+  /** Supports the batch `secondaryLanguageCodes` option. */
+  secondaryLanguageCodes: boolean;
+};
+
+const batch = {
+  streaming: false,
+  turnPrediction: false,
+  numbersFormat: false,
+  secondaryLanguageCodes: false,
+} as const satisfies TranscriptionModelFacts;
+
+const transcriptionModels = {
+  scribe_v1: batch,
+  scribe_v1_experimental: batch,
+  scribe_v2: batch,
+  scribe_v2_realtime: { ...batch, streaming: true },
+  scribe_v3: { ...batch, numbersFormat: true, secondaryLanguageCodes: true },
+  scribe_v3_live: { ...batch, streaming: true, turnPrediction: true },
+} as const satisfies Record<
+  (typeof elevenLabsTranscriptionModelIds)[number],
+  TranscriptionModelFacts
+>;
 
 export const elevenLabsTextToSpeechOnlyOptions = [
   'applyLanguageTextNormalization',
@@ -216,8 +254,11 @@ export function getElevenLabsSpeechModelEntry(modelId: string) {
   }>;
 }
 export function getElevenLabsTranscriptionModelEntry(modelId: string) {
-  const streaming = modelId === 'scribe_v2_realtime';
   const known = elevenLabsTranscriptionModelIds.some(id => id === modelId);
+  const model = known
+    ? transcriptionModels[modelId as keyof typeof transcriptionModels]
+    : undefined;
+  const streaming = model?.streaming ?? false;
   const transcription = {
     transcription: !streaming,
     streaming,
@@ -226,6 +267,7 @@ export function getElevenLabsTranscriptionModelEntry(modelId: string) {
     language: true,
     timestamps: streaming,
     languageDetection: streaming,
+    turnPrediction: model?.turnPrediction ?? false,
   } as const;
   return {
     capabilities: { transcription },
@@ -237,6 +279,8 @@ export function getElevenLabsTranscriptionModelEntry(modelId: string) {
           ),
         ),
         languageCode: known ? true : 'unknown',
+        numbersFormat: model?.numbersFormat ?? 'unknown',
+        secondaryLanguageCodes: model?.secondaryLanguageCodes ?? 'unknown',
         streaming,
       },
     },

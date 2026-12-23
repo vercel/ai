@@ -77,7 +77,7 @@ async function submit(options: {
   type?: 'prompt' | 'steer';
 }): Promise<void> {
   const { log, submissionId } = options;
-  const message = { role: 'user' as const, content: submissionId };
+  const message = { content: submissionId };
   await log.append({
     type: 'submission',
     id: submissionId,
@@ -225,6 +225,49 @@ describe('createFinishFunctions', () => {
           key: 'finish-step:p1:0',
         },
       ]);
+    });
+
+    test('emits finish-step and runs onStepRecorded even if resolveStepPerformance rejects', async () => {
+      const { world, log, writer, abortController } = await setup();
+      await deliverPrompt({ log, submissionId: 'p1' });
+      const onStepRecorded = vi.fn(async () => {});
+      const { finishStep } = createFinishFunctions({
+        log,
+        writer,
+        abortSignal: abortController.signal,
+        resolveStepPerformance: async () => {
+          throw new Error('transient world read failure');
+        },
+        onStepRecorded,
+      });
+
+      await finishStep({ stepNumber: 0, finishReason, usage });
+
+      expect(onStepRecorded).toHaveBeenCalledTimes(1);
+      expect(await readStreamKeys({ world, writer })).toEqual([
+        'finish-step:p1:0',
+      ]);
+    });
+
+    test('propagates HarnessStorageEncryptionError from resolveStepPerformance', async () => {
+      const { log, writer, abortController } = await setup();
+      await deliverPrompt({ log, submissionId: 'p1' });
+      const { HarnessStorageEncryptionError } = await import('./errors');
+      const { finishStep } = createFinishFunctions({
+        log,
+        writer,
+        abortSignal: abortController.signal,
+        resolveStepPerformance: async () => {
+          throw new HarnessStorageEncryptionError({
+            operation: 'decrypt',
+            cause: new Error('bad key'),
+          });
+        },
+      });
+
+      await expect(
+        finishStep({ stepNumber: 0, finishReason, usage }),
+      ).rejects.toThrow('HarnessAgent: storage encryption failed (decrypt).');
     });
 
     test('skips a replayed step even if its options differ', async () => {

@@ -108,8 +108,11 @@ export class FishAudioTranscriptionModel implements TranscriptionModelV4 {
       rawValue: rawResponse,
     } = await postFormDataToApi({
       url: this.config.url({ path: '/v1/asr', modelId: this.modelId }),
+      // Fish Audio selects the ASR model with a `model` HTTP header and serves
+      // `transcribe-1` when the header is missing or not an exact match.
       headers: combineHeaders(
         await resolve(this.config.headers),
+        { model: this.modelId },
         options.headers,
       ),
       formData,

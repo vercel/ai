@@ -1,5 +1,32 @@
 # @ai-sdk/gateway
 
+## 4.0.179
+
+### Patch Changes
+
+- b76cfed: feat(gateway): add `verifyGatewayWebhook` helper and `GatewayWebhookVerificationError` for verifying and parsing AI Gateway completion webhooks
+
+## 4.0.178
+
+### Patch Changes
+
+- 8e9ea21: feat(gateway): add `openai/gpt-live-1.2` as a Live model and accept the `speechEagerness` OpenAI Live option
+
+  OpenAI Live rows no longer advertise or type `providerOptions.openai.client`, which Gateway's WebSocket-only Live route always rejected.
+
+- 5d67eaa: Add Claude Opus 5.6 and Sonnet 5.6 with adaptive thinking and automatic recovery from thinking prefix mismatches. Support streaming titles and estimated thinking tokens, and prevent failed schema enforcement from returning executable tool calls.
+- Updated dependencies [9bd9af3]
+- Updated dependencies [07cec96]
+  - @ai-sdk/provider-utils@5.0.98
+
+## 4.0.177
+
+### Patch Changes
+
+- Updated dependencies [645ac88]
+- Updated dependencies [e281018]
+  - @ai-sdk/provider-utils@5.0.97
+
 ## 4.0.176
 
 ### Patch Changes

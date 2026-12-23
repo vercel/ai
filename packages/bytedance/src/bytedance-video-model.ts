@@ -103,6 +103,14 @@ interface ByteDanceVideoModelConfig extends ByteDanceConfig {
   };
 }
 
+type ByteDanceVideoOperation = {
+  taskId: string;
+  // Absent on operations started by versions that did not record it.
+  resolvedInputs?: {
+    videoCount: number;
+  };
+};
+
 function getFirstFrameImage(
   options: VideoModelV4CallOptions,
 ): VideoModelV4File | undefined {
@@ -217,6 +225,7 @@ export class ByteDanceVideoModel implements VideoModelV4 {
   private async buildRequestBody(options: VideoModelV4CallOptions): Promise<{
     body: Record<string, unknown>;
     warnings: SharedV4Warning[];
+    resolvedInputs: NonNullable<ByteDanceVideoOperation['resolvedInputs']>;
   }> {
     const warnings: SharedV4Warning[] = [];
 
@@ -378,14 +387,22 @@ export class ByteDanceVideoModel implements VideoModelV4 {
       }
     }
 
-    return { body, warnings };
+    // Counted from the final body: frame images drop references,
+    // inputReferences replace the legacy reference options, and a raw
+    // `content` provider option replaces the built content entirely.
+    const videoCount = Array.isArray(body.content)
+      ? body.content.filter(entry => entry?.type === 'video_url').length
+      : 0;
+
+    return { body, warnings, resolvedInputs: { videoCount } };
   }
 
   async doStart(
     options: Parameters<NonNullable<VideoModelV4['doStart']>>[0],
   ): Promise<VideoModelV4OperationStartResult> {
     const currentDate = this.config._internal?.currentDate?.() ?? new Date();
-    const { body, warnings } = await this.buildRequestBody(options);
+    const { body, warnings, resolvedInputs } =
+      await this.buildRequestBody(options);
 
     // Progress notifications require a protocol-aware receiver, so omit handleWebhookOption.
     // Forward webhookUrl for a caller-owned receiver that filters progress notifications.
@@ -418,7 +435,7 @@ export class ByteDanceVideoModel implements VideoModelV4 {
     }
 
     return {
-      operation: { taskId },
+      operation: { taskId, resolvedInputs } satisfies ByteDanceVideoOperation,
       warnings,
       response: {
         timestamp: currentDate,
@@ -432,7 +449,8 @@ export class ByteDanceVideoModel implements VideoModelV4 {
     options: Parameters<NonNullable<VideoModelV4['doStatus']>>[0],
   ): Promise<VideoModelV4OperationStatusResult> {
     const currentDate = this.config._internal?.currentDate?.() ?? new Date();
-    const { taskId } = options.operation as { taskId: string };
+    const { taskId, resolvedInputs } =
+      options.operation as ByteDanceVideoOperation;
 
     const { value: statusResponse, responseHeaders } = await getFromApi({
       url: `${this.config.baseURL}/contents/generations/tasks/${encodePathSegment(taskId)}`,
@@ -484,6 +502,16 @@ export class ByteDanceVideoModel implements VideoModelV4 {
             usage: statusResponse.usage,
             ...(statusResponse.content?.last_frame_url != null
               ? { lastFrameUrl: statusResponse.content.last_frame_url }
+              : {}),
+            ...(resolvedInputs != null ? { resolvedInputs } : {}),
+            ...(statusResponse.resolution != null
+              ? { resolution: statusResponse.resolution }
+              : {}),
+            ...(statusResponse.ratio != null
+              ? { ratio: statusResponse.ratio }
+              : {}),
+            ...(statusResponse.duration != null
+              ? { duration: statusResponse.duration }
               : {}),
           },
         },
@@ -541,6 +569,9 @@ const byteDanceStatusResponseSchema = lazySchema(() =>
       model: z.string().nullish(),
       status: z.string(),
       output_format: z.string().nullish(),
+      resolution: z.string().nullish(),
+      ratio: z.string().nullish(),
+      duration: z.number().nullish(),
       content: z
         .object({
           video_url: z.string().nullish(),

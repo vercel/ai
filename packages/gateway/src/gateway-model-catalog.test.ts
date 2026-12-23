@@ -124,7 +124,7 @@ describe('gatewayModelCatalog', () => {
     }
 
     expect(Object.keys(gatewayModelCatalog).length).toBe(allIds.size);
-    expect(allIds.size).toBe(541);
+    expect(allIds.size).toBe(544);
     for (const id of Object.keys(gatewayModelCatalog)) {
       expect(allIds.has(id), `extra catalog entry ${id}`).toBe(true);
     }
@@ -236,7 +236,9 @@ describe('gatewayModelCatalog', () => {
       for (const id of [
         'anthropic/claude-fable-5',
         'anthropic/claude-opus-5',
+        'anthropic/claude-opus-5.6',
         'anthropic/claude-sonnet-5.5',
+        'anthropic/claude-sonnet-5.6',
         'anthropic/claude-haiku-5.5',
       ] satisfies GatewayCatalogModelId[]) {
         expect(
@@ -517,6 +519,20 @@ describe('gatewayModelCatalog', () => {
       expect(live.providerOptions.openai.store).toMatchObject({
         condition: expect.stringContaining('Forced to false'),
       });
+      expect(live.providerOptions.openai.speechEagerness).toBe(true);
+      // Every advertised OpenAI Live option is one Gateway's validator accepts.
+      expect(
+        Object.entries(live.providerOptions.openai)
+          .filter(([, capability]) => capability !== false)
+          .map(([name]) => name)
+          .sort(),
+      ).toEqual(['delegation', 'input', 'speechEagerness', 'store', 'voice']);
+
+      const live12 = gatewayModelCatalog['openai/gpt-live-1.2'];
+      expect(live12.providers).toEqual(['openai']);
+      expect(live12.providerOptions.openai).toEqual(
+        live.providerOptions.openai,
+      );
 
       const geminiLive = gatewayModelCatalog['google/gemini-3.8-live'];
       expect(geminiLive.providerOptions.google.thinkingConfig).toBe(false);

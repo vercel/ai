@@ -1,5 +1,19 @@
 # @ai-sdk/provider-utils
 
+## 5.0.98
+
+### Patch Changes
+
+- 9bd9af3: Let generateText run opted-in client tools across steps, answer wait calls, and deliver results when ready. Enable this with Anthropic's wait tool and providerOptions.anthropic.async.
+- 07cec96: fix(provider-utils): infer the output type in `zodSchema` for Zod 3 schemas whose input and output types differ (e.g. `.transform()`, `.default()`, `z.preprocess()`)
+
+## 5.0.97
+
+### Patch Changes
+
+- 645ac88: Fix `isUrlSupported` throwing on frozen global and sticky regular expressions.
+- e281018: Make trailing-dot hostname normalization linear time in `validateDownloadUrl`, MCP OAuth loopback detection, and web fetch domain filtering so hostnames with long runs of dots cannot block the event loop.
+
 ## 5.0.96
 
 ### Patch Changes

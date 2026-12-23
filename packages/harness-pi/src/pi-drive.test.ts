@@ -68,6 +68,7 @@ async function setup(
       manualCompaction: false,
       browserRuntime: true,
       builtinToolFiltering: true,
+      providerOptions: false,
     },
     async drive({ sessionId, context }) {
       const driveContext = hooks.wrapContext?.(context) ?? context;
@@ -147,7 +148,7 @@ describe('toPiUserMessage', () => {
   test('keeps a text-only message as a string', () => {
     expect(
       toPiUserMessage({
-        message: { role: 'user', content: 'Hello' },
+        message: { content: 'Hello' },
         timestamp: 1,
       }),
     ).toMatchInlineSnapshot(`
@@ -159,19 +160,18 @@ describe('toPiUserMessage', () => {
     `);
   });
 
-  test('converts an image file part with a data URL to Pi image content', () => {
+  test('converts an image file part with base64 data to Pi image content', () => {
     expect(
       toPiUserMessage({
         message: {
-          role: 'user',
           content: [
             { type: 'text', text: "What's in the picture?" },
             {
               type: 'file',
               mediaType: 'image/png',
               data: {
-                type: 'url',
-                url: new URL('data:image/png;base64,iVBORw=='),
+                type: 'data',
+                data: 'iVBORw==',
               },
             },
           ],
@@ -201,12 +201,11 @@ describe('toPiUserMessage', () => {
     expect(() =>
       toPiUserMessage({
         message: {
-          role: 'user',
           content: [
             {
               type: 'file',
               mediaType: 'image/png',
-              data: new URL('https://example.com/image.png'),
+              data: { type: 'url', url: 'https://example.com/image.png' },
             },
           ],
         },
@@ -2252,6 +2251,7 @@ describe('PiDrive', () => {
             manualCompaction: false,
             browserRuntime: false,
             builtinToolFiltering: true,
+            providerOptions: false,
           },
           async drive({ sessionId, context }) {
             await new PiDrive({

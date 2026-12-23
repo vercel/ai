@@ -6,7 +6,7 @@ import { posix } from 'node:path';
  * Version of Codex that runs in the sandbox. The adapter speaks the
  * app-server protocol of this release.
  */
-export const CODEX_BINARY_VERSION = '0.172.0';
+export const CODEX_BINARY_VERSION = '0.179.0';
 
 /**
  * Directory of the bootstrap recipe, relative to the sandbox's harness state

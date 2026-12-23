@@ -13,7 +13,10 @@ import {
   OPENCODE_BUILTIN_TOOLS,
 } from './opencode-builtin-tools';
 import { createOpenCode, openCode } from './opencode-harness';
-import { buildOpenCodeEffortMap } from './opencode-host';
+import {
+  buildOpenCodeEffortMap,
+  mergeOpenCodeProviderSettings,
+} from './opencode-host';
 import {
   formatOpenCodeMcpInstructions,
   formatOpenCodeMcpToolName,
@@ -42,6 +45,7 @@ describe('createOpenCode', () => {
       manualCompaction: false,
       browserRuntime: false,
       builtinToolFiltering: true,
+      providerOptions: true,
     });
     expect(Object.keys(harness.builtinTools)).toEqual([
       ...OPENCODE_BUILTIN_TOOL_NAMES,
@@ -747,5 +751,65 @@ describe('opencode-usage and mcp helpers', () => {
         effortMap: toggleMap,
       }),
     ).toBe('thinking');
+  });
+
+  test('maps providerOptions for AI Gateway (vercel) into gateway and upstream settings', () => {
+    expect(
+      mergeOpenCodeProviderSettings({
+        providerId: 'vercel',
+        callerSettings: {
+          gateway: { only: ['anthropic'] },
+          upstream: { anthropic: { cacheControl: { type: 'ephemeral' } } },
+        },
+        providerOptions: {
+          gateway: { order: ['anthropic', 'bedrock'] },
+          anthropic: { sendReasoning: false },
+          openai: { reasoningSummary: 'auto' },
+        },
+      }),
+    ).toEqual({
+      gateway: {
+        only: ['anthropic'],
+        order: ['anthropic', 'bedrock'],
+      },
+      upstream: {
+        anthropic: {
+          cacheControl: { type: 'ephemeral' },
+          sendReasoning: false,
+        },
+        openai: {
+          reasoningSummary: 'auto',
+        },
+      },
+    });
+  });
+
+  test('unwraps only the matching provider namespace for direct providers and ignores non-matching namespaces', () => {
+    expect(
+      mergeOpenCodeProviderSettings({
+        providerId: 'anthropic',
+        callerSettings: { speed: 'fast' },
+        providerOptions: {
+          anthropic: { serviceTier: 'auto' },
+          openai: { reasoningSummary: 'auto' },
+          gateway: { order: ['anthropic'] },
+        },
+      }),
+    ).toEqual({
+      speed: 'fast',
+      serviceTier: 'auto',
+    });
+
+    expect(
+      mergeOpenCodeProviderSettings({
+        providerId: 'openai',
+        callerSettings: { store: false },
+        providerOptions: {
+          anthropic: { serviceTier: 'auto' },
+        },
+      }),
+    ).toEqual({
+      store: false,
+    });
   });
 });

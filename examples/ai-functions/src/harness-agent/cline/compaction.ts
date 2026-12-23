@@ -38,7 +38,6 @@ const cline = createCline();
 run(async () => {
   const agent = new HarnessAgent({ harness: cline });
   const sandboxSession = await createVercelNetworkSandboxSession({
-    runtime: 'node24',
     timeout: 10 * 60 * 1000,
     template: await agent.getSandboxTemplate(),
   });

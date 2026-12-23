@@ -564,6 +564,14 @@ export const anthropicModelDefinitions = {
     toolStreaming: 'unknown',
     computerUse: 'unknown',
   },
+  'claude-opus-5-6': {
+    documented: false,
+    image: 'unknown',
+    objectGeneration: 'unknown',
+    tools: 'unknown',
+    toolStreaming: 'unknown',
+    computerUse: 'unknown',
+  },
   'claude-sonnet-4-5@20250929': {
     documented: false,
     image: 'unknown',
@@ -597,6 +605,14 @@ export const anthropicModelDefinitions = {
     computerUse: 'unknown',
   },
   'claude-sonnet-5-5': {
+    documented: false,
+    image: 'unknown',
+    objectGeneration: 'unknown',
+    tools: 'unknown',
+    toolStreaming: 'unknown',
+    computerUse: 'unknown',
+  },
+  'claude-sonnet-5-6': {
     documented: false,
     image: 'unknown',
     objectGeneration: 'unknown',

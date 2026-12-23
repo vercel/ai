@@ -4,7 +4,10 @@ import type {
 } from './observability/types';
 import type { HarnessV1NetworkSandboxSession } from '../v1';
 import type { HarnessV2AuthenticationMode } from '../v2/harness-v2-authentication';
-import type { HarnessV2Reasoning } from '../v2/harness-v2-turn-settings';
+import type {
+  HarnessV2ProviderOptions,
+  HarnessV2Reasoning,
+} from '../v2/harness-v2-turn-settings';
 import type { HarnessAgentSandboxSessionResolver } from './v2/harness-agent-session';
 import type {
   HarnessAgentAdapter,
@@ -491,6 +494,14 @@ export type HarnessAgentSettings<
   readonly reasoning?: HarnessV2Reasoning;
 
   /**
+   * Additional AI SDK provider-specific options forwarded to underlying model
+   * requests (`HarnessV2` adapters only). `prepareCall` can replace them
+   * between completed turns. Rejected when using a `HarnessV1` adapter or a
+   * `HarnessV2` adapter with `capabilities.providerOptions: false`.
+   */
+  readonly providerOptions?: HarnessV2ProviderOptions;
+
+  /**
    * Tools available to the underlying runtime in addition to the harness's
    * own builtins. The agent forwards each tool to the harness as a
    * `HarnessAgentToolSpec`; when the runtime calls one, the agent executes
@@ -569,8 +580,9 @@ export type HarnessAgentSettings<
    * With `HarnessV2`, overriding `tools` in `prepareCall` is not supported and
    * throws an error. `prepareCall` may also be invoked more than once for a
    * turn (at submission, when driving the turn, and when reading the stream),
-   * so it should be safe to re-run. `reasoning`, `mcpServers`, `activeTools`,
-   * and `inactiveTools` in `prepareCall` are only supported with `HarnessV2`.
+   * so it should be safe to re-run. `reasoning`, `providerOptions`,
+   * `mcpServers`, `activeTools`, and `inactiveTools` in `prepareCall` are only
+   * supported with `HarnessV2`.
    */
   readonly prepareCall?: (
     options: Omit<
@@ -605,6 +617,7 @@ export type HarnessAgentSettings<
         >,
         | 'model'
         | 'reasoning'
+        | 'providerOptions'
         | 'skills'
         | 'instructions'
         | 'mcpServers'
@@ -626,6 +639,7 @@ export type HarnessAgentSettings<
       >,
       | 'model'
       | 'reasoning'
+      | 'providerOptions'
       | 'skills'
       | 'instructions'
       | 'mcpServers'

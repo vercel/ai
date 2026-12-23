@@ -39,6 +39,20 @@ describe('uiMessageChunkSchema', () => {
     ).toEqual([{ success: true, value: chunk, rawValue: chunk }]);
   });
 
+  it('rejects a non-string filename on a file chunk', async () => {
+    await expect(
+      validateTypes({
+        schema: uiMessageChunkSchema,
+        value: {
+          type: 'file',
+          url: 'https://example.com/a.pdf',
+          mediaType: 'application/pdf',
+          filename: 42,
+        },
+      }),
+    ).rejects.toBeInstanceOf(TypeValidationError);
+  });
+
   it('returns UI message chunks', async () => {
     const chunk = await validateTypes({
       schema: uiMessageChunkSchema,

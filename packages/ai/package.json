@@ -1,6 +1,6 @@
 {
   "name": "ai",
-  "version": "7.1.15",
+  "version": "7.1.18",
   "type": "module",
   "description": "The TypeScript AI library by Vercel. Type-safe text, streaming, structured outputs, tool calling, agents, embeddings, images, audio, and video for any model via Vercel AI Gateway or direct provider packages.",
   "license": "Apache-2.0",
@@ -76,13 +76,12 @@
     "@edge-runtime/vm": "^5.0.0",
     "@types/json-schema": "7.0.15",
     "@types/node": "22.19.19",
-    "@typescript/native": "npm:typescript@7.0.2",
     "@vercel/ai-tsconfig": "workspace:*",
     "@vercel/ai-tsdown-config": "workspace:*",
     "esbuild": "^0.28.2",
-    "tsdown": "^0.23.0",
+    "tsdown": "^0.23.10",
     "tsx": "4.23.12",
-    "typescript": "npm:@typescript/typescript6@6.0.2",
+    "typescript": "7.1.2",
     "zod": "4.6.7"
   },
   "peerDependencies": {

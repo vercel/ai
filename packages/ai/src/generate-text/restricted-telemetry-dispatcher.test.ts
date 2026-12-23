@@ -459,6 +459,40 @@ describe('createRestrictedTelemetryDispatcher', () => {
 
     expect(executeTool).toHaveBeenCalledOnce();
   });
+
+  it('skips restricting steps in onEnd when no integration defines onEnd', async () => {
+    const telemetryDispatcher = createRestrictedTelemetryDispatcher({
+      telemetry: { integrations: { onStart: vi.fn() } },
+      includeRuntimeContext,
+    });
+    const stepsGetter = vi.fn(() => []);
+
+    await telemetryDispatcher.onEnd({
+      get steps() {
+        return stepsGetter();
+      },
+    } as any);
+
+    expect(stepsGetter).not.toHaveBeenCalled();
+  });
+
+  it('skips restricting steps in onEnd when telemetry is disabled', async () => {
+    const onEnd = vi.fn();
+    const telemetryDispatcher = createRestrictedTelemetryDispatcher({
+      telemetry: { isEnabled: false, integrations: { onEnd } },
+      includeRuntimeContext,
+    });
+    const stepsGetter = vi.fn(() => []);
+
+    await telemetryDispatcher.onEnd({
+      get steps() {
+        return stepsGetter();
+      },
+    } as any);
+
+    expect(stepsGetter).not.toHaveBeenCalled();
+    expect(onEnd).not.toHaveBeenCalled();
+  });
 });
 
 describe.each(['generateText', 'streamText'])(
