@@ -58,6 +58,7 @@ const elevenLabsRealtimeErrorTypes = new Set([
   'error',
   'input_error',
   'insufficient_audio_activity',
+  'invalid_request',
   'queue_overflow',
   'quota_exceeded',
   'rate_limited',
@@ -311,6 +312,19 @@ export class ElevenLabsTranscriptionModel implements TranscriptionModelV4 {
         argument: 'providerOptions',
         message:
           'providerOptions.elevenlabs.streaming.filterBackgroundAudio cannot be combined with includeTimestamps or includeLanguageDetection',
+      });
+    }
+
+    // ElevenLabs closes the connection with `invalid_request` when a model
+    // that does not predict turns gets `commit_strategy=turn_prediction`.
+    if (
+      streamingOptions?.commitStrategy === 'turn_prediction' &&
+      getElevenLabsTranscriptionModelEntry(this.modelId).capabilities
+        .transcription.turnPrediction === false
+    ) {
+      throw new InvalidArgumentError({
+        argument: 'providerOptions',
+        message: `providerOptions.elevenlabs.streaming.commitStrategy 'turn_prediction' is not supported by ${this.modelId}. Use 'vad' or 'manual'.`,
       });
     }
 

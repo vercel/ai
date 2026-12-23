@@ -93,7 +93,26 @@ export const elevenLabsTranscriptionModelIds = [
   'scribe_v1_experimental',
   'scribe_v2',
   'scribe_v2_realtime',
+  'scribe_v3',
+  'scribe_v3_live',
 ] as const;
+
+/**
+ * Per-model transcription facts. `streaming` models use the realtime WebSocket
+ * endpoint; `turnPrediction` is support for the `turn_prediction` commit
+ * strategy.
+ */
+const transcriptionModels = {
+  scribe_v1: { streaming: false, turnPrediction: false },
+  scribe_v1_experimental: { streaming: false, turnPrediction: false },
+  scribe_v2: { streaming: false, turnPrediction: false },
+  scribe_v2_realtime: { streaming: true, turnPrediction: false },
+  scribe_v3: { streaming: false, turnPrediction: false },
+  scribe_v3_live: { streaming: true, turnPrediction: true },
+} as const satisfies Record<
+  (typeof elevenLabsTranscriptionModelIds)[number],
+  { streaming: boolean; turnPrediction: boolean }
+>;
 
 export const elevenLabsTextToSpeechOnlyOptions = [
   'applyLanguageTextNormalization',
@@ -216,8 +235,11 @@ export function getElevenLabsSpeechModelEntry(modelId: string) {
   }>;
 }
 export function getElevenLabsTranscriptionModelEntry(modelId: string) {
-  const streaming = modelId === 'scribe_v2_realtime';
   const known = elevenLabsTranscriptionModelIds.some(id => id === modelId);
+  const model = known
+    ? transcriptionModels[modelId as keyof typeof transcriptionModels]
+    : undefined;
+  const streaming = model?.streaming ?? false;
   const transcription = {
     transcription: !streaming,
     streaming,
@@ -226,6 +248,7 @@ export function getElevenLabsTranscriptionModelEntry(modelId: string) {
     language: true,
     timestamps: streaming,
     languageDetection: streaming,
+    turnPrediction: model?.turnPrediction ?? false,
   } as const;
   return {
     capabilities: { transcription },
