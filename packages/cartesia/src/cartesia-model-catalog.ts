@@ -75,18 +75,15 @@ export const cartesiaProviderOptions = {
 } as const satisfies ProviderOptionDefinitions;
 
 export const cartesiaSpeechModelIds = [
+  'sonic-3.6',
   'sonic-3.5',
   'sonic-3',
-  'sonic-2',
-  'sonic-turbo',
-  'sonic-latest',
 ] as const;
 export const cartesiaTranscriptionModelIds = ['ink-whisper', 'ink-2'] as const;
 export const cartesiaRealtimeModelIds = ['ink-2'] as const;
 
 export function getCartesiaSpeechModelEntry(modelId: string) {
   const known = cartesiaSpeechModelIds.some(id => id === modelId);
-  const sonic3 = modelId === 'sonic-3' || modelId === 'sonic-3.5';
   return {
     capabilities: { speech: { instructions: false } },
     providerOptions: {
@@ -96,27 +93,6 @@ export function getCartesiaSpeechModelEntry(modelId: string) {
             key => [key, known ? true : 'unknown'] as const,
           ),
         ),
-        volume: known
-          ? sonic3
-            ? true
-            : modelId === 'sonic-latest'
-              ? 'unknown'
-              : false
-          : 'unknown',
-        emotion: known
-          ? sonic3
-            ? true
-            : modelId === 'sonic-latest'
-              ? 'unknown'
-              : false
-          : 'unknown',
-        pronunciationDictionaryId: known
-          ? sonic3
-            ? true
-            : modelId === 'sonic-latest'
-              ? 'unknown'
-              : false
-          : 'unknown',
         locale: {
           condition:
             'Requires Sonic 3.6 or later; cannot be combined with language.',
