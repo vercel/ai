@@ -129,7 +129,7 @@ export const klingAIProviderOptions = {
     },
     resolution: {
       description:
-        "Output video resolution tier for Kling 4.0+ models (`'720p'`, `'1080p'`, or `'4k'`). Overrides top-level `resolution`.",
+        "Output video resolution tier for Kling 4.0+ models (`'720p'`, `'1080p'`, or `'4k'` on `kling-4.0`; `'720p'` on `kling-4.0-flash`; `'480p'` or `'1080p'` on `kling-4.5-preview`; `'1080p'` only on `/draft-to-video` — any other resolution emits an unsupported warning and omits `settings`). Overrides top-level `resolution`.",
     },
     aspectRatio: {
       description:
@@ -141,7 +141,15 @@ export const klingAIProviderOptions = {
     },
     endpoint: {
       description:
-        "Explicit endpoint selection for Kling 4.0+ video models (`'text-to-video'`, `'image-to-video'`, or `'omni-video'`). Auto-selected from inputs when omitted.",
+        "Explicit endpoint selection for Kling 4.0+ video models (`'text-to-video'`, `'image-to-video'`, `'omni-video'` on Kling 4.0, or `'draft-to-video'` on `kling-4.5-preview`). Auto-selected from inputs when omitted.",
+    },
+    promptMode: {
+      description:
+        "Prompt interpretation mode for `kling-4.5-preview` text-to-video and image-to-video (`'director'` or `'precision'`). `'precision'` requires Kling enterprise allowlisting and returns an error otherwise.",
+    },
+    draftId: {
+      description:
+        "Draft video output ID (`outputs[].id`) from a succeeded 480p draft task on `kling-4.5-preview`, used to render the final 1080p video via `/draft-to-video`. Only `'1080p'` resolution is accepted; any other resolution emits an unsupported warning and omits `settings`.",
     },
     referenceVideoType: {
       description:
@@ -170,6 +178,7 @@ const imageModelIds = ['kling-image-4.0'] as const;
 const videoModelIds = [
   'kling-4.0',
   'kling-4.0-flash',
+  'kling-4.5-preview',
   'kling-v1-t2v',
   'kling-v1.6-t2v',
   'kling-v2-master-t2v',
@@ -200,6 +209,10 @@ const videoDescriptions: Partial<Record<string, { description: string }>> = {
   'kling-4.0-flash': {
     description:
       'Kling 4.0 Flash fast T2V, first-frame I2V, and Omni multi-reference video (720p, 3-20s, native audio)',
+  },
+  'kling-4.5-preview': {
+    description:
+      'Kling 4.5 Preview T2V, first/last-frame I2V, and 480p-to-1080p Draft Mode (480p/1080p, 3-45s or prompt duration/30s default, native audio)',
   },
   'kling-v3.0-t2v': {
     description: 'Latest v3.0, multi-shot, voice control, sound (3-15s)',
@@ -300,10 +313,29 @@ const V4_VIDEO_OPTIONS = new Set<string>([
   'watermarkEnabled',
 ]);
 
+const V4_5_PREVIEW_VIDEO_OPTIONS = new Set<string>([
+  'resolution',
+  'aspectRatio',
+  'endpoint',
+  'contents',
+  'promptMode',
+  'draftId',
+  'imageTail',
+  'callbackUrl',
+  'externalTaskId',
+  'watermarkEnabled',
+]);
+
+const V4_ONLY_VIDEO_OPTIONS = new Set<string>([
+  ...V4_VIDEO_OPTIONS,
+  ...V4_5_PREVIEW_VIDEO_OPTIONS,
+]);
+
 export function getKlingAIVideoModelEntry(modelId: string) {
   const mode = resolveMode(modelId);
   const isV4 = mode === 'v4';
   const isFlash = isV4 && modelId.endsWith('-flash');
+  const isKling45Preview = isV4 && modelId === 'kling-4.5-preview';
 
   const entry = {
     capabilities: {
@@ -313,16 +345,32 @@ export function getKlingAIVideoModelEntry(modelId: string) {
               text: true,
               image: true,
               firstFrame: true,
-              lastFrame: !isFlash,
-              referenceImage: true,
-              referenceVideo: true,
+              lastFrame: isFlash
+                ? false
+                : isKling45Preview
+                  ? {
+                      condition:
+                        'Requires a first frame; last frame alone is not supported.',
+                    }
+                  : true,
+              referenceImage: !isKling45Preview,
+              referenceVideo: !isKling45Preview,
             },
             generateAudio: {
               condition:
                 'Audio is always generated natively; disabling audio is not supported.',
             },
-            aspectRatio: true,
-            resolution: isFlash ? { condition: '720p only.' } : true,
+            aspectRatio: isKling45Preview
+              ? {
+                  condition:
+                    'Supported for text-to-video (including adaptive); image-to-video uses the first frame aspect ratio.',
+                }
+              : true,
+            resolution: isFlash
+              ? { condition: '720p only.' }
+              : isKling45Preview
+                ? { condition: '480p (draft) and 1080p.' }
+                : true,
             duration: true,
             fps: false,
             seed: false,
@@ -378,10 +426,12 @@ export function getKlingAIVideoModelEntry(modelId: string) {
         Object.keys(klingAIProviderOptions.video).map(key => [
           key,
           isV4
-            ? key === 'imageTail' && isFlash
-              ? false
-              : V4_VIDEO_OPTIONS.has(key)
-            : V4_VIDEO_OPTIONS.has(key) &&
+            ? isKling45Preview
+              ? V4_5_PREVIEW_VIDEO_OPTIONS.has(key)
+              : key === 'imageTail' && isFlash
+                ? false
+                : V4_VIDEO_OPTIONS.has(key)
+            : V4_ONLY_VIDEO_OPTIONS.has(key) &&
                 key !== 'imageTail' &&
                 key !== 'watermarkEnabled'
               ? false

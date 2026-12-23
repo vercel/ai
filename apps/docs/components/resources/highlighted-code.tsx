@@ -63,7 +63,14 @@ export const HighlightedCode = async ({
   const tokens = await getHighlightedTokens(code, lang);
 
   return (
-    <CodeBlock className="[&_.line]:px-4">
+    <CodeBlock
+      className={
+        tokens.length === 1
+          ? // Geistdocs pins the copy button near the top; center it on one-liners.
+            '[&_.line]:px-4 [&>button]:top-1/2 [&>button]:-translate-y-1/2'
+          : '[&_.line]:px-4'
+      }
+    >
       {tokens.map((line, lineIndex) => (
         <span
           className="line"
@@ -76,7 +83,7 @@ export const HighlightedCode = async ({
               {token.content}
             </span>
           ))}
-          {'\n'}
+          {lineIndex < tokens.length - 1 ? '\n' : null}
         </span>
       ))}
     </CodeBlock>

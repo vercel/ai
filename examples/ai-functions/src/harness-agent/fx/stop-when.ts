@@ -1,62 +1,79 @@
 import { HarnessAgent } from '@ai-sdk/harness/agent';
-import { createFx } from './_create';
-import { createVercelNetworkSandboxSession } from '@ai-sdk/sandbox-vercel';
-import { isStepCount } from 'ai';
-import { printFullStream } from '../../lib/print-full-stream';
+import { createFx } from '@ai-sdk/harness-fx';
+import {
+  createVercelNetworkSandboxSession,
+  resumeVercelNetworkSandboxSession,
+} from '@ai-sdk/sandbox-vercel';
+import { stepCountIs, tool } from 'ai';
+import { z } from 'zod/v4';
+import { getHarnessAgentAuth } from '../_auth';
 import { run } from '../../lib/run';
-
-const fx = createFx();
-
-const prompt = `
-Create a small TypeScript command-line program in this workspace.
-
-Requirements:
-- Write the program to src/index.ts.
-- Have it print the first ten Fibonacci numbers.
-- Run or inspect the program to verify it.
-- Summarize the completed work.
-`;
 
 run(async () => {
   const agent = new HarnessAgent({
-    harness: fx,
-    stopWhen: isStepCount(1),
+    harness: createFx(),
+    auth: getHarnessAgentAuth(),
+    getSandboxSession: ({ sandboxId }) =>
+      resumeVercelNetworkSandboxSession({ sandboxId }),
+    stopWhen: stepCountIs(1),
+    tools: {
+      getFirstCode: tool({
+        description: 'Returns the first verification code.',
+        inputSchema: z.object({}),
+        execute: async () => ({ code: 'STEP_ONE_11' }),
+      }),
+      getSecondCode: tool({
+        description: 'Returns the second verification code.',
+        inputSchema: z.object({}),
+        execute: async () => ({ code: 'STEP_TWO_22' }),
+      }),
+    },
   });
 
-  const sandboxSession = await createVercelNetworkSandboxSession({
-    runtime: 'node24',
-    timeout: 10 * 60 * 1000,
+  const sandbox = await createVercelNetworkSandboxSession({
     template: await agent.getSandboxTemplate(),
   });
-  let session = await agent.createSession({ sandboxSession });
-  let isFirstSlice = true;
   try {
-    for (let slice = 1; ; slice += 1) {
-      console.log(`--- slice ${slice} ---`);
-      const result = isFirstSlice
-        ? await agent.stream({ session, prompt })
-        : await agent.continueStream({ session });
-      isFirstSlice = false;
+    const session = await agent.createSession({ sandboxSession: sandbox });
 
-      await printFullStream({ result });
-      console.log('steps:', (await result.steps).length);
+    let slice = 1;
+    let result = await agent.generate({
+      session,
+      prompt:
+        'First call getFirstCode (and wait for its result before calling anything else). Then call getSecondCode. Finally reply with both codes.',
+    });
 
-      if (!session.hasUnfinishedTurn()) {
-        console.log('finishReason:', await result.finishReason);
-        console.log('usage:', await result.usage);
-        break;
-      }
+    console.log(
+      `Slice ${slice}: steps=${result.steps.length}, finishReason=${result.finishReason}, stoppedBy=${result.stoppedBy}`,
+    );
 
-      const sessionId = session.sessionId;
-      const continueFrom = await session.suspendTurn();
-      session = await agent.createSession({
-        sandboxSession,
-        sessionId,
-        continueFrom,
+    if (result.stoppedBy !== 'stop-condition') {
+      throw new Error(
+        `Expected first slice to stop with stoppedBy='stop-condition', got ${result.stoppedBy}`,
+      );
+    }
+
+    while (result.stoppedBy === 'stop-condition') {
+      slice += 1;
+      result = await agent.generate({
+        session,
+        messages: [],
       });
+      console.log(
+        `Slice ${slice}: steps=${result.steps.length}, finishReason=${result.finishReason}, stoppedBy=${result.stoppedBy}`,
+      );
+    }
+
+    console.log('\nFinal text:', result.text);
+    if (
+      !result.text.includes('STEP_ONE_11') ||
+      !result.text.includes('STEP_TWO_22')
+    ) {
+      throw new Error(
+        `Final text did not include both verification codes: ${result.text}`,
+      );
     }
   } finally {
-    await session.destroy();
-    await sandboxSession.destroy();
+    await sandbox.stop();
   }
 });

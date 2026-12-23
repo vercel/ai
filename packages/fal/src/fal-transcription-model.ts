@@ -9,7 +9,6 @@ import {
   zodSchema,
   combineHeaders,
   convertUint8ArrayToBase64,
-  createJsonErrorResponseHandler,
   createJsonResponseHandler,
   delay,
   encodePathSegment,
@@ -23,7 +22,10 @@ import {
 } from '@ai-sdk/provider-utils';
 import { z } from 'zod/v4';
 import type { FalConfig } from './fal-config';
-import { falErrorDataSchema, falFailedResponseHandler } from './fal-error';
+import {
+  falFailedResponseHandler,
+  falQueueFailedResponseHandler,
+} from './fal-error';
 import { falTranscriptionModelOptionsSchema } from './fal-transcription-model-options';
 import type { FalTranscriptionModelId } from './fal-transcription-options';
 import type { FalTranscriptionAPITypes } from './fal-api-types';
@@ -170,29 +172,7 @@ export class FalTranscriptionModel implements TranscriptionModelV4 {
               await resolve(this.config.headers),
               options.headers,
             ),
-            failedResponseHandler: async ({
-              requestBodyValues,
-              response,
-              url,
-            }) => {
-              const clone = response.clone();
-              const body = (await clone.json()) as { detail: string };
-
-              if (body.detail === 'Request is still in progress') {
-                // This is not an error, just a status update that the request is still processing
-                // Continue polling by returning a special error that signals to continue
-                return {
-                  value: new Error('Request is still in progress'),
-                  rawValue: body,
-                  responseHeaders: {},
-                };
-              }
-
-              return createJsonErrorResponseHandler({
-                errorSchema: falErrorDataSchema,
-                errorToMessage: data => data.error.message,
-              })({ requestBodyValues, response, url });
-            },
+            failedResponseHandler: falQueueFailedResponseHandler,
             successfulResponseHandler: createJsonResponseHandler(
               falTranscriptionResponseSchema,
             ),

@@ -1,3 +1,4 @@
+import { wait_20261101 } from './tool/wait_20261101';
 import { advisor_20260301 } from './tool/advisor_20260301';
 import { bash_20241022 } from './tool/bash_20241022';
 import { bash_20250124 } from './tool/bash_20250124';
@@ -23,6 +24,9 @@ import { webSearch_20260209 } from './tool/web-search_20260209';
 import { webSearch_20250305 } from './tool/web-search_20250305';
 
 export const anthropicTools = {
+  /** Lets Claude wait for results of running client tools. */
+  wait_20261101,
+
   /**
    * Pairs a faster executor model with a higher-intelligence advisor model
    * that provides strategic guidance mid-generation.
@@ -164,8 +168,8 @@ export const anthropicTools = {
    *
    * Does not require a beta header.
    *
-   * Supported models: Claude Opus 5.5 (required; older computer tool types
-   * are rejected), Opus 5, Sonnet 5, Fable 5, Fable 5.1, Opus 4.8.
+   * Required for Claude Opus and Sonnet 5.5 and 5.6, and Fable 5.2.
+   * Also supported on Opus 5, Sonnet 5, Fable 5, Fable 5.1, and Opus 4.8.
    *
    * @param configs - Per-member settings keyed by member name, e.g.
    * `{ zoom: { enabled: false } }`. Omitted members keep their defaults.

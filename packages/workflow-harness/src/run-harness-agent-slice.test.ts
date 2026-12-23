@@ -45,7 +45,7 @@ function fakeSession(
     suspendState?: HarnessV1ContinueTurnState;
     detachError?: Error;
   } = {},
-): HarnessAgentSession & {
+): Extract<HarnessAgentSession, { hasUnfinishedTurn: () => boolean }> & {
   suspendCalls: number;
   detachCalls: number;
   stopCalls: number;
@@ -78,7 +78,10 @@ function fakeSession(
     async destroy() {
       session.destroyCalls++;
     },
-  } as unknown as HarnessAgentSession & {
+  } as unknown as Extract<
+    HarnessAgentSession,
+    { hasUnfinishedTurn: () => boolean }
+  > & {
     suspendCalls: number;
     detachCalls: number;
     stopCalls: number;
@@ -518,6 +521,65 @@ describe('runHarnessAgentTimeSlice', () => {
     // to the same run stream; closing here would end the response mid-turn.
     expect(isClosed()).toBe(false);
   });
+
+  test.each([
+    { attachSeconds: 60, startSeconds: 0, suspendedAfterSeconds: 100 },
+    { attachSeconds: 60, startSeconds: 60, suspendedAfterSeconds: 120 },
+  ])(
+    'counts $attachSeconds s of attaching and $startSeconds s of starting the turn against a 100-second budget',
+    async ({ attachSeconds, startSeconds, suspendedAfterSeconds }) => {
+      vi.useFakeTimers();
+      try {
+        const session = fakeSession({ unfinishedTurn: true });
+        const { result, closeForSuspend } = streamResult({
+          chunks: [{ type: 'start' }],
+          blockAfter: true,
+        });
+        const suspend = session.suspendTurn;
+        session.suspendTurn = async () => {
+          closeForSuspend();
+          return suspend();
+        };
+        const wait = (seconds: number) =>
+          new Promise(resolve => setTimeout(resolve, seconds * 1000));
+        const agent: HarnessWorkflowAgent = {
+          createSession: vi.fn(async () => {
+            await wait(attachSeconds);
+            return session;
+          }),
+          stream: vi.fn(async () => {
+            await wait(startSeconds);
+            return result;
+          }),
+          continueStream: vi.fn(async () => result),
+        };
+
+        const { writable } = collectingWritable();
+        const runPromise = runHarnessAgentTimeSlice({
+          agent,
+          sandboxSession,
+          state: createHarnessWorkflowState({
+            prompt: 'hi',
+            sessionId: 'ses_1',
+          }),
+          timeSliceSeconds: 100,
+          writable,
+        });
+
+        await vi.advanceTimersByTimeAsync(suspendedAfterSeconds * 1000 - 1);
+        expect(session.suspendCalls).toBe(0);
+        // A budget that is already spent suspends on the next timer tick.
+        await vi.advanceTimersByTimeAsync(2);
+        expect(session.suspendCalls).toBe(1);
+
+        const next = await runPromise;
+        expect(next.status).toBe('ready_for_next_step');
+        expect(next.continueFrom).toEqual(continueState('suspended'));
+      } finally {
+        vi.useRealTimers();
+      }
+    },
+  );
 
   test('finishes normally when the turn completes before the time-slice deadline while the stream remains open', async () => {
     vi.useFakeTimers();
@@ -1177,5 +1239,301 @@ describe('runHarnessAgentSlice', () => {
 
     expect(next.status).toBe('timed_out');
     expect(next.continueFrom).toEqual(continueState('suspended'));
+  });
+});
+
+describe('abortSignal', () => {
+  test('forwards abortSignal on prompt, messages, and continueStream branches', async () => {
+    const controller = new AbortController();
+    const { abortSignal } = { abortSignal: controller.signal };
+
+    const promptSession = fakeSession();
+    const promptAgent: HarnessWorkflowAgent = {
+      createSession: vi.fn(async () => promptSession),
+      stream: vi.fn(
+        async () => streamResult({ chunks: [{ type: 'start' }] }).result,
+      ),
+      continueStream: vi.fn(async () => {
+        throw new Error('continueStream should not be called');
+      }),
+    };
+    await runHarnessAgentStep({
+      agent: promptAgent,
+      sandboxSession,
+      state: createHarnessWorkflowState({ prompt: 'hi', sessionId: 'ses_1' }),
+      abortSignal,
+      writable: collectingWritable().writable,
+    });
+    expect(promptAgent.createSession).toHaveBeenCalledWith({
+      sessionId: 'ses_1',
+      sandboxSession,
+      abortSignal,
+    });
+    expect(promptAgent.stream).toHaveBeenCalledWith({
+      session: promptSession,
+      prompt: 'hi',
+      abortSignal,
+    });
+
+    const messagesSession = fakeSession();
+    const messages: HarnessWorkflowModelMessage[] = [
+      { role: 'user', content: 'hello' },
+    ];
+    const messagesAgent: HarnessWorkflowAgent = {
+      createSession: vi.fn(async () => messagesSession),
+      stream: vi.fn(
+        async () => streamResult({ chunks: [{ type: 'start' }] }).result,
+      ),
+      continueStream: vi.fn(async () => {
+        throw new Error('continueStream should not be called');
+      }),
+    };
+    await runHarnessAgentTimeSlice({
+      agent: messagesAgent,
+      sandboxSession,
+      state: createHarnessWorkflowState({
+        messages,
+        sessionId: 'ses_1',
+        continueFrom: continueState('approval'),
+      }),
+      abortSignal,
+      writable: collectingWritable().writable,
+    });
+    expect(messagesAgent.createSession).toHaveBeenCalledWith({
+      sessionId: 'ses_1',
+      continueFrom: continueState('approval'),
+      sandboxSession,
+      abortSignal,
+    });
+    expect(messagesAgent.stream).toHaveBeenCalledWith({
+      session: messagesSession,
+      messages,
+      abortSignal,
+    });
+
+    const continueSession = fakeSession();
+    const continueAgent: HarnessWorkflowAgent = {
+      createSession: vi.fn(async () => continueSession),
+      stream: vi.fn(async () => {
+        throw new Error('stream should not be called');
+      }),
+      continueStream: vi.fn(
+        async () => streamResult({ chunks: [{ type: 'start' }] }).result,
+      ),
+    };
+    await runHarnessAgentStep({
+      agent: continueAgent,
+      sandboxSession,
+      state: {
+        sessionId: 'ses_1',
+        prompt: 'hi',
+        status: 'ready_for_next_step',
+        continueFrom: continueState('cursor'),
+      },
+      abortSignal,
+      writable: collectingWritable().writable,
+    });
+    expect(continueAgent.createSession).toHaveBeenCalledWith({
+      sessionId: 'ses_1',
+      continueFrom: continueState('cursor'),
+      sandboxSession,
+      abortSignal,
+    });
+    expect(continueAgent.continueStream).toHaveBeenCalledWith({
+      session: continueSession,
+      abortSignal,
+    });
+  });
+
+  test('handles mid-stream abort chunk by closing writable, detaching session, and returning failed', async () => {
+    const controller = new AbortController();
+    const session = fakeSession();
+    const rejectedReason = new Error('user cancelled');
+    const rejectedFinishReason = Promise.reject(rejectedReason);
+    rejectedFinishReason.catch(() => {});
+    const rejectedUsage = Promise.reject(rejectedReason);
+    rejectedUsage.catch(() => {});
+    const rejectedOutput = Promise.reject(rejectedReason);
+    rejectedOutput.catch(() => {});
+
+    const result: HarnessWorkflowStreamResult = {
+      toUIMessageStream() {
+        return new ReadableStream<HarnessWorkflowChunk>({
+          start(streamController) {
+            streamController.enqueue({ type: 'start' });
+            streamController.enqueue({ type: 'text-start', id: 't1' });
+            streamController.enqueue({
+              type: 'text-delta',
+              id: 't1',
+              delta: 'partial',
+            });
+            controller.abort(rejectedReason);
+            streamController.enqueue({
+              type: 'abort',
+              reason: 'user cancelled',
+            });
+            streamController.close();
+          },
+        });
+      },
+      finishReason: rejectedFinishReason,
+      totalUsage: rejectedUsage,
+      output: rejectedOutput,
+    };
+
+    const agent: HarnessWorkflowAgent = {
+      hasOutput: true,
+      createSession: vi.fn(async () => session),
+      stream: vi.fn(async () => result),
+      continueStream: vi.fn(async () => result),
+    };
+
+    const { writable, chunks, isClosed } = collectingWritable();
+    const next = await runHarnessAgentStep({
+      agent,
+      sandboxSession,
+      state: createHarnessWorkflowState({ prompt: 'hi', sessionId: 'ses_1' }),
+      abortSignal: controller.signal,
+      writable,
+    });
+
+    expect(next.status).toBe('failed');
+    expect(next.error).toBe('user cancelled');
+    expect(next.continueFrom).toBeUndefined();
+    expect(next.resumeFrom).toEqual(resumeState('detached'));
+    expect(session.detachCalls).toBe(1);
+    expect(session.destroyCalls).toBe(0);
+    expect(isClosed()).toBe(true);
+    expect(chunks).toEqual([
+      { type: 'start' },
+      { type: 'text-start', id: 't1' },
+      { type: 'text-delta', id: 't1', delta: 'partial' },
+      { type: 'abort', reason: 'user cancelled' },
+    ]);
+  });
+
+  test('destroys session on abort when destroyOnFinish is enabled', async () => {
+    const controller = new AbortController();
+    controller.abort(new Error('stop now'));
+    const session = fakeSession();
+    const { result } = streamResult({
+      chunks: [{ type: 'abort', reason: 'stop now' }],
+    });
+    const agent: HarnessWorkflowAgent = {
+      createSession: vi.fn(async () => session),
+      stream: vi.fn(async () => result),
+      continueStream: vi.fn(async () => result),
+    };
+
+    const { writable, isClosed } = collectingWritable();
+    const next = await runHarnessAgentTimeSlice({
+      agent,
+      sandboxSession,
+      state: createHarnessWorkflowState({ prompt: 'hi', sessionId: 'ses_1' }),
+      abortSignal: controller.signal,
+      destroyOnFinish: true,
+      writable,
+    });
+
+    expect(next.status).toBe('failed');
+    expect(next.error).toBe('stop now');
+    expect(next.resumeFrom).toBeUndefined();
+    expect(session.destroyCalls).toBe(1);
+    expect(session.detachCalls).toBe(0);
+    expect(isClosed()).toBe(true);
+  });
+
+  test('prioritizes caller abort over time-slice suspension race', async () => {
+    const controller = new AbortController();
+    const session = fakeSession({ unfinishedTurn: true });
+    let streamController!: ReadableStreamDefaultController<HarnessWorkflowChunk>;
+    const result: HarnessWorkflowStreamResult = {
+      toUIMessageStream() {
+        return new ReadableStream<HarnessWorkflowChunk>({
+          start(c) {
+            streamController = c;
+            c.enqueue({ type: 'start' });
+          },
+        });
+      },
+      finishReason: Promise.resolve('stop'),
+      totalUsage: Promise.resolve(undefined),
+    };
+
+    const suspendingSession = session as unknown as {
+      suspendTurn: () => Promise<HarnessV1ContinueTurnState>;
+    };
+    const originalSuspend = suspendingSession.suspendTurn.bind(session);
+    suspendingSession.suspendTurn = async () => {
+      controller.abort(new Error('cancelled during suspend'));
+      streamController.enqueue({
+        type: 'abort',
+        reason: 'cancelled during suspend',
+      });
+      streamController.close();
+      return originalSuspend();
+    };
+
+    const agent: HarnessWorkflowAgent = {
+      createSession: vi.fn(async () => session),
+      stream: vi.fn(async () => result),
+      continueStream: vi.fn(async () => result),
+    };
+
+    const { writable, chunks, isClosed } = collectingWritable();
+    const next = await runHarnessAgentTimeSlice({
+      agent,
+      sandboxSession,
+      state: createHarnessWorkflowState({ prompt: 'hi', sessionId: 'ses_1' }),
+      timeSliceSeconds: 0.05,
+      abortSignal: controller.signal,
+      writable,
+    });
+
+    expect(next.status).toBe('failed');
+    expect(next.error).toBe('cancelled during suspend');
+    expect(next.continueFrom).toBeUndefined();
+    expect(next.resumeFrom).toEqual(resumeState('detached'));
+    expect(isClosed()).toBe(true);
+    expect(chunks.map(c => c.type)).toEqual(['start', 'abort']);
+  });
+
+  test('returns failed state when createSession throws due to an already-aborted signal', async () => {
+    const controller = new AbortController();
+    controller.abort(new Error('aborted before start'));
+    const priorResume = resumeState('prior');
+
+    const agent: HarnessWorkflowAgent = {
+      createSession: vi.fn(async ({ abortSignal }) => {
+        if (abortSignal?.aborted) {
+          throw abortSignal.reason;
+        }
+        return fakeSession();
+      }),
+      stream: vi.fn(async () => {
+        throw new Error('stream should not be called');
+      }),
+      continueStream: vi.fn(async () => {
+        throw new Error('continueStream should not be called');
+      }),
+    };
+
+    const next = await runHarnessAgentStep({
+      agent,
+      sandboxSession,
+      state: createHarnessWorkflowState({
+        prompt: 'hi',
+        sessionId: 'ses_1',
+        resumeFrom: priorResume,
+      }),
+      abortSignal: controller.signal,
+      writable: collectingWritable().writable,
+    });
+
+    expect(next.status).toBe('failed');
+    expect(next.error).toBe('aborted before start');
+    expect(next.resumeFrom).toEqual(priorResume);
+    expect(agent.stream).not.toHaveBeenCalled();
+    expect(agent.continueStream).not.toHaveBeenCalled();
   });
 });

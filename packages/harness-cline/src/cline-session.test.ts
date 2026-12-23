@@ -834,7 +834,7 @@ describe('createClineSession model configuration', () => {
 
       expect(clineMock.providerConfigs).toEqual([
         {
-          providerId: 'cline',
+          providerId: 'vercel-ai-gateway',
           apiKey: 'gateway-key',
           apiKeyEnv: [],
           baseUrl: 'https://gateway.example/v1',
@@ -846,7 +846,7 @@ describe('createClineSession model configuration', () => {
           },
         },
         {
-          providerId: 'cline',
+          providerId: 'vercel-ai-gateway',
           apiKey: 'gateway-key',
           apiKeyEnv: [],
           baseUrl: 'https://gateway.example/v1',
@@ -859,8 +859,8 @@ describe('createClineSession model configuration', () => {
         },
       ]);
       expect(clineMock.modelSelections).toEqual([
-        { providerId: 'cline' },
-        { providerId: 'cline', modelId: 'anthropic/claude-opus-5' },
+        { providerId: 'vercel-ai-gateway' },
+        { providerId: 'vercel-ai-gateway', modelId: 'anthropic/claude-opus-5' },
       ]);
     } finally {
       await session.doDestroy();
@@ -880,7 +880,7 @@ describe('createClineSession model configuration', () => {
     try {
       expect(clineMock.providerConfigs).toEqual([
         {
-          providerId: 'cline',
+          providerId: 'vercel-ai-gateway',
           apiKeyEnv: [],
           baseUrl: 'https://ai-gateway.vercel.sh/v1',
           headers: {

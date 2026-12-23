@@ -110,7 +110,9 @@ run(async () => {
       );
     }
   } finally {
-    await session?.destroy();
+    if (session && 'destroy' in session) {
+      await session.destroy();
+    }
     await sandboxSession.destroy();
   }
   await removeACPHandoffState({ statePath });

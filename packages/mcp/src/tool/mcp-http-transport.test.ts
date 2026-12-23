@@ -1709,16 +1709,16 @@ describe('HttpMCPTransport', () => {
   it('should drop JSON responses resolved after options.signal aborts and expose dropsAbortedResponses', async () => {
     vi.useRealTimers();
     const onMessage = vi.fn();
-    let resolveJson!: (value: unknown) => void;
+    let resolveText!: (value: string) => void;
 
     const customFetch = vi.fn(async () => {
       return {
         ok: true,
         status: 200,
         headers: new Headers({ 'content-type': 'application/json' }),
-        json: () =>
-          new Promise(resolve => {
-            resolveJson = resolve;
+        text: () =>
+          new Promise<string>(resolve => {
+            resolveText = resolve;
           }),
       } as Response;
     });
@@ -1745,15 +1745,17 @@ describe('HttpMCPTransport', () => {
     );
 
     await vi.waitFor(() => {
-      expect(resolveJson).toBeDefined();
+      expect(resolveText).toBeDefined();
     });
 
     abortController.abort(new Error('cancel json'));
-    resolveJson({
-      jsonrpc: '2.0',
-      id: 1,
-      result: { resultType: 'complete', content: [] },
-    });
+    resolveText(
+      JSON.stringify({
+        jsonrpc: '2.0',
+        id: 1,
+        result: { resultType: 'complete', content: [] },
+      }),
+    );
 
     await sendPromise;
     expect(onMessage).not.toHaveBeenCalled();

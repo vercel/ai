@@ -11,7 +11,6 @@ run(async () => {
   const agent = new HarnessAgent({ harness });
 
   const sandboxSession = await createVercelNetworkSandboxSession({
-    runtime: 'node24',
     ports: [4000],
     timeout: 10 * 60 * 1000,
     template: await agent.getSandboxTemplate(),
@@ -32,7 +31,9 @@ run(async () => {
     }
     console.log('modelId:', streamStart.modelId);
   } finally {
-    await session?.destroy();
+    if (session && 'destroy' in session) {
+      await session.destroy();
+    }
     await sandboxSession.destroy();
   }
 });
