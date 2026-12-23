@@ -13,7 +13,7 @@ run(async () => {
     providerOptions: {
       elevenlabs: {
         inputs: [
-          { text: '[giggling] Knock knock', voiceId: 'JBFqnCBsd6RMkjVDRZzb' },
+          { text: '[giggling] Knock knock', voiceId: '6WwXjDDEMyNmFG95zycZ' },
           { text: '[curious] Who is there?', voiceId: 'Aw4FAjKCGjjNkVhN1Xmq' },
         ],
       } satisfies ElevenLabsSpeechModelOptions,
