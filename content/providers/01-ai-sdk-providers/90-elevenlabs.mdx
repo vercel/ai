@@ -730,10 +730,13 @@ settings: `commitStrategy`, `diarize`, `enableLogging`, `entityDetection`,
 `commitStrategy` controls when ElevenLabs commits a transcript segment, which
 arrives as a `transcript-final` part:
 
-- `'manual'` (default): the provider commits once, when the audio input ends.
+- `'manual'` (default): the provider commits when the audio input ends.
+  ElevenLabs also commits on its own after about 36 seconds of uncommitted
+  audio, so a long stream can have several `transcript-final` parts.
 - `'vad'`: ElevenLabs also commits when it detects silence.
-- `'turn_prediction'`: ElevenLabs also commits when the model predicts that the
-  speaker has finished their turn. Supported by `scribe_v3_live` only.
+- `'turn_prediction'`: ElevenLabs commits when the model predicts that the
+  speaker has finished their turn, in addition to silence commits. Supported by
+  `scribe_v3_live` only; other models reject it before connecting.
 
 ElevenLabs delivers detected language on its timestamp-bearing committed event.
 When `includeLanguageDetection` is enabled, the provider requests that event

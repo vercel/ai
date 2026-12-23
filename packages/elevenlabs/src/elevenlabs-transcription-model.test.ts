@@ -1876,6 +1876,24 @@ describe('doStream', () => {
     ).rejects.toThrow('ElevenLabs realtime transcription supports');
   });
 
+  it('rejects turn prediction before connecting on a model that does not predict turns', async () => {
+    await expect(
+      createElevenLabs({
+        apiKey: 'test-api-key',
+        webSocket: MockWebSocket,
+      }).transcription('scribe_v2_realtime').doStream!({
+        audio: convertArrayToReadableStream([]),
+        inputAudioFormat: { type: 'audio/pcm', rate: 16000 },
+        providerOptions: {
+          elevenlabs: { streaming: { commitStrategy: 'turn_prediction' } },
+        },
+      }),
+    ).rejects.toThrow(
+      "providerOptions.elevenlabs.streaming.commitStrategy 'turn_prediction' is not supported by scribe_v2_realtime. Use 'vad' or 'manual'.",
+    );
+    expect(MockWebSocket.instances).toHaveLength(0);
+  });
+
   it('rejects background filtering together with timestamps', async () => {
     await expect(
       createElevenLabs({
@@ -2066,9 +2084,7 @@ describe('doStream', () => {
       audio: convertArrayToReadableStream([new Uint8Array([1])]),
       inputAudioFormat: { type: 'audio/pcm', rate: 16000 },
       providerOptions: {
-        elevenlabs: {
-          streaming: { commitStrategy: 'turn_prediction' },
-        },
+        elevenlabs: { languageCode: 'xx' },
       },
     });
 
@@ -2076,12 +2092,11 @@ describe('doStream', () => {
     const ws = MockWebSocket.instances[0];
     ws.open();
     const assertion = expect(partsPromise).rejects.toThrow(
-      "commit_strategy 'turn_prediction' is not supported by model_id 'scribe_v2_realtime'",
+      "language_code 'xx' is not supported",
     );
     ws.message({
       message_type: 'invalid_request',
-      error:
-        "commit_strategy 'turn_prediction' is not supported by model_id 'scribe_v2_realtime'",
+      error: "language_code 'xx' is not supported",
     });
     await assertion;
     expect(ws.close).toHaveBeenCalled();

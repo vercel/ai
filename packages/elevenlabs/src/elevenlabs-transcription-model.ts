@@ -344,6 +344,19 @@ export class ElevenLabsTranscriptionModel implements TranscriptionModelV4 {
       });
     }
 
+    // ElevenLabs closes the connection with `invalid_request` when a model
+    // that does not predict turns gets `commit_strategy=turn_prediction`.
+    if (
+      streamingOptions?.commitStrategy === 'turn_prediction' &&
+      getElevenLabsTranscriptionModelEntry(this.modelId).capabilities
+        .transcription.turnPrediction === false
+    ) {
+      throw new InvalidArgumentError({
+        argument: 'providerOptions',
+        message: `providerOptions.elevenlabs.streaming.commitStrategy 'turn_prediction' is not supported by ${this.modelId}. Use 'vad' or 'manual'.`,
+      });
+    }
+
     const inputFormat = getElevenLabsRealtimeAudioFormat(
       options.inputAudioFormat,
     );
