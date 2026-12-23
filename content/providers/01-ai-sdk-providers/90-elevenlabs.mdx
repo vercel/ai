@@ -224,15 +224,15 @@ characters.
 You can create models that call the [ElevenLabs transcription API](https://elevenlabs.io/speech-to-text)
 using the `.transcription()` factory method.
 
-The first argument is the model id e.g. `scribe_v1`.
+The first argument is the model id e.g. `scribe_v3`.
 
 ```ts
-const model = elevenlabs.transcription('scribe_v1');
+const model = elevenlabs.transcription('scribe_v3');
 ```
 
 You can also pass additional provider-specific options using the `providerOptions` argument. For example, supplying the input language in ISO-639-1 (e.g. `en`) format can sometimes improve transcription performance if known beforehand.
 
-```ts highlight="6"
+```ts highlight="10-14"
 import { experimental_transcribe as transcribe } from 'ai';
 import {
   elevenlabs,
@@ -240,7 +240,7 @@ import {
 } from '@ai-sdk/elevenlabs';
 
 const result = await transcribe({
-  model: elevenlabs.transcription('scribe_v1'),
+  model: elevenlabs.transcription('scribe_v3'),
   audio: new Uint8Array([1, 2, 3, 4]),
   providerOptions: {
     elevenlabs: {
@@ -279,7 +279,8 @@ The following provider options are available:
 - **diarize** _boolean_
 
   Whether to annotate which speaker is currently talking in the uploaded file.
-  Defaults to `true`.
+  Defaults to `true`, also when other provider options are set. Pass `false`
+  to turn it off.
 
 - **fileFormat** _enum_
 
@@ -300,38 +301,20 @@ The following provider options are available:
   How numbers are written in the transcript.
   Allowed values: `'digits'` (e.g. `42`), `'words'` (e.g. `forty-two`).
   When omitted, the model chooses the format.
+  Supported by `scribe_v3` only. The provider sends it for any model id, and
+  ElevenLabs answers it on other models with an error (thrown as an
+  `APICallError`).
 
 - **secondaryLanguageCodes** _string[]_
 
   ISO-639-1 or ISO-639-3 codes of other languages that may be spoken in the audio, alongside `languageCode`.
   Can improve transcription of audio where speakers switch between languages.
-  ElevenLabs requires `languageCode` with it, and answers a request without one with an error.
-
-ElevenLabs supports `numbersFormat` and `secondaryLanguageCodes` on `scribe_v3`
-only. The provider sends them for any model id, and ElevenLabs answers them on
-other models, such as `scribe_v2`, with an error (thrown as an
-`APICallError`):
-
-```ts
-import { experimental_transcribe as transcribe } from 'ai';
-import {
-  elevenlabs,
-  type ElevenLabsTranscriptionModelOptions,
-} from '@ai-sdk/elevenlabs';
-import { readFile } from 'node:fs/promises';
-
-const result = await transcribe({
-  model: elevenlabs.transcription('scribe_v3'),
-  audio: await readFile('meeting.mp3'),
-  providerOptions: {
-    elevenlabs: {
-      languageCode: 'en',
-      numbersFormat: 'words',
-      secondaryLanguageCodes: ['es'],
-    } satisfies ElevenLabsTranscriptionModelOptions,
-  },
-});
-```
+  ElevenLabs requires `languageCode` with it, answers a request without one
+  with an error, and skips codes it does not recognize without reporting an
+  error.
+  Supported by `scribe_v3` only. The provider sends it for any model id, and
+  ElevenLabs answers it on other models with an error (thrown as an
+  `APICallError`).
 
 ### Transcribing from a URL
 
@@ -340,7 +323,7 @@ ElevenLabs fetch the file instead, pass the URL as `sourceUrl`:
 
 ```ts
 const result = await transcribe({
-  model: elevenlabs.transcription('scribe_v1'),
+  model: elevenlabs.transcription('scribe_v3'),
   audio: new Uint8Array(),
   providerOptions: {
     elevenlabs: {
@@ -366,3 +349,5 @@ character has `text`, `start`, and `end`. All transcription times are in seconds
 | ------------------------ | ------------------- | ------------------- | ------------------- | ------------------- |
 | `scribe_v1`              | <Check size={18} /> | <Check size={18} /> | <Check size={18} /> | <Check size={18} /> |
 | `scribe_v1_experimental` | <Check size={18} /> | <Check size={18} /> | <Check size={18} /> | <Check size={18} /> |
+| `scribe_v2`              | <Check size={18} /> | <Check size={18} /> | <Check size={18} /> | <Check size={18} /> |
+| `scribe_v3`              | <Check size={18} /> | <Check size={18} /> | <Check size={18} /> | <Check size={18} /> |
