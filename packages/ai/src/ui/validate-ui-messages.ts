@@ -49,7 +49,7 @@ function asDynamicToolPart(toolPart: ToolUIPart): DynamicToolUIPart {
 }
 
 function getToolPartInputSchemaInput(
-  toolPart: ToolUIPart,
+  toolPart: ToolUIPart | DynamicToolUIPart,
 ): { value: unknown } | undefined {
   return toolPart.approval != null &&
     Object.prototype.hasOwnProperty.call(toolPart.approval, 'inputSchemaInput')
@@ -563,31 +563,43 @@ async function safeValidateUIMessagesInternal<UI_MESSAGE extends UIMessage>(
           }
 
           // Tool part validation
-          if (shouldValidateToolParts && part.type.startsWith('tool-')) {
-            const toolPart = part as ToolUIPart<
-              InferUIMessageTools<UI_MESSAGE>
-            >;
-            const toolName = toolPart.type.slice(5);
+          if (
+            shouldValidateToolParts &&
+            (part.type.startsWith('tool-') || part.type === 'dynamic-tool')
+          ) {
+            const isDynamicTool = part.type === 'dynamic-tool';
+            const toolPart = part as
+              | ToolUIPart<InferUIMessageTools<UI_MESSAGE>>
+              | DynamicToolUIPart;
+            const toolName = isDynamicTool
+              ? (toolPart as DynamicToolUIPart).toolName
+              : (
+                  toolPart as ToolUIPart<InferUIMessageTools<UI_MESSAGE>>
+                ).type.slice(5);
             const tool = tools == null ? undefined : getOwn(tools, toolName);
             const isTerminal =
               toolPart.state === 'output-available' ||
               toolPart.state === 'output-error' ||
               toolPart.state === 'output-denied';
 
-            if (!tool && isTerminal) {
-              if (tools != null || convertMissingTerminalToolsToDynamic) {
-                // Persisted terminal history can reference tools that are no
-                // longer registered. Normalize those parts so callers do not
-                // receive unvalidated values under current static tool types.
-                message.parts[partIdx] = asDynamicToolPart(
-                  toolPart,
-                ) as (typeof message.parts)[number];
-              }
-              continue;
-            }
-
-            // TODO support dynamic tools
             if (!tool) {
+              if (isDynamicTool) {
+                // Dynamic tools are resolved at runtime and may not be present
+                // in the static tool map. Skip schema validation for them so
+                // messages containing dynamic tools round-trip correctly.
+                continue;
+              }
+              if (isTerminal) {
+                if (tools != null || convertMissingTerminalToolsToDynamic) {
+                  // Persisted terminal history can reference tools that are no
+                  // longer registered. Normalize those parts so callers do not
+                  // receive unvalidated values under current static tool types.
+                  message.parts[partIdx] = asDynamicToolPart(
+                    toolPart as ToolUIPart<InferUIMessageTools<UI_MESSAGE>>,
+                  ) as (typeof message.parts)[number];
+                }
+                continue;
+              }
               return {
                 success: false,
                 error: new TypeValidationError({
@@ -681,9 +693,11 @@ async function safeValidateUIMessagesInternal<UI_MESSAGE extends UIMessage>(
               });
             }
 
-            if (convertToDynamic) {
+            if (convertToDynamic && !isDynamicTool) {
+              // Already-dynamic parts are left untouched; only static tools
+              // that fail schema validation are normalized to dynamic parts.
               message.parts[partIdx] = asDynamicToolPart(
-                toolPart,
+                toolPart as ToolUIPart<InferUIMessageTools<UI_MESSAGE>>,
               ) as (typeof message.parts)[number];
             }
           }
