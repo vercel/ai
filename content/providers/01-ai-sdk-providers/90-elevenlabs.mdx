@@ -295,6 +295,44 @@ The following provider options are available:
   Use it for large files: ElevenLabs downloads the file itself, so pass an empty `audio` input.
   Any `audio` input is ignored when `sourceUrl` is set.
 
+- **numbersFormat** _enum_
+
+  How numbers are written in the transcript.
+  Allowed values: `'digits'` (e.g. `42`), `'words'` (e.g. `forty-two`).
+  When omitted, the model chooses the format.
+
+- **secondaryLanguageCodes** _string[]_
+
+  ISO-639-1 or ISO-639-3 codes of other languages that may be spoken in the audio, alongside `languageCode`.
+  Can improve transcription of audio where speakers switch between languages.
+  ElevenLabs requires `languageCode` with it, and answers a request without one with an error.
+
+ElevenLabs supports `numbersFormat` and `secondaryLanguageCodes` on `scribe_v3`
+only. The provider sends them for any model id, and ElevenLabs answers them on
+other models, such as `scribe_v2`, with an error (thrown as an
+`APICallError`):
+
+```ts
+import { experimental_transcribe as transcribe } from 'ai';
+import {
+  elevenlabs,
+  type ElevenLabsTranscriptionModelOptions,
+} from '@ai-sdk/elevenlabs';
+import { readFile } from 'node:fs/promises';
+
+const result = await transcribe({
+  model: elevenlabs.transcription('scribe_v3'),
+  audio: await readFile('meeting.mp3'),
+  providerOptions: {
+    elevenlabs: {
+      languageCode: 'en',
+      numbersFormat: 'words',
+      secondaryLanguageCodes: ['es'],
+    } satisfies ElevenLabsTranscriptionModelOptions,
+  },
+});
+```
+
 ### Transcribing from a URL
 
 `transcribe()` downloads a `URL` passed as `audio` and uploads the bytes. To let
