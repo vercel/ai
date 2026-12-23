@@ -1,0 +1,124 @@
+---
+title: Koi
+description: Use the Koi OpenAI compatible API with the AI SDK.
+---
+
+# Koi Provider
+
+[Koi](https://koicompute.co/stream) serves open models through an OpenAI-compatible API, billed per token from prepaid credit. You can use its Chat Completions endpoint with the AI SDK through the `@ai-sdk/openai-compatible` module.
+
+## Setup
+
+Install the OpenAI Compatible provider:
+
+<InstallPackages packages="@ai-sdk/openai-compatible" />
+
+Create an API key on the Keys page of the [Koi console](https://console.koicompute.co) and set it as a server-side environment variable:
+
+```bash
+export KOI_API_KEY=your-api-key
+```
+
+Requests need credit on your account.
+
+## Provider Instance
+
+Create a Koi provider instance with `createOpenAICompatible`:
+
+```ts
+import { createOpenAICompatible } from '@ai-sdk/openai-compatible';
+
+const koi = createOpenAICompatible({
+  name: 'koi',
+  apiKey: process.env.KOI_API_KEY,
+  baseURL: 'https://api.koicompute.co/v1',
+  includeUsage: true,
+  supportsStructuredOutputs: true,
+});
+```
+
+The `apiKey` setting sends your key as a Bearer token in the `Authorization` header. `includeUsage` adds token counts to streamed responses, and `supportsStructuredOutputs` sends your schema with structured output requests.
+
+## Language Models
+
+Create a language model by passing a model ID to the provider instance:
+
+```ts
+const model = koi('z-ai/glm-5.4');
+```
+
+You can also use a short name that follows the current lineup: `koi/best` for the most capable model, `koi/fast` for quick replies, and `koi/cheap` for the lowest price.
+
+### Generate Text
+
+Use `generateText` to generate text with the model:
+
+```ts
+import { createOpenAICompatible } from '@ai-sdk/openai-compatible';
+import { generateText } from 'ai';
+
+const koi = createOpenAICompatible({
+  name: 'koi',
+  apiKey: process.env.KOI_API_KEY,
+  baseURL: 'https://api.koicompute.co/v1',
+});
+
+const { text } = await generateText({
+  model: koi('koi/fast'),
+  prompt: 'Explain what a koi pond filter does in one sentence.',
+});
+
+console.log(text);
+```
+
+### Stream Text
+
+Use `streamText` to stream text as it is generated:
+
+```ts
+import { createOpenAICompatible } from '@ai-sdk/openai-compatible';
+import { streamText } from 'ai';
+
+const koi = createOpenAICompatible({
+  name: 'koi',
+  apiKey: process.env.KOI_API_KEY,
+  baseURL: 'https://api.koicompute.co/v1',
+  includeUsage: true,
+});
+
+const result = streamText({
+  model: koi('koi/fast'),
+  prompt: 'Count from 1 to 5, separated by spaces.',
+});
+
+for await (const textPart of result.textStream) {
+  process.stdout.write(textPart);
+}
+```
+
+## Reasoning
+
+The models reason before they answer. Set how much with `reasoningEffort` in `providerOptions`. The key is the `name` of the provider, here `koi`:
+
+```ts
+const { text, reasoningText } = await generateText({
+  model: koi('z-ai/glm-5.4'),
+  prompt:
+    'How many weekdays are there in a leap year that starts on a Saturday?',
+  providerOptions: { koi: { reasoningEffort: 'low' } },
+});
+```
+
+Reasoning tokens count toward `maxOutputTokens` and are billed as output.
+
+## Supported Models and Capabilities
+
+This integration uses Koi's Chat Completions endpoint for text generation and streaming. Tool calls and structured outputs work through the same endpoint. Support for image input depends on the selected model.
+
+The model list changes over time. The public [`GET /v1/models`](https://api.koicompute.co/v1/models) endpoint needs no API key and lists the current model IDs with their limits, capabilities, and prices.
+
+## Resources
+
+- [Koi documentation](https://koicompute.co/docs#stream)
+- [Koi models and prices](https://koicompute.co/stream)
+- [AI SDK OpenAI Compatible provider](/providers/openai-compatible-providers)
