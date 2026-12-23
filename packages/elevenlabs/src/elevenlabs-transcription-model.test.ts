@@ -1329,6 +1329,72 @@ describe('doStream', () => {
     }
   });
 
+  it('waits for the redaction of the final commit when an earlier commit has the same text', async () => {
+    vi.useFakeTimers();
+    try {
+      const result = await createElevenLabs({
+        apiKey: 'test-api-key',
+        webSocket: MockWebSocket,
+      }).transcription('scribe_v3_live').doStream!({
+        audio: convertArrayToReadableStream([new Uint8Array([1])]),
+        inputAudioFormat: { type: 'audio/pcm', rate: 16000 },
+        providerOptions: {
+          elevenlabs: {
+            streaming: { commitStrategy: 'vad', entityRedaction: 'pii' },
+          },
+        },
+      });
+
+      let settled: 'error' | 'finish' | undefined;
+      const partsPromise = convertReadableStreamToArray(result.stream).then(
+        parts => {
+          settled = 'finish';
+          return parts;
+        },
+        (error: unknown) => {
+          settled = 'error';
+          throw error;
+        },
+      );
+      const ws = MockWebSocket.instances[0];
+      ws.open();
+      ws.message({ message_type: 'session_started', session_id: 'session-1' });
+      ws.message({ message_type: 'committed_transcript', text: 'Yes.' });
+      await vi.advanceTimersByTimeAsync(0);
+      ws.message({ message_type: 'committed_transcript', text: 'Yes.' });
+      // The first commit's redaction arrives late, after the second commit.
+      ws.message({
+        message_type: 'redacted_transcript',
+        text: 'Yes.',
+        redacted_text: 'Yes.',
+      });
+
+      await vi.advanceTimersByTimeAsync(400);
+      expect(settled).toBeUndefined();
+      ws.message({
+        message_type: 'redacted_transcript',
+        text: 'Yes.',
+        redacted_text: 'Yes.',
+      });
+      await vi.advanceTimersByTimeAsync(250);
+
+      expect(settled).toBe('finish');
+      expect((await partsPromise).at(-1)).toMatchObject({
+        type: 'finish',
+        providerMetadata: {
+          elevenlabs: {
+            redactedTranscripts: [
+              { text: 'Yes.', redacted_text: 'Yes.' },
+              { text: 'Yes.', redacted_text: 'Yes.' },
+            ],
+          },
+        },
+      });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('ignores follow-up events for a commit without text', async () => {
     vi.useFakeTimers();
     try {
@@ -1867,6 +1933,42 @@ describe('doStream', () => {
     expect(parts.at(-1)).toMatchObject({
       type: 'finish',
       text: 'Hello. Goodbye.',
+    });
+  });
+
+  it('keeps the segment index on the final part of a timestamp-only commit', async () => {
+    const result = await createElevenLabs({
+      apiKey: 'test-api-key',
+      webSocket: MockWebSocket,
+    }).transcription('scribe_v3_live').doStream!({
+      audio: convertArrayToReadableStream([new Uint8Array([1])]),
+      inputAudioFormat: { type: 'audio/pcm', rate: 16000 },
+      providerOptions: {
+        elevenlabs: {
+          streaming: { includeTimestamps: true },
+        },
+      },
+    });
+
+    const partsPromise = convertReadableStreamToArray(result.stream);
+    const ws = MockWebSocket.instances[0];
+    ws.open();
+    ws.message({ message_type: 'session_started', session_id: 'session-1' });
+    await flush();
+    ws.message({
+      message_type: 'committed_transcript_with_timestamps',
+      segment_index: 7,
+      text: 'Hello',
+      words: [{ text: 'Hello', start: 0, end: 0.4, type: 'word' }],
+    });
+
+    expect((await partsPromise)[1]).toEqual({
+      type: 'transcript-final',
+      id: 'session-1:0',
+      text: 'Hello',
+      startSecond: 0,
+      endSecond: 0.4,
+      providerMetadata: { elevenlabs: { segmentIndex: 7 } },
     });
   });
 

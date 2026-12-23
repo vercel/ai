@@ -616,29 +616,31 @@ function createElevenLabsRealtimeTranscriptionStream({
       const editedTranscripts: NonNullable<Metadata['editedTranscripts']> = [];
 
       // The wait after the final commit is for that commit's own entity,
-      // redacted, and edited events, matched by text: ElevenLabs may send no
-      // edit for an earlier segment, and sends none of them for a commit
-      // without text.
-      let lastCommitText: string | undefined;
-      const lastCommitFollowUps = {
-        committedTranscriptEntities: false,
-        editedTranscripts: false,
-        redactedTranscripts: false,
+      // redacted, and edited events. They carry no segment index, so they are
+      // matched by text and counted per text: the final commit is the k-th
+      // commit with its text, and its event of a kind has arrived once k
+      // events of that kind carry that text. ElevenLabs may send no edit for
+      // an earlier segment, and sends none of these for a commit without text.
+      const commitTextCounts = new Map<string, number>();
+      const followUpTextCounts = {
+        committedTranscriptEntities: new Map<string, number>(),
+        editedTranscripts: new Map<string, number>(),
+        redactedTranscripts: new Map<string, number>(),
       };
+      let lastCommitText: string | undefined;
       const committedText = (text: string) => {
         lastCommitText = text;
-        lastCommitFollowUps.committedTranscriptEntities = false;
-        lastCommitFollowUps.editedTranscripts = false;
-        lastCommitFollowUps.redactedTranscripts = false;
+        commitTextCounts.set(text, (commitTextCounts.get(text) ?? 0) + 1);
       };
-      const hasPendingFollowUpEvents = () =>
+      const isPending = (kind: keyof typeof followUpTextCounts) =>
+        followUpEvents[kind] &&
         lastCommitText != null &&
-        ((followUpEvents.committedTranscriptEntities &&
-          !lastCommitFollowUps.committedTranscriptEntities) ||
-          (followUpEvents.redactedTranscripts &&
-            !lastCommitFollowUps.redactedTranscripts) ||
-          (followUpEvents.editedTranscripts &&
-            !lastCommitFollowUps.editedTranscripts));
+        (followUpTextCounts[kind].get(lastCommitText) ?? 0) <
+          (commitTextCounts.get(lastCommitText) ?? 0);
+      const hasPendingFollowUpEvents = () =>
+        isPending('committedTranscriptEntities') ||
+        isPending('redactedTranscripts') ||
+        isPending('editedTranscripts');
 
       cleanup = (closeCode?: number) => {
         clearTimeout(finalCommitGracePeriod);
@@ -732,11 +734,12 @@ function createElevenLabsRealtimeTranscriptionStream({
       // Re-arms the timer against the deadline set by the final commit, so a
       // follow-up event cannot extend the wait for the ones still pending.
       const receivedFollowUpEvent = (
-        kind?: keyof typeof lastCommitFollowUps,
+        kind?: keyof typeof followUpTextCounts,
         text?: string,
       ) => {
-        if (kind != null && text === lastCommitText) {
-          lastCommitFollowUps[kind] = true;
+        if (kind != null && text != null) {
+          const counts = followUpTextCounts[kind];
+          counts.set(text, (counts.get(text) ?? 0) + 1);
         }
         if (followUpEventDeadline != null) {
           startFinishTimer(followUpEventDeadline);
@@ -992,6 +995,11 @@ function createElevenLabsRealtimeTranscriptionStream({
                         endSecond: timestampedWords.at(-1)?.end,
                       }
                     : {}),
+                  ...(raw.segment_index != null && {
+                    providerMetadata: {
+                      elevenlabs: { segmentIndex: raw.segment_index },
+                    },
+                  }),
                 });
               }
               timestampedCommitCount++;
