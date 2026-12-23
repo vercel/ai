@@ -28,7 +28,8 @@ import { join } from 'path';
 // Frozen global/sticky URL pattern handling in provider-utils pushed browser to ~696.01 KiB;
 // bumped to the next 5 KiB step.
 // Async client tool execution adds ~4 KiB to all exports.
-const BROWSER_LIMIT = 705 * 1024;
+// Batch telemetry adds ~2.75 KiB to the full browser and Node bundles.
+const BROWSER_LIMIT = 708 * 1024;
 const TOOL_LIMIT = 8 * 1024;
 
 /*
@@ -39,7 +40,7 @@ const TOOL_LIMIT = 8 * 1024;
  * limits again when possible.
  */
 // verifyGatewayWebhook and GatewayWebhookVerificationError add ~3 KiB to all exports (0 KiB to generateText/tool).
-const NODE_LIMIT = 773 * 1024;
+const NODE_LIMIT = 776 * 1024;
 // Async execution retains concurrency slots across steps and handles cancellation.
 // Gateway Live model and catalog entries pushed node generateText to ~380.13 KiB.
 const NODE_GENERATE_TEXT_LIMIT = 385 * 1024;
