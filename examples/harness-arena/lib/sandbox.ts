@@ -9,35 +9,6 @@ import {
   resumeVercelNetworkSandboxSession,
 } from '@ai-sdk/sandbox-vercel';
 
-export async function getSandboxSession({
-  sandboxId,
-  abortSignal,
-  template,
-}: {
-  sandboxId: string;
-  abortSignal?: AbortSignal;
-  template?:
-    | HarnessSandboxTemplate
-    | Promise<HarnessSandboxTemplate | undefined>;
-}) {
-  try {
-    return await resumeVercelNetworkSandboxSession({
-      sandboxId,
-      abortSignal,
-    });
-  } catch (error) {
-    if (abortSignal?.aborted) {
-      throw error;
-    }
-    const resolvedTemplate = await template;
-    return createVercelNetworkSandboxSession({
-      sandboxId,
-      abortSignal,
-      ...(resolvedTemplate != null && { template: resolvedTemplate }),
-    });
-  }
-}
-
 export function createGetSandboxSession(options: {
   harness: HarnessV2;
   sandboxConfig?: Pick<
@@ -46,23 +17,35 @@ export function createGetSandboxSession(options: {
   >;
 }) {
   let templatePromise: Promise<HarnessSandboxTemplate | undefined> | undefined;
-  return ({
+
+  return async ({
     sandboxId,
     abortSignal,
   }: {
     sandboxId: string;
     abortSignal: AbortSignal;
   }) => {
-    templatePromise ??= createHarnessSandboxTemplate({
-      harnesses: [options.harness],
-      ...(options.sandboxConfig != null && {
-        sandboxConfig: options.sandboxConfig,
-      }),
-    });
-    return getSandboxSession({
-      sandboxId,
-      abortSignal,
-      template: templatePromise,
-    });
+    try {
+      return await resumeVercelNetworkSandboxSession({
+        sandboxId,
+        abortSignal,
+      });
+    } catch (error) {
+      if (abortSignal.aborted) {
+        throw error;
+      }
+      templatePromise ??= createHarnessSandboxTemplate({
+        harnesses: [options.harness],
+        ...(options.sandboxConfig != null && {
+          sandboxConfig: options.sandboxConfig,
+        }),
+      });
+      const template = await templatePromise;
+      return createVercelNetworkSandboxSession({
+        sandboxId,
+        abortSignal,
+        ...(template != null && { template }),
+      });
+    }
   };
 }
