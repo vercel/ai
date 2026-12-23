@@ -1,15 +1,13 @@
 import { HarnessAgent } from '@ai-sdk/harness/agent';
 import { createAiSdk } from '@ai-sdk/harness-ai-sdk';
 import { createAiSdkBuiltinTools } from '@ai-sdk/harness-ai-sdk/builtin-tools';
-import {
-  createVercelNetworkSandboxSession,
-  resumeVercelNetworkSandboxSession,
-} from '@ai-sdk/sandbox-vercel';
 import { registerTelemetry } from 'ai';
 import { getHarnessAgentAuth } from '../_auth';
+import { createExampleSandbox } from '../_sandbox';
 import { run } from '../../lib/run';
 
 run(async () => {
+  const sandbox = createExampleSandbox();
   const observedModelIds: string[] = [];
 
   registerTelemetry({
@@ -30,19 +28,14 @@ run(async () => {
     harness: createAiSdk({
       tools: createAiSdkBuiltinTools({ toolSearch: true }),
     }),
-    getSandboxSession: ({ sandboxId }) =>
-      resumeVercelNetworkSandboxSession({ sandboxId }),
+    getSandboxSession: sandbox.getSandboxSession,
     telemetry: {
       functionId: 'harness-model-resolution-example',
     },
   });
 
-  const sandboxSession = await createVercelNetworkSandboxSession({
-    timeout: 10 * 60 * 1000,
-    template: await agent.getSandboxTemplate(),
-  });
   try {
-    const session = await agent.createSession({ sandboxSession });
+    const session = await agent.createSession({ sandboxId: sandbox.sandboxId });
     const result = await agent.generate({
       session,
       prompt: 'Reply with exactly one word: OK.',
@@ -55,6 +48,6 @@ run(async () => {
     }
     console.log('modelId:', modelId);
   } finally {
-    await sandboxSession.destroy();
+    await sandbox.destroy();
   }
 });

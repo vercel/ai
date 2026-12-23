@@ -10,12 +10,7 @@ import type { InferUITools, UIMessage } from 'ai';
 
 export const fxHarnessAgent = new HarnessAgent({
   harness: fx,
-  getSandboxSession: ({ sandboxId, abortSignal }) =>
-    getOrCreateHarnessSandboxSession({
-      harness: fx,
-      sandboxId,
-      abortSignal,
-    }),
+  getSandboxSession: getOrCreateHarnessSandboxSession,
   tools: { getUserName: getUserNameTool },
   /*
    * Observability wired in code — this is a dev/testing app, so no env

@@ -22,17 +22,7 @@ will exceed sandbox memory. When asked to do this, use the corresponding
 
 export const fxAiSdkCodingHarnessAgent = new HarnessAgent({
   harness: fx,
-  getSandboxSession: ({ sandboxId, abortSignal }) =>
-    getOrCreateHarnessSandboxSession({
-      harness: fx,
-      sandboxConfig: {
-        workDir: aiSdkSandboxWorkDir,
-        bootstrapHash: aiSdkSandboxBootstrapHash,
-        onBootstrap: bootstrapAiSdkRepo,
-      },
-      sandboxId,
-      abortSignal,
-    }),
+  getSandboxSession: getOrCreateHarnessSandboxSession,
   instructions,
   sandboxConfig: {
     workDir: aiSdkSandboxWorkDir,

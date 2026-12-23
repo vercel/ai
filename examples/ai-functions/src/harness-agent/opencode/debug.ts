@@ -1,30 +1,24 @@
 import { HarnessAgent } from '@ai-sdk/harness/agent';
 import { createOpenCode } from '@ai-sdk/harness-opencode';
-import {
-  createVercelNetworkSandboxSession,
-  resumeVercelNetworkSandboxSession,
-} from '@ai-sdk/sandbox-vercel';
 import { getHarnessAgentAuth } from '../_auth';
+import { createExampleSandbox } from '../_sandbox';
 import { run } from '../../lib/run';
 
 run(async () => {
+  const sandbox = createExampleSandbox();
   const diagnostics: string[] = [];
   const agent = new HarnessAgent({
     harness: createOpenCode(),
     auth: getHarnessAgentAuth(),
-    getSandboxSession: ({ sandboxId }) =>
-      resumeVercelNetworkSandboxSession({ sandboxId }),
+    getSandboxSession: sandbox.getSandboxSession,
     debug: { enabled: true },
     onLog: event => {
       diagnostics.push(`${event.subsystem}:${event.message}`);
     },
   });
 
-  const sandbox = await createVercelNetworkSandboxSession({
-    template: await agent.getSandboxTemplate(),
-  });
   try {
-    const session = await agent.createSession({ sandboxSession: sandbox });
+    const session = await agent.createSession({ sandboxId: sandbox.sandboxId });
     const result = await agent.generate({
       session,
       prompt: 'Reply with the single word: ok',
@@ -46,6 +40,6 @@ run(async () => {
       }
     }
   } finally {
-    await sandbox.stop();
+    await sandbox.destroy();
   }
 });

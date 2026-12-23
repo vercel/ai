@@ -1,14 +1,10 @@
-import type {
-  HarnessV1NetworkSandboxSession,
-  HarnessV2,
-} from '@ai-sdk/harness';
+import type { HarnessV1NetworkSandboxSession } from '@ai-sdk/harness';
 import {
-  createHarnessSandboxTemplate,
   HarnessSandboxAuthenticationError,
   type HarnessAgent,
   type HarnessAgentNonDurableCheckpoint,
   type HarnessAgentResumeSessionState,
-  type HarnessAgentSandboxConfig,
+  type HarnessAgentSandboxSessionResolver,
 } from '@ai-sdk/harness/agent';
 import {
   createVercelNetworkSandboxSession,
@@ -19,42 +15,27 @@ export function getHarnessSandboxId(sessionId: string): string {
   return `ai-sdk-harness-session-${sessionId}`;
 }
 
-export async function getOrCreateHarnessSandboxSession({
-  harness,
-  sandboxConfig,
-  sandboxId,
-  abortSignal,
-}: {
-  harness: HarnessV2<any>;
-  sandboxConfig?: HarnessAgentSandboxConfig;
-  sandboxId: string;
-  abortSignal?: AbortSignal;
-}): Promise<HarnessV1NetworkSandboxSession> {
-  try {
-    return await resumeVercelNetworkSandboxSession({
-      sandboxId,
-      abortSignal,
-    });
-  } catch (error) {
-    if (
-      abortSignal?.aborted ||
-      HarnessSandboxAuthenticationError.isInstance(error)
-    ) {
-      throw error;
+export const getOrCreateHarnessSandboxSession: HarnessAgentSandboxSessionResolver =
+  async ({ sandboxId, abortSignal, getSandboxTemplate }) => {
+    try {
+      return await resumeVercelNetworkSandboxSession({
+        sandboxId,
+        abortSignal,
+      });
+    } catch (error) {
+      if (
+        abortSignal.aborted ||
+        HarnessSandboxAuthenticationError.isInstance(error)
+      ) {
+        throw error;
+      }
+      return createVercelNetworkSandboxSession({
+        sandboxId,
+        abortSignal,
+        template: await getSandboxTemplate(),
+      });
     }
-    const { onSession: _onSession, ...templateSandboxConfig } =
-      sandboxConfig ?? {};
-    const template = await createHarnessSandboxTemplate({
-      harnesses: [harness],
-      sandboxConfig: templateSandboxConfig,
-    });
-    return createVercelNetworkSandboxSession({
-      sandboxId,
-      abortSignal,
-      template,
-    });
-  }
-}
+  };
 
 export async function acquireHarnessSandboxSession({
   agent,
