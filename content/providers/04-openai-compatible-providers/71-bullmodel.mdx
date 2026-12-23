@@ -1,0 +1,87 @@
+---
+title: BullModel
+description: Use the BullModel OpenAI compatible API with the AI SDK.
+---
+
+# BullModel Provider
+
+[BullModel](https://www.bullmodel.com/) is a unified API gateway that provides OpenAI-compatible access to 240+ language models across multiple model labs. You can use its Chat Completions endpoint with the AI SDK through the `@ai-sdk/openai-compatible` module.
+
+## Setup
+
+The BullModel provider is available via the `@ai-sdk/openai-compatible` module as it is compatible with the OpenAI API. You can install it with:
+
+<InstallPackages packages="@ai-sdk/openai-compatible" />
+
+## Provider Instance
+
+To use BullModel, create a custom provider instance with the `createOpenAICompatible` function from `@ai-sdk/openai-compatible`:
+
+```ts
+import { createOpenAICompatible } from "@ai-sdk/openai-compatible";
+
+const bullmodel = createOpenAICompatible({
+  name: "bullmodel",
+  baseURL: "https://api.bullmodel.com/v1",
+  apiKey: process.env.BULLMODEL_API_KEY,
+});
+```
+
+<Note>
+  Create an API key in the [BullModel
+  console](https://www.bullmodel.com/console/sign-in) and set the
+  `BULLMODEL_API_KEY` environment variable on your server.
+</Note>
+
+## Language Models
+
+You can create BullModel models using the provider instance. Pass a model ID from the [BullModel model directory](https://www.bullmodel.com/models/directory/), for example `deepseek-v4.1-flash`, `claude-sonnet-4.6`, or `gpt-5.4`.
+
+```ts
+const model = bullmodel("claude-sonnet-4.6");
+```
+
+### Example
+
+You can use BullModel language models to generate text with the `generateText` function:
+
+```ts
+import { createOpenAICompatible } from "@ai-sdk/openai-compatible";
+import { generateText } from "ai";
+
+const bullmodel = createOpenAICompatible({
+  name: "bullmodel",
+  baseURL: "https://api.bullmodel.com/v1",
+  apiKey: process.env.BULLMODEL_API_KEY,
+});
+
+const { text } = await generateText({
+  model: bullmodel("claude-sonnet-4.6"),
+  prompt:
+    "Explain the difference between input caching and batch inference in one paragraph.",
+});
+
+console.log(text);
+```
+
+BullModel language models also support streaming with `streamText`:
+
+```ts
+import { createOpenAICompatible } from "@ai-sdk/openai-compatible";
+import { streamText } from "ai";
+
+const bullmodel = createOpenAICompatible({
+  name: "bullmodel",
+  baseURL: "https://api.bullmodel.com/v1",
+  apiKey: process.env.BULLMODEL_API_KEY,
+});
+
+const result = streamText({
+  model: bullmodel("deepseek-v4.1-flash"),
+  prompt: "Write a brief summary of HTTP server-sent events.",
+});
+
+for await (const textPart of result.textStream) {
+  process.stdout.write(textPart);
+}
+```
