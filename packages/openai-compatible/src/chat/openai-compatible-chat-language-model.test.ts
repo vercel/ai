@@ -2470,6 +2470,26 @@ describe('doStream', () => {
     };
   }
 
+  describe('error chunk type-guard', () => {
+    it('should emit an error event for a chunk with an error object', async () => {
+      server.urls['https://my.api.com/v1/chat/completions'].response = {
+        type: 'stream-chunks',
+        chunks: [
+          `data: {"error":{"message":"boom","type":"invalid_request_error"}}\n\n`,
+          'data: [DONE]\n\n',
+        ],
+      };
+
+      const { stream } = await model.doStream({
+        prompt: TEST_PROMPT,
+        includeRawChunks: false,
+      });
+
+      const parts = await convertReadableStreamToArray(stream);
+      expect(parts.some(part => part.type === 'error')).toBe(true);
+    });
+  });
+
   describe('text (fixture)', () => {
     beforeEach(() => {
       prepareChunksFixtureResponse('xai-text');
