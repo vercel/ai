@@ -121,6 +121,12 @@ export class ElevenLabsTranscriptionModel implements TranscriptionModelV3 {
         formData.append('secondary_language_codes', languageCode);
       }
 
+      // ElevenLabs reads list fields as repeated form fields.
+      for (const languageCode of elevenlabsOptions.secondaryLanguageCodes ??
+        []) {
+        formData.append('secondary_language_codes', languageCode);
+      }
+
       for (const key in transcriptionModelOptions) {
         const value =
           transcriptionModelOptions[
