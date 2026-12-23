@@ -1,0 +1,70 @@
+---
+title: airub
+description: Use the airub OpenAI-compatible API with the AI SDK.
+---
+
+# airub Provider
+
+[airub](https://airub.ru/) provides an OpenAI-compatible Chat Completions API. You can connect to it with the AI SDK's `@ai-sdk/openai-compatible` package.
+
+## Setup
+
+Install the OpenAI Compatible provider:
+
+<InstallPackages packages="@ai-sdk/openai-compatible" />
+
+Create an API key in [airub](https://airub.ru/) and set it as a server-side environment variable:
+
+```bash
+export AIRUB_API_KEY=your-api-key
+```
+
+## Provider Instance
+
+Create an airub provider instance with `createOpenAICompatible`:
+
+```ts
+import { createOpenAICompatible } from '@ai-sdk/openai-compatible';
+
+const airub = createOpenAICompatible({
+  name: 'airub',
+  baseURL: 'https://api.airub.ru/v1',
+  apiKey: process.env.AIRUB_API_KEY,
+});
+```
+
+## Language Models
+
+Pass a model ID available to your API key to the provider instance. You can list available models with the authenticated [`GET /v1/models`](https://api.airub.ru/v1/models) endpoint.
+
+```ts
+const model = airub('claude-sonnet-5-5');
+```
+
+### Example
+
+Use `generateText` to generate text with a model:
+
+```ts
+import { createOpenAICompatible } from '@ai-sdk/openai-compatible';
+import { generateText } from 'ai';
+
+const airub = createOpenAICompatible({
+  name: 'airub',
+  baseURL: 'https://api.airub.ru/v1',
+  apiKey: process.env.AIRUB_API_KEY,
+});
+
+const { text } = await generateText({
+  model: airub('claude-sonnet-5-5'),
+  prompt: 'Explain what an API gateway does in one sentence.',
+});
+
+console.log(text);
+```
+
+## Resources
+
+- [airub AI SDK guide](https://airub.ru/docs/clients/vercel-ai-sdk)
+- [airub API documentation](https://airub.ru/docs)
+- [OpenAI Compatible provider](/providers/openai-compatible-providers)
