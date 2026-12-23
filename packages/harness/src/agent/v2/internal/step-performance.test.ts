@@ -240,7 +240,7 @@ describe('computeStepPerformance', () => {
     expect(result.performance.timeToFirstOutputMs).toBe(100);
     expect(result.performance.responseTimeMs).toBe(300);
     expect(result.performance.toolExecutionMs).toEqual({ 'call-1': 80 });
-    expect(result.performance.stepTimeMs).toBe(430);
+    expect(result.performance.stepTimeMs).toBe(510);
   });
 
   test('falls back to 0 and undefined when stepStart and responseEnd have mismatched pids', () => {
@@ -384,10 +384,10 @@ describe('computeStepPerformance', () => {
       flushStream: () => drive2Writer.flush(),
     });
 
-    expect(performance.timeToFirstOutputMs).toBe(150);
-    expect(performance.responseTimeMs).toBe(300);
-    expect(performance.toolExecutionMs).toEqual({ 'call-1': 95 });
-    expect(performance.stepTimeMs).toBe(420);
+    expect(performance?.timeToFirstOutputMs).toBe(150);
+    expect(performance?.responseTimeMs).toBe(300);
+    expect(performance?.toolExecutionMs).toEqual({ 'call-1': 95 });
+    expect(performance?.stepTimeMs).toBe(515);
   });
 
   test('re-anchors modelCallStart after a pre-output approval suspension across pids', () => {
@@ -440,7 +440,7 @@ describe('computeStepPerformance', () => {
     expect(result.stepStartTimestamp).toBe(5000);
     expect(result.performance.timeToFirstOutputMs).toBe(700);
     expect(result.performance.responseTimeMs).toBe(800);
-    expect(result.performance.stepTimeMs).toBe(810);
+    expect(result.performance.stepTimeMs).toBe(822);
     expect(result.performance.toolExecutionMs).toEqual({ 'call-1': 12 });
     expect(result.performance.effectiveOutputTokensPerSecond).toBe(125);
     expect(result.performance.outputTokensPerSecond).toBe(1000);
@@ -629,7 +629,114 @@ describe('computeStepPerformance', () => {
     });
 
     expect(pageCalls).toBeGreaterThan(1);
-    expect(performance.timeToFirstOutputMs).toBe(200);
-    expect(performance.responseTimeMs).toBe(500);
+    expect(performance?.timeToFirstOutputMs).toBe(200);
+    expect(performance?.responseTimeMs).toBe(500);
+  });
+
+  test('createDriveStepPerformanceTracker skips reconstruction when cumulative stream bytes exceed budget', async () => {
+    const world = new InMemoryWorld();
+    const session = {
+      sessionId: 'session-budget',
+      runId: 'run-budget',
+      getStreamName: () => 'stream',
+    } as never;
+    const encryption = await createStorageEncryption({
+      world,
+      runId: 'run-budget',
+      deploymentId: 'd1',
+      warnIfUnencrypted: false,
+    });
+    const abortController = new AbortController();
+
+    const drive1Writer = createStreamWriter({
+      encryption,
+      world,
+      session,
+      abortSignal: abortController.signal,
+    });
+    drive1Writer.emit({
+      part: { type: 'start-turn', submissionIds: ['sub-1'] },
+      key: 'turn-start:turn-b',
+      timestamp: 1000,
+      pid: 'pid-1',
+    });
+    drive1Writer.emit({
+      part: { type: 'text-delta', id: 't1', delta: 'x'.repeat(500) },
+      startId: 'a1',
+      timestamp: 1200,
+      pid: 'pid-1',
+    });
+    await drive1Writer.flush();
+
+    const drive2Tracker = createDriveStepPerformanceTracker({
+      world,
+      session,
+      encryption,
+      tools: {},
+      maxReconstructionBytes: 128,
+    });
+    const performance = await drive2Tracker.resolveStepPerformance({
+      turnId: 'turn-b',
+      stepNumber: 0,
+      usage: {
+        inputTokens: {
+          total: 200,
+          noCache: 200,
+          cacheRead: 0,
+          cacheWrite: 0,
+        },
+        outputTokens: {
+          total: 100,
+          text: 100,
+          reasoning: 0,
+        },
+      },
+      stepEndTimestamp: 1500,
+      stepEndPid: 'pid-1',
+      flushStream: async () => {},
+    });
+
+    expect(performance).toBeUndefined();
+  });
+
+  test('includes pre-record resumed tool execution time in stepTimeMs', () => {
+    const records: StepPerformanceRecord[] = [
+      {
+        part: {
+          type: 'tool-call',
+          toolCallId: 'call-1',
+          toolName: 'deploy',
+          input: {},
+        },
+        timestamp: 1100,
+        pid: 'p1',
+      },
+      {
+        suspension: 'session-idle',
+        timestamp: 1100,
+        pid: 'p1',
+      },
+      {
+        part: {
+          type: 'tool-result',
+          toolCallId: 'call-1',
+          toolName: 'deploy',
+          input: {},
+          output: 'ok',
+        },
+        timestamp: 5000,
+        pid: 'p2',
+        toolExecutionMs: 1000,
+      },
+    ];
+
+    const result = computeStepPerformance({
+      stepStart: { timestamp: 1000, pid: 'p1' },
+      stepEnd: { timestamp: 5100, pid: 'p2' },
+      records,
+      usage: sampleUsage,
+    });
+
+    expect(result.performance.stepTimeMs).toBe(1200);
   });
 });

@@ -5,11 +5,7 @@ import type {
   StepResultPerformance,
   TextStreamPart,
 } from 'ai';
-import {
-  asLanguageModelUsage,
-  calculateTokensPerSecond,
-  isOutputChunk,
-} from 'ai/internal';
+import { asLanguageModelUsage, calculateTokensPerSecond } from 'ai/internal';
 import type { World } from '@workflow/world';
 import type { HarnessV2BuiltinToolSet } from '../../../v2/harness-v2-builtin-tool';
 import type { HarnessV2Usage } from '../../../v2/harness-v2-stream-part';
@@ -18,9 +14,7 @@ import type { HarnessAgentStorageEncryption } from './create-storage-encryption'
 import {
   decodeStreamRecords,
   type HarnessAgentStreamPart,
-  type HarnessAgentStreamPartRecord,
 } from './create-stream-writer';
-import { translateStreamPart } from './translate-stream-part';
 
 /**
  * Creates a zeroed `StepResultPerformance` summary for steps where intra-process
@@ -57,11 +51,38 @@ export type TimestampedAnchor = {
 };
 
 /**
+ * Minimal event classification used by `computeStepPerformance` so drive-side
+ * tracking never retains stream payloads or fabricates `TextStreamPart`s.
+ */
+export type StepPerformanceEventKind =
+  | 'output-chunk'
+  | 'model-response-end'
+  | 'tool-call'
+  | 'tool-result'
+  | 'tool-error'
+  | 'tool-output-denied'
+  | 'tool-approval-request'
+  | 'tool-approval-response'
+  | 'suspension';
+
+/**
  * One surviving record of a step used to compute `StepResultPerformance`.
  */
 export type StepPerformanceRecord = {
   /**
-   * Translated AI SDK stream part, if this record produced one.
+   * Pre-classified timing event kind, used when tracking raw engine parts
+   * without retaining payloads.
+   */
+  readonly kind?: StepPerformanceEventKind;
+
+  /**
+   * Tool call ID associated with tool or approval events when `kind` is set.
+   */
+  readonly toolCallId?: string;
+
+  /**
+   * Translated AI SDK stream part, if this record was collected from a
+   * consumer/telemetry stream.
    */
   readonly part?: TextStreamPart<ToolSet>;
 
@@ -209,66 +230,77 @@ function calculateOutputChunkTimingStats(
 }
 
 /**
- * Returns whether a translated `TextStreamPart` counts as a semantic model
- * output chunk for TTFO and inter-chunk gap calculations.
+ * Classifies a raw `HarnessAgentStreamPart` or translated `TextStreamPart`
+ * into its minimal performance event kind and optional `toolCallId`, returning
+ * `undefined` for non-timing parts (such as `raw`, `error`, `compaction`,
+ * `file-change`, empty deltas, and preliminary results).
  */
-function isTranslatedOutputChunk(part: TextStreamPart<ToolSet>): boolean {
+function classifyStreamPart(
+  part: HarnessAgentStreamPart | TextStreamPart<ToolSet>,
+): { kind: StepPerformanceEventKind; toolCallId?: string } | undefined {
   switch (part.type) {
-    case 'start':
-    case 'finish':
-    case 'start-step':
-    case 'finish-step':
-    case 'reset-step':
-    case 'abort':
-    case 'steering-message':
-      return false;
+    case 'yield':
+    case 'session-idle':
+      return { kind: 'suspension' };
+    case 'text-delta':
+    case 'reasoning-delta':
+      return ('delta' in part ? part.delta.length : part.text.length) > 0
+        ? { kind: 'output-chunk' }
+        : undefined;
+    case 'tool-input-delta':
+      return part.delta.length > 0 ? { kind: 'output-chunk' } : undefined;
+    case 'file':
+    case 'reasoning-file':
+      return { kind: 'output-chunk' };
+    case 'text-end':
+    case 'reasoning-end':
+    case 'tool-input-end':
+      return { kind: 'model-response-end' };
+    case 'tool-call':
+      return isSyntheticHarnessToolCallId(part.toolCallId)
+        ? undefined
+        : { kind: 'tool-call', toolCallId: part.toolCallId };
+    case 'tool-result':
+      return part.preliminary || isSyntheticHarnessToolCallId(part.toolCallId)
+        ? undefined
+        : { kind: 'tool-result', toolCallId: part.toolCallId };
+    case 'tool-error':
+      return isSyntheticHarnessToolCallId(part.toolCallId)
+        ? undefined
+        : { kind: 'tool-error', toolCallId: part.toolCallId };
+    case 'tool-output-denied':
+      return { kind: 'tool-output-denied' };
+    case 'tool-approval-request':
+      return {
+        kind: 'tool-approval-request',
+        toolCallId: part.toolCall.toolCallId,
+      };
+    case 'tool-approval-response':
+      return { kind: 'tool-approval-response' };
     default:
-      return isOutputChunk(part);
+      return undefined;
   }
 }
 
 /**
- * Returns whether a translated part belongs to the model's streamed response
- * rather than post-call tool execution.
+ * Returns whether a `toolCallId` belongs to a synthetic harness lifecycle
+ * event (`compaction` or `file-change`) rather than a real tool call.
  */
-function isModelResponsePart(part: TextStreamPart<ToolSet>): boolean {
-  if (isTranslatedOutputChunk(part)) {
-    return true;
-  }
+function isSyntheticHarnessToolCallId(toolCallId: string): boolean {
   return (
-    part.type === 'text-end' ||
-    part.type === 'reasoning-end' ||
-    part.type === 'tool-input-end'
+    toolCallId.startsWith('harness-compaction-') ||
+    toolCallId.startsWith('harness-file-change-')
   );
 }
 
 /**
- * Returns whether a translated part represents a synthetic harness lifecycle
- * event (`compaction` or `file-change`) rather than model output or an
- * executable tool call.
+ * Returns whether a classified event kind represents a tool execution outcome.
  */
-function isSyntheticHarnessToolPart(part: TextStreamPart<ToolSet>): boolean {
-  if (
-    part.type !== 'tool-call' &&
-    part.type !== 'tool-result' &&
-    part.type !== 'tool-error'
-  ) {
-    return false;
-  }
+function isToolOutcomeKind(kind: StepPerformanceEventKind): boolean {
   return (
-    part.toolCallId.startsWith('harness-compaction-') ||
-    part.toolCallId.startsWith('harness-file-change-')
-  );
-}
-
-/**
- * Returns whether a translated part represents a tool execution outcome.
- */
-function isToolOutcomePart(part: TextStreamPart<ToolSet>): boolean {
-  return (
-    part.type === 'tool-result' ||
-    part.type === 'tool-error' ||
-    part.type === 'tool-output-denied'
+    kind === 'tool-result' ||
+    kind === 'tool-error' ||
+    kind === 'tool-output-denied'
   );
 }
 
@@ -330,7 +362,20 @@ export function computeStepPerformance(options: {
   const toolExecutionMs: Record<string, number> = Object.create(null);
 
   for (const record of records) {
-    if (record.suspension != null) {
+    const classified =
+      record.kind != null
+        ? { kind: record.kind, toolCallId: record.toolCallId }
+        : record.suspension != null
+          ? { kind: 'suspension' as const }
+          : record.part != null
+            ? classifyStreamPart(record.part)
+            : undefined;
+    if (classified == null) continue;
+
+    const { kind, toolCallId } = classified;
+    const { timestamp, pid } = record;
+
+    if (kind === 'suspension') {
       if (firstOutput == null) {
         suspendedBeforeFirstOutput = true;
       }
@@ -340,13 +385,12 @@ export function computeStepPerformance(options: {
       continue;
     }
 
-    const { part, timestamp, pid } = record;
-    if (part == null || isSyntheticHarnessToolPart(part)) continue;
-
-    if (part.type === 'tool-approval-request') {
-      const entry = toolCallAnchors.get(part.toolCall.toolCallId);
-      if (entry != null) {
-        entry.suspendedSinceCall = true;
+    if (kind === 'tool-approval-request') {
+      if (toolCallId != null) {
+        const entry = toolCallAnchors.get(toolCallId);
+        if (entry != null) {
+          entry.suspendedSinceCall = true;
+        }
       }
       continue;
     }
@@ -363,24 +407,29 @@ export function computeStepPerformance(options: {
       firstOutput == null &&
       suspendedBeforeFirstOutput &&
       timestamp != null &&
-      (isToolOutcomePart(part) || part.type === 'tool-approval-response')
+      (isToolOutcomeKind(kind) || kind === 'tool-approval-response')
     ) {
       effectiveStepStart = { timestamp, pid };
     }
 
-    if (isToolOutcomePart(part)) {
+    if (isToolOutcomeKind(kind)) {
       if (firstOutput != null) {
         seenPostModelToolOutcome = true;
       }
     } else if (
       !seenPostModelToolOutcome &&
       timestamp != null &&
-      isModelResponsePart(part)
+      (kind === 'output-chunk' ||
+        kind === 'tool-call' ||
+        kind === 'model-response-end')
     ) {
       lastModelPartBeforeToolOutcome = { timestamp, pid };
     }
 
-    if (timestamp != null && isTranslatedOutputChunk(part)) {
+    if (
+      timestamp != null &&
+      (kind === 'output-chunk' || kind === 'tool-call')
+    ) {
       const anchor: TimestampedAnchor = { timestamp, pid };
       if (firstOutput == null) {
         firstOutput = anchor;
@@ -393,14 +442,14 @@ export function computeStepPerformance(options: {
       previousOutput = anchor;
     }
 
-    if (part.type === 'tool-call' && timestamp != null) {
-      toolCallAnchors.set(part.toolCallId, {
+    if (kind === 'tool-call' && toolCallId != null && timestamp != null) {
+      toolCallAnchors.set(toolCallId, {
         anchor: { timestamp, pid },
         suspendedSinceCall: false,
       });
     } else if (
-      (part.type === 'tool-result' && !part.preliminary) ||
-      part.type === 'tool-error'
+      (kind === 'tool-result' || kind === 'tool-error') &&
+      toolCallId != null
     ) {
       /*
        * Client tools have no `execute` function and are resolved by external
@@ -411,16 +460,16 @@ export function computeStepPerformance(options: {
         continue;
       }
       if (record.toolExecutionMs != null) {
-        toolExecutionMs[part.toolCallId] = Math.max(0, record.toolExecutionMs);
+        toolExecutionMs[toolCallId] = Math.max(0, record.toolExecutionMs);
       } else if (timestamp != null) {
-        const callEntry = toolCallAnchors.get(part.toolCallId);
+        const callEntry = toolCallAnchors.get(toolCallId);
         if (callEntry != null && !callEntry.suspendedSinceCall) {
           const fallbackMs = samePidDelta({
             start: callEntry.anchor,
             end: { timestamp, pid },
           });
           if (fallbackMs != null) {
-            toolExecutionMs[part.toolCallId] = fallbackMs;
+            toolExecutionMs[toolCallId] = fallbackMs;
           }
         }
       }
@@ -486,19 +535,14 @@ export function computeStepPerformance(options: {
   let segmentPid: string | undefined;
   let segmentStartTimestamp: number | undefined;
   let segmentEndTimestamp: number | undefined;
-  let segmentMaxToolExecutionMs = 0;
 
   const flushSegment = () => {
     if (segmentStartTimestamp != null && segmentEndTimestamp != null) {
-      const span = Math.max(0, segmentEndTimestamp - segmentStartTimestamp);
-      stepTimeMs += Math.max(span, segmentMaxToolExecutionMs);
-    } else if (segmentMaxToolExecutionMs > 0) {
-      stepTimeMs += segmentMaxToolExecutionMs;
+      stepTimeMs += Math.max(0, segmentEndTimestamp - segmentStartTimestamp);
     }
     segmentPid = undefined;
     segmentStartTimestamp = undefined;
     segmentEndTimestamp = undefined;
-    segmentMaxToolExecutionMs = 0;
   };
 
   const pushAnchor = (options: {
@@ -507,29 +551,38 @@ export function computeStepPerformance(options: {
   }) => {
     const { anchor, toolExecMs } = options;
     if (anchor == null || anchor.pid == null) {
-      if (toolExecMs != null && toolExecMs > segmentMaxToolExecutionMs) {
-        segmentMaxToolExecutionMs = toolExecMs;
-      }
       return;
     }
     if (segmentPid != null && segmentPid !== anchor.pid) {
       flushSegment();
     }
+    const effectiveStart =
+      toolExecMs != null && toolExecMs > 0
+        ? anchor.timestamp - toolExecMs
+        : anchor.timestamp;
     if (segmentPid == null) {
       segmentPid = anchor.pid;
-      segmentStartTimestamp = anchor.timestamp;
+      segmentStartTimestamp = effectiveStart;
       segmentEndTimestamp = anchor.timestamp;
     } else {
-      segmentEndTimestamp = anchor.timestamp;
-    }
-    if (toolExecMs != null && toolExecMs > segmentMaxToolExecutionMs) {
-      segmentMaxToolExecutionMs = toolExecMs;
+      if (
+        segmentStartTimestamp == null ||
+        effectiveStart < segmentStartTimestamp
+      ) {
+        segmentStartTimestamp = effectiveStart;
+      }
+      if (
+        segmentEndTimestamp == null ||
+        anchor.timestamp > segmentEndTimestamp
+      ) {
+        segmentEndTimestamp = anchor.timestamp;
+      }
     }
   };
 
   pushAnchor({ anchor: stepStart });
   for (const record of records) {
-    if (record.suspension != null) {
+    if (record.suspension != null || record.kind === 'suspension') {
       flushSegment();
       continue;
     }
@@ -566,69 +619,78 @@ export function computeStepPerformance(options: {
   };
 }
 
+const MAX_TRACKED_STEP_RECORDS = 200_000;
+
+const DEFAULT_MAX_RECONSTRUCTION_BYTES = 16 * 1024 * 1024;
+
 /**
- * Translates raw surviving `HarnessAgentStreamPartRecord`s of one step into
- * `StepPerformanceRecord`s and computes `StepResultPerformance`.
+ * Lightweight tracked record retained by `createDriveStepPerformanceTracker`
+ * without holding onto raw payloads, text deltas, or tool inputs/outputs.
  */
-async function computePerformanceFromRawStepRecords(options: {
-  readonly stepStart?: TimestampedAnchor;
-  readonly stepEnd: TimestampedAnchor;
-  readonly rawRecords: ReadonlyArray<HarnessAgentStreamPartRecord>;
-  readonly usage: HarnessV2Usage;
-  readonly tools: ToolSet;
-  readonly builtinTools?: HarnessV2BuiltinToolSet;
-}): Promise<StepResultPerformance> {
-  const { stepStart, stepEnd, rawRecords, usage, tools, builtinTools } =
-    options;
-  const records: StepPerformanceRecord[] = [];
-  for (const record of rawRecords) {
-    const { part } = record;
-    if (part.type === 'yield' || part.type === 'session-idle') {
-      records.push({
-        suspension: part.type,
-        timestamp: record.timestamp,
-        pid: record.pid,
-      });
-      continue;
-    }
-    const toolExecutionMs = extractToolExecutionMs(part);
-    const translated = await translateStreamPart({
-      part,
-      tools,
-      builtinTools,
-    });
-    for (const translatedPart of translated) {
-      if (translatedPart.type !== 'error' && translatedPart.type !== 'raw') {
-        records.push({
-          part: translatedPart,
-          timestamp: record.timestamp,
-          pid: record.pid,
-          key: record.key,
-          toolExecutionMs,
-        });
-      }
-    }
-  }
-  return computeStepPerformance({
-    stepStart,
-    stepEnd,
-    records,
-    usage: asLanguageModelUsage(usage),
-  }).performance;
+type TrackedStepPerformanceRecord = StepPerformanceRecord & {
+  /**
+   * Effect attempt ID that produced the record, used to drop retracted entries.
+   */
+  readonly startId?: string;
+};
+
+/**
+ * Extracts only the scalar timing metadata needed by `computeStepPerformance`
+ * from a raw `HarnessAgentStreamPart`, discarding raw payloads, text content,
+ * tool inputs/outputs, and metadata so producer memory stays bounded.
+ */
+function toLightweightPerformanceRecord(options: {
+  readonly part: HarnessAgentStreamPart;
+  readonly startId?: string;
+  readonly key?: string;
+  readonly timestamp?: number;
+  readonly pid?: string;
+}): TrackedStepPerformanceRecord | undefined {
+  const { part, startId, key, timestamp, pid } = options;
+  const classified = classifyStreamPart(part);
+  if (classified == null) return undefined;
+  return {
+    kind: classified.kind,
+    toolCallId: classified.toolCallId,
+    startId,
+    key,
+    timestamp,
+    pid,
+    toolExecutionMs: extractToolExecutionMs(part),
+  };
 }
 
 /**
- * Reads all persisted stream records for a session from the World stream.
+ * Incrementally decodes persisted World stream chunks, discarding all records
+ * before `anchorKey` and retaining only bounded lightweight timing metadata for
+ * the open step. Stops and returns `{ exceededBudget: true }` if cumulative
+ * chunk bytes exceed `maxReconstructionBytes`.
  */
-async function readAllSessionStreamRecords(options: {
+async function reconstructOpenStepFromWorldStream(options: {
   readonly world: World;
   readonly session: HarnessAgentSession;
   readonly encryption: HarnessAgentStorageEncryption;
-}): Promise<HarnessAgentStreamPartRecord[]> {
-  const { world, session, encryption } = options;
+  readonly anchorKey: string;
+  readonly maxReconstructionBytes: number;
+}): Promise<
+  | { readonly status: 'exceeded-budget' }
+  | { readonly status: 'not-found' }
+  | {
+      readonly status: 'found';
+      readonly stepStart?: TimestampedAnchor;
+      readonly records: ReadonlyArray<TrackedStepPerformanceRecord>;
+    }
+> {
+  const { world, session, encryption, anchorKey, maxReconstructionBytes } =
+    options;
   const decoder = new TextDecoder();
-  let text = '';
   let cursor: string | undefined;
+  let totalBytes = 0;
+  let anchorFound = false;
+  let reconstructedStart: TimestampedAnchor | undefined;
+  let reconstructedRecords: TrackedStepPerformanceRecord[] = [];
+  const sliceRetracted = new Set<string>();
+
   for (;;) {
     const page = await world.streams.getChunks(
       session.runId,
@@ -636,22 +698,85 @@ async function readAllSessionStreamRecords(options: {
       { limit: 1000, cursor },
     );
     for (const chunk of page.data) {
-      text += decoder.decode(chunk.data, { stream: true });
+      totalBytes += chunk.data.byteLength;
+      if (totalBytes > maxReconstructionBytes) {
+        return { status: 'exceeded-budget' };
+      }
+      const decoded = await decodeStreamRecords({
+        encryption,
+        text: decoder.decode(chunk.data),
+      });
+      for (const record of decoded) {
+        if (!anchorFound) {
+          if (record.key === anchorKey) {
+            anchorFound = true;
+            reconstructedStart =
+              record.timestamp != null
+                ? { timestamp: record.timestamp, pid: record.pid }
+                : undefined;
+          }
+          continue;
+        }
+        if (record.part.type === 'retract') {
+          for (const id of record.part.startIds) {
+            sliceRetracted.add(id);
+          }
+          reconstructedRecords = reconstructedRecords.filter(
+            entry =>
+              entry.startId == null || !sliceRetracted.has(entry.startId),
+          );
+          continue;
+        }
+        if (record.startId != null && sliceRetracted.has(record.startId)) {
+          continue;
+        }
+        if (record.part.type === 'reset-step') {
+          if (record.timestamp != null) {
+            reconstructedStart = {
+              timestamp: record.timestamp,
+              pid: record.pid,
+            };
+          }
+          reconstructedRecords = [];
+          continue;
+        }
+        if (reconstructedRecords.length >= MAX_TRACKED_STEP_RECORDS) {
+          continue;
+        }
+        const lightweight = toLightweightPerformanceRecord({
+          part: record.part,
+          startId: record.startId,
+          key: record.key,
+          timestamp: record.timestamp,
+          pid: record.pid,
+        });
+        if (lightweight != null) {
+          reconstructedRecords.push(lightweight);
+        }
+      }
     }
     if (!page.hasMore || page.cursor == null) {
       break;
     }
     cursor = page.cursor;
   }
-  text += decoder.decode();
-  return decodeStreamRecords({ encryption, text });
+
+  if (!anchorFound) {
+    return { status: 'not-found' };
+  }
+  return {
+    status: 'found',
+    stepStart: reconstructedStart,
+    records: reconstructedRecords,
+  };
 }
 
 /**
- * Drive-side tracker that observes stream records synchronously with zero hot-
- * path translation overhead and computes `StepResultPerformance` at each
- * `finish-step` (reconstructing prior records from the World stream only when
- * a drive resumed an open step mid-turn).
+ * Drive-side tracker that observes stream records synchronously, retaining only
+ * bounded scalar timing metadata (never raw payloads, text, or tool outputs),
+ * and computes `StepResultPerformance` at each `finish-step` (reconstructing
+ * prior records incrementally from the World stream only when a drive resumed
+ * an open step mid-turn).
  */
 export function createDriveStepPerformanceTracker(options: {
   readonly world: World;
@@ -659,6 +784,7 @@ export function createDriveStepPerformanceTracker(options: {
   readonly encryption: HarnessAgentStorageEncryption;
   readonly tools: ToolSet;
   readonly builtinTools?: HarnessV2BuiltinToolSet;
+  readonly maxReconstructionBytes?: number;
 }): {
   observe(entry: {
     readonly part: HarnessAgentStreamPart;
@@ -674,11 +800,16 @@ export function createDriveStepPerformanceTracker(options: {
     readonly stepEndTimestamp: number;
     readonly stepEndPid: string;
     readonly flushStream: () => Promise<void>;
-  }): Promise<StepResultPerformance>;
+  }): Promise<StepResultPerformance | undefined>;
 } {
-  const { world, session, encryption, tools, builtinTools } = options;
+  const {
+    world,
+    session,
+    encryption,
+    maxReconstructionBytes = DEFAULT_MAX_RECONSTRUCTION_BYTES,
+  } = options;
   let stepStart: TimestampedAnchor | undefined;
-  let rawRecords: HarnessAgentStreamPartRecord[] = [];
+  let trackedRecords: TrackedStepPerformanceRecord[] = [];
   const retracted = new Set<string>();
 
   return {
@@ -688,7 +819,7 @@ export function createDriveStepPerformanceTracker(options: {
         for (const id of part.startIds) {
           retracted.add(id);
         }
-        rawRecords = rawRecords.filter(
+        trackedRecords = trackedRecords.filter(
           record => record.startId == null || !retracted.has(record.startId),
         );
         return;
@@ -698,34 +829,35 @@ export function createDriveStepPerformanceTracker(options: {
       switch (part.type) {
         case 'start-turn':
           stepStart = timestamp != null ? { timestamp, pid } : undefined;
-          rawRecords = [];
+          trackedRecords = [];
           return;
 
         case 'reset-step':
           if (timestamp != null) {
             stepStart = { timestamp, pid };
           }
-          rawRecords = [];
+          trackedRecords = [];
           return;
 
         case 'finish-step':
           stepStart = timestamp != null ? { timestamp, pid } : undefined;
-          rawRecords = [];
-          return;
-
-        case 'stream-start':
-        case 'prompt-message':
-        case 'steering-message':
-        case 'finish-turn':
+          trackedRecords = [];
           return;
       }
 
-      const record: HarnessAgentStreamPartRecord = { part };
-      if (startId != null) record.startId = startId;
-      if (key != null) record.key = key;
-      if (timestamp != null) record.timestamp = timestamp;
-      if (pid != null) record.pid = pid;
-      rawRecords.push(record);
+      if (trackedRecords.length >= MAX_TRACKED_STEP_RECORDS) {
+        return;
+      }
+      const lightweight = toLightweightPerformanceRecord({
+        part,
+        startId,
+        key,
+        timestamp,
+        pid,
+      });
+      if (lightweight != null) {
+        trackedRecords.push(lightweight);
+      }
     },
 
     async resolveStepPerformance({
@@ -741,98 +873,50 @@ export function createDriveStepPerformanceTracker(options: {
         pid: stepEndPid,
       };
       if (stepStart != null) {
-        return computePerformanceFromRawStepRecords({
+        return computeStepPerformance({
           stepStart,
           stepEnd,
-          rawRecords,
-          usage,
-          tools,
-          builtinTools,
-        });
+          records: trackedRecords,
+          usage: asLanguageModelUsage(usage),
+        }).performance;
       }
 
       /*
        * This drive resumed an open step after a suspension or yield, so its
-       * `stepStart` and earlier chunks were emitted by a prior drive. Read the
-       * persisted turn records once from the World stream to reconstruct the
-       * full step's surviving records across drives.
+       * `stepStart` and earlier chunks were emitted by a prior drive. Scan the
+       * persisted World stream incrementally under a strict byte budget so
+       * long-lived sessions cannot exhaust worker memory during continuations.
        */
       await flushStream();
-      const allRecords = await readAllSessionStreamRecords({
-        world,
-        session,
-        encryption,
-      });
       const turnStartKey = `turn-start:${turnId}`;
       const prevFinishKey =
         stepNumber > 0 ? `finish-step:${turnId}:${stepNumber - 1}` : undefined;
       const anchorKey = prevFinishKey ?? turnStartKey;
-      const anchorIndex = allRecords.findIndex(
-        record => record.key === anchorKey,
-      );
-      if (anchorIndex === -1) {
-        return computePerformanceFromRawStepRecords({
+      const reconstructed = await reconstructOpenStepFromWorldStream({
+        world,
+        session,
+        encryption,
+        anchorKey,
+        maxReconstructionBytes,
+      });
+      if (reconstructed.status === 'exceeded-budget') {
+        return;
+      }
+      if (reconstructed.status === 'not-found') {
+        return computeStepPerformance({
           stepStart: undefined,
           stepEnd,
-          rawRecords,
-          usage,
-          tools,
-          builtinTools,
-        });
+          records: trackedRecords,
+          usage: asLanguageModelUsage(usage),
+        }).performance;
       }
 
-      const slice = allRecords.slice(anchorIndex);
-      const sliceRetracted = new Set<string>();
-      for (const record of slice) {
-        if (record.part.type === 'retract') {
-          for (const id of record.part.startIds) {
-            sliceRetracted.add(id);
-          }
-        }
-      }
-
-      const anchorRecord = slice[0];
-      let reconstructedStart: TimestampedAnchor | undefined =
-        anchorRecord.timestamp != null
-          ? { timestamp: anchorRecord.timestamp, pid: anchorRecord.pid }
-          : undefined;
-      let reconstructedRecords: HarnessAgentStreamPartRecord[] = [];
-      for (let i = 1; i < slice.length; i++) {
-        const record = slice[i];
-        if (record.startId != null && sliceRetracted.has(record.startId)) {
-          continue;
-        }
-        if (record.part.type === 'reset-step') {
-          if (record.timestamp != null) {
-            reconstructedStart = {
-              timestamp: record.timestamp,
-              pid: record.pid,
-            };
-          }
-          reconstructedRecords = [];
-          continue;
-        }
-        if (
-          record.part.type === 'retract' ||
-          record.part.type === 'stream-start' ||
-          record.part.type === 'prompt-message' ||
-          record.part.type === 'steering-message' ||
-          record.part.type === 'finish-step' ||
-          record.part.type === 'finish-turn'
-        ) {
-          continue;
-        }
-        reconstructedRecords.push(record);
-      }
-
-      return computePerformanceFromRawStepRecords({
-        stepStart: reconstructedStart,
+      return computeStepPerformance({
+        stepStart: reconstructed.stepStart,
         stepEnd,
-        rawRecords: reconstructedRecords,
-        usage,
-        tools,
-        builtinTools,
-      });
+        records: reconstructed.records,
+        usage: asLanguageModelUsage(usage),
+      }).performance;
     },
   };
 }

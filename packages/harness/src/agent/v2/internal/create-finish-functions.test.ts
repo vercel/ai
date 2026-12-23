@@ -249,6 +249,27 @@ describe('createFinishFunctions', () => {
       ]);
     });
 
+    test('propagates HarnessStorageEncryptionError from resolveStepPerformance', async () => {
+      const { log, writer, abortController } = await setup();
+      await deliverPrompt({ log, submissionId: 'p1' });
+      const { HarnessStorageEncryptionError } = await import('./errors');
+      const { finishStep } = createFinishFunctions({
+        log,
+        writer,
+        abortSignal: abortController.signal,
+        resolveStepPerformance: async () => {
+          throw new HarnessStorageEncryptionError({
+            operation: 'decrypt',
+            cause: new Error('bad key'),
+          });
+        },
+      });
+
+      await expect(
+        finishStep({ stepNumber: 0, finishReason, usage }),
+      ).rejects.toThrow('HarnessAgent: storage encryption failed (decrypt).');
+    });
+
     test('skips a replayed step even if its options differ', async () => {
       const { world, log, writer, finishStep } = await setup();
       await deliverPrompt({ log, submissionId: 'p1' });

@@ -1,5 +1,6 @@
 import type { StepResultPerformance } from 'ai';
 import { HarnessAdapterContractError } from '../../../errors/harness-adapter-contract-error';
+import { HarnessStorageEncryptionError } from './errors';
 import type {
   HarnessV2FinishStepFunction,
   HarnessV2FinishTurnFunction,
@@ -183,12 +184,16 @@ export function createFinishFunctions(options: {
               stepEndTimestamp,
               stepEndPid,
             });
-          } catch {
+          } catch (error) {
+            if (HarnessStorageEncryptionError.isInstance(error)) {
+              throw error;
+            }
             /*
              * Performance reconstruction is best-effort: a World stream read
              * failure must never skip emitting `finish-step` or evaluating
              * `onStepRecorded` (`stopWhen`) after the step was appended to the
-             * log.
+             * log. Storage decryption failures still reject as infrastructure
+             * failures.
              */
           }
           if (performance != null) {
