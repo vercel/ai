@@ -64,8 +64,8 @@ function describeCalls(sandboxSession: SandboxSession) {
 }
 
 describe('bootstrapSandbox', () => {
-  test('applies the bootstrap recipe', async () => {
-    const { sandboxSession } = createSandboxSession();
+  test('applies the bootstrap recipe in a single shell command', async () => {
+    const { sandboxSession, run } = createSandboxSession();
 
     await bootstrapSandbox({
       sandboxSession,
@@ -73,40 +73,20 @@ describe('bootstrapSandbox', () => {
       abortSignal: new AbortController().signal,
     });
 
-    expect(describeCalls(sandboxSession)).toMatchInlineSnapshot(`
-      {
-        "commands": [
-          "printf "%s" "$HOME"",
-          "test -e "$SANDBOX_PATH"",
-          "mkdir -p "$BOOTSTRAP_DIR"",
-          "npm install (in /home/user/.ai-sdk-harness/.harness-bootstrap/mock-harness)",
-        ],
-        "writtenFiles": [
-          "/home/user/.ai-sdk-harness/.harness-bootstrap/mock-harness/package.json",
-          "/home/user/.ai-sdk-harness/.harness-bootstrap/mock-harness/.bootstrap-9ae408d86377dcd6.ok",
-        ],
-      }
-    `);
-  });
-
-  test('skips a recipe whose marker already exists', async () => {
-    const { sandboxSession } = createSandboxSession({ marker: true });
-
-    await bootstrapSandbox({
-      sandboxSession,
-      bootstrap: recipe,
-      abortSignal: new AbortController().signal,
+    expect(run).toHaveBeenCalledTimes(2);
+    expect(run.mock.calls[0]?.[0].command).toBe('printf "%s" "$HOME"');
+    expect(run.mock.calls[1]?.[0]).toMatchObject({
+      env: {
+        BOOTSTRAP_DIR:
+          '/home/user/.ai-sdk-harness/.harness-bootstrap/mock-harness',
+        BOOTSTRAP_MARKER:
+          '/home/user/.ai-sdk-harness/.harness-bootstrap/mock-harness/.bootstrap-9ae408d86377dcd6.ok',
+        BOOTSTRAP_FILE_PATH_0:
+          '/home/user/.ai-sdk-harness/.harness-bootstrap/mock-harness/package.json',
+      },
     });
-
-    expect(describeCalls(sandboxSession)).toMatchInlineSnapshot(`
-      {
-        "commands": [
-          "printf "%s" "$HOME"",
-          "test -e "$SANDBOX_PATH"",
-        ],
-        "writtenFiles": [],
-      }
-    `);
+    expect(run.mock.calls[1]?.[0].command).toContain('npm install');
+    expect(sandboxSession.writeTextFile).not.toHaveBeenCalled();
   });
 
   test('rejects on a failed command and runs the recipe again on the next call', async () => {
@@ -114,7 +94,7 @@ describe('bootstrapSandbox', () => {
     const defaultRun = run.getMockImplementation()!;
     let failNextInstall = true;
     run.mockImplementation(async call => {
-      if (call.command === 'npm install' && failNextInstall) {
+      if (call.command.includes('npm install') && failNextInstall) {
         failNextInstall = false;
         return { exitCode: 1, stdout: '', stderr: 'network down' };
       }
@@ -126,19 +106,15 @@ describe('bootstrapSandbox', () => {
         bootstrap: recipe,
         abortSignal: new AbortController().signal,
       });
-    const markerWrites = () =>
-      vi
-        .mocked(sandboxSession.writeTextFile)
-        .mock.calls.filter(([call]) => call.path.endsWith('.ok'));
 
     await expect(bootstrap()).rejects.toThrow(
-      "Bootstrap command failed for harness 'mock-harness' (exit 1): npm install\nnetwork down",
+      "Bootstrap failed for harness 'mock-harness' (exit 1):\nnetwork down",
     );
-    expect(markerWrites()).toHaveLength(0);
 
     await bootstrap();
-
-    expect(markerWrites()).toHaveLength(1);
+    expect(
+      run.mock.calls.filter(([call]) => call.command.includes('npm install')),
+    ).toHaveLength(2);
   });
 
   test('does not touch the sandbox without a recipe', async () => {
