@@ -163,19 +163,22 @@ export async function applyBootstrapRecipe({
         abortSignal,
       });
       if (result.exitCode !== 0) {
-        throw new Error(
-          `Bootstrap failed for harness '${recipe.harnessId}' (exit ${result.exitCode}):\n${result.stderr || result.stdout}${sandboxOutputTruncationNote(result)}`,
-        );
+        throw formatBootstrapFailure({
+          harnessId: recipe.harnessId,
+          commands,
+          result,
+        });
       }
       return;
     }
   }
 
   /*
-   * Fallback for recipes whose files contain NUL bytes or exceed the inline
-   * shell argument budget: probe the marker, create directories, transfer files
-   * via `writeTextFile` in parallel, then run all commands and write the marker
-   * in a single shell command.
+   * Fallback for recipes whose files contain NUL bytes or whose inlined script
+   * exceeds the shell argument budget: probe the marker, create directories,
+   * transfer deduplicated files (last-entry-wins) via `writeTextFile` in
+   * parallel, then run commands (combined if within budget, otherwise one by
+   * one) and write the marker.
    */
   if (
     await sandboxPathExists({ sandbox: session, path: markerPath, abortSignal })
@@ -183,10 +186,13 @@ export async function applyBootstrapRecipe({
     return;
   }
 
+  const deduplicatedFiles = Array.from(
+    new Map(resolvedFiles.map(file => [file.path, file])).values(),
+  );
   const dirsToCreate = Array.from(
     new Set([
       bootstrapDir,
-      ...resolvedFiles.map(file => posix.dirname(file.path)),
+      ...deduplicatedFiles.map(file => posix.dirname(file.path)),
     ]),
   );
   const dirEnv: Record<string, string> = Object.create(null);
@@ -209,7 +215,7 @@ export async function applyBootstrapRecipe({
   }
 
   await Promise.all(
-    resolvedFiles.map(file =>
+    deduplicatedFiles.map(file =>
       session.writeTextFile({
         path: file.path,
         content: file.content,
@@ -225,17 +231,86 @@ export async function applyBootstrapRecipe({
     commands,
     includeMarkerCheck: false,
   });
-  const result = await session.run({
-    command: runCommands.command,
-    env: runCommands.env,
-    maxOutputLength: MAX_DIAGNOSTIC_OUTPUT_LENGTH,
+  if (
+    new TextEncoder().encode(runCommands.command).byteLength <=
+    MAX_INLINE_COMMAND_BYTES
+  ) {
+    const result = await session.run({
+      command: runCommands.command,
+      env: runCommands.env,
+      maxOutputLength: MAX_DIAGNOSTIC_OUTPUT_LENGTH,
+      abortSignal,
+    });
+    if (result.exitCode !== 0) {
+      throw formatBootstrapFailure({
+        harnessId: recipe.harnessId,
+        commands,
+        result,
+      });
+    }
+    return;
+  }
+
+  for (const cmd of commands) {
+    const result = await session.run({
+      command: cmd,
+      workingDirectory: bootstrapDir,
+      maxOutputLength: MAX_DIAGNOSTIC_OUTPUT_LENGTH,
+      abortSignal,
+    });
+    if (result.exitCode !== 0) {
+      throw new Error(
+        `Bootstrap command failed for harness '${recipe.harnessId}' (exit ${result.exitCode}): ${cmd}\n${result.stderr || result.stdout}${sandboxOutputTruncationNote(result)}`,
+      );
+    }
+  }
+
+  await session.writeTextFile({
+    path: markerPath,
+    content: '',
     abortSignal,
   });
-  if (result.exitCode !== 0) {
-    throw new Error(
-      `Bootstrap failed for harness '${recipe.harnessId}' (exit ${result.exitCode}):\n${result.stderr || result.stdout}${sandboxOutputTruncationNote(result)}`,
-    );
+}
+
+const FAILED_CMD_PREFIX = '__AI_SDK_BOOTSTRAP_FAILED_CMD__=';
+
+/**
+ * Formats a non-zero exit from a combined bootstrap shell command, identifying
+ * the specific failing recipe command when emitted by the command wrapper.
+ */
+function formatBootstrapFailure(options: {
+  harnessId: string;
+  commands: ReadonlyArray<string>;
+  result: {
+    exitCode: number;
+    stdout: string;
+    stderr: string;
+    stdoutLength?: number;
+    stderrLength?: number;
+  };
+}): Error {
+  const { harnessId, commands, result } = options;
+  const rawOutput = result.stderr || result.stdout;
+  if (rawOutput.startsWith(FAILED_CMD_PREFIX)) {
+    const newlineIndex = rawOutput.indexOf('\n');
+    const indexStr =
+      newlineIndex === -1
+        ? rawOutput.slice(FAILED_CMD_PREFIX.length)
+        : rawOutput.slice(FAILED_CMD_PREFIX.length, newlineIndex);
+    const failedIndex = Number.parseInt(indexStr, 10);
+    const body = newlineIndex === -1 ? '' : rawOutput.slice(newlineIndex + 1);
+    const failedCmd = Number.isInteger(failedIndex)
+      ? commands[failedIndex]
+      : undefined;
+    if (failedCmd != null) {
+      return new Error(
+        `Bootstrap command failed for harness '${harnessId}' (exit ${result.exitCode}): ${failedCmd}\n${body}${sandboxOutputTruncationNote(result)}`,
+      );
+    }
   }
+  return new Error(
+    `Bootstrap failed for harness '${harnessId}' (exit ${result.exitCode}):\n${rawOutput}${sandboxOutputTruncationNote(result)}`,
+  );
 }
 
 /**
@@ -249,8 +324,7 @@ function escapePosixSingleQuotes(value: string): string {
  * Builds a single POSIX shell script and environment map that idempotently
  * checks the bootstrap marker (when enabled), creates directories, writes
  * recipe files, runs each command in a subshell from `$BOOTSTRAP_DIR` with
- * `set +e` so only each command's final exit status fails the bootstrap, and
- * creates the marker on success.
+ * isolated output and `set +e`, and creates the marker on success.
  */
 function buildBootstrapCommand(options: {
   bootstrapDir: string;
@@ -290,14 +364,24 @@ function buildBootstrapCommand(options: {
 
   lines.push('cd "$BOOTSTRAP_DIR"');
 
-  for (const cmd of commands) {
-    lines.push(
-      'set +e',
-      `(\n:\n${cmd}\n)`,
-      '_rc=$?',
-      '[ "$_rc" -eq 0 ] || exit "$_rc"',
-      'set -e',
-    );
+  if (commands.length > 0) {
+    env.BOOTSTRAP_CMD_OUT = `${markerPath}.out`;
+    for (let i = 0; i < commands.length; i++) {
+      const cmd = commands[i];
+      lines.push(
+        'set +e',
+        `(\n:\n${cmd}\n) > "$BOOTSTRAP_CMD_OUT" 2>&1`,
+        '_rc=$?',
+        'if [ "$_rc" -ne 0 ]; then',
+        `  printf '${FAILED_CMD_PREFIX}%d\\n' ${i} >&2`,
+        '  cat "$BOOTSTRAP_CMD_OUT" >&2',
+        '  rm -f "$BOOTSTRAP_CMD_OUT"',
+        '  exit "$_rc"',
+        'fi',
+        'rm -f "$BOOTSTRAP_CMD_OUT"',
+        'set -e',
+      );
+    }
   }
 
   lines.push(': > "$BOOTSTRAP_MARKER"');
