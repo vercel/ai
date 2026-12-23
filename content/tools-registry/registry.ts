@@ -1171,4 +1171,34 @@ console.log(text);`,
     websiteUrl: 'https://clawfetch.ai',
     npmUrl: 'https://www.npmjs.com/package/@clawfetch/ai-sdk',
   },
+  {
+    slug: 'searlo',
+    name: 'Searlo',
+    description:
+      'Live search data for AI SDK agents: web, news, maps, full results pages with AI overviews, and AI answers with their sources, as clean JSON.',
+    packageName: '@searlo/ai-sdk',
+    tags: ['search', 'web', 'news', 'maps'],
+    apiKeyEnvName: 'SEARLO_API_KEY',
+    installCommand: {
+      pnpm: 'pnpm add @searlo/ai-sdk',
+      npm: 'npm install @searlo/ai-sdk',
+      yarn: 'yarn add @searlo/ai-sdk',
+      bun: 'bun add @searlo/ai-sdk',
+    },
+    codeExample: `import { generateText, isStepCount } from 'ai';
+import { searloSearch } from '@searlo/ai-sdk';
+
+const { text } = await generateText({
+  model: 'openai/gpt-5-mini',
+  prompt: 'What are the best CRMs for a five-person startup? Cite your sources.',
+  tools: { searloSearch: searloSearch() },
+  stopWhen: isStepCount(5),
+});
+
+console.log(text);`,
+    docsUrl: 'https://searlo.tech/integrations/vercel-ai-sdk',
+    apiKeyUrl: 'https://dashboard.searlo.tech/auth',
+    websiteUrl: 'https://searlo.tech',
+    npmUrl: 'https://www.npmjs.com/package/@searlo/ai-sdk',
+  },
 ];
