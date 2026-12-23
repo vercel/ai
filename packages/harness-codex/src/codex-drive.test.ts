@@ -844,9 +844,9 @@ describe('CodexDrive', () => {
     `);
   });
 
-  test('stops the app-server that an earlier drive left running before it starts its own', async () => {
+  test('stops the app-server that an earlier drive left running before resetting Codex home and starting its own', async () => {
     const codex = createFakeCodex({ turns: [textTurn('Hi')] });
-    const { context } = createContext({
+    const { context, sandboxSession } = createContext({
       submissions: [prompt({ id: 'p1', text: 'Hi' })],
       codex,
     });
@@ -866,6 +866,13 @@ describe('CodexDrive', () => {
         },
       ]
     `);
+    const resetCallIndex = sandboxSession.run.mock.calls.findIndex(([call]) =>
+      call.command.includes('rules/require-approval.rules'),
+    );
+    expect(resetCallIndex).toBeGreaterThanOrEqual(0);
+    expect(
+      previousServer.stopPreviousBridge.mock.invocationCallOrder[0],
+    ).toBeLessThan(sandboxSession.run.mock.invocationCallOrder[resetCallIndex]);
     expect(
       previousServer.stopPreviousBridge.mock.invocationCallOrder[0],
     ).toBeLessThan(codex.spawn.mock.invocationCallOrder[0]);
@@ -906,8 +913,11 @@ describe('CodexDrive', () => {
       .toMatchInlineSnapshot(`
         [
           "printf "%s" "$HOME"",
-          "mkdir -p -- '/home/user/.ai-sdk-harness/agent-runs/session-1/codex-home' && cd -- '/home/user/.ai-sdk-harness/agent-runs/session-1/codex-home' && rm -rf -- 'AGENTS.md' 'AGENTS.override.md' 'config.toml' 'hooks.json' 'managed_config.toml' 'requirements.toml' 'rules' 'skills' && mkdir -p -- rules && pwd -P",
-          "cd -- '/home/user/.ai-sdk-harness/agent-runs/session-1/codex-home' && rm -rf -- 'AGENTS.md' 'AGENTS.override.md' 'config.toml' 'hooks.json' 'managed_config.toml' 'requirements.toml' 'rules' 'skills' && mkdir -p -- rules",
+          "mkdir -p -- '/home/user/.ai-sdk-harness/agent-runs/session-1/codex-home' && cd -- '/home/user/.ai-sdk-harness/agent-runs/session-1/codex-home' && rm -rf -- 'AGENTS.md' 'AGENTS.override.md' 'config.toml' 'hooks.json' 'managed_config.toml' 'requirements.toml' 'rules' 'skills' && mkdir -p -- rules && printf '%s' 'prefix_rule(
+          pattern = [["base64","cat","cd","cut","echo","expr","false","find","git","grep","head","id","ls","nl","numfmt","paste","pwd","rev","rg","sed","seq","stat","tac","tail","tr","true","uname","uniq","wc","which","whoami"]],
+          decision = "prompt",
+        )
+        ' > rules/require-approval.rules && pwd -P",
         ]
       `);
   });
@@ -1012,8 +1022,6 @@ describe('CodexDrive', () => {
     );
     expect(writes.map(call => call.path)).toMatchInlineSnapshot(`
       [
-        "/home/user/.ai-sdk-harness/agent-runs/session-1/codex-home/rules/require-approval.rules",
-        "/home/user/.ai-sdk-harness/agent-runs/session-1/codex-home/rules/require-approval.rules",
         "/home/user/.ai-sdk-harness/agent-runs/session-1/codex-home/config.toml",
       ]
     `);
@@ -1024,21 +1032,16 @@ describe('CodexDrive', () => {
         skills: [expect.objectContaining({ name: 'deploy' })],
       }),
     );
-    expect(writes[0]?.content).toContain('decision = "prompt"');
-    expect(writes[0]?.content).toContain('"cat"');
+    const resetCommand = sandboxSession.run.mock.calls.find(([call]) =>
+      call.command.includes('rules/require-approval.rules'),
+    )?.[0].command;
+    expect(resetCommand).toContain('decision = "prompt"');
+    expect(resetCommand).toContain('"cat"');
     expect(writes.at(-1)?.content).toMatchInlineSnapshot(`
       "[skills]
       config = [{path="/work/.agents/skills/planted/SKILL.md",enabled=false},{path="/home/user/.agents/skills/user/SKILL.md",enabled=false}]
       "
     `);
-    const removal = sandboxSession.run.mock.calls.findIndex(([call]) =>
-      call.command.endsWith(
-        "rm -rf -- 'AGENTS.md' 'AGENTS.override.md' 'config.toml' 'hooks.json' 'managed_config.toml' 'requirements.toml' 'rules' 'skills' && mkdir -p -- rules",
-      ),
-    );
-    expect(
-      sandboxSession.writeTextFile.mock.invocationCallOrder[1],
-    ).toBeGreaterThan(sandboxSession.run.mock.invocationCallOrder[removal]);
   });
 
   test('fails the turn without starting it when Codex keeps a skill on that the turn does not have', async () => {
