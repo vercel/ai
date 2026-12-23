@@ -50,7 +50,6 @@ export async function getOrCreateHarnessSandboxSession({
     });
     return createVercelNetworkSandboxSession({
       sandboxId,
-      runtime: 'node24',
       abortSignal,
       template,
     });
@@ -77,7 +76,6 @@ export async function acquireHarnessSandboxSession({
 
   return createVercelNetworkSandboxSession({
     sandboxId,
-    runtime: 'node24',
     ...(ports == null ? {} : { ports }),
     template: await agent.getSandboxTemplate(),
   });

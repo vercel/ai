@@ -36,7 +36,6 @@ export async function runTUI(options: RunTUIOptions) {
 
   try {
     sandboxSession = await createVercelNetworkSandboxSession({
-      runtime: 'node24',
       ...(ports == null ? {} : { ports }),
       template: await agent.getSandboxTemplate(),
     });

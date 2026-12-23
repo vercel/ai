@@ -95,11 +95,17 @@ test('uses the AI SDK tool stream parts', () => {
     {
       type: 'tool-result';
       modelOutput?: ToolResultOutput;
+      toolExecutionMs?: number;
     } & TypedToolResult<ToolSet>
   >();
   expectTypeOf<
     Extract<HarnessAgentStreamPart, { type: 'tool-error' }>
-  >().toEqualTypeOf<{ type: 'tool-error' } & TypedToolError<ToolSet>>();
+  >().toEqualTypeOf<
+    {
+      type: 'tool-error';
+      toolExecutionMs?: number;
+    } & TypedToolError<ToolSet>
+  >();
 });
 
 test('derives agent finish parts from the finish function options', () => {

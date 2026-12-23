@@ -4,8 +4,8 @@ import type {
   HarnessV2Log,
   HarnessV2LogSubmissionEvent,
   HarnessV2TurnSettings,
+  HarnessV2UserMessage,
 } from '@ai-sdk/harness';
-import type { UserModelMessage } from '@ai-sdk/provider-utils';
 import type {
   AssistantMessage,
   JsonValue,
@@ -71,7 +71,7 @@ export type PiPromptSubmission = {
   /**
    * User message of the prompt.
    */
-  message: UserModelMessage;
+  message: HarnessV2UserMessage;
 
   /**
    * Settings of the turn the prompt starts.
@@ -91,7 +91,7 @@ export type PiSteerSubmission = {
   /**
    * User message of the steering submission.
    */
-  readonly message: UserModelMessage;
+  readonly message: HarnessV2UserMessage;
 };
 
 /**

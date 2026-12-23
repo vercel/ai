@@ -31,6 +31,7 @@ import {
   probeInBandCounters,
 } from './in-band-fence';
 import type { HarnessAgentDriveIdentity } from './start-drive';
+import { normalizeLegacySubmissionEvent } from './user-message';
 import type { HarnessV2Submission } from '../../../v2/harness-v2-submission';
 import type { HarnessV2EffectOutput } from '../../../v2/harness-v2-effect';
 import type {
@@ -1458,7 +1459,14 @@ export async function decodeLogEvent(options: {
   if (!isValidHarnessAgentLogEvent(value)) {
     throw new Error('HarnessAgentLog: invalid stored event.');
   }
-  return value as HarnessAgentLogEvent;
+  /*
+   * TODO: Remove this read-time normalization call once pre-migration durable
+   * World logs containing legacy `UserModelMessage` submissions and
+   * `HarnessV2ToolSpec.providerOptions` entries are no longer in use.
+   */
+  return normalizeLegacySubmissionEvent({
+    event: value as HarnessAgentLogEvent,
+  });
 }
 
 /**

@@ -191,6 +191,33 @@ export type HarnessV2ToolGateOutput =
     };
 
 /**
+ * Common fields of a tool call passed to the drive context's tool execution
+ * and gating functions.
+ */
+type HarnessV2BaseToolCall = {
+  /**
+   * ID of the tool call, unique across all tool calls.
+   */
+  toolCallId: string;
+
+  /**
+   * Name of the tool to execute or gate.
+   */
+  toolName: string;
+
+  /**
+   * Tool input, already parsed from the model's JSON.
+   */
+  input: JSONValue;
+
+  /**
+   * Optional harness metadata to attach as `providerMetadata` on emitted
+   * `tool-result` and `tool-error` stream parts.
+   */
+  harnessMetadata?: HarnessV2Metadata;
+};
+
+/**
  * Executes one of the app's own tools and returns its outcome.
  *
  * Each call is recorded as the effect `tool:${toolCallId}` named
@@ -206,22 +233,9 @@ export type HarnessV2ToolGateOutput =
  */
 export type HarnessV2ExecuteHostToolFunction = <
   T extends JSONValue = JSONValue,
->(call: {
-  /**
-   * ID of the tool call, unique across all tool calls.
-   */
-  toolCallId: string;
-
-  /**
-   * Name of the tool to execute.
-   */
-  toolName: string;
-
-  /**
-   * Tool input, already parsed from the model's JSON.
-   */
-  input: JSONValue;
-}) => Promise<HarnessV2ToolExecutionOutput<T>>;
+>(
+  call: HarnessV2BaseToolCall,
+) => Promise<HarnessV2ToolExecutionOutput<T>>;
 
 /**
  * Executes one of the harness's built-in tools whose implementation the
@@ -252,35 +266,22 @@ export type HarnessV2ExecuteHostToolFunction = <
  */
 export type HarnessV2ExecuteBuiltinToolFunction = <
   T extends JSONValue = JSONValue,
->(call: {
-  /**
-   * ID of the tool call, unique across all tool calls.
-   */
-  toolCallId: string;
-
-  /**
-   * Name of the built-in tool to execute.
-   */
-  toolName: string;
-
-  /**
-   * Tool input, already parsed from the model's JSON.
-   */
-  input: JSONValue;
-
-  /**
-   * Runs the tool for a new attempt. Omit for client-executed built-in tools
-   * whose result is provided by the client.
-   */
-  execute?: (options: {
+>(
+  call: HarnessV2BaseToolCall & {
     /**
-     * Aborts the execution when its attempt must stop.
+     * Runs the tool for a new attempt. Omit for client-executed built-in tools
+     * whose result is provided by the client.
      */
-    abortSignal: AbortSignal;
-  }) =>
-    | PromiseLike<HarnessV2ToolExecutionValue<T>>
-    | AsyncIterable<HarnessV2ToolExecutionValue<T>>;
-}) => Promise<HarnessV2ToolExecutionOutput<T>>;
+    execute?: (options: {
+      /**
+       * Aborts the execution when its attempt must stop.
+       */
+      abortSignal: AbortSignal;
+    }) =>
+      | PromiseLike<HarnessV2ToolExecutionValue<T>>
+      | AsyncIterable<HarnessV2ToolExecutionValue<T>>;
+  },
+) => Promise<HarnessV2ToolExecutionOutput<T>>;
 
 /**
  * Executes an adapter-managed MCP tool as a durable `tool:${toolCallId}`
@@ -294,18 +295,15 @@ export type HarnessV2ExecuteBuiltinToolFunction = <
  * MCP errors retain their content through `isError`. No sandbox is resolved
  * for remote MCP execution.
  */
-export type HarnessV2ExecuteMcpToolFunction = <
-  T extends JSONValue = JSONValue,
->(call: {
-  toolCallId: string;
-  toolName: string;
-  input: JSONValue;
-  execute: (options: {
-    abortSignal: AbortSignal;
-  }) =>
-    | PromiseLike<HarnessV2ToolExecutionValue<T>>
-    | AsyncIterable<HarnessV2ToolExecutionValue<T>>;
-}) => Promise<HarnessV2ToolExecutionOutput<T>>;
+export type HarnessV2ExecuteMcpToolFunction = <T extends JSONValue = JSONValue>(
+  call: HarnessV2BaseToolCall & {
+    execute: (options: {
+      abortSignal: AbortSignal;
+    }) =>
+      | PromiseLike<HarnessV2ToolExecutionValue<T>>
+      | AsyncIterable<HarnessV2ToolExecutionValue<T>>;
+  },
+) => Promise<HarnessV2ToolExecutionOutput<T>>;
 
 /**
  * Gates one of the harness's built-in tools, called from the runtime's
@@ -322,31 +320,18 @@ export type HarnessV2ExecuteMcpToolFunction = <
  * `error` and `denied` too. `input` must already be parsed from the model's
  * JSON.
  */
-export type HarnessV2GateBuiltinToolFunction = (call: {
-  /**
-   * ID of the tool call, unique across all tool calls.
-   */
-  toolCallId: string;
-
-  /**
-   * Name of the built-in tool to run.
-   */
-  toolName: string;
-
-  /**
-   * Tool input, already parsed from the model's JSON.
-   */
-  input: JSONValue;
-
-  /**
-   * Whether the adapter can suspend this call for user approval. Defaults to
-   * `true`. When `false`, a call that would require `user-approval` returns
-   * `{ type: 'suspended', reason: 'approval' }` without recording or emitting
-   * a `tool-approval-request`, so the adapter can deny it instead of leaving
-   * an orphaned approval request on the stream.
-   */
-  canSuspend?: boolean;
-}) => Promise<HarnessV2ToolGateOutput>;
+export type HarnessV2GateBuiltinToolFunction = (
+  call: HarnessV2BaseToolCall & {
+    /**
+     * Whether the adapter can suspend this call for user approval. Defaults to
+     * `true`. When `false`, a call that would require `user-approval` returns
+     * `{ type: 'suspended', reason: 'approval' }` without recording or emitting
+     * a `tool-approval-request`, so the adapter can deny it instead of leaving
+     * an orphaned approval request on the stream.
+     */
+    canSuspend?: boolean;
+  },
+) => Promise<HarnessV2ToolGateOutput>;
 
 /**
  * Finishes the current AI SDK step (one model call plus the tool calls

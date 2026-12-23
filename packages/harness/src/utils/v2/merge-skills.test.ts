@@ -12,6 +12,12 @@ describe('normalizeSkillNameKey', () => {
     expect(normalizeSkillNameKey('SKILL\u017f')).toBe(
       normalizeSkillNameKey('skills'),
     );
+    expect(normalizeSkillNameKey('de\u200cploy')).toBe(
+      normalizeSkillNameKey('deploy'),
+    );
+    expect(normalizeSkillNameKey('\ufeffdeploy')).toBe(
+      normalizeSkillNameKey('deploy'),
+    );
   });
 });
 
@@ -24,6 +30,7 @@ describe('mergeSkills', () => {
     const workDir = [
       { name: 'Deploy', source: 'workDir' },
       { name: 'DEPLOY', source: 'workDir' },
+      { name: 'de\u200cploy', source: 'workDir' },
       { name: 'cafe\u0301', source: 'workDir' },
       { name: 'lint', source: 'workDir' },
       { name: 'LINT', source: 'workDir' },

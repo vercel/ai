@@ -1,3 +1,5 @@
+import { arrayUntilFirstInvalidElement } from '../util/array-until-first-invalid-element';
+import { asyncToolStepFields } from './async-tool-step';
 import { createCitationSchema } from '../types/citation';
 import { TypeValidationError } from '@ai-sdk/provider';
 import {
@@ -15,7 +17,7 @@ import {
   createMiniJsonValueSchemas,
   createMiniValidatorSchema,
 } from '../util/mini-json-value-schemas';
-import { z, type ZodOutput, type ZodType } from '../util/zod';
+import { z } from '../util/zod';
 import type {
   DataUIPart,
   DynamicToolUIPart,
@@ -53,45 +55,6 @@ function getToolPartInputSchemaInput(
     Object.prototype.hasOwnProperty.call(toolPart.approval, 'inputSchemaInput')
     ? { value: toolPart.approval.inputSchemaInput }
     : undefined;
-}
-
-/**
- * Creates an array schema that validates its elements in order and stops at
- * the first invalid element.
- *
- * UI messages are untrusted input. `z.array` validates every element and
- * reports the issues of all invalid elements, so the memory and time needed to
- * reject an input would grow with the number of invalid elements in it.
- */
-function arrayUntilFirstInvalidElement<SCHEMA extends ZodType>(
-  selectElementSchema: (element: unknown) => SCHEMA,
-) {
-  return z.pipe(
-    z.array(z.unknown()),
-    z.transform((elements: unknown[], context) => {
-      const validatedElements: Array<ZodOutput<SCHEMA>> = [];
-
-      for (const [index, element] of elements.entries()) {
-        const result = z.safeParse(selectElementSchema(element), element);
-
-        if (!result.success) {
-          for (const issue of result.error.issues) {
-            // re-report the element's issues with their path in the array:
-            context.issues.push({
-              ...issue,
-              path: [index, ...issue.path],
-            } as (typeof context.issues)[number]);
-          }
-
-          return z.NEVER;
-        }
-
-        validatedElements.push(result.data);
-      }
-
-      return validatedElements;
-    }),
-  );
 }
 
 const uiMessagesSchema = lazySchema(() => {
@@ -203,6 +166,7 @@ const uiMessagesSchema = lazySchema(() => {
       }),
       z.object({
         type: z.literal('step-start'),
+        ...asyncToolStepFields(providerMetadataSchema),
       }),
     ],
     {

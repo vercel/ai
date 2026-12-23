@@ -12,6 +12,7 @@ import type {
   HarnessV1ToolSpec,
 } from '../v1';
 import {
+  jsonSchema,
   tool,
   type Experimental_SandboxSession as SandboxSession,
 } from '@ai-sdk/provider-utils';
@@ -47,6 +48,17 @@ test.each(['provider-default', 'none', 'low', 'high'] as const)(
     );
   },
 );
+
+test('rejects top-level providerOptions with HarnessV1', () => {
+  const { harness } = mockHarness({ script: () => [] });
+  expect(
+    () =>
+      new HarnessAgent({
+        harness,
+        providerOptions: { gateway: { order: ['anthropic'] } },
+      }),
+  ).toThrow('top-level `providerOptions` is only supported with HarnessV2');
+});
 
 /**
  * Build a mock harness whose session emits a canned event script. Each
@@ -546,6 +558,7 @@ describe('HarnessAgent', () => {
           manualCompaction: false,
           browserRuntime: false,
           builtinToolFiltering: false,
+          providerOptions: false,
         },
         drive: async () => {},
       },
@@ -571,6 +584,7 @@ describe('HarnessAgent', () => {
           manualCompaction: false,
           browserRuntime: false,
           builtinToolFiltering: false,
+          providerOptions: false,
         },
         drive: async () => {},
       },
@@ -602,6 +616,7 @@ describe('HarnessAgent', () => {
           manualCompaction: false,
           browserRuntime: false,
           builtinToolFiltering: false,
+          providerOptions: false,
         },
         drive: async () => {},
       },
@@ -629,6 +644,7 @@ describe('HarnessAgent', () => {
               manualCompaction: false,
               browserRuntime: false,
               builtinToolFiltering: false,
+              providerOptions: false,
             },
             drive: async () => {},
           },
@@ -1445,6 +1461,41 @@ describe('HarnessAgent', () => {
       ['lookup', true],
       ['echo', undefined],
     ]);
+    await session.destroy();
+  });
+
+  test('resolves an async tool input schema before it goes over the wire', async () => {
+    const promptOptions: HarnessV1PromptTurnOptions[] = [];
+    const { harness } = mockHarness({
+      script: () => finishEvents(),
+      onPromptTurn: options => promptOptions.push(options),
+    });
+    const agent = new HarnessAgent({
+      harness,
+      tools: {
+        lookup: tool({
+          inputSchema: jsonSchema(async () => ({
+            type: 'object',
+            properties: { term: { type: 'string' } },
+            required: ['term'],
+          })),
+        }),
+      },
+    });
+
+    const session = await agent.createSession({
+      sandboxSession: makeSandboxSession(),
+    });
+    await agent.generate({ session, prompt: 'Hello' });
+
+    const spec = promptOptions[0]?.tools?.find(
+      candidate => candidate.name === 'lookup',
+    );
+    expect(spec?.inputSchema).toEqual({
+      type: 'object',
+      properties: { term: { type: 'string' } },
+      required: ['term'],
+    });
     await session.destroy();
   });
 
@@ -6050,6 +6101,22 @@ describe('HarnessAgent', () => {
     ).rejects.toThrow(
       'HarnessAgent: top-level `mcpServers` is only supported with HarnessV2. Configure MCP servers on the individual harness instead.',
     );
+
+    const agentWithProviderOptions = new HarnessAgent({
+      harness,
+      prepareCall: call => ({
+        ...call,
+        providerOptions: { gateway: { order: ['anthropic'] } },
+      }),
+    });
+    const session3 = await agentWithProviderOptions.createSession({
+      sandboxSession: makeSandboxSession(),
+    });
+    await expect(
+      agentWithProviderOptions.generate({ session: session3, prompt: 'hi' }),
+    ).rejects.toThrow(
+      'HarnessAgent: top-level `providerOptions` is only supported with HarnessV2.',
+    );
   });
 
   test('rejects toolsContext and runtimeContext on createSession() with a HarnessV2 adapter', async () => {
@@ -6063,6 +6130,7 @@ describe('HarnessAgent', () => {
         manualCompaction: false,
         browserRuntime: false,
         builtinToolFiltering: false,
+        providerOptions: false,
       },
       builtinTools: {},
       drive: async () => {},

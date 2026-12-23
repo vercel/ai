@@ -4,7 +4,10 @@ import type {
   LanguageModelV4FinishReason,
   LanguageModelV4Usage,
 } from '@ai-sdk/provider';
-import type { HarnessV1Prompt } from '@ai-sdk/harness';
+import {
+  HarnessCapabilityUnsupportedError,
+  type HarnessV1Prompt,
+} from '@ai-sdk/harness';
 import { extractHarnessPromptContent } from '@ai-sdk/harness/utils';
 import { secureJsonParse } from '@ai-sdk/provider-utils';
 import type { AgentMessage, AgentRunInput, AgentUsage } from '@cline/agents';
@@ -14,12 +17,22 @@ export function extractUserInput(prompt: HarnessV1Prompt): AgentRunInput {
   if (typeof content === 'string') return content;
 
   const messageContent: AgentMessage['content'] = content.map(part => {
-    if (part.type === 'text') return part;
-    return {
-      type: 'image',
-      image: part.data,
-      mediaType: part.mediaType,
-    };
+    switch (part.type) {
+      case 'text':
+        return part;
+      case 'image':
+        return {
+          type: 'image',
+          image: part.data,
+          mediaType: part.mediaType,
+        };
+      case 'image-url':
+        throw new HarnessCapabilityUnsupportedError({
+          harnessId: 'cline',
+          message:
+            "Harness 'cline' does not support remote image URLs in user messages. Pass inline images as bytes, base64 strings, or data URLs.",
+        });
+    }
   });
 
   return {

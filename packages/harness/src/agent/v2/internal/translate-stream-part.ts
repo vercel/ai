@@ -150,13 +150,14 @@ export async function translateStreamPart<TOOLS extends ToolSet>(options: {
         tools,
         builtinTools,
       });
-      const { harnessExecuted, ...rest } = part;
+      const { harnessExecuted, harnessMetadata, ...rest } = part;
       return [
         withOptionalProperties({
           part: { ...rest },
           optional: {
             dynamic: dynamic ? true : undefined,
             providerExecuted: harnessExecuted,
+            providerMetadata: harnessMetadata,
             toolMetadata,
           },
         }) as TextStreamPart<TOOLS>,
@@ -164,8 +165,15 @@ export async function translateStreamPart<TOOLS extends ToolSet>(options: {
     }
 
     case 'tool-input-delta':
-    case 'tool-input-end':
-      return [part];
+    case 'tool-input-end': {
+      const { harnessMetadata, ...rest } = part;
+      return [
+        withOptionalProperties({
+          part: { ...rest },
+          optional: { providerMetadata: harnessMetadata },
+        }) as TextStreamPart<TOOLS>,
+      ];
+    }
 
     case 'tool-call': {
       const parsed = await safeParseJSON({
@@ -194,7 +202,7 @@ export async function translateStreamPart<TOOLS extends ToolSet>(options: {
           optional: {
             dynamic: dynamic ? true : undefined,
             providerExecuted: part.harnessExecuted,
-            providerMetadata: part.providerMetadata,
+            providerMetadata: part.harnessMetadata,
             toolMetadata,
             invalid: parsed.success ? undefined : true,
             error: parsed.success ? undefined : parsed.error,
@@ -204,14 +212,25 @@ export async function translateStreamPart<TOOLS extends ToolSet>(options: {
     }
 
     case 'tool-result': {
-      if ('modelOutput' in part && part.modelOutput !== undefined) {
-        const { modelOutput: _, ...rest } = part;
+      const hasModelOutput =
+        'modelOutput' in part && part.modelOutput !== undefined;
+      const hasToolExecutionMs =
+        'toolExecutionMs' in part && part.toolExecutionMs !== undefined;
+      if (hasModelOutput || hasToolExecutionMs) {
+        const { modelOutput: _m, toolExecutionMs: _t, ...rest } = part;
         return [rest];
       }
       return [part];
     }
 
-    case 'tool-error':
+    case 'tool-error': {
+      if ('toolExecutionMs' in part && part.toolExecutionMs !== undefined) {
+        const { toolExecutionMs: _, ...rest } = part;
+        return [rest];
+      }
+      return [part];
+    }
+
     case 'tool-approval-request':
     case 'tool-approval-response':
     case 'tool-output-denied':

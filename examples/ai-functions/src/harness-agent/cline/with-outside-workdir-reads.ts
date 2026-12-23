@@ -12,7 +12,6 @@ run(async () => {
     permissionMode: 'allow-reads',
   });
   const sandboxSession = await createVercelNetworkSandboxSession({
-    runtime: 'node24',
     timeout: 10 * 60 * 1000,
     template: await agent.getSandboxTemplate(),
   });

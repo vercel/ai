@@ -1,13 +1,9 @@
-import type {
-  JSONObject,
-  JSONValue,
-  SerializableValue,
-} from '@ai-sdk/provider';
+import type { JSONObject, SerializableValue } from '@ai-sdk/provider';
 
 /**
- * Provider-scoped metadata emitted with harness stream events.
+ * Harness-namespaced metadata emitted with harness stream events.
  */
-export type HarnessV2Metadata = Record<string, Record<string, JSONValue>>;
+export type HarnessV2Metadata = Record<string, JSONObject>;
 
 /**
  * Reason a model step or turn finished: a unified reason that is the same
@@ -132,9 +128,9 @@ export type HarnessV2ToolInputStart = {
   inputEncoding?: 'json' | 'text';
 
   /**
-   * Optional provider metadata associated with the start event.
+   * Optional harness metadata associated with the start event.
    */
-  providerMetadata?: Record<string, JSONObject>;
+  harnessMetadata?: HarnessV2Metadata;
 
   /**
    * Whether the harness executes the tool itself.
@@ -172,9 +168,9 @@ export type HarnessV2ToolInputDelta = {
   delta: string;
 
   /**
-   * Optional provider metadata associated with the delta.
+   * Optional harness metadata associated with the delta.
    */
-  providerMetadata?: Record<string, JSONObject>;
+  harnessMetadata?: HarnessV2Metadata;
 };
 
 /**
@@ -192,9 +188,9 @@ export type HarnessV2ToolInputEnd = {
   id: string;
 
   /**
-   * Optional provider metadata associated with the end event.
+   * Optional harness metadata associated with the end event.
    */
-  providerMetadata?: Record<string, JSONObject>;
+  harnessMetadata?: HarnessV2Metadata;
 };
 
 /**
@@ -232,9 +228,9 @@ export type HarnessV2ToolCall = {
   dynamic?: boolean;
 
   /**
-   * Optional provider metadata associated with the tool call.
+   * Optional harness metadata associated with the tool call.
    */
-  providerMetadata?: Record<string, JSONObject>;
+  harnessMetadata?: HarnessV2Metadata;
 };
 
 /**

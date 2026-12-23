@@ -1,6 +1,8 @@
 import { posix } from 'node:path';
 import {
+  isJSONObject,
   isSerializableValue,
+  type JSONObject,
   type JSONSchema7,
   type JSONValue,
   type SerializableValue,
@@ -134,6 +136,7 @@ import {
   hasActiveTelemetry,
   reportFinishedTurnTelemetry,
 } from './internal/report-turn-telemetry';
+import { createDriveStepPerformanceTracker } from './internal/step-performance';
 import {
   appendClientToolResults,
   collectClientToolResults,
@@ -179,12 +182,18 @@ import type { HarnessV2NetworkSandboxSession } from '../../v2/harness-v2-network
 import type { HarnessV2TrustPolicy } from '../../v2/harness-v2-trust-policy';
 import type { HarnessV2Usage } from '../../v2/harness-v2-stream-part';
 import type {
+  HarnessV2ProviderOptions,
   HarnessV2Reasoning,
   HarnessV2ResponseFormat,
   HarnessV2Skill,
   HarnessV2ToolSpec,
   HarnessV2TurnSettings,
 } from '../../v2/harness-v2-turn-settings';
+import type {
+  HarnessV2Options,
+  HarnessV2UserMessage,
+} from '../../v2/harness-v2-user-message';
+import { toHarnessV2UserMessage } from './internal/user-message';
 import type { World } from '@workflow/world';
 
 /**
@@ -476,6 +485,12 @@ export class HarnessAgent<
   private readonly reasoning: HarnessV2Reasoning | undefined;
 
   /**
+   * Optional AI SDK provider-specific options forwarded to the harness in each
+   * prompt's turn settings.
+   */
+  private readonly providerOptions: HarnessV2ProviderOptions | undefined;
+
+  /**
    * Optional system-level instructions forwarded to the harness in each
    * prompt's turn settings.
    */
@@ -748,6 +763,10 @@ export class HarnessAgent<
         : undefined;
     this.model = validateModel({ model: settings.model });
     this.reasoning = validateReasoning({ reasoning: settings.reasoning });
+    this.providerOptions = validateAndCloneProviderOptions({
+      providerOptions: settings.providerOptions,
+      harness: this.harness,
+    });
     this.instructions = normalizeInstructions({
       instructions: settings.instructions,
     });
@@ -1776,8 +1795,12 @@ export class HarnessAgent<
       });
     }
     const { session, prompt } = options;
-    const message = resolvePromptMessage({ prompt });
-    assertUserMessageSupported({ harness: this.harness, message });
+    const userMessage = resolvePromptMessage({ prompt });
+    assertUserMessageSupported({ harness: this.harness, message: userMessage });
+    const message = toHarnessV2UserMessage({
+      message: userMessage,
+      harnessId: this.harness.harnessId,
+    });
     this.connectQueue();
     const encryption = await this.getStorageEncryption({ session });
     const log = createLog({
@@ -2361,9 +2384,10 @@ export class HarnessAgent<
     messages?: Array<ModelMessage>;
     callOptions?: unknown;
   }): Promise<{
-    message: UserModelMessage;
+    message: HarnessV2UserMessage;
     model?: string;
     reasoning?: HarnessV2Reasoning;
+    providerOptions?: HarnessV2ProviderOptions;
     instructions?: string;
     skills: ReadonlyArray<HarnessV2Skill>;
     mcpServers?: HarnessV2TurnSettings['mcpServers'];
@@ -2382,15 +2406,23 @@ export class HarnessAgent<
     }
 
     if (this.prepareCall == null) {
-      const message = resolvePromptMessage({
+      const userMessage = resolvePromptMessage({
         prompt: options.prompt,
         messages: options.messages,
       });
-      assertUserMessageSupported({ harness: this.harness, message });
+      assertUserMessageSupported({
+        harness: this.harness,
+        message: userMessage,
+      });
+      const message = toHarnessV2UserMessage({
+        message: userMessage,
+        harnessId: this.harness.harnessId,
+      });
       return {
         message,
         model: this.model,
         reasoning: this.reasoning,
+        providerOptions: this.providerOptions,
         instructions: this.instructions,
         skills: this.skills,
         mcpServers: this.mcpServers,
@@ -2404,6 +2436,7 @@ export class HarnessAgent<
     const baseCallArgs: {
       model?: string;
       reasoning?: HarnessV2Reasoning;
+      providerOptions?: HarnessV2ProviderOptions;
       skills: ReadonlyArray<HarnessV2Skill>;
       instructions?: string;
       mcpServers?: HarnessV2TurnSettings['mcpServers'];
@@ -2418,6 +2451,10 @@ export class HarnessAgent<
     } = {
       model: this.model,
       reasoning: this.reasoning,
+      providerOptions:
+        this.providerOptions !== undefined
+          ? structuredClone(this.providerOptions)
+          : undefined,
       skills: this.skills,
       instructions: this.instructions,
       mcpServers: this.mcpServers,
@@ -2476,6 +2513,10 @@ export class HarnessAgent<
     const reasoning = validateReasoning({
       reasoning: preparedCallArgs.reasoning,
     });
+    const providerOptions = validateAndCloneProviderOptions({
+      providerOptions: preparedCallArgs.providerOptions,
+      harness: this.harness,
+    });
     const instructions = normalizeInstructions({
       instructions: preparedCallArgs.instructions,
     });
@@ -2493,16 +2534,24 @@ export class HarnessAgent<
         | ReadonlyArray<string>
         | undefined,
     });
-    const message = resolvePromptMessage({
+    const userMessage = resolvePromptMessage({
       prompt: preparedCallArgs.prompt,
       messages: preparedCallArgs.messages,
     });
-    assertUserMessageSupported({ harness: this.harness, message });
+    assertUserMessageSupported({
+      harness: this.harness,
+      message: userMessage,
+    });
+    const message = toHarnessV2UserMessage({
+      message: userMessage,
+      harnessId: this.harness.harnessId,
+    });
 
     return {
       message,
       model,
       reasoning,
+      providerOptions,
       instructions,
       skills,
       mcpServers,
@@ -2552,6 +2601,7 @@ export class HarnessAgent<
     prepared: {
       model?: string;
       reasoning?: HarnessV2Reasoning;
+      providerOptions?: HarnessV2ProviderOptions;
       instructions?: string;
       skills: ReadonlyArray<HarnessV2Skill>;
       mcpServers?: HarnessV2TurnSettings['mcpServers'];
@@ -2570,6 +2620,7 @@ export class HarnessAgent<
           skills: this.skills,
           model: this.model,
           reasoning: this.reasoning,
+          providerOptions: this.providerOptions,
           instructions: this.instructions,
           mcpServers: this.mcpServers,
           output: this.output,
@@ -2589,6 +2640,7 @@ export class HarnessAgent<
         skills: options.prepared.skills,
         model: options.prepared.model,
         reasoning: options.prepared.reasoning,
+        providerOptions: options.prepared.providerOptions,
         instructions: options.prepared.instructions,
         mcpServers: options.prepared.mcpServers,
         output: this.output,
@@ -3152,60 +3204,61 @@ async function runDrivePass(options: {
     });
     let pendingTelemetryCapture: Promise<void> = Promise.resolve();
     const reportDiagnostic = options.reportDiagnostic;
-    const streamObserver =
-      lifecycleObserver != null ||
-      hasStopWhen ||
-      telemetryActive ||
-      reportDiagnostic != null
-        ? {
-            observe(entry: {
-              part: Parameters<
-                HarnessV2DriveLifecycleObserver['observe']
-              >[0]['part'];
-              startId?: string;
-            }) {
-              lifecycleObserver?.observe(entry);
-              stopWhenTracker?.observe(entry);
-              if (reportDiagnostic != null) {
-                reportLegacyStreamPartDiagnostic({
-                  reportDiagnostic,
-                  part: entry.part,
-                  sessionId: session.sessionId,
-                  harnessId: harness.harnessId,
-                });
-              }
-              if (telemetryActive && entry.part.type === 'start-turn') {
-                const activeTurn = driveLogForObservers.getCurrentTurn();
-                const turnId = activeTurn?.start.data.turnId;
-                if (turnId != null) {
-                  const submissionIds = entry.part.submissionIds;
-                  pendingTelemetryCapture = pendingTelemetryCapture.then(
-                    async () => {
-                      const resolved = await resolveObserverTurnContext({
-                        submissionIds,
-                      });
-                      await captureTurnTelemetryContext({
-                        log: driveLogForObservers,
-                        turnId,
-                        harnessId: harness.harnessId,
-                        telemetry: options.telemetry,
-                        tools: options.allTools,
-                        output: options.output,
-                        headers: options.headers,
-                        runtimeContext: resolved.runtimeContext,
-                        toolsContext: resolved.toolsContext,
-                      });
-                    },
-                  );
-                }
-              }
-            },
-            retract(entry: { startIds: readonly string[] }) {
-              lifecycleObserver?.retract(entry);
-              stopWhenTracker?.retract(entry);
-            },
+    const stepPerformanceTracker = createDriveStepPerformanceTracker({
+      world,
+      session,
+      encryption,
+      tools: options.allTools,
+      builtinTools: harness.builtinTools,
+    });
+    const streamObserver = {
+      observe(entry: {
+        part: Parameters<HarnessV2DriveLifecycleObserver['observe']>[0]['part'];
+        startId?: string;
+        key?: string;
+        timestamp?: number;
+        pid?: string;
+      }) {
+        stepPerformanceTracker.observe(entry);
+        lifecycleObserver?.observe(entry);
+        stopWhenTracker?.observe(entry);
+        if (reportDiagnostic != null) {
+          reportLegacyStreamPartDiagnostic({
+            reportDiagnostic,
+            part: entry.part,
+            sessionId: session.sessionId,
+            harnessId: harness.harnessId,
+          });
+        }
+        if (telemetryActive && entry.part.type === 'start-turn') {
+          const activeTurn = driveLogForObservers.getCurrentTurn();
+          const turnId = activeTurn?.start.data.turnId;
+          if (turnId != null) {
+            const submissionIds = entry.part.submissionIds;
+            pendingTelemetryCapture = pendingTelemetryCapture.then(async () => {
+              const resolved = await resolveObserverTurnContext({
+                submissionIds,
+              });
+              await captureTurnTelemetryContext({
+                log: driveLogForObservers,
+                turnId,
+                harnessId: harness.harnessId,
+                telemetry: options.telemetry,
+                tools: options.allTools,
+                output: options.output,
+                headers: options.headers,
+                runtimeContext: resolved.runtimeContext,
+                toolsContext: resolved.toolsContext,
+              });
+            });
           }
-        : undefined;
+        }
+      },
+      retract(entry: { startIds: readonly string[] }) {
+        lifecycleObserver?.retract(entry);
+        stopWhenTracker?.retract(entry);
+      },
+    };
     writer = createStreamWriter({
       encryption,
       world,
@@ -3216,7 +3269,7 @@ async function runDrivePass(options: {
         options.localTap != null
           ? ({ record, bytes }) => options.localTap!.publish({ record, bytes })
           : undefined,
-      recordTimestamps: telemetryActive,
+      recordTimestamps: true,
     });
 
     const currentDriveId = generateId();
@@ -3347,6 +3400,21 @@ async function runDrivePass(options: {
       log,
       writer,
       abortSignal: stopAbortSignal,
+      resolveStepPerformance: ({
+        turnId,
+        stepNumber,
+        usage,
+        stepEndTimestamp,
+        stepEndPid,
+      }) =>
+        stepPerformanceTracker.resolveStepPerformance({
+          turnId,
+          stepNumber,
+          usage,
+          stepEndTimestamp,
+          stepEndPid,
+          flushStream: () => driveWriter.flush(),
+        }),
       onStepRecorded:
         activeStopWhenTracker != null
           ? async ({ turnId, finishReason, usage }) => {
@@ -3930,6 +3998,11 @@ async function createTurnSettings(options: {
   reasoning?: HarnessV2Reasoning;
 
   /**
+   * Optional AI SDK provider-specific options for the turn.
+   */
+  providerOptions?: HarnessV2ProviderOptions;
+
+  /**
    * Optional system-level instructions for the turn.
    */
   instructions?: string;
@@ -3955,6 +4028,7 @@ async function createTurnSettings(options: {
       description?: string;
       inputSchema?: JSONSchema7;
       deferLoading?: boolean;
+      harnessOptions?: HarnessV2Options;
     } = { name };
     if (typeof tool.description === 'string') {
       spec.description = tool.description;
@@ -3969,6 +4043,13 @@ async function createTurnSettings(options: {
     if (tool.deferLoading === true) {
       spec.deferLoading = true;
     }
+    const toolHarnessOptions = validateAndCloneToolProviderOptions({
+      toolName: name,
+      providerOptions: tool.providerOptions,
+    });
+    if (toolHarnessOptions !== undefined) {
+      spec.harnessOptions = toolHarnessOptions;
+    }
     activeTools.push(spec);
   }
   return {
@@ -3979,6 +4060,9 @@ async function createTurnSettings(options: {
     }),
     ...(options.model !== undefined && { model: options.model }),
     ...(options.reasoning !== undefined && { reasoning: options.reasoning }),
+    ...(options.providerOptions !== undefined && {
+      providerOptions: options.providerOptions,
+    }),
     ...(options.instructions !== undefined && {
       instructions: options.instructions,
     }),
@@ -4377,6 +4461,76 @@ function validateReasoning(options: {
     );
   }
   return reasoning;
+}
+
+/**
+ * Validates, checks capability support for, and deep-clones `providerOptions`.
+ */
+function validateAndCloneProviderOptions(options: {
+  providerOptions?: unknown;
+  harness: HarnessV2;
+}): HarnessV2ProviderOptions | undefined {
+  const { providerOptions, harness } = options;
+  if (providerOptions === undefined) return undefined;
+  if (Array.isArray(providerOptions) || !isJSONObject(providerOptions)) {
+    throw new Error('HarnessAgent: `providerOptions` must be an object.');
+  }
+  const definedEntries = Object.entries(providerOptions).filter(
+    ([, value]) => value !== undefined,
+  );
+  if (definedEntries.length === 0) {
+    return undefined;
+  }
+  if (!harness.capabilities.providerOptions) {
+    throw new HarnessCapabilityUnsupportedError({
+      harnessId: harness.harnessId,
+      message: `Harness '${harness.harnessId}' does not support \`providerOptions\`.`,
+    });
+  }
+  const normalized = Object.create(null) as Record<string, JSONObject>;
+  for (const [namespace, value] of definedEntries) {
+    if (Array.isArray(value) || !isJSONObject(value)) {
+      throw new Error(
+        `HarnessAgent: \`providerOptions.${namespace}\` must be an object.`,
+      );
+    }
+    normalized[namespace] = structuredClone(value);
+  }
+  return normalized;
+}
+
+/**
+ * Validates and deep-clones tool-level `providerOptions` without gating on
+ * `harness.capabilities.providerOptions`, which governs turn-level model
+ * request options.
+ */
+function validateAndCloneToolProviderOptions(options: {
+  toolName: string;
+  providerOptions?: unknown;
+}): HarnessV2Options | undefined {
+  const { toolName, providerOptions } = options;
+  if (providerOptions === undefined) return undefined;
+  if (Array.isArray(providerOptions) || !isJSONObject(providerOptions)) {
+    throw new Error(
+      `HarnessAgent: tool '${toolName}' \`providerOptions\` must be an object.`,
+    );
+  }
+  const definedEntries = Object.entries(providerOptions).filter(
+    ([, value]) => value !== undefined,
+  );
+  if (definedEntries.length === 0) {
+    return undefined;
+  }
+  const normalized = Object.create(null) as Record<string, JSONObject>;
+  for (const [namespace, value] of definedEntries) {
+    if (Array.isArray(value) || !isJSONObject(value)) {
+      throw new Error(
+        `HarnessAgent: tool '${toolName}' \`providerOptions.${namespace}\` must be an object.`,
+      );
+    }
+    normalized[namespace] = structuredClone(value);
+  }
+  return normalized;
 }
 
 /**
