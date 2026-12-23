@@ -43,7 +43,7 @@ export const elevenLabsTranscriptionModelOptionsSchema = lazySchema(() =>
           noVerbatim: z.boolean().nullish(),
           previousText: z.string().nullish(),
           secondaryLanguages: z.array(z.string()).nullish(),
-          transcriptEdit: z.string().max(2000).nullish(),
+          transcriptEdit: z.string().min(1).max(2000).nullish(),
           vadSilenceThresholdSecs: z.number().min(0.3).max(3).nullish(),
           vadThreshold: z.number().min(0.1).max(0.9).nullish(),
         })

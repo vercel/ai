@@ -1,6 +1,7 @@
 import {
   createElevenLabs,
   type ElevenLabsProviderSettings,
+  type ElevenLabsStreamingTranscriptionProviderMetadata,
 } from '@ai-sdk/elevenlabs';
 import { openai } from '@ai-sdk/openai';
 import { generateSpeech, streamTranscription } from 'ai';
@@ -78,12 +79,13 @@ run(async () => {
 
   // ElevenLabs sends speaker labels after each committed transcript. They are
   // returned once the stream has finished.
-  const diarizedTranscripts = (await result.providerMetadata).elevenlabs
-    ?.diarizedTranscripts as Array<{
-    words: Array<{ text: string; speaker_id: string | null }>;
-  }>;
+  const metadata = (
+    (await result.providerMetadata) as
+      | ElevenLabsStreamingTranscriptionProviderMetadata
+      | undefined
+  )?.elevenlabs;
 
-  for (const transcript of diarizedTranscripts) {
+  for (const transcript of metadata?.diarizedTranscripts ?? []) {
     let speaker: string | null | undefined;
     let text = '';
     for (const word of transcript.words) {
@@ -92,7 +94,7 @@ run(async () => {
         text = '';
       }
       speaker = word.speaker_id;
-      text += word.text;
+      text += word.text ?? '';
     }
     console.log(`${speaker ?? 'unknown'}:`, text.trim());
   }

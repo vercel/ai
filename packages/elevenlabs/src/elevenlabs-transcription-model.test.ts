@@ -338,6 +338,81 @@ describe('doGenerate', () => {
       ]);
     });
 
+    it.each([
+      ['scribe_v2', 'warns and omits them on a listed model that', true],
+      ['scribe_v9_custom', 'sends them for an unlisted model id, which', false],
+    ])(
+      '%s: %s does not declare the number format and secondary language codes',
+      async (modelId, _label, omitted) => {
+        let formData: FormData | undefined;
+        const result = await createElevenLabs({
+          apiKey: 'test-api-key',
+          fetch: async (_url, init) => {
+            formData = init?.body as FormData;
+            return new Response(
+              JSON.stringify({
+                language_code: 'en',
+                language_probability: 1,
+                text: 'We expect 42 people.',
+              }),
+              { headers: { 'content-type': 'application/json' } },
+            );
+          },
+        })
+          .transcription(modelId)
+          .doGenerate({
+            audio: audioData,
+            mediaType: 'audio/wav',
+            providerOptions: {
+              elevenlabs: {
+                languageCode: 'en',
+                numbersFormat: 'words',
+                secondaryLanguageCodes: ['es'],
+              },
+            },
+          });
+
+        expect(formData?.get('model_id')).toBe(modelId);
+        expect(formData?.get('numbers_format')).toBe(omitted ? null : 'words');
+        expect(formData?.getAll('secondary_language_codes')).toEqual(
+          omitted ? [] : ['es'],
+        );
+        expect(result.warnings).toEqual(
+          omitted
+            ? [
+                {
+                  type: 'unsupported',
+                  feature: 'providerOptions.elevenlabs.numbersFormat',
+                  details:
+                    'scribe_v2 does not support numbersFormat, so it was not sent.',
+                },
+                {
+                  type: 'unsupported',
+                  feature: 'providerOptions.elevenlabs.secondaryLanguageCodes',
+                  details:
+                    'scribe_v2 does not support secondaryLanguageCodes, so it was not sent.',
+                },
+              ]
+            : [],
+        );
+      },
+    );
+
+    it('rejects an empty transcriptEdit, which ElevenLabs would receive as transcript_edit=', async () => {
+      await expect(
+        createElevenLabs({
+          apiKey: 'test-api-key',
+          webSocket: MockWebSocket,
+        }).transcription('scribe_v3_live').doStream!({
+          audio: convertArrayToReadableStream([]),
+          inputAudioFormat: { type: 'audio/pcm', rate: 16000 },
+          providerOptions: {
+            elevenlabs: { streaming: { transcriptEdit: '' } },
+          },
+        }),
+      ).rejects.toThrow('invalid elevenlabs provider options');
+    });
+
     it('should not send the number format or secondary language codes by default', async () => {
       await model.doGenerate({ audio: audioData, mediaType: 'audio/wav' });
 
@@ -1102,7 +1177,7 @@ describe('doStream', () => {
     }
   });
 
-  it('does not extend the follow-up timeout when a later event is still pending', async () => {
+  it('fails at the follow-up deadline, without extending it, when a redacted transcript never arrives', async () => {
     vi.useFakeTimers();
     try {
       const result = await createElevenLabs({
@@ -1118,12 +1193,19 @@ describe('doStream', () => {
         },
       });
 
-      let finished = false;
+      let settled: 'error' | 'finish' | undefined;
       const partsPromise = convertReadableStreamToArray(result.stream).then(
         parts => {
-          finished = true;
+          settled = 'finish';
           return parts;
         },
+        (error: unknown) => {
+          settled = 'error';
+          throw error;
+        },
+      );
+      const assertion = expect(partsPromise).rejects.toThrow(
+        'ElevenLabs realtime transcription ended without a redacted transcript for every committed transcript, so the result is not returned unredacted.',
       );
       const ws = MockWebSocket.instances[0];
       ws.open();
@@ -1139,19 +1221,223 @@ describe('doStream', () => {
         entities: [],
       });
       await vi.advanceTimersByTimeAsync(999);
-      expect(finished).toBe(false);
+      expect(settled).toBeUndefined();
 
       await vi.advanceTimersByTimeAsync(1);
+      expect(settled).toBe('error');
+      await assertion;
+
+      // An error event after the deadline changes nothing.
+      ws.message({ message_type: 'error', error: 'Entity detection failed' });
+      await vi.advanceTimersByTimeAsync(0);
+      expect(ws.close).toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('fails when ElevenLabs closes the connection while a redacted transcript is pending', async () => {
+    const result = await createElevenLabs({
+      apiKey: 'test-api-key',
+      webSocket: MockWebSocket,
+    }).transcription('scribe_v3_live').doStream!({
+      audio: convertArrayToReadableStream([new Uint8Array([1])]),
+      inputAudioFormat: { type: 'audio/pcm', rate: 16000 },
+      providerOptions: {
+        elevenlabs: { streaming: { entityRedaction: 'pii' } },
+      },
+    });
+
+    const partsPromise = convertReadableStreamToArray(result.stream);
+    const ws = MockWebSocket.instances[0];
+    ws.open();
+    ws.message({ message_type: 'session_started', session_id: 'session-1' });
+    await flush();
+    ws.message({ message_type: 'committed_transcript', text: 'Call Jane.' });
+    ws.message({ message_type: 'committed_transcript', text: 'Bye.' });
+    ws.message({
+      message_type: 'redacted_transcript',
+      text: 'Bye.',
+      redacted_text: 'Bye.',
+    });
+    ws.remoteClose();
+
+    await expect(partsPromise).rejects.toThrow(
+      'ended without a redacted transcript for every committed transcript',
+    );
+  });
+
+  it('finishes once the final commit is edited, though an earlier segment was not', async () => {
+    vi.useFakeTimers();
+    try {
+      const result = await createElevenLabs({
+        apiKey: 'test-api-key',
+        webSocket: MockWebSocket,
+      }).transcription('scribe_v3_live').doStream!({
+        audio: convertArrayToReadableStream([new Uint8Array([1])]),
+        inputAudioFormat: { type: 'audio/pcm', rate: 16000 },
+        providerOptions: {
+          elevenlabs: {
+            streaming: {
+              commitStrategy: 'vad',
+              transcriptEdit: 'Write numbers as digits.',
+            },
+          },
+        },
+      });
+
+      let finished = false;
+      const partsPromise = convertReadableStreamToArray(result.stream).then(
+        parts => {
+          finished = true;
+          return parts;
+        },
+      );
+      const ws = MockWebSocket.instances[0];
+      ws.open();
+      ws.message({ message_type: 'session_started', session_id: 'session-1' });
+      // A segment committed before the input ends, which ElevenLabs does not
+      // edit.
+      ws.message({ message_type: 'committed_transcript', text: 'Hi there.' });
+      await vi.advanceTimersByTimeAsync(0);
+      ws.message({
+        message_type: 'committed_transcript',
+        text: 'I have two cats.',
+      });
+      await vi.advanceTimersByTimeAsync(400);
+      ws.message({
+        message_type: 'edited_transcript',
+        text: 'I have two cats.',
+        edited_text: 'I have 2 cats.',
+      });
+
+      await vi.advanceTimersByTimeAsync(250);
+      expect(finished).toBe(true);
+      expect((await partsPromise).at(-1)).toMatchObject({
+        type: 'finish',
+        text: 'Hi there. I have two cats.',
+        providerMetadata: {
+          elevenlabs: {
+            editedTranscripts: [
+              { text: 'I have two cats.', edited_text: 'I have 2 cats.' },
+            ],
+          },
+        },
+      });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('ignores follow-up events for a commit without text', async () => {
+    vi.useFakeTimers();
+    try {
+      const result = await createElevenLabs({
+        apiKey: 'test-api-key',
+        webSocket: MockWebSocket,
+      }).transcription('scribe_v3_live').doStream!({
+        audio: convertArrayToReadableStream([new Uint8Array([1])]),
+        inputAudioFormat: { type: 'audio/pcm', rate: 16000 },
+        providerOptions: {
+          elevenlabs: {
+            streaming: { commitStrategy: 'vad', entityDetection: 'all' },
+          },
+        },
+      });
+
+      let finished = false;
+      const partsPromise = convertReadableStreamToArray(result.stream).then(
+        parts => {
+          finished = true;
+          return parts;
+        },
+      );
+      const ws = MockWebSocket.instances[0];
+      ws.open();
+      ws.message({ message_type: 'session_started', session_id: 'session-1' });
+      ws.message({ message_type: 'committed_transcript', text: '' });
+      await vi.advanceTimersByTimeAsync(0);
+      ws.message({ message_type: 'committed_transcript', text: 'Call Jane.' });
+      ws.message({
+        message_type: 'committed_transcript_entities',
+        text: '',
+        entities: [],
+      });
+
+      await vi.advanceTimersByTimeAsync(300);
+      expect(finished).toBe(false);
+      ws.message({
+        message_type: 'committed_transcript_entities',
+        text: 'Call Jane.',
+        entities: [
+          { text: 'Jane', entity_type: 'name', start_char: 5, end_char: 9 },
+        ],
+      });
+      await vi.advanceTimersByTimeAsync(250);
+
       expect(finished).toBe(true);
       expect((await partsPromise).at(-1)).toMatchObject({
         type: 'finish',
         providerMetadata: {
           elevenlabs: {
-            committedTranscriptEntities: [{ text: 'Hello', entities: [] }],
-            redactedTranscripts: [],
+            committedTranscriptEntities: [
+              {
+                text: 'Call Jane.',
+                entities: [
+                  {
+                    text: 'Jane',
+                    entity_type: 'name',
+                    start_char: 5,
+                    end_char: 9,
+                  },
+                ],
+              },
+            ],
           },
         },
       });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('does not re-arm the finish timer for a follow-up event after cancel', async () => {
+    vi.useFakeTimers();
+    try {
+      const result = await createElevenLabs({
+        apiKey: 'test-api-key',
+        webSocket: MockWebSocket,
+      }).transcription('scribe_v3_live').doStream!({
+        audio: convertArrayToReadableStream([new Uint8Array([1])]),
+        inputAudioFormat: { type: 'audio/pcm', rate: 16000 },
+        providerOptions: {
+          elevenlabs: { streaming: { diarize: true } },
+        },
+      });
+
+      const reader = result.stream.getReader();
+      const ws = MockWebSocket.instances[0];
+      ws.open();
+      ws.message({ message_type: 'session_started', session_id: 'session-1' });
+      await vi.advanceTimersByTimeAsync(0);
+      ws.message({
+        message_type: 'committed_transcript',
+        text: 'Hello',
+        segment_index: 0,
+      });
+      await vi.advanceTimersByTimeAsync(0);
+      expect(vi.getTimerCount()).toBe(1);
+
+      await reader.cancel();
+      expect(vi.getTimerCount()).toBe(0);
+      ws.message({
+        message_type: 'diarized_transcript',
+        segment_index: 0,
+        text: 'Hello',
+        words: [],
+      });
+      await vi.advanceTimersByTimeAsync(0);
+      expect(vi.getTimerCount()).toBe(0);
     } finally {
       vi.useRealTimers();
     }
@@ -2007,7 +2293,7 @@ describe('doStream', () => {
           type: 'unsupported',
           feature: 'providerOptions.elevenlabs.diarize',
           details:
-            'ElevenLabs realtime transcription reads diarize from providerOptions.elevenlabs.streaming.diarize.',
+            'ElevenLabs realtime transcription does not support diarize. Realtime diarization is providerOptions.elevenlabs.streaming.diarize, on the realtime models that support it.',
         },
         {
           type: 'unsupported',
