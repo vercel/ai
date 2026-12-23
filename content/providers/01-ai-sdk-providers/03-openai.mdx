@@ -1002,6 +1002,10 @@ responses without retrieval data retain citation-derived sources.
 The web search tool supports the following configuration options:
 
 - **externalWebAccess** _boolean_ - Whether to use external web access for fetching live content. Defaults to `true`.
+- **searchContentTypes** _('text' | 'image')[]_ - Content types to include in web search results. Include `'image'` to return structured image results on `toolResult.output.results` (automatically includes `web_search_call.results` in the request). Add `'text'` alongside `'image'` for supporting text results.
+- **imageSettings** - Optional image-specific settings when searching for image results.
+  - **maxResults** _number_ - Maximum number of image results to return (must be at least `1`).
+  - **caption** _boolean_ - Whether to include short image captions when available.
 - **searchContextSize** _'low' | 'medium' | 'high'_ - Controls the amount of context used for the search. Higher values provide more comprehensive results but may have higher latency and cost.
 - **userLocation** - Optional location information to provide geographically relevant results. Includes `type` (always `'approximate'`), `country`, `city`, `region`, and `timezone`.
 - **filters** - Optional filter configuration to restrict search results.
@@ -1009,6 +1013,35 @@ The web search tool supports the following configuration options:
   - **blockedDomains** _string[]_ - Up to 100 blocked domains for the search.
 
 Omit the HTTP or HTTPS prefix from domain filters. Subdomains of configured domains are automatically included or excluded.
+
+To retrieve structured image results from web search, pass `searchContentTypes` with `'image'` (and optionally `imageSettings`):
+
+```ts
+const result = await generateText({
+  model: openai('gpt-6-luna'),
+  prompt: 'Search for photos of the Golden Gate Bridge at sunset.',
+  tools: {
+    web_search: openai.tools.webSearch({
+      searchContentTypes: ['image', 'text'],
+      imageSettings: {
+        maxResults: 3,
+        caption: true,
+      },
+    }),
+  },
+});
+
+for (const toolResult of result.toolResults) {
+  if (!toolResult.dynamic && toolResult.toolName === 'web_search') {
+    const images = toolResult.output.results?.filter(
+      item => item.type === 'imageResult',
+    );
+    console.log(images);
+  }
+}
+```
+
+When `web_search_call.results` is included (automatically when `searchContentTypes` contains `'image'`, or explicitly via `providerOptions.openai.include`), `toolResult.output.results` contains `imageResult` entries (`imageUrl`, `sourceWebsiteUrl`, and optional `thumbnailUrl`, `caption`, `imageWidth`, `imageHeight`, `thumbnailWidth`, `thumbnailHeight`) and/or `textResult` entries (`url`, `title`, `snippet`).
 
 For detailed information on configuration options see the [OpenAI Web Search Tool documentation](https://platform.openai.com/docs/guides/tools-web-search?api-mode=responses).
 
@@ -3922,7 +3955,7 @@ and [OpenAI Live](https://developers.openai.com/api/docs/guides/live) models.
 import { openai } from '@ai-sdk/openai';
 
 const model = openai.experimental_realtime('gpt-realtime');
-const liveModel = openai.experimental_realtime('gpt-live-1');
+const liveModel = openai.experimental_realtime('gpt-live-1.2');
 
 // Select the API explicitly for an early-access or otherwise unknown model ID.
 const earlyAccessModel = openai.experimental_realtime('not-yet-released', {
@@ -3931,8 +3964,8 @@ const earlyAccessModel = openai.experimental_realtime('not-yet-released', {
 ```
 
 The OpenAI-only `api` option accepts `'live'` or `'realtime'` and takes precedence
-over model-ID selection. Without it, the known `gpt-live-1` ID uses Live and other
-IDs retain the Realtime default. The provider does not switch APIs after a failed
+over model-ID selection. Without it, the known `gpt-live-1`, `gpt-live-1.1`, and
+`gpt-live-1.2` IDs use Live and other IDs retain the Realtime default. The provider does not switch APIs after a failed
 request. Both model implementations use the existing experimental realtime interface.
 
 Live supports **browser WSS sessions through an application-owned relay with client
@@ -3988,6 +4021,7 @@ const sessionConfig = {
   providerOptions: {
     openai: {
       delegation: { type: 'client' },
+      speechEagerness: 'high',
     } satisfies OpenAIRealtimeModelLiveOptions,
   },
 };
@@ -3996,6 +4030,9 @@ const sessionConfig = {
 - `delegation`: use `{ type: 'client' }` for application-owned work. Omission or
   `null` also selects client mode. Other delegation modes are unsupported.
 - `input`: prior text messages with developer, user or assistant roles.
+- `speechEagerness`: how readily the model starts a reply when the caller pauses:
+  `'low'`, `'medium'`, or `'high'`. Sent as `speech_eagerness`; when omitted,
+  OpenAI uses `'medium'`. The resolved value is on the raw `session.started` event.
 - `voice`: an authorized custom voice reference `{ id }`, mutually exclusive with
   the ordinary `sessionConfig.voice` string.
 - `store`: requests provider-side session storage; availability depends on the
@@ -4020,7 +4057,9 @@ accepts `instructions`, `thinking` (the default), or `commentary`.
 
 For graceful shutdown, install a `session-closed` listener before sending `session-close`;
 that event confirms final voice usage. `session-usage` contains cumulative seconds,
-so replace earlier snapshots rather than adding them.
+so replace earlier snapshots rather than adding them. When OpenAI reports an
+active and paused split (`active_seconds`, `paused_seconds`), read it from the
+event's `raw` usage; the normalized `usage` carries `seconds` only.
 
 For the browser integration, see the
 [`experimental_useRealtime` reference](/docs/reference/ai-sdk-ui/use-realtime#continuous-conversations).
@@ -4038,6 +4077,8 @@ legacy token-based, turn-based sessions.
 | Model          | Conversation | Transports        |
 | -------------- | ------------ | ----------------- |
 | `gpt-live-1`   | continuous   | websocket, webrtc |
+| `gpt-live-1.1` | continuous   | websocket, webrtc |
+| `gpt-live-1.2` | continuous   | websocket, webrtc |
 | `gpt-realtime` | turn-based   | websocket         |
 
 {/* model-capabilities:openai-realtime:end */}
@@ -4232,18 +4273,18 @@ const { images } = await generateImage({
 
 {/* model-capabilities:openai-image:start */}
 
-| Model                    | Sizes                                  |
-| ------------------------ | -------------------------------------- |
-| `gpt-image-2.6-flare`    | Standard presets and custom dimensions |
-| `gpt-image-2.6-sunburst` | Standard presets and custom dimensions |
-| `gpt-image-2.5-flare`    | Standard presets and custom dimensions |
-| `gpt-image-2.5-sunburst` | Standard presets and custom dimensions |
-| `gpt-image-2`            | Standard presets and custom dimensions |
-| `gpt-image-1.5`          | 1024x1024, 1536x1024, 1024x1536        |
-| `gpt-image-1-mini`       | 1024x1024, 1536x1024, 1024x1536        |
-| `gpt-image-1`            | 1024x1024, 1536x1024, 1024x1536        |
-| `dall-e-3`               | 1024x1024, 1792x1024, 1024x1792        |
-| `dall-e-2`               | 256x256, 512x512, 1024x1024            |
+| Model                    | Generation Formats        | Complexity | Sizes                                  |
+| ------------------------ | ------------------------- | ---------- | -------------------------------------- |
+| `gpt-image-2.6-flare`    | png, jpeg, webp, gif, svg | <Check />  | Standard presets and custom dimensions |
+| `gpt-image-2.6-sunburst` | png, jpeg, webp, gif, svg | <Check />  | Standard presets and custom dimensions |
+| `gpt-image-2.5-flare`    | png, jpeg, webp           | <Cross />  | Standard presets and custom dimensions |
+| `gpt-image-2.5-sunburst` | png, jpeg, webp           | <Cross />  | Standard presets and custom dimensions |
+| `gpt-image-2`            | png, jpeg, webp           | <Cross />  | Standard presets and custom dimensions |
+| `gpt-image-1.5`          | png, jpeg, webp           | <Cross />  | 1024x1024, 1536x1024, 1024x1536        |
+| `gpt-image-1-mini`       | png, jpeg, webp           | <Cross />  | 1024x1024, 1536x1024, 1024x1536        |
+| `gpt-image-1`            | png, jpeg, webp           | <Cross />  | 1024x1024, 1536x1024, 1024x1536        |
+| `dall-e-3`               | png                       | <Cross />  | 1024x1024, 1792x1024, 1024x1792        |
+| `dall-e-2`               | png                       | <Cross />  | 256x256, 512x512, 1024x1024            |
 
 {/* model-capabilities:openai-image:end */}
 
@@ -4286,6 +4327,7 @@ The `gpt-image-2.6-flare` and `gpt-image-2.6-sunburst` models support these addi
 
 - **complexity** _'low' | 'medium' | 'high'_ - how much detail the model puts into the image (generation and editing). The API defaults to `high`.
 - **outputFormat: 'gif'** _(generation only)_ - generates an animated GIF. Use **frameCount** (2-64, API default 9) and **frameDurationMs** (20-2000, API default 200) to control the animation.
+- **outputFormat: 'svg'** _(generation and editing)_ - generates a static vector SVG (`image/svg+xml`). Edits require raster inputs (PNG, JPEG, or WebP). OpenAI only supports `n: 1` per request for SVG output; pass `maxImagesPerCall: 1` to `generateImage` if you need multiple SVGs. If your project has SVG model selection enabled, pass **svg** (`{ model, reasoning?: { effort } }`) to configure the SVG author model.
 - **markup** _string_ _(editing only)_ - a transparent PNG (HTTPS URL or base64 data URL) overlaid on the first input image to mark up the regions to change. Supported by `gpt-image-2.5-*` and `gpt-image-2.6-*` models. It cannot be combined with `mask`; providing both throws an error.
 
 ```ts
@@ -4300,6 +4342,21 @@ const { image } = await generateImage({
     } satisfies OpenAIImageModelGenerationOptions,
   },
 });
+```
+
+```ts
+const { image } = await generateImage({
+  model: openai.image('gpt-image-2.6-flare'),
+  prompt: 'A minimalist bakery logo for "Field & Flour"',
+  providerOptions: {
+    openai: {
+      outputFormat: 'svg',
+    } satisfies OpenAIImageModelGenerationOptions,
+  },
+});
+
+console.log(image.mediaType); // 'image/svg+xml'
+console.log(image.text); // '<svg ...>...</svg>'
 ```
 
 All image options also accept `safetyIdentifier` (max 128 characters) to help OpenAI detect abuse by your end users.
@@ -4318,7 +4375,8 @@ is available:
   - `size` _string_ - The size of the generated image. One of `1024x1024`, `1024x1536`, or `1536x1024`
   - `quality` _string_ - The quality of the generated image. One of `low`, `medium`, `high`, `xhigh`, or `max`
   - `background` _string_ - The background parameter used for the image generation. Either `transparent` or `opaque`
-  - `outputFormat` _string_ - The output format of the generated image. One of `png`, `webp`, or `jpeg`
+  - `outputFormat` _string_ - The output format of the generated image. One of `png`, `webp`, `jpeg`, `gif`, or `svg`
+  - `svgUsage` _object_ - Token usage for SVG authoring (when `outputFormat: 'svg'` is used), containing `model`, `inputTokens`, `outputTokens`, `reasoningTokens`, and `totalTokens`
 
 For more information on the available OpenAI image model options, see the [OpenAI API reference](https://platform.openai.com/docs/api-reference/images/create).
 
@@ -4432,12 +4490,14 @@ The following provider options are available:
   Optional.
 
 - **keywords** _string[]_
-  Vocabulary hints for REST transcription, such as product names, acronyms, or technical terms.
-  Supported by `gpt-transcribe`; the API validates support for other models.
+  Vocabulary hints such as product names, acronyms, or technical terms.
+  Streaming supports this option with `gpt-live-transcribe` and `gpt-transcribe`.
+  For REST transcription, `gpt-transcribe` supports this option and the API validates support for other models.
   Optional.
 
 - **prompt** _string_
-  An optional text to guide the model's style or continue a previous audio segment. The prompt should match the audio language.
+  Describe the recording, guide the model's style, or continue a previous audio segment. The prompt should match the audio language.
+  Streaming supports this option with `gpt-live-transcribe`, `gpt-transcribe`, `gpt-4o-transcribe`, `gpt-4o-mini-transcribe`, and `whisper-1`.
   Optional.
 
 - **temperature** _number_

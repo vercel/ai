@@ -1,5 +1,43 @@
 # @ai-sdk/valibot
 
+## 3.0.98
+
+### Patch Changes
+
+- Updated dependencies [9bd9af3]
+- Updated dependencies [07cec96]
+  - @ai-sdk/provider-utils@5.0.98
+
+## 3.0.97
+
+### Patch Changes
+
+- Updated dependencies [645ac88]
+- Updated dependencies [e281018]
+  - @ai-sdk/provider-utils@5.0.97
+
+## 3.0.96
+
+### Patch Changes
+
+- Updated dependencies [d4d07c1]
+- Updated dependencies [38a108e]
+  - @ai-sdk/provider-utils@5.0.96
+
+## 3.0.95
+
+### Patch Changes
+
+- @ai-sdk/provider-utils@5.0.95
+
+## 3.0.94
+
+### Patch Changes
+
+- Updated dependencies [759022f]
+- Updated dependencies [759022f]
+  - @ai-sdk/provider-utils@5.0.94
+
 ## 3.0.93
 
 ### Patch Changes

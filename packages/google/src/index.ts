@@ -81,7 +81,15 @@ export type { GoogleRealtimeModelConfig as Experimental_GoogleRealtimeModelConfi
 export type {
   GoogleRealtimeModelId as Experimental_GoogleRealtimeModelId,
   GoogleRealtimeModelOptions as Experimental_GoogleRealtimeModelOptions,
+  GoogleRealtimeOptions as Experimental_GoogleRealtimeOptions,
 } from './realtime/google-realtime-model-options';
+export type { GoogleRealtimeFactory as Experimental_GoogleRealtimeFactory } from './google-provider';
+export { GoogleInteractionsRealtimeModel as Experimental_GoogleInteractionsRealtimeModel } from './realtime/interactions/google-interactions-realtime-model';
+export type { GoogleInteractionsRealtimeModelConfig as Experimental_GoogleInteractionsRealtimeModelConfig } from './realtime/interactions/google-interactions-realtime-model';
+export type {
+  GoogleInteractionsRealtimeConversation as Experimental_GoogleInteractionsRealtimeConversation,
+  GoogleInteractionsRealtimeModelOptions as Experimental_GoogleInteractionsRealtimeModelOptions,
+} from './realtime/interactions/google-interactions-realtime-model-options';
 export { GoogleTranscriptionModel } from './transcription/google-transcription-model';
 export type {
   GoogleTranscriptionModelId,

@@ -1,5 +1,53 @@
 # @ai-sdk/bytedance
 
+## 2.0.104
+
+### Patch Changes
+
+- Updated dependencies [9bd9af3]
+- Updated dependencies [07cec96]
+  - @ai-sdk/provider-utils@5.0.98
+
+## 2.0.103
+
+### Patch Changes
+
+- Updated dependencies [645ac88]
+- Updated dependencies [e281018]
+  - @ai-sdk/provider-utils@5.0.97
+
+## 2.0.102
+
+### Patch Changes
+
+- b5297ed: feat(bytedance): add Seedance 2.6, 2.5, 2.5 Flash, and 2.0 Mini video models, map 4K and Seedance 2.5 480p sizes, add `omniReferenceTaskType` and `outputFormat` options, report `video/quicktime` for mov output, and send audio `inputReferences` as reference audio
+
+## 2.0.101
+
+### Patch Changes
+
+- Updated dependencies [d4d07c1]
+- Updated dependencies [38a108e]
+  - @ai-sdk/provider-utils@5.0.96
+
+## 2.0.100
+
+### Patch Changes
+
+- Updated dependencies [afb8e01]
+  - @ai-sdk/provider@4.0.43
+  - @ai-sdk/provider-utils@5.0.95
+
+## 2.0.99
+
+### Patch Changes
+
+- Updated dependencies [759022f]
+- Updated dependencies [ea7d695]
+- Updated dependencies [759022f]
+  - @ai-sdk/provider-utils@5.0.94
+  - @ai-sdk/provider@4.0.42
+
 ## 2.0.98
 
 ### Patch Changes

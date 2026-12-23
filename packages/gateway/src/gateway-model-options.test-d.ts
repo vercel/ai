@@ -91,4 +91,41 @@ it('selects the right endpoint for non-language models and aliases', () => {
   >();
   expectTypeOf<'order'>().not.toExtend<Options<typeof live>>();
   expectTypeOf<'voice'>().toExtend<Options<typeof live, 'openai'>>();
+  const live12 = gateway.experimental_realtime('openai/gpt-live-1.2');
+  expectTypeOf<'speechEagerness'>().toExtend<
+    Options<typeof live12, 'openai'>
+  >();
+  expectTypeOf<'client'>().not.toExtend<Options<typeof live12, 'openai'>>();
+  expectTypeOf<'low' | 'medium' | 'high'>().toEqualTypeOf<
+    NonNullable<
+      NonNullable<
+        InferModelProviderOptions<typeof live12>['openai']
+      >['speechEagerness']
+    >
+  >();
+});
+
+it("suggests 'fast' as a service tier wherever 'priority' is supported", () => {
+  // Values the model doesn't support stay assignable but carry a brand that
+  // ranks them lower in suggestions; keep only the plain (suggested) values.
+  type Suggested<T> = T extends unknown
+    ? keyof T extends keyof string
+      ? T
+      : never
+    : never;
+  type SuggestedServiceTier<Model> = Suggested<
+    NonNullable<
+      NonNullable<InferModelProviderOptions<Model>['gateway']>['serviceTier']
+    >
+  >;
+  const flexAndPriority = gateway('openai/gpt-6-astra');
+  const priorityOnly = gateway('openai/gpt-4.1');
+  const flexOnly = gateway('openai/gpt-5-nano');
+  expectTypeOf<SuggestedServiceTier<typeof flexAndPriority>>().toEqualTypeOf<
+    'flex' | 'priority' | 'fast'
+  >();
+  expectTypeOf<SuggestedServiceTier<typeof priorityOnly>>().toEqualTypeOf<
+    'priority' | 'fast'
+  >();
+  expectTypeOf<SuggestedServiceTier<typeof flexOnly>>().toEqualTypeOf<'flex'>();
 });

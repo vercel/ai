@@ -240,6 +240,42 @@ The transform forwards `reset-step`, so clients remove the partial parts of the 
 Tool results, step boundaries and the `finish` chunk are written by the next step that runs, usually the following model step, and carry a `writeId`. A step that writes them can run more than once, and the transform forwards each `writeId` once.
 If you read the raw `ModelCallStreamPart` stream without the transform, apply the same rules.
 
+### Custom Data Parts
+
+To send app-specific [data parts](/docs/ai-sdk-ui/streaming-data) alongside the
+model output, write `data-*` chunks to the same workflow stream with
+`getWritable()` from any step, inside a tool or outside one.
+`createModelCallToUIChunkTransform()` forwards `data-*` chunks unchanged, so
+they reach `useChat` live and are replayed when `WorkflowChatTransport`
+reconnects:
+
+```ts
+import type { UIMessageChunk } from 'ai';
+import { getWritable } from 'workflow';
+
+async function reportProgress(percent: number) {
+  'use step';
+
+  const writer = getWritable<UIMessageChunk>().getWriter();
+  try {
+    await writer.write({
+      type: 'data-progress',
+      id: 'progress',
+      data: { percent },
+    });
+  } finally {
+    writer.releaseLock();
+  }
+}
+```
+
+Data parts are not part of the model loop, so they do not appear in
+`result.steps` or `result.messages`. If you need them in your stored chat
+history, persist them from the workflow (for example, return them from the
+step that writes them and save them with the turn's messages), or persist the
+assembled `UIMessage` on the client. Set `transient: true` on data parts that
+should not be added to `message.parts`.
+
 ## Resumable Streaming with WorkflowChatTransport
 
 Workflow functions can time out or be interrupted by network failures. `WorkflowChatTransport` is a [`ChatTransport`](/docs/ai-sdk-ui/transport) implementation that handles these interruptions automatically — it detects when a stream ends without a `finish` event and reconnects to resume from where it left off.
@@ -371,6 +407,14 @@ Tools without `'use step'` still work but run as regular in-memory functions wit
 ### Conversation Messages in Tool Steps
 
 Every tool receives the conversation as `messages` in the second argument of its `execute` function. When `execute` is a workflow step, its arguments are stored as the step input, so the whole conversation is stored again for every tool call. With long conversations or large attachments, this is most of what a run stores.
+
+<Note>
+  Tools and callbacks share a shallow-frozen `messages` array for each step or
+  replay batch. In-place operations such as `messages.reverse()` throw a
+  `TypeError` on the shared array. If this happens inside `execute`, the agent
+  reports a tool error. Use `[...messages].reverse()` instead. The copy still
+  shares the individual message objects, so treat those as read-only too.
+</Note>
 
 If your tools do not read `messages`, set `includeMessagesInToolExecution` to `false`. Tools then receive an empty `messages` array:
 
@@ -1134,7 +1178,18 @@ const agent = new WorkflowAgent({
 
 The limit applies to both `generate()` and `stream()`, including approved tool
 calls resumed from message history. It must be a positive integer. By default,
-all local calls execute concurrently; provider-executed tools are unaffected.
-You can also return the setting from `prepareCall` or pass it to `generate()` or
-`stream()`. Explicit call options take precedence over `prepareCall`, which takes
-precedence over the constructor default.
+new local calls execute concurrently, while approved calls resumed from history
+execute at most 16 at a time. Provider-executed tools are unaffected by the
+concurrency setting. You can also return the setting from `prepareCall` or pass
+it to `generate()` or `stream()`. Explicit call options take precedence over
+`prepareCall`, which takes precedence over the constructor default.
+
+A continuation can contain at most 1,000 tool approval responses in its final
+tool message. This includes approved, denied, duplicate, and provider-executed
+responses. Both `generate()` and `stream()` reject larger batches with an
+`InvalidArgumentError` before evaluating approvals, executing tools, or calling
+the model. The limit also applies when `toolCallConcurrency` is set explicitly.
+
+If you abort during replay, queued tools do not run. After in-flight calls
+settle, `onAbort` runs once. `generate()` rejects with the abort reason and
+`stream()` returns the conversation with cancellation results for skipped calls.

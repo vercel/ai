@@ -43,6 +43,7 @@ import {
 } from './anthropic-api';
 import {
   anthropicFilePartProviderOptions,
+  anthropicToolResultProviderOptions,
   anthropicSystemMessageProviderOptions,
 } from './anthropic-language-model-options';
 import { CacheControlValidator } from './get-cache-control';
@@ -92,12 +93,15 @@ export type AnthropicMediaPartConverter = (
   | undefined
 >;
 
-// The computer use tools cannot be defined in a message (the API rejects
-// them), they must be declared in `tools` and added by reference.
-function isComputerTool(
+// Computer use and wait must be declared in `tools` and added by reference.
+function requiresToolReference(
   tool: LanguageModelV4FunctionTool | LanguageModelV4ProviderTool,
 ): boolean {
-  return tool.type === 'provider' && tool.id.startsWith('anthropic.computer_');
+  return (
+    tool.type === 'provider' &&
+    (tool.id.startsWith('anthropic.computer_') ||
+      tool.id === 'anthropic.wait_20261101')
+  );
 }
 
 /**
@@ -129,7 +133,7 @@ export async function getInlineToolsFromPrompt(
           | LanguageModelV4FunctionTool
           | LanguageModelV4ProviderTool;
 
-        if (!isComputerTool(tool)) {
+        if (!requiresToolReference(tool)) {
           inlineTools.push(tool);
         }
       }
@@ -200,6 +204,7 @@ export async function convertToAnthropicPrompt({
   let system: AnthropicPrompt['system'] = undefined;
   const messages: AnthropicPrompt['messages'] = [];
   let lastUserMessageIndex = -1;
+  const runningResults = new Map<string, number>();
 
   async function shouldEnableCitations(
     providerMetadata: SharedV4ProviderMetadata | undefined,
@@ -298,7 +303,7 @@ export async function convertToAnthropicPrompt({
                 | LanguageModelV4FunctionTool
                 | LanguageModelV4ProviderTool;
 
-              if (isComputerTool(tool)) {
+              if (requiresToolReference(tool)) {
                 warnings.push({
                   type: 'other',
                   message:
@@ -467,14 +472,23 @@ export async function convertToAnthropicPrompt({
 
       case 'user': {
         // combines all user and tool messages in this block into a single message:
-        const anthropicContent: AnthropicUserMessage['content'] = [];
+        // Streaming may leave an empty assistant block that is omitted from
+        // the wire. Keep adjacent results in the same outgoing user message.
+        const previous = messages.at(-1);
+        const append = previous?.role === 'user' && runningResults.size > 0;
+        const anthropicContent: AnthropicUserMessage['content'] = append
+          ? previous.content
+          : [];
+        if (!append) runningResults.clear();
 
         for (const message of block.messages) {
           const { role, content } = message;
           switch (role) {
             case 'user': {
               if (content.length > 0) {
-                lastUserMessageIndex = messages.length;
+                lastUserMessageIndex = append
+                  ? messages.length - 1
+                  : messages.length;
               }
 
               for (let j = 0; j < content.length; j++) {
@@ -877,17 +891,34 @@ export async function convertToAnthropicPrompt({
                   toolsetNames,
                 });
 
-                anthropicContent.push({
+                const status = (
+                  await parseProviderOptions({
+                    provider: 'anthropic',
+                    providerOptions: part.providerOptions,
+                    schema: anthropicToolResultProviderOptions,
+                  })
+                )?.status;
+                const isError =
+                  output.type === 'error-text' || output.type === 'error-json';
+                // An empty assistant turn is omitted from history. When that
+                // merges two results, replace the acknowledgement in place.
+                const index =
+                  runningResults.get(part.toolCallId) ??
+                  anthropicContent.length;
+                if (status === 'running')
+                  runningResults.set(part.toolCallId, index);
+                else runningResults.delete(part.toolCallId);
+                anthropicContent[index] = {
                   type: 'tool_result',
                   tool_use_id: part.toolCallId,
                   ...(toolsetName != null && { toolset_name: toolsetName }),
                   content: contentValue,
-                  is_error:
-                    output.type === 'error-text' || output.type === 'error-json'
-                      ? true
-                      : undefined,
+                  // The API rejects status and is_error together, even is_error: false.
+                  ...(status != null
+                    ? { status: isError ? 'failed' : status }
+                    : { is_error: isError || undefined }),
                   cache_control: cacheControl,
-                });
+                };
               }
 
               break;
@@ -899,7 +930,7 @@ export async function convertToAnthropicPrompt({
           }
         }
 
-        messages.push({ role: 'user', content: anthropicContent });
+        if (!append) messages.push({ role: 'user', content: anthropicContent });
 
         break;
       }

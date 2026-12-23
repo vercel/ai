@@ -1,8 +1,12 @@
 import { existsSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import type { HarnessV1NetworkSandboxSession } from '@ai-sdk/harness';
-import type { HarnessAgent, HarnessAgentSession } from '@ai-sdk/harness/agent';
+import type {
+  HarnessV1,
+  HarnessV1NetworkSandboxSession,
+  HarnessV2,
+} from '@ai-sdk/harness';
+import type { HarnessAgent } from '@ai-sdk/harness/agent';
 import { createVercelNetworkSandboxSession } from '@ai-sdk/sandbox-vercel';
 import {
   runAgentTUI,
@@ -11,7 +15,8 @@ import {
 } from '@ai-sdk/tui';
 import { config } from 'dotenv';
 
-type TUIHarnessAgent = HarnessAgent<any, any, any>;
+type TUIHarnessAgent = HarnessAgent<HarnessV1<any> | HarnessV2<any>, any, any>;
+type TUIHarnessSession = Awaited<ReturnType<TUIHarnessAgent['createSession']>>;
 
 export type RunTUIOptions = Omit<
   Extract<RunAgentTUIOptions, { agent: AgentTUIAgent }>,
@@ -27,11 +32,10 @@ export async function runTUI(options: RunTUIOptions) {
   loadEnvFiles({ entrypointUrl });
 
   let sandboxSession: HarnessV1NetworkSandboxSession | undefined;
-  let session: HarnessAgentSession | undefined;
+  let session: TUIHarnessSession | undefined;
 
   try {
     sandboxSession = await createVercelNetworkSandboxSession({
-      runtime: 'node24',
       ...(ports == null ? {} : { ports }),
       template: await agent.getSandboxTemplate(),
     });
@@ -44,7 +48,9 @@ export async function runTUI(options: RunTUIOptions) {
     console.error(error);
     process.exitCode = 1;
   } finally {
-    await session?.destroy().catch(() => {});
+    if (session != null && 'destroy' in session) {
+      await session.destroy().catch(() => {});
+    }
     try {
       await sandboxSession?.destroy();
     } catch {}
@@ -53,7 +59,7 @@ export async function runTUI(options: RunTUIOptions) {
 
 function createTUIAgent(options: {
   agent: TUIHarnessAgent;
-  session: HarnessAgentSession;
+  session: TUIHarnessSession;
 }): AgentTUIAgent {
   const { agent, session } = options;
 
@@ -81,7 +87,7 @@ function withSession({
   session,
 }: {
   request: unknown;
-  session: HarnessAgentSession;
+  session: TUIHarnessSession;
 }) {
   const requestObject =
     typeof request === 'object' && request !== null ? request : {};

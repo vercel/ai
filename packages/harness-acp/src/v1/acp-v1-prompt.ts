@@ -42,11 +42,19 @@ export function convertHarnessPromptToACPContentBlocks({
       typeof extractedContent,
       string
     >;
-    return content.map(part =>
-      part.type === 'text'
-        ? { type: 'text', text: part.text }
-        : { type: 'image', data: part.data, mimeType: part.mediaType },
-    );
+    return content.map(part => {
+      switch (part.type) {
+        case 'text':
+          return { type: 'text', text: part.text };
+        case 'image':
+          return { type: 'image', data: part.data, mimeType: part.mediaType };
+        case 'image-url':
+          throw new HarnessCapabilityUnsupportedError({
+            harnessId,
+            message: `Harness '${harnessId}' does not support remote image URLs in user messages. Pass inline images as bytes, base64 strings, or data URLs.`,
+          });
+      }
+    });
   } catch (cause) {
     if (!HarnessCapabilityUnsupportedError.isInstance(cause)) throw cause;
     throw new HarnessCapabilityUnsupportedError({

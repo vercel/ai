@@ -16,7 +16,8 @@ export interface RunHarnessAgentTimeSliceOptions<OUTPUT = unknown> extends Omit<
   'timeSliceSeconds'
 > {
   /**
-   * Wall-clock budget for one time slice. Defaults to 750 seconds.
+   * Wall-clock budget for one time slice, from this call on. The time the
+   * session takes to attach counts too. Defaults to 750 seconds.
    */
   readonly timeSliceSeconds?: number;
 }

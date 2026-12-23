@@ -6,6 +6,7 @@ import type {
   Tool,
   ToolCall,
   ToolSet,
+  ToolResultPart,
 } from '@ai-sdk/provider-utils';
 import type { ProviderMetadata } from '../types/provider-metadata';
 import type { ProviderReference } from '../types/provider-reference';
@@ -277,6 +278,9 @@ export type SteeringMessageUIPart = {
  */
 export type StepStartUIPart = {
   type: 'step-start';
+  /** Preserve the model's tool history while the UI displays the latest output. */
+  runningToolResults?: ToolResultPart[];
+  lateToolCallIds?: string[];
 };
 
 export type DataUIPart<DATA_TYPES extends UIDataTypes> = ValueOf<{

@@ -369,6 +369,10 @@ export function serializeOpenAIRealtimeClientEvent(
     case 'input-audio-clear':
       return { type: 'input_audio_buffer.clear' };
 
+    case 'input-video-append':
+      // OpenAI Realtime has no streaming video input; frames are dropped.
+      return null;
+
     case 'conversation-item-create': {
       const item = event.item;
       switch (item.type) {

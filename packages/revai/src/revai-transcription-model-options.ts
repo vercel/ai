@@ -9,6 +9,8 @@ import { z } from 'zod/v4';
 export const revaiTranscriptionModelOptionsSchema = lazySchema(() =>
   zodSchema(
     z.object({
+      /** Polling timeout in milliseconds after submission. Defaults to 60000. */
+      pollTimeoutMs: z.number().int().positive().optional(),
       /**
        * Optional metadata string to associate with the transcription job.
        */

@@ -9,6 +9,12 @@ import {
 describe('getOpenAILanguageModelCapabilities', () => {
   describe('isReasoningModel', () => {
     it.each([
+      ['global.openai.gpt-5.6-sol', true],
+      ['us.openai.gpt-6.1-sol', true],
+      ['openai.gpt-5.6-sol', true],
+      ['global.openai.gpt-4o', false],
+      ['eu.openai.gpt-5-chat-latest', false],
+      ['custom.openai.gpt-5.6-sol', false],
       ['gpt-4.1', false],
       ['gpt-4.1-2025-04-14', false],
       ['gpt-4.1-mini', false],

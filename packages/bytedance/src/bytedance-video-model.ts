@@ -36,6 +36,8 @@ const HANDLED_PROVIDER_OPTIONS = new Set([
   'returnLastFrame',
   'serviceTier',
   'draft',
+  'omniReferenceTaskType',
+  'outputFormat',
   'lastFrameImage',
   'referenceImages',
   'referenceVideos',
@@ -45,6 +47,8 @@ const HANDLED_PROVIDER_OPTIONS = new Set([
 ]);
 
 const RESOLUTION_MAP: Record<string, string> = {
+  '854x480': '480p',
+  '480x854': '480p',
   '864x496': '480p',
   '496x864': '480p',
   '752x560': '480p',
@@ -85,6 +89,12 @@ const RESOLUTION_MAP: Record<string, string> = {
   '1088x1920': '1080p',
   '2176x928': '1080p',
   '928x2176': '1080p',
+  '3840x2160': '4k',
+  '2160x3840': '4k',
+  '3326x2494': '4k',
+  '2494x3326': '4k',
+  '2880x2880': '4k',
+  '4398x1886': '4k',
 };
 
 interface ByteDanceVideoModelConfig extends ByteDanceConfig {
@@ -92,6 +102,14 @@ interface ByteDanceVideoModelConfig extends ByteDanceConfig {
     currentDate?: () => Date;
   };
 }
+
+type ByteDanceVideoOperation = {
+  taskId: string;
+  // Absent on operations started by versions that did not record it.
+  resolvedInputs?: {
+    videoCount: number;
+  };
+};
 
 function getFirstFrameImage(
   options: VideoModelV4CallOptions,
@@ -108,6 +126,9 @@ function resolveStartImage(
 
 const isVideoFile = (f: VideoModelV4File) =>
   f.mediaType != null && getTopLevelMediaType(f.mediaType) === 'video';
+
+const isAudioFile = (f: VideoModelV4File) =>
+  f.mediaType != null && getTopLevelMediaType(f.mediaType) === 'audio';
 
 function resolveReferenceContent(
   options: VideoModelV4CallOptions,
@@ -128,15 +149,27 @@ function resolveReferenceContent(
           feature: 'inputReferences',
           details:
             'ByteDance requires an explicit mediaType to route URL references as ' +
-            'video or image. Pass { data: url, mediaType: "video/mp4" } for video ' +
+            'video, audio or image. Pass { data: url, mediaType: "video/mp4" } for video ' +
             'references. The reference was treated as an image.',
         });
       }
 
       const url = convertImageModelFileToDataUri(reference);
-      return isVideoFile(reference)
-        ? { type: 'video_url', video_url: { url }, role: 'reference_video' }
-        : { type: 'image_url', image_url: { url }, role: 'reference_image' };
+      if (isVideoFile(reference)) {
+        return {
+          type: 'video_url',
+          video_url: { url },
+          role: 'reference_video',
+        };
+      }
+      if (isAudioFile(reference)) {
+        return {
+          type: 'audio_url',
+          audio_url: { url },
+          role: 'reference_audio',
+        };
+      }
+      return { type: 'image_url', image_url: { url }, role: 'reference_image' };
     });
   }
 
@@ -192,6 +225,7 @@ export class ByteDanceVideoModel implements VideoModelV4 {
   private async buildRequestBody(options: VideoModelV4CallOptions): Promise<{
     body: Record<string, unknown>;
     warnings: SharedV4Warning[];
+    resolvedInputs: NonNullable<ByteDanceVideoOperation['resolvedInputs']>;
   }> {
     const warnings: SharedV4Warning[] = [];
 
@@ -339,6 +373,12 @@ export class ByteDanceVideoModel implements VideoModelV4 {
       if (byteDanceOptions.draft != null) {
         body.draft = byteDanceOptions.draft;
       }
+      if (byteDanceOptions.omniReferenceTaskType != null) {
+        body.omni_reference_task_type = byteDanceOptions.omniReferenceTaskType;
+      }
+      if (byteDanceOptions.outputFormat != null) {
+        body.output_format = byteDanceOptions.outputFormat;
+      }
       // Pass through any additional options not explicitly handled
       for (const [key, value] of Object.entries(byteDanceOptions)) {
         if (!HANDLED_PROVIDER_OPTIONS.has(key)) {
@@ -347,14 +387,22 @@ export class ByteDanceVideoModel implements VideoModelV4 {
       }
     }
 
-    return { body, warnings };
+    // Counted from the final body: frame images drop references,
+    // inputReferences replace the legacy reference options, and a raw
+    // `content` provider option replaces the built content entirely.
+    const videoCount = Array.isArray(body.content)
+      ? body.content.filter(entry => entry?.type === 'video_url').length
+      : 0;
+
+    return { body, warnings, resolvedInputs: { videoCount } };
   }
 
   async doStart(
     options: Parameters<NonNullable<VideoModelV4['doStart']>>[0],
   ): Promise<VideoModelV4OperationStartResult> {
     const currentDate = this.config._internal?.currentDate?.() ?? new Date();
-    const { body, warnings } = await this.buildRequestBody(options);
+    const { body, warnings, resolvedInputs } =
+      await this.buildRequestBody(options);
 
     // Progress notifications require a protocol-aware receiver, so omit handleWebhookOption.
     // Forward webhookUrl for a caller-owned receiver that filters progress notifications.
@@ -387,7 +435,7 @@ export class ByteDanceVideoModel implements VideoModelV4 {
     }
 
     return {
-      operation: { taskId },
+      operation: { taskId, resolvedInputs } satisfies ByteDanceVideoOperation,
       warnings,
       response: {
         timestamp: currentDate,
@@ -401,7 +449,8 @@ export class ByteDanceVideoModel implements VideoModelV4 {
     options: Parameters<NonNullable<VideoModelV4['doStatus']>>[0],
   ): Promise<VideoModelV4OperationStatusResult> {
     const currentDate = this.config._internal?.currentDate?.() ?? new Date();
-    const { taskId } = options.operation as { taskId: string };
+    const { taskId, resolvedInputs } =
+      options.operation as ByteDanceVideoOperation;
 
     const { value: statusResponse, responseHeaders } = await getFromApi({
       url: `${this.config.baseURL}/contents/generations/tasks/${encodePathSegment(taskId)}`,
@@ -435,7 +484,10 @@ export class ByteDanceVideoModel implements VideoModelV4 {
           {
             type: 'url',
             url: videoUrl,
-            mediaType: 'video/mp4',
+            mediaType:
+              statusResponse.output_format === 'mov'
+                ? 'video/quicktime'
+                : 'video/mp4',
           },
         ],
         warnings: [],
@@ -450,6 +502,16 @@ export class ByteDanceVideoModel implements VideoModelV4 {
             usage: statusResponse.usage,
             ...(statusResponse.content?.last_frame_url != null
               ? { lastFrameUrl: statusResponse.content.last_frame_url }
+              : {}),
+            ...(resolvedInputs != null ? { resolvedInputs } : {}),
+            ...(statusResponse.resolution != null
+              ? { resolution: statusResponse.resolution }
+              : {}),
+            ...(statusResponse.ratio != null
+              ? { ratio: statusResponse.ratio }
+              : {}),
+            ...(statusResponse.duration != null
+              ? { duration: statusResponse.duration }
               : {}),
           },
         },
@@ -506,6 +568,10 @@ const byteDanceStatusResponseSchema = lazySchema(() =>
       id: z.string().nullish(),
       model: z.string().nullish(),
       status: z.string(),
+      output_format: z.string().nullish(),
+      resolution: z.string().nullish(),
+      ratio: z.string().nullish(),
+      duration: z.number().nullish(),
       content: z
         .object({
           video_url: z.string().nullish(),

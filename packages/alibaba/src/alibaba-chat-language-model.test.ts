@@ -27,8 +27,9 @@ const model = provider.chatModel('qwen-plus');
 const server = createTestServer({ [CHAT_COMPLETIONS_URL]: {} });
 
 describe('supportedUrls', () => {
-  it('should pass http(s) URLs for image and video parts to Alibaba', () => {
+  it('should pass http(s) URLs for audio, image, and video parts to Alibaba', () => {
     expect(model.supportedUrls).toEqual({
+      'audio/*': [/^https?:\/\/.*$/],
       'image/*': [/^https?:\/\/.*$/],
       'video/*': [/^https?:\/\/.*$/],
     });
