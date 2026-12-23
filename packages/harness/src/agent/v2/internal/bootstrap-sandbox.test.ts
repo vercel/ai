@@ -157,4 +157,26 @@ describe('bootstrapSandbox', () => {
       }
     `);
   });
+
+  test('skips repeated bootstrap checks in the same process once verified or applied', async () => {
+    const { sandboxSession, run } = createSandboxSession({ marker: true });
+    const sessionWithId = Object.assign(sandboxSession, {
+      id: 'sbx-bootstrap-cache-1',
+    });
+
+    await bootstrapSandbox({
+      sandboxSession: sessionWithId,
+      bootstrap: recipe,
+      abortSignal: new AbortController().signal,
+    });
+    const callsAfterFirst = run.mock.calls.length;
+
+    await bootstrapSandbox({
+      sandboxSession: sessionWithId,
+      bootstrap: recipe,
+      abortSignal: new AbortController().signal,
+    });
+
+    expect(run.mock.calls.length).toBe(callsAfterFirst);
+  });
 });

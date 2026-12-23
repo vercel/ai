@@ -601,4 +601,29 @@ describe('resolveSessionWorkDir', () => {
       }),
     ).rejects.toThrow('expected an absolute path, got "relative"');
   });
+
+  test('caches mkdir across repeated resolutions for the same sandbox and workDir', async () => {
+    const { sandboxSession, run } = createMockSandboxSession();
+    const networkSession = Object.assign(sandboxSession, {
+      id: 'sbx-workdir-cache-1',
+      defaultWorkingDirectory: '/vercel/sandbox',
+    }) as HarnessV2NetworkSandboxSession;
+
+    const first = await resolveSessionWorkDir({
+      sandboxSession: networkSession,
+      harnessId: 'mock-harness',
+      sessionId: 'session-1',
+      abortSignal: new AbortController().signal,
+    });
+    const second = await resolveSessionWorkDir({
+      sandboxSession: networkSession,
+      harnessId: 'mock-harness',
+      sessionId: 'session-1',
+      abortSignal: new AbortController().signal,
+    });
+
+    expect(first).toBe('/vercel/sandbox/mock-harness-session-1');
+    expect(second).toBe(first);
+    expect(run).toHaveBeenCalledTimes(1);
+  });
 });
