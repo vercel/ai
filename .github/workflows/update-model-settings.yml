@@ -135,9 +135,10 @@ jobs:
           HEADLINE=$(git log -1 --format=%s HEAD)
           BODY=$(git log -1 --format=%b HEAD)
 
-          # File contents and the request built from them are passed to jq
-          # through files: Linux rejects any single argument over 128 KiB, and
-          # the base64 of gateway-model-catalog.ts on main is larger than that.
+          # File contents and the additions/deletions lists reach jq through
+          # files rather than arguments: Linux rejects any single argument of
+          # 128 KiB or more, and the base64 of gateway-model-catalog.ts on main
+          # is larger than that.
           WORK_DIR=$(mktemp -d)
           : > "${WORK_DIR}/additions.jsonl"
           : > "${WORK_DIR}/deletions.jsonl"
