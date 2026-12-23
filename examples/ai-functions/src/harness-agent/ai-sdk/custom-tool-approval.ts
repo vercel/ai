@@ -40,6 +40,7 @@ run(async () => {
   });
   const sandboxSession = await createVercelNetworkSandboxSession({
     timeout: 10 * 60 * 1000,
+    template: await agent.getSandboxTemplate(),
   });
   let session: Awaited<ReturnType<typeof agent.createSession>> | undefined;
   try {

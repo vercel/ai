@@ -41,27 +41,29 @@ run(async () => {
     },
   });
 
-  const sandbox = await createVercelNetworkSandboxSession();
-  try {
-    const agent = new HarnessAgent({
-      harness: createAiSdk({
-        tools: createAiSdkBuiltinTools({ toolSearch: true }),
+  const agent = new HarnessAgent({
+    harness: createAiSdk({
+      tools: createAiSdkBuiltinTools({ toolSearch: true }),
+    }),
+    auth: getHarnessAgentAuth(),
+    getSandboxSession: ({ sandboxId }) =>
+      resumeVercelNetworkSandboxSession({ sandboxId }),
+    telemetry: {
+      functionId: 'harness-telemetry-example',
+    },
+    tools: {
+      getWeather: tool({
+        description: 'Get the current weather for a city.',
+        inputSchema: z.object({ city: z.string() }),
+        execute: async ({ city }) => ({ city, temperatureC: 21 }),
       }),
-      auth: getHarnessAgentAuth(),
-      getSandboxSession: ({ sandboxId }) =>
-        resumeVercelNetworkSandboxSession({ sandboxId }),
-      telemetry: {
-        functionId: 'harness-telemetry-example',
-      },
-      tools: {
-        getWeather: tool({
-          description: 'Get the current weather for a city.',
-          inputSchema: z.object({ city: z.string() }),
-          execute: async ({ city }) => ({ city, temperatureC: 21 }),
-        }),
-      },
-    });
+    },
+  });
 
+  const sandbox = await createVercelNetworkSandboxSession({
+    template: await agent.getSandboxTemplate(),
+  });
+  try {
     const session = await agent.createSession({ sandboxSession: sandbox });
     const result = await agent.generate({
       session,

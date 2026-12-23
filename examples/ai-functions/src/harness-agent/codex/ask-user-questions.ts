@@ -13,15 +13,17 @@ import { getHarnessAgentAuth } from '../_auth';
 import { run } from '../../lib/run';
 
 run(async () => {
-  const sandbox = await createVercelNetworkSandboxSession();
-  try {
-    const agent = new HarnessAgent({
-      harness: createCodex(),
-      auth: getHarnessAgentAuth(),
-      getSandboxSession: ({ sandboxId }) =>
-        resumeVercelNetworkSandboxSession({ sandboxId }),
-    });
+  const agent = new HarnessAgent({
+    harness: createCodex(),
+    auth: getHarnessAgentAuth(),
+    getSandboxSession: ({ sandboxId }) =>
+      resumeVercelNetworkSandboxSession({ sandboxId }),
+  });
 
+  const sandbox = await createVercelNetworkSandboxSession({
+    template: await agent.getSandboxTemplate(),
+  });
+  try {
     const session = await agent.createSession({ sandboxSession: sandbox });
     const prompt =
       'Use your built-in question tool to ask me a 3-question quiz about movie trivia. Do not continue until I answer, then tell me my score.';

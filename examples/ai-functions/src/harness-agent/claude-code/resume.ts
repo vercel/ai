@@ -25,17 +25,18 @@ run(async () => {
   try {
     let checkpoint: HarnessAgentNonDurableCheckpoint;
     {
-      const sandboxSession = await createVercelNetworkSandboxSession({
-        sandboxId: sandboxName,
-        timeout: 10 * 60 * 1000,
-      });
-      sandboxCreated = true;
       const agent = new HarnessAgent({
         auth: getHarnessAgentAuth(),
         harness: createClaudeCode(),
         getSandboxSession: ({ sandboxId }) =>
           resumeVercelNetworkSandboxSession({ sandboxId }),
       });
+      const sandboxSession = await createVercelNetworkSandboxSession({
+        sandboxId: sandboxName,
+        timeout: 10 * 60 * 1000,
+        template: await agent.getSandboxTemplate(),
+      });
+      sandboxCreated = true;
       const session = await agent.createSession({ sandboxSession });
       console.log('--- turn 1 ---');
       const result = await agent.stream({

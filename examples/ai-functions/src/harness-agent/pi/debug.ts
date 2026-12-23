@@ -9,19 +9,21 @@ import { run } from '../../lib/run';
 
 run(async () => {
   const diagnostics: string[] = [];
-  const sandbox = await createVercelNetworkSandboxSession();
-  try {
-    const agent = new HarnessAgent({
-      harness: createPi(),
-      auth: getHarnessAgentAuth(),
-      getSandboxSession: ({ sandboxId }) =>
-        resumeVercelNetworkSandboxSession({ sandboxId }),
-      debug: { enabled: true },
-      onLog: event => {
-        diagnostics.push(`${event.subsystem}:${event.message}`);
-      },
-    });
+  const agent = new HarnessAgent({
+    harness: createPi(),
+    auth: getHarnessAgentAuth(),
+    getSandboxSession: ({ sandboxId }) =>
+      resumeVercelNetworkSandboxSession({ sandboxId }),
+    debug: { enabled: true },
+    onLog: event => {
+      diagnostics.push(`${event.subsystem}:${event.message}`);
+    },
+  });
 
+  const sandbox = await createVercelNetworkSandboxSession({
+    template: await agent.getSandboxTemplate(),
+  });
+  try {
     const session = await agent.createSession({ sandboxSession: sandbox });
     const result = await agent.generate({
       session,
