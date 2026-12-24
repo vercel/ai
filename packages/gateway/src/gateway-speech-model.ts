@@ -42,6 +42,7 @@ import {
   errorControllerWithGatewayError,
 } from './gateway-stream-errors';
 import { getProtocolsFromHeaders } from './gateway-transcription-model';
+import { gatewayWarningSchema } from './gateway-warning-schema';
 import { withGatewayRequestTelemetryRedaction } from './redact-gateway-request-credentials';
 
 export class GatewaySpeechModel
@@ -423,34 +424,11 @@ function createGatewaySpeechStream({
 
 const providerMetadataEntrySchema = () => z.catchall(z.object({}), z.unknown());
 
-const gatewaySpeechWarningSchema = () =>
-  z.discriminatedUnion('type', [
-    z.object({
-      type: z.literal('unsupported'),
-      feature: z.string(),
-      details: z.optional(z.string()),
-    }),
-    z.object({
-      type: z.literal('compatibility'),
-      feature: z.string(),
-      details: z.optional(z.string()),
-    }),
-    z.object({
-      type: z.literal('deprecated'),
-      setting: z.string(),
-      message: z.string(),
-    }),
-    z.object({
-      type: z.literal('other'),
-      message: z.string(),
-    }),
-  ]);
-
 const gatewaySpeechResponseSchema = lazySchema(() =>
   zodSchema(
     z.object({
       audio: z.string(),
-      warnings: z.optional(z.array(gatewaySpeechWarningSchema())),
+      warnings: z.optional(z.array(gatewayWarningSchema())),
       usage: z.optional(z.record(z.string(), z.json())),
       providerMetadata: z.optional(
         z.record(z.string(), providerMetadataEntrySchema()),

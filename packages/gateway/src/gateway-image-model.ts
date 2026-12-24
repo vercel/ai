@@ -23,6 +23,7 @@ import { z } from './zod';
 import type { GatewayConfig } from './gateway-config';
 import { asGatewayError } from './errors';
 import { parseAuthMethod } from './errors/parse-auth-method';
+import { gatewayWarningSchema } from './gateway-warning-schema';
 import { withGatewayRequestTelemetryRedaction } from './redact-gateway-request-credentials';
 
 type GatewayImageConfig = GatewayConfig & {
@@ -212,29 +213,6 @@ const providerMetadataEntrySchema = () =>
     z.unknown(),
   );
 
-const gatewayImageWarningSchema = () =>
-  z.discriminatedUnion('type', [
-    z.object({
-      type: z.literal('unsupported'),
-      feature: z.string(),
-      details: z.optional(z.string()),
-    }),
-    z.object({
-      type: z.literal('compatibility'),
-      feature: z.string(),
-      details: z.optional(z.string()),
-    }),
-    z.object({
-      type: z.literal('deprecated'),
-      setting: z.string(),
-      message: z.string(),
-    }),
-    z.object({
-      type: z.literal('other'),
-      message: z.string(),
-    }),
-  ]);
-
 const gatewayImageUsageSchema = () =>
   z.object({
     inputTokens: z.nullish(z.number()),
@@ -251,7 +229,7 @@ const gatewayImageResponseSchema = lazySchema(() =>
       images: z.array(z.union([z.string(), z.instanceof(Uint8Array)])),
       mediaTypes: z.optional(z.array(z.nullish(z.string()))),
       isRetryable: z.optional(z.boolean()),
-      warnings: z.optional(z.array(gatewayImageWarningSchema())),
+      warnings: z.optional(z.array(gatewayWarningSchema())),
       providerMetadata: z.optional(
         z.record(z.string(), providerMetadataEntrySchema()),
       ),
