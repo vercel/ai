@@ -84,6 +84,7 @@ export interface AnthropicAssistantMessage {
     | AnthropicBashCodeExecutionToolResultContent
     | AnthropicTextEditorCodeExecutionToolResultContent
     | AnthropicAdvisorToolResultContent
+    | AnthropicMcpToolListing
     | AnthropicMcpToolUseContent
     | AnthropicMcpToolResultContent
     | AnthropicCompactionContent
@@ -456,6 +457,26 @@ export interface AnthropicWebFetchToolResultContent {
   caller?: AnthropicToolCallCaller;
   cache_control: AnthropicCacheControl | undefined;
 }
+
+// Anthropic reuses the original tool definitions on subsequent turns.
+// https://platform.claude.com/docs/en/agents-and-tools/mcp-connector#pin-mcp-tool-list
+const anthropicMcpToolListingSchema = () =>
+  z.object({
+    type: z.literal('mcp_tool_listing'),
+    mcp_server_name: z.string(),
+    tools: z.array(z.record(z.string(), z.json())),
+  });
+
+export const anthropicMcpToolListingValidator = lazySchema(() =>
+  zodSchema(anthropicMcpToolListingSchema()),
+);
+
+export type AnthropicMcpToolListing = InferSchema<
+  typeof anthropicMcpToolListingValidator
+> & {
+  cache_control?: never;
+};
+
 export interface AnthropicMcpToolUseContent {
   type: 'mcp_tool_use';
   id: string;
@@ -904,6 +925,7 @@ export const anthropicResponseSchema = lazySchema(() =>
             input: z.record(z.string(), z.unknown()).nullish(),
             caller: anthropicToolCallCallerSchema().optional(),
           }),
+          anthropicMcpToolListingSchema(),
           z.object({
             type: z.literal('mcp_tool_use'),
             id: z.string(),
@@ -1406,6 +1428,7 @@ export const anthropicChunkSchema = lazySchema(() =>
                   caller: anthropicToolCallCallerSchema().optional(),
                   toolset_name: z.string().nullish(),
                 }),
+                anthropicMcpToolListingSchema(),
                 ...anthropicToolResultSchemas(),
               ]),
             )
@@ -1468,6 +1491,7 @@ export const anthropicChunkSchema = lazySchema(() =>
             input: z.unknown(),
             server_name: z.string(),
           }),
+          anthropicMcpToolListingSchema(),
           ...anthropicToolResultSchemas(),
           anthropicFallbackContentSchema(),
         ]),

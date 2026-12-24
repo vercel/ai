@@ -2484,6 +2484,27 @@ Start a new thread with the full history to apply the restrictions.
 For Message Batches, select the beta in the top-level
 `providerOptions.anthropic.anthropicBeta` on `startBatch`.
 
+#### MCP tool listings
+
+With `mcp-client-2026-09-15` or `mcp-client-2026-11-21`, Anthropic can return
+an [MCP tool listing](https://platform.claude.com/docs/en/agents-and-tools/mcp-connector#pin-mcp-tool-list)
+for each server it queries. Each listing is a `custom` content part. It
+contains the server's full tool list, even when `allowedTools` limits which
+tools Claude can call.
+
+```ts
+for (const part of result.content) {
+  if (part.type === 'custom' && part.kind === 'anthropic.mcp_tool_listing') {
+    const listing = part.providerMetadata?.anthropic;
+    console.log(listing?.mcp_server_name, listing?.tools);
+  }
+}
+```
+
+To let Anthropic reuse the recorded tools on the next turn, keep the same
+connector beta and append `...result.response.messages` to your conversation
+history. For `streamText`, use `...(await result.response).messages`.
+
 #### Configuration Options
 
 The web fetch tool supports several configuration options:

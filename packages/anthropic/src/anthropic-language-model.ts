@@ -7,6 +7,7 @@ import {
   type LanguageModelV4,
   type LanguageModelV4CallOptions,
   type LanguageModelV4Content,
+  type LanguageModelV4CustomContent,
   type LanguageModelV4FinishReason,
   type LanguageModelV4FunctionTool,
   type LanguageModelV4GenerateResult,
@@ -56,6 +57,7 @@ import {
   anthropicChunkSchema,
   anthropicResponseSchema,
   type AnthropicContainer,
+  type AnthropicMcpToolListing,
   type AnthropicReasoningMetadata,
   type AnthropicResponseContextManagement,
   type AnthropicStopDetails,
@@ -156,6 +158,16 @@ function getAnthropicStreamErrorMetadata(type: string): {
     default:
       return {};
   }
+}
+
+export function createMcpToolListing(
+  listing: AnthropicMcpToolListing,
+): LanguageModelV4CustomContent {
+  return {
+    type: 'custom',
+    kind: 'anthropic.mcp_tool_listing',
+    providerMetadata: { anthropic: listing },
+  };
 }
 
 export function createCitationSource(
@@ -2009,6 +2021,9 @@ export class AnthropicLanguageModel implements LanguageModelV4 {
 
           break;
         }
+        case 'mcp_tool_listing':
+          content.push(createMcpToolListing(part));
+          break;
         case 'mcp_tool_use': {
           mcpToolCalls[part.id] = {
             type: 'tool-call',
@@ -2610,6 +2625,11 @@ export class AnthropicLanguageModel implements LanguageModelV4 {
             case 'content_block_start': {
               const part = value.content_block;
               const contentBlockType = part.type;
+
+              if (contentBlockType === 'mcp_tool_listing') {
+                controller.enqueue(createMcpToolListing(part));
+                return;
+              }
 
               if (contentBlockType === 'fallback') {
                 controller.enqueue({
