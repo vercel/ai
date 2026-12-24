@@ -41,7 +41,7 @@ import {
   createToolApprovalUnsupportedError,
   describeToolCallDenial,
   getRecordedToolApprovalStatus,
-  requiresApproval,
+  hasDeprecatedNeedsApproval,
   resolveToolApprovalStatus,
   resolveToolCallApproval,
   type ToolApprovalPolicy,
@@ -548,7 +548,7 @@ export function createExecuteToolFunctions(options: {
       tool == null ||
       isProviderExecuted(tool) ||
       !isExecutableTool(tool) ||
-      requiresApproval(tool)
+      hasDeprecatedNeedsApproval(tool)
     ) {
       return undefined;
     }
@@ -647,11 +647,7 @@ export function createExecuteToolFunctions(options: {
        * changed after construction. The refusal is recorded as an error tool
        * result like any other tool failure, so the call never runs the tool.
        */
-      if (tool != null && requiresApproval(tool)) {
-        /*
-         * TODO: Implement host-tool approval requests and responses before
-         * launching HarnessV2 instead of rejecting approval-requiring tools.
-         */
+      if (tool != null && hasDeprecatedNeedsApproval(tool)) {
         throw createToolApprovalUnsupportedError({ toolName });
       }
 
