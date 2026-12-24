@@ -911,7 +911,7 @@ export async function createOpenCodeHost(options: {
                                     accessor: options.sandboxAccessor,
                                     workspaceDir: options.workspaceDir,
                                     sessionId: String(execContext.sessionID),
-                                    input: effectiveInput,
+                                    input,
                                     abortSignal,
                                   })
                                 : runtime.runPromise(
