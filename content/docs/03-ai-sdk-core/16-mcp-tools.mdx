@@ -154,6 +154,42 @@ fresh client without `initialSessionId` or `initialInitializeResult`.
 Set `terminateSessionOnClose` to `false` when closing only the local client but
 keeping the MCP session available for a later reattach.
 
+#### Example: Floo
+
+[Floo](https://getfloo.com/docs/guides/mcp) is a remote MCP server that lets an agent build and run production web apps: hosting, Postgres, auth, scheduled jobs and storage, managed through MCP. Connect to it over Streamable HTTP with your Floo API key as a Bearer token (Floo also supports OAuth through an `authProvider`):
+
+```typescript
+import { createMCPClient } from '@ai-sdk/mcp';
+import { generateText, isStepCount } from 'ai';
+import { openai } from '@ai-sdk/openai';
+
+const mcpClient = await createMCPClient({
+  transport: {
+    type: 'http',
+    url: 'https://api.getfloo.com/mcp',
+    headers: { Authorization: `Bearer ${process.env.FLOO_KEY}` },
+    redirect: 'error',
+  },
+});
+
+try {
+  const tools = await mcpClient.tools();
+
+  const result = await generateText({
+    model: openai('gpt-6-astra'),
+    tools,
+    stopWhen: isStepCount(5),
+    prompt: 'List my Floo organizations and the apps in them.',
+  });
+
+  console.log(result.text);
+} finally {
+  await mcpClient.close();
+}
+```
+
+Floo exposes tools such as `list_orgs`, `list_apps`, `create_app`, `plan_deploy`, `list_deploys`, `get_logs`, and `set_env_var`. See the [runnable example](https://github.com/vercel/ai/tree/main/examples/ai-functions/src/tools/mcp-client-floo.ts) in `examples/ai-functions`.
+
 Alternatively, you can use `StreamableHTTPClientTransport` from MCP's official TypeScript SDK:
 
 ```typescript
