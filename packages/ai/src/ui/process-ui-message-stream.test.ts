@@ -3724,6 +3724,101 @@ describe('processUIMessageStream', () => {
     });
   });
 
+  describe('static and dynamic tool part differences', () => {
+    async function getToolParts(chunks: UIMessageChunk[]) {
+      state = createStreamingUIMessageState({
+        messageId: 'msg-123',
+        lastMessage: undefined,
+      });
+
+      await consumeStream({
+        stream: processUIMessageStream({
+          stream: createUIMessageStream(chunks),
+          runUpdateMessageJob,
+          onError: error => {
+            throw error;
+          },
+        }),
+      });
+
+      return state.message.parts.filter(isToolUIPart);
+    }
+
+    it('keeps static and dynamic parts with the same tool call ID separate', async () => {
+      const parts = await getToolParts([
+        { type: 'start-step' },
+        {
+          type: 'tool-input-start',
+          toolCallId: 'call-1',
+          toolName: 'staticTool',
+        },
+        {
+          type: 'tool-input-available',
+          toolCallId: 'call-1',
+          toolName: 'dynamicTool',
+          dynamic: true,
+          input: { source: 'dynamic' },
+        },
+        {
+          type: 'tool-input-available',
+          toolCallId: 'call-1',
+          toolName: 'staticTool',
+          input: { source: 'static' },
+        },
+      ]);
+
+      expect(parts).toHaveLength(2);
+      expect(parts[0]).toMatchObject({
+        type: 'tool-staticTool',
+        state: 'input-available',
+        input: { source: 'static' },
+      });
+      expect(parts[0]).not.toHaveProperty('toolName');
+      expect(parts[1]).toMatchObject({
+        type: 'dynamic-tool',
+        toolName: 'dynamicTool',
+        state: 'input-available',
+        input: { source: 'dynamic' },
+      });
+    });
+
+    it('only sets raw input on new static parts, but on existing parts of both kinds', async () => {
+      const createChunks = (dynamic: boolean): UIMessageChunk[] => [
+        { type: 'start-step' },
+        {
+          type: 'tool-input-start',
+          toolCallId: 'call-1',
+          toolName: 'testTool',
+          dynamic,
+        },
+        // the next delta adds a new part because the current step has none
+        { type: 'start-step' },
+        {
+          type: 'tool-input-delta',
+          toolCallId: 'call-1',
+          inputTextDelta: '{"value":',
+        },
+      ];
+      const nextDelta: UIMessageChunk = {
+        type: 'tool-input-delta',
+        toolCallId: 'call-1',
+        inputTextDelta: '1}',
+      };
+
+      const newStaticPart = (await getToolParts(createChunks(false)))[1];
+      expect(newStaticPart).toHaveProperty('rawInput', '{"value":');
+
+      const newDynamicPart = (await getToolParts(createChunks(true)))[1];
+      expect(newDynamicPart).not.toHaveProperty('rawInput');
+
+      for (const dynamic of [false, true]) {
+        const parts = await getToolParts([...createChunks(dynamic), nextDelta]);
+        expect(parts).toHaveLength(2);
+        expect(parts[1]).toHaveProperty('rawInput', '{"value":1}');
+      }
+    });
+  });
+
   describe('start with message id', () => {
     beforeEach(async () => {
       const stream = createUIMessageStream([
