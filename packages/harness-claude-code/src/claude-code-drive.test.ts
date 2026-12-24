@@ -4755,6 +4755,219 @@ describe('ClaudeCodeDrive', () => {
     }
   });
 
+  test('disarms backgroundTasks.waitMs when a steering message is delivered while parked', async () => {
+    vi.useFakeTimers();
+    try {
+      const { context, submissions, emitted, notify } = createContext({
+        submissions: [prompt({ id: 'p1', text: 'Run background task.' })],
+      });
+      let pushMessage: ((msg: SDKMessage | null) => void) | undefined;
+      const queue: Array<SDKMessage | null> = [];
+      const enqueue = (msg: SDKMessage | null) => {
+        if (pushMessage != null) {
+          const resolve = pushMessage;
+          pushMessage = undefined;
+          resolve(msg);
+        } else {
+          queue.push(msg);
+        }
+      };
+      const nextMessage = () =>
+        queue.length > 0
+          ? Promise.resolve(queue.shift()!)
+          : new Promise<SDKMessage | null>(resolve => {
+              pushMessage = resolve;
+            });
+
+      const closeSpy = vi.fn(() => enqueue(null));
+      let steerUuid: string | undefined;
+      queryMock.mockImplementationOnce(
+        ({
+          prompt: promptStream,
+        }: {
+          prompt: AsyncIterable<{ uuid?: string }>;
+        }) => {
+          void (async () => {
+            let count = 0;
+            for await (const msg of promptStream) {
+              count += 1;
+              if (count === 2) {
+                steerUuid = msg.uuid;
+              }
+            }
+          })();
+          const iterator = (async function* () {
+            while (true) {
+              const msg = await nextMessage();
+              if (msg == null) return;
+              yield msg;
+            }
+          })();
+          return Object.assign(iterator, {
+            interrupt: vi.fn(async () => {}),
+            close: closeSpy,
+          });
+        },
+      );
+
+      const runPromise = new ClaudeCodeDrive({
+        context,
+        sessionId: 'session-1',
+        backgroundTasks: { enabled: true, waitMs: 5_000 },
+      }).run();
+
+      enqueue(sessionMessage('session-1'));
+      enqueue({
+        type: 'system',
+        subtype: 'background_tasks_changed',
+        tasks: [
+          {
+            task_id: 'task-1',
+            task_type: 'local_bash',
+            description: 'Background build',
+          },
+        ],
+        uuid: '00000000-0000-0000-0000-000000000050',
+        session_id: 'session-1',
+      });
+      for (const msg of textResponse('Build started.')) {
+        enqueue(msg);
+      }
+      enqueue(result());
+
+      await vi.advanceTimersByTimeAsync(4_000);
+      submissions.push({
+        type: 'submission',
+        id: 's1',
+        data: {
+          type: 'steer',
+          message: { content: 'Also check lint.' },
+        },
+      });
+      notify();
+
+      await vi.advanceTimersByTimeAsync(5_000);
+      expect(closeSpy).not.toHaveBeenCalled();
+      expect(context.finishTurn).not.toHaveBeenCalled();
+
+      enqueue({
+        type: 'command_lifecycle',
+        command_uuid: steerUuid,
+        state: 'started',
+      } as never);
+      enqueue({
+        type: 'system',
+        subtype: 'background_tasks_changed',
+        tasks: [],
+        uuid: '00000000-0000-0000-0000-000000000051',
+        session_id: 'session-1',
+      });
+      for (const msg of textResponse('Lint is clean too.')) {
+        enqueue(msg);
+      }
+      enqueue(result());
+
+      await runPromise;
+
+      const text = emitted
+        .filter(part => part.type === 'text-delta')
+        .map(part => part.delta)
+        .join('');
+      expect(text).toContain('Lint is clean too.');
+      expect(context.finishTurn).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  test('finishes turn as cancelled when cancel arrives before session_state_changed idle', async () => {
+    const { context, submissions, notify } = createContext({
+      submissions: [prompt({ id: 'p1', text: 'Run background task.' })],
+    });
+    let pushMessage: ((msg: SDKMessage | null) => void) | undefined;
+    const queue: Array<SDKMessage | null> = [];
+    const enqueue = (msg: SDKMessage | null) => {
+      if (pushMessage != null) {
+        const resolve = pushMessage;
+        pushMessage = undefined;
+        resolve(msg);
+      } else {
+        queue.push(msg);
+      }
+    };
+    const nextMessage = () =>
+      queue.length > 0
+        ? Promise.resolve(queue.shift()!)
+        : new Promise<SDKMessage | null>(resolve => {
+            pushMessage = resolve;
+          });
+
+    queryMock.mockImplementationOnce(() => {
+      const iterator = (async function* () {
+        while (true) {
+          const msg = await nextMessage();
+          if (msg == null) return;
+          yield msg;
+        }
+      })();
+      return Object.assign(iterator, {
+        interrupt: vi.fn(async () => {}),
+        close: vi.fn(() => enqueue(null)),
+      });
+    });
+
+    const runPromise = new ClaudeCodeDrive({
+      context,
+      sessionId: 'session-1',
+      backgroundTasks: true,
+    }).run();
+
+    enqueue(sessionMessage('session-1'));
+    enqueue({
+      type: 'system',
+      subtype: 'session_state_changed',
+      state: 'running',
+      uuid: '00000000-0000-0000-0000-000000000060',
+      session_id: 'session-1',
+    });
+    enqueue({
+      type: 'system',
+      subtype: 'background_tasks_changed',
+      tasks: [],
+      uuid: '00000000-0000-0000-0000-000000000061',
+      session_id: 'session-1',
+    });
+    for (const msg of textResponse('Working on it.')) {
+      enqueue(msg);
+    }
+    enqueue(result());
+
+    await Promise.resolve();
+    submissions.push({
+      type: 'submission',
+      id: 'c1',
+      data: { type: 'cancel' },
+    });
+    notify();
+
+    enqueue({
+      type: 'system',
+      subtype: 'session_state_changed',
+      state: 'idle',
+      uuid: '00000000-0000-0000-0000-000000000062',
+      session_id: 'session-1',
+    });
+
+    await runPromise;
+
+    expect(context.finishTurn).toHaveBeenCalledTimes(1);
+    expect(context.finishTurn).toHaveBeenCalledWith(
+      expect.objectContaining({
+        finishReason: { unified: 'cancelled', raw: undefined },
+      }),
+    );
+  });
+
   test('attaches parentToolUseId harnessMetadata to subagent host and built-in tool calls from task_started', async () => {
     const { context, emitted, adapterEvents } = createContext({
       submissions: [prompt({ id: 'p1', text: 'Delegate.' })],

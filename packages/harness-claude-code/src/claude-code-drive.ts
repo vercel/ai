@@ -553,6 +553,8 @@ export class ClaudeCodeDrive {
 
   private backgroundWaitTimedOut = false;
 
+  private onSteerDelivered: (() => void) | undefined;
+
   private killedTasksReport: Promise<void> = Promise.resolve();
 
   /**
@@ -1474,19 +1476,40 @@ export class ClaudeCodeDrive {
         this.backgroundTasks.waitMs === Infinity ||
         this.halted ||
         this.cancelled ||
-        this.suspended
+        this.suspended ||
+        [...this.pushedSteers.values()].some(started => !started)
       ) {
         return;
       }
       backgroundWaitTimer = setTimeout(
         () => {
           backgroundWaitTimer = undefined;
-          this.backgroundWaitTimedOut = true;
-          claudeQuery.close();
+          this.acceptingSteers = false;
+          void this.steerDeliveries.then(() => {
+            if (
+              this.halted ||
+              this.cancelled ||
+              this.suspended ||
+              !waitingForBackgroundIdle ||
+              [...this.pushedSteers.values()].some(started => !started)
+            ) {
+              if (!this.halted && !this.cancelled && !this.suspended) {
+                this.acceptingSteers = true;
+              }
+              return;
+            }
+            this.backgroundWaitTimedOut = true;
+            claudeQuery.close();
+          });
         },
         Math.min(this.backgroundTasks.waitMs, MAX_BACKGROUND_WAIT_TIMEOUT_MS),
       );
       backgroundWaitTimer.unref?.();
+    };
+
+    this.onSteerDelivered = () => {
+      waitingForBackgroundIdle = false;
+      clearBackgroundWaitTimer();
     };
 
     const tryFinishSettledTurn = async (options: {
@@ -1531,6 +1554,14 @@ export class ClaudeCodeDrive {
           ) {
             clearBackgroundWaitTimer();
             waitingForBackgroundIdle = false;
+            if (this.cancelled) {
+              await this.finishCancelledTurn({
+                turn,
+                finishOpenStep,
+                hasOpenStep: step != null,
+              });
+              return;
+            }
             const finished = await tryFinishSettledTurn({
               finishReason: pendingFinishReason ?? {
                 unified: 'stop',
@@ -1823,6 +1854,7 @@ export class ClaudeCodeDrive {
       await finishOpenStep();
     } finally {
       clearBackgroundWaitTimer();
+      this.onSteerDelivered = undefined;
       await this.reportKilledBackgroundTasks();
       this.backgroundWaitTimedOut = false;
       this.currentTurnKey = undefined;
@@ -2465,6 +2497,7 @@ export class ClaudeCodeDrive {
 
     const submissionIds = steers.map(steer => steer.id);
     for (const id of submissionIds) this.given.add(id);
+    this.onSteerDelivered?.();
     const output = await this.context.effect({
       key: `steer:${submissionIds.at(-1)}`,
       name: 'claude-code.steer',
@@ -2486,6 +2519,7 @@ export class ClaudeCodeDrive {
       }
       input.push(message);
     }
+    this.onSteerDelivered?.();
   }
 
   /**
