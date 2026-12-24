@@ -447,6 +447,7 @@ export class OpenAIResponsesLanguageModel implements LanguageModelV4 {
   static async prepareRequest({
     modelId,
     config,
+    supportsPersistentReasoning = false,
     options: {
       maxOutputTokens,
       temperature,
@@ -466,12 +467,14 @@ export class OpenAIResponsesLanguageModel implements LanguageModelV4 {
   }: {
     modelId: OpenAIResponsesModelId;
     config: OpenAIConfig;
+    supportsPersistentReasoning?: boolean;
     options: LanguageModelV4CallOptions;
   }) {
     const warnings: SharedV4Warning[] = [];
     const {
       capabilities: { language: modelCapabilities },
       requestConfig: { language: modelRequestConfig },
+      providerOptions: { language: modelProviderOptions },
     } = getOpenAILanguageModelEntry(modelId);
 
     if (topK != null) {
@@ -505,6 +508,42 @@ export class OpenAIResponsesLanguageModel implements LanguageModelV4 {
       resolution: 'first',
       schema: openaiLanguageModelResponsesOptionsSchema,
     });
+
+    const persistentReasoning = openaiOptions?.persistentReasoning;
+    if (persistentReasoning != null) {
+      const unsupported = (message: string) =>
+        new UnsupportedFunctionalityError({
+          functionality: 'persistentReasoning',
+          message,
+        });
+      if (
+        !supportsPersistentReasoning ||
+        modelProviderOptions.persistentReasoning === false ||
+        openaiOptions?.forceReasoning === false
+      ) {
+        throw unsupported(
+          'Persistent reasoning requires GPT-6.3 Astra on the Responses API.',
+        );
+      }
+      if (
+        openaiOptions?.conversation != null ||
+        openaiOptions?.truncation != null ||
+        openaiOptions?.reasoningMode === 'pro'
+      ) {
+        throw unsupported(
+          'Persistent reasoning does not support conversations, truncation, or pro reasoning mode.',
+        );
+      }
+      if (
+        reasoning != null ||
+        openaiOptions?.reasoningEffort != null ||
+        openaiOptions?.reasoningEffortUpdate != null
+      ) {
+        throw unsupported(
+          'Omit fixed reasoning effort and effort updates when enabling persistent reasoning.',
+        );
+      }
+    }
 
     const resolvedReasoningEffort = resolveOpenAIReasoningEffort({
       providerReasoningEffort: openaiOptions?.reasoningEffort,
@@ -596,6 +635,14 @@ export class OpenAIResponsesLanguageModel implements LanguageModelV4 {
       (videoReadExecution === 'client' && openaiOptions?.conversation == null
         ? false
         : undefined);
+
+    if (persistentReasoning != null && store === false) {
+      throw new UnsupportedFunctionalityError({
+        functionality: 'persistentReasoning',
+        message:
+          'Persistent reasoning requires stored responses in the AI SDK.',
+      });
+    }
 
     // Prompts can contain client-supplied conversation history. Only the tools
     // registered for this request may be loaded from such history; each entry
@@ -694,6 +741,13 @@ export class OpenAIResponsesLanguageModel implements LanguageModelV4 {
     // Reject configuration updates whose effort value is unsupported by the selected model.
     for (const item of input) {
       if (item.type === 'configuration_update') {
+        if (persistentReasoning != null && item.reasoning?.effort != null) {
+          throw new UnsupportedFunctionalityError({
+            functionality: 'persistentReasoning',
+            message:
+              'Omit message-level reasoning effort updates when enabling persistent reasoning.',
+          });
+        }
         const unsupportedReason = getUpdateEffortUnsupportedReason(
           item.reasoning?.effort,
         );
@@ -918,8 +972,12 @@ export class OpenAIResponsesLanguageModel implements LanguageModelV4 {
         (resolvedReasoningEffort != null ||
           resolvedReasoningSummary != null ||
           openaiOptions?.reasoningMode != null ||
-          openaiOptions?.reasoningContext != null) && {
+          openaiOptions?.reasoningContext != null ||
+          persistentReasoning != null) && {
           reasoning: {
+            ...(persistentReasoning != null && {
+              experimental: { persistent: persistentReasoning },
+            }),
             ...(resolvedReasoningEffort != null && {
               effort: resolvedReasoningEffort,
             }),
@@ -1086,7 +1144,10 @@ export class OpenAIResponsesLanguageModel implements LanguageModelV4 {
       webSearchToolName,
       args: withOpenAIResponseRedaction({
         ...baseArgs,
-        tools: openaiTools,
+        tools:
+          persistentReasoning == null
+            ? openaiTools
+            : [...(openaiTools ?? []), { type: 'clock' as const }],
         tool_choice: openaiToolChoice,
       }),
       warnings: [...warnings, ...toolWarnings],
@@ -1101,6 +1162,7 @@ export class OpenAIResponsesLanguageModel implements LanguageModelV4 {
     return OpenAIResponsesLanguageModel.prepareRequest({
       modelId: this.modelId,
       config: this.config,
+      supportsPersistentReasoning: true,
       options,
     });
   }
@@ -1171,6 +1233,7 @@ export class OpenAIResponsesLanguageModel implements LanguageModelV4 {
     }
 
     const content: Array<LanguageModelV4Content> = [];
+    let reasoningDeadline: ResponsesProviderMetadata['reasoningDeadline'];
     const logprobs: Array<OpenAIResponsesLogprobs> = [];
     const functionTools =
       options.tools?.filter(
@@ -1201,6 +1264,13 @@ export class OpenAIResponsesLanguageModel implements LanguageModelV4 {
     // map response content to content array
     for (const part of response.output) {
       switch (part.type) {
+        case 'reasoning_deadline':
+          reasoningDeadline = { deadline: part.deadline, reason: part.reason };
+          break;
+        case 'current_time_reminder':
+        case 'clock_call':
+        case 'clock_call_output':
+          break;
         case 'reasoning': {
           // when there are no summary parts, we need to add an empty reasoning part:
           if (part.summary.length === 0) {
@@ -1883,6 +1953,7 @@ export class OpenAIResponsesLanguageModel implements LanguageModelV4 {
     const providerMetadata: SharedV4ProviderMetadata = {
       [providerOptionsName]: {
         responseId: response.id,
+        ...(reasoningDeadline != null ? { reasoningDeadline } : {}),
         ...(logprobs.length > 0 ? { logprobs } : {}),
         ...(typeof response.service_tier === 'string'
           ? { serviceTier: response.service_tier }
@@ -2067,6 +2138,7 @@ export class OpenAIResponsesLanguageModel implements LanguageModelV4 {
 
     let serviceTier: string | undefined;
     let reasoningContext: ResponsesProviderMetadata['reasoningContext'];
+    let reasoningDeadline: ResponsesProviderMetadata['reasoningDeadline'];
     let promptCacheDiagnostics: ResponsesProviderMetadata['promptCacheDiagnostics'];
     let inputTransformations: ResponsesProviderMetadata['inputTransformations'];
     const hostedToolSearchCallIds: string[] = [];
@@ -2353,6 +2425,12 @@ export class OpenAIResponsesLanguageModel implements LanguageModelV4 {
                 });
               }
             } else if (isResponseOutputItemDoneChunk(value)) {
+              if (value.item.type === 'reasoning_deadline') {
+                reasoningDeadline = {
+                  deadline: value.item.deadline,
+                  reason: value.item.reason,
+                };
+              }
               if (value.item.type === 'message') {
                 const itemId = resolveOutputItemId({
                   itemId: value.item.id,
@@ -3498,6 +3576,7 @@ export class OpenAIResponsesLanguageModel implements LanguageModelV4 {
             const providerMetadata: SharedV4ProviderMetadata = {
               [providerOptionsName]: {
                 responseId: responseId,
+                ...(reasoningDeadline != null ? { reasoningDeadline } : {}),
                 ...(logprobs.length > 0 ? { logprobs } : {}),
                 ...(serviceTier !== undefined ? { serviceTier } : {}),
                 ...(reasoningContext !== undefined ? { reasoningContext } : {}),

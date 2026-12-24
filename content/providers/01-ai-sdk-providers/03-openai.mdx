@@ -260,6 +260,9 @@ The following provider options are available:
   and returns a warning. Use the Responses API for GPT-6 tool calling.
 </Note>
 
+- **persistentReasoning** _{ deadline: '24h' }_
+  Enables [persistent reasoning](https://developers.openai.com/api/docs/guides/persistent-reasoning) for GPT-6.3 Astra. The provider adds OpenAI's hosted clock tool automatically. Omit `reasoning`, `reasoningEffort`, and any reasoning effort updates when enabling it.
+
 - **reasoningEffortUpdate** _'none' | 'low' | 'medium' | 'high' | 'xhigh' | 'max'_
   Updates the reasoning effort for GPT-6 and later models starting with the
   current response without changing the request-level effort. Use this with
@@ -393,6 +396,8 @@ The following OpenAI-specific metadata may be returned:
   Service tier information returned by the API.
 - **reasoningContext** _(optional)_
   Effective persisted-reasoning context returned by GPT-5.6 (`'current_turn'` or `'all_turns'`).
+- **reasoningDeadline** _(optional)_
+  The deadline reported by OpenAI for the current response, with an absolute UTC `deadline` and a `reason`. If OpenAI does not send a new deadline on a continuation, the previous cutoff still applies.
 - **promptCacheDiagnostics** _(optional)_
   Cache comparison result. Contains `type` and, when supplied by OpenAI, `reason`,
   `cache_missed_tokens`, and `comparison_reusable_tokens`. Inner field names match
@@ -401,6 +406,39 @@ The following OpenAI-specific metadata may be returned:
   Input items that OpenAI changed before generation, such as dropped reasoning
   items. Each entry contains `type`, `action`, `reason`, and, when supplied by
   OpenAI, `id`. Available on generation, streaming, and batch results.
+
+#### Persistent Reasoning
+
+Enable persistent reasoning when you want GPT-6.3 Astra to spend more time on a task:
+
+```ts
+import { openai } from '@ai-sdk/openai';
+import { streamText } from 'ai';
+
+const result = streamText({
+  model: openai.responses('gpt-6.3-astra'),
+  prompt:
+    'Schedule a five-week round robin for six teams and check for conflicts.',
+  providerOptions: {
+    openai: { persistentReasoning: { deadline: '24h' } },
+  },
+});
+
+for await (const text of result.textStream) {
+  process.stdout.write(text);
+}
+```
+
+Persistent reasoning also works with `generateText`. For a stored continuation,
+set `previousResponseId`, pass only the new input, and repeat the same persistent
+reasoning options, tools, and any top-level instructions you still need. A tool
+result does not renew the deadline. When the deadline expires, the finish reason
+is `interrupted` and the raw finish reason is `reasoning_deadline_exceeded`.
+
+This option uses foreground HTTP requests with storage enabled. Stateless replay,
+background polling, WebSocket steering, and explicit deadline renewal are not
+supported by this option. The 24-hour model deadline does not extend client or
+proxy timeouts. Persistent reasoning is in beta and can increase token usage.
 
 #### Preserving Reasoning Across Turns
 

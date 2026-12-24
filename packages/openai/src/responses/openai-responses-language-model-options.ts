@@ -146,6 +146,12 @@ export const openaiLanguageModelResponsesOptionsSchema = lazySchema(() =>
       reasoningEffort: z.string().nullish(),
 
       /**
+       * Enables OpenAI's beta persistent reasoning on GPT-6.3 Astra in stored
+       * Responses API calls. Omit fixed reasoning effort when enabling it.
+       */
+      persistentReasoning: z.object({ deadline: z.literal('24h') }).optional(),
+
+      /**
        * Updates the reasoning effort for GPT-6 and later models starting with this response
        * without changing the request-level reasoning effort. This preserves the
        * request prefix for prompt caching.
