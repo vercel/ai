@@ -23,8 +23,11 @@ It is a function that helps you read the streamable value from the client that w
 ## Example
 
 ```ts filename="app/actions.ts"
-async function generate() {
-  'use server';
+'use server';
+
+import { createStreamableValue } from '@ai-sdk/rsc';
+
+export async function generate() {
   const streamable = createStreamableValue('');
 
   streamable.append('Hello');
@@ -36,8 +39,12 @@ async function generate() {
 }
 ```
 
-```tsx filename="app/page.tsx" highlight="12"
+```tsx filename="app/page.tsx"
+'use client';
+
 import { readStreamableValue } from '@ai-sdk/rsc';
+import { useState } from 'react';
+import { generate } from './actions';
 
 export default function Page() {
   const [generation, setGeneration] = useState('');
@@ -49,12 +56,13 @@ export default function Page() {
           const stream = await generate();
 
           for await (const value of readStreamableValue(stream)) {
-            setGeneration(value);
+            if (value !== undefined) setGeneration(value);
           }
         }}
       >
         Generate
       </button>
+      <div>{generation}</div>
     </div>
   );
 }
