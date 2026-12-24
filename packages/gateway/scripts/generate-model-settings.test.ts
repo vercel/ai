@@ -15,6 +15,7 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.unstubAllGlobals();
+  vi.unstubAllEnvs();
 });
 
 /**
@@ -25,7 +26,7 @@ function stubApi({
   models,
   endpoints = {},
 }: {
-  models: Array<{ id: string; type: string; tags?: string[] }>;
+  models: Array<{ id: string; type: string; kind?: string; tags?: string[] }>;
   endpoints?: Record<string, string[]>;
 }) {
   vi.stubGlobal(
@@ -55,12 +56,13 @@ function stubApi({
 async function runGenerator(): Promise<string> {
   await import('./generate-model-settings');
   await vi.waitFor(() => expect(execFileSync).toHaveBeenCalledOnce());
-  expect(fs.writeFileSync).toHaveBeenCalledExactlyOnceWith(
-    expect.stringContaining('gateway-model-catalog.ts'),
-    expect.any(String),
-    'utf-8',
-  );
-  return vi.mocked(fs.writeFileSync).mock.calls[0][1] as string;
+  const catalogWrites = vi
+    .mocked(fs.writeFileSync)
+    .mock.calls.filter(([path]) =>
+      String(path).endsWith('gateway-model-catalog.ts'),
+    );
+  expect(catalogWrites).toHaveLength(1);
+  return catalogWrites[0][1] as string;
 }
 
 it.each([
@@ -140,6 +142,46 @@ it('leaves out new models whose endpoints are not listed', async () => {
   expect(written).not.toContain('"creator/chat-batch"');
   expect(log).toHaveBeenCalledWith(
     expect.stringMatching(/^::warning::.*creator\/chat-batch/),
+  );
+});
+
+it('writes a summary of derived, router, skipped, and removed rows when a path is set', async () => {
+  vi.stubEnv('GATEWAY_CATALOG_SUMMARY_PATH', '/tmp/summary.md');
+  stubApi({
+    models: [
+      { id: 'creator/extract', type: 'extraction' },
+      { id: 'creator/router', type: 'extraction', kind: 'router' },
+      { id: 'creator/extract-batch', type: 'extraction' },
+    ],
+    endpoints: { 'creator/extract': ['creator', 'deepinfra'] },
+  });
+  const { gatewayModelDefinitions } =
+    await import('../src/gateway-model-catalog');
+  const removedIds = Object.keys(gatewayModelDefinitions.extraction).sort();
+
+  const written = await runGenerator();
+
+  expect(written).toContain(
+    '"creator/router": {"providers":[],"router":true},',
+  );
+  expect(fetch).not.toHaveBeenCalledWith(
+    expect.stringContaining('creator/router'),
+    expect.anything(),
+  );
+  const sections = [
+    "**New rows derived from public endpoints.** Check them for fields public data can't supply: `autoCache`, `tiers`, `bedrockMantle`, `variant`/`fast`, `overrides`.\n\n- `creator/extract`: creator, deepinfra",
+    '**New router rows**, no options advertised:\n\n- `creator/router`',
+    '**Skipped**, no listed endpoints (add these rows by hand):\n\n- `creator/extract-batch`',
+    ...(removedIds.length > 0
+      ? [
+          `**Removed**, no longer listed:\n\n${removedIds.map(id => `- \`${id}\``).join('\n')}`,
+        ]
+      : []),
+  ];
+  expect(fs.writeFileSync).toHaveBeenCalledWith(
+    '/tmp/summary.md',
+    `${['### Catalog changes', ...sections].join('\n\n')}\n`,
+    'utf-8',
   );
 });
 

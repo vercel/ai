@@ -11,6 +11,9 @@ import {
 
 const API_URL = 'https://ai-gateway.vercel.sh/v1/models';
 const REQUEST_TIMEOUT_MS = 30_000;
+// When set, a markdown summary of the new, router, skipped, and removed rows
+// is written here for the automated pull request body.
+const SUMMARY_PATH = process.env.GATEWAY_CATALOG_SUMMARY_PATH;
 const OUTPUT_PATH = path.join(
   path.dirname(fileURLToPath(import.meta.url)),
   '..',
@@ -21,6 +24,7 @@ const OUTPUT_PATH = path.join(
 const modelSchema = z4.object({
   id: z4.string(),
   type: z4.string(),
+  kind: z4.string().nullish(),
   tags: z4.array(z4.string()).nullish(),
 });
 
@@ -101,6 +105,43 @@ async function fetchNewModelRow(
       : {}),
     ...(vertexAnthropic ? { vertexAnthropic: true } : {}),
   };
+}
+
+function formatSummary({
+  derived,
+  routers,
+  skipped,
+  removed,
+}: {
+  derived: Array<{ id: string; providers: readonly string[] }>;
+  routers: string[];
+  skipped: string[];
+  removed: string[];
+}): string {
+  const code = (id: string) => `\`${id}\``;
+  const sorted = (ids: string[]) => [...ids].sort().map(code);
+  const section = (heading: string, items: string[]) =>
+    items.length > 0
+      ? [heading, '', ...items.map(item => `- ${item}`)].join('\n')
+      : undefined;
+  const sections = [
+    section(
+      "**New rows derived from public endpoints.** Check them for fields public data can't supply: `autoCache`, `tiers`, `bedrockMantle`, `variant`/`fast`, `overrides`.",
+      [...derived]
+        .sort((a, b) => a.id.localeCompare(b.id))
+        .map(({ id, providers }) => `${code(id)}: ${providers.join(', ')}`),
+    ),
+    section('**New router rows**, no options advertised:', sorted(routers)),
+    section(
+      '**Skipped**, no listed endpoints (add these rows by hand):',
+      sorted(skipped),
+    ),
+    section('**Removed**, no longer listed:', sorted(removed)),
+  ].filter(text => text !== undefined);
+
+  return sections.length > 0
+    ? `${['### Catalog changes', ...sections].join('\n\n')}\n`
+    : '';
 }
 
 const BEGIN_DEFINITIONS_MARKER = '// BEGIN GENERATED GATEWAY MODEL DEFINITIONS';
@@ -189,7 +230,10 @@ async function main() {
       Readonly<Record<string, GatewayModelRowSpec>>
     > = { ...existingDefs };
 
+    const derived: Array<{ id: string; providers: readonly string[] }> = [];
+    const routerIds: string[] = [];
     const skippedIds: string[] = [];
+    const removedIds: string[] = [];
     for (const [type, models] of Object.entries(modelsByType)) {
       const prevForType = existingDefs[type as GatewayModelType] ?? {};
       const nextForType: Record<string, GatewayModelRowSpec> = {};
@@ -198,13 +242,26 @@ async function main() {
           nextForType[model.id] = prevForType[model.id];
           continue;
         }
+        // A router's endpoints are its members' endpoints, so its row
+        // advertises no providers or options.
+        if (model.kind === 'router') {
+          nextForType[model.id] = { providers: [], router: true };
+          routerIds.push(model.id);
+          continue;
+        }
         const row = await fetchNewModelRow(model, type as GatewayModelType);
         if (row) {
           nextForType[model.id] = row;
+          derived.push({ id: model.id, providers: row.providers });
         } else {
           skippedIds.push(model.id);
         }
       }
+      removedIds.push(
+        ...Object.keys(prevForType).filter(
+          id => !Object.hasOwn(nextForType, id),
+        ),
+      );
       mergedByType[type] = nextForType;
     }
 
@@ -227,6 +284,19 @@ async function main() {
     const content = generateCatalogFile(mergedByType, existingContent);
     fs.writeFileSync(OUTPUT_PATH, content, 'utf-8');
     execFileSync('oxfmt', [OUTPUT_PATH], { stdio: 'inherit' });
+
+    if (SUMMARY_PATH) {
+      fs.writeFileSync(
+        SUMMARY_PATH,
+        formatSummary({
+          derived,
+          routers: routerIds,
+          skipped: skippedIds,
+          removed: removedIds,
+        }),
+        'utf-8',
+      );
+    }
   }
 
   console.log('Model settings updated successfully');

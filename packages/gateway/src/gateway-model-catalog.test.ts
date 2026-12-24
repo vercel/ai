@@ -26,6 +26,7 @@ describe('gatewayModelCapabilities', () => {
       'azureMai',
       'azureTypesafe',
       'openaiLive',
+      'router',
     ] as const;
 
     for (const [modelId, entry] of Object.entries(gatewayModelCatalog)) {
@@ -112,6 +113,11 @@ describe('gatewayModelCatalog', () => {
         const entry = getGatewayModelEntry(id);
         expect(entry, `missing catalog entry for ${id}`).toBeDefined();
         expect(entry?.type).toBe(type);
+        // Routers pick a member model per request and advertise no options.
+        if (models[id].router === true) {
+          expect(entry?.providerOptions).toEqual({});
+          continue;
+        }
         expect(
           entry?.providers.length,
           `no providers for ${id}`,
@@ -185,15 +191,16 @@ describe('gatewayModelCatalog', () => {
 
     for (const entry of Object.values(gatewayModelCatalog)) {
       for (const key of excludedOptions) {
-        expect(entry.providerOptions.gateway).not.toHaveProperty(key);
+        expect(entry.providerOptions.gateway ?? {}).not.toHaveProperty(key);
       }
     }
   });
 });
 
-// The rule tests below build entries from row specs pinned here instead of
-// reading catalog rows, so a model that leaves the upstream model list (and
-// therefore the generated catalog) does not break them.
+// The rule tests below check the catalog row of each model while it is listed,
+// and fall back to the row pinned here once the model leaves the upstream model
+// list (and therefore the generated catalog), so retiring a model cannot break
+// them.
 const claude = {
   type: 'language',
   providers: ['anthropic', 'bedrock', 'vertex'],
@@ -220,6 +227,20 @@ const embedding = {
 } as const;
 const geminiLive = { type: 'realtime', providers: ['google'] } as const;
 const xai = { providers: ['xai'] } as const;
+const openaiLive = {
+  type: 'realtime',
+  providers: ['openai'],
+  openaiLive: true,
+} as const;
+const openaiTts = {
+  type: 'speech',
+  providers: ['openai'],
+  overrides: { openai: { instructions: false } },
+} as const;
+const typesafeDecision = {
+  type: 'decision',
+  providers: ['typesafe-ai'],
+} as const;
 const inworldSpeech = { type: 'speech', providers: ['inworld'] } as const;
 const maiImage = {
   type: 'image',
@@ -228,6 +249,15 @@ const maiImage = {
 } as const;
 
 const fixtures = {
+  'anthropic/claude-fable-5': claude,
+  'anthropic/claude-opus-5': claudeWithAws,
+  'anthropic/claude-opus-5.6': claudeWithAws,
+  'anthropic/claude-sonnet-5.5': claudeWithAws,
+  'anthropic/claude-sonnet-5.6': {
+    ...claudeWithAws,
+    overrides: { anthropic: { fallbacks: false } },
+  },
+  'anthropic/claude-haiku-5.5': claudeWithAws,
   'anthropic/claude-opus-4.6': claude,
   'anthropic/claude-opus-4.8': claudeWithAws,
   'anthropic/claude-haiku-4.5': {
@@ -253,25 +283,31 @@ const fixtures = {
     ...reasoningLanguage,
     providers: ['bedrock', 'groq'],
   },
-  'openai/gpt-live-1': {
-    type: 'realtime',
-    providers: ['openai'],
-    openaiLive: true,
-  },
+  'openai/gpt-live-1': openaiLive,
+  'openai/gpt-live-1.2': openaiLive,
   'openai/text-embedding-ada-002': {
     ...embedding,
     overrides: { openai: { dimensions: false } },
   },
   'openai/text-embedding-3-small': embedding,
-  'openai/tts-1': {
-    type: 'speech',
-    providers: ['openai'],
-    overrides: { openai: { instructions: false } },
-  },
+  'openai/tts-1': openaiTts,
+  'openai/tts-1-hd': openaiTts,
   'google/gemini-2.5-pro': {
     ...reasoningLanguage,
     providers: ['vertex'],
     tiers: { vertex: 'flex+priority' },
+  },
+  'google/gemini-helium': {
+    ...reasoningLanguage,
+    providers: ['google', 'vertex'],
+    overrides: {
+      google: {
+        imageConfig: {
+          condition:
+            'The Gemini API accepts imageSize, but does not support aspectRatio for this model. Image generation was not verified. 8K imageSize is rejected by Gateway.',
+        },
+      },
+    },
   },
   'google/gemini-omni-flash-preview': {
     ...reasoningLanguage,
@@ -305,7 +341,10 @@ const fixtures = {
       inworld: {
         deliveryMode: false,
         temperature: true,
-        synthesisContext: { condition: 'Only previousRequests.' },
+        synthesisContext: {
+          condition:
+            'Flash supports only previousRequests. Use inworld-tts-2 for reasoning and reasoningContext.',
+        },
         enableCustomPronunciation: false,
         pronunciationDictionarySettings: false,
       },
@@ -319,8 +358,18 @@ const fixtures = {
   'microsoft/mai-image-2.7': {
     ...maiImage,
     overrides: {
-      azure: { background: { condition: 'Copied from openai.background.' } },
-      openai: { background: { condition: 'Copied to azure.background.' } },
+      azure: {
+        background: {
+          condition:
+            'Also copied from providerOptions.openai.background when azure.background is unset.',
+        },
+      },
+      openai: {
+        background: {
+          condition:
+            'Copied to azure.background on MAI Image 2.7 when azure.background is unset.',
+        },
+      },
     },
   },
   'assemblyai/stt-3.7': { type: 'transcription', providers: ['assemblyai'] },
@@ -329,17 +378,37 @@ const fixtures = {
   'fireworks/ember-1': { ...reasoningLanguage, providers: ['fireworks'] },
   'perplexity/sonar': { ...reasoningLanguage, providers: ['perplexity'] },
   'stealth/glyph-cluster': { ...reasoningLanguage, providers: ['stealth'] },
+  'typesafe-ai/jev': typesafeDecision,
+  'typesafe-ai/jev-1.16.0': typesafeDecision,
+  'microsoft/decision-1.1': {
+    type: 'decision',
+    providers: ['azure'],
+    azureTypesafe: true,
+  },
+  'modaic/mo': { type: 'decision', providers: ['modaic'] },
+  'nace-ai/drex-max-v1.2': { type: 'decision', providers: ['nace-ai'] },
+  'convaiinnovations/laya': { type: 'decision', providers: ['boundless'] },
 } as const satisfies Record<string, GatewayModelSpec>;
 
 function entry(modelId: keyof typeof fixtures) {
-  const { type, ...row } = fixtures[modelId];
-  return buildGatewayModelEntry(modelId, type, row);
+  const { type, ...pinnedRow } = fixtures[modelId];
+  const listedRows: Readonly<Record<string, GatewayModelRowSpec>> =
+    gatewayModelDefinitions[type];
+  return buildGatewayModelEntry(
+    modelId,
+    type,
+    Object.hasOwn(listedRows, modelId) ? listedRows[modelId] : pinnedRow,
+  );
 }
 
 describe('buildGatewayModelEntry', () => {
   describe('Anthropic Gateway rules', () => {
     it('maps multi-provider namespaces and Gateway restrictions on Bedrock, Vertex, and Claude on AWS', () => {
-      const opus = entry('anthropic/claude-opus-4.6').providerOptions;
+      const opusEntry = entry('anthropic/claude-opus-4.6');
+      expect(opusEntry.providers).toEqual(
+        expect.arrayContaining(['anthropic', 'bedrock', 'vertex']),
+      );
+      const opus = opusEntry.providerOptions;
       expect(Object.keys(opus)).toEqual(
         expect.arrayContaining([
           'gateway',
@@ -384,7 +453,10 @@ describe('buildGatewayModelEntry', () => {
         condition: expect.stringContaining('Vertex'),
       });
 
-      const withAws = entry('anthropic/claude-opus-4.8').providerOptions;
+      const withAwsEntry = entry('anthropic/claude-opus-4.8');
+      expect(withAwsEntry.providers).toContain('claudeaws');
+      const withAws = withAwsEntry.providerOptions;
+      expect(withAws.claudeaws).toBeDefined();
       expect(withAws['anthropic-aws']).toBeDefined();
       // First-party-only options stay false on claudeaws, while Anthropic-operated options remain available.
       for (const option of ['speed', 'inferenceGeo', 'fallbacks']) {
@@ -398,18 +470,15 @@ describe('buildGatewayModelEntry', () => {
     });
 
     it('strips server-side fallbacks on Claude 5 / 5.5 / Fable 5 models', () => {
-      const { type, ...row } = claude;
       for (const id of [
         'anthropic/claude-fable-5',
         'anthropic/claude-opus-5',
         'anthropic/claude-opus-5.6',
         'anthropic/claude-sonnet-5.5',
+        'anthropic/claude-sonnet-5.6',
         'anthropic/claude-haiku-5.5',
-      ]) {
-        expect(
-          buildGatewayModelEntry(id, type, row).providerOptions.anthropic
-            .fallbacks,
-        ).toBe(false);
+      ] as const) {
+        expect(entry(id).providerOptions.anthropic.fallbacks).toBe(false);
       }
     });
 
@@ -464,14 +533,18 @@ describe('buildGatewayModelEntry', () => {
     });
 
     it('distinguishes Bedrock Mantle (openai namespace) from Bedrock Converse (bedrock namespace)', () => {
-      const mantle = entry('openai/gpt-5.6-sol').providerOptions;
+      const mantleEntry = entry('openai/gpt-5.6-sol');
+      expect(mantleEntry.providers).toContain('bedrock');
+      const mantle = mantleEntry.providerOptions;
       expect(mantle.openai).toBeDefined();
       expect(mantle.bedrock).toBeUndefined();
       expect(mantle.gateway.caching).toMatchObject({
         condition: expect.stringContaining('promptCacheBreakpoint'),
       });
 
-      const converse = entry('openai/gpt-oss-120b').providerOptions;
+      const converseEntry = entry('openai/gpt-oss-120b');
+      expect(converseEntry.providers).toContain('bedrock');
+      const converse = converseEntry.providerOptions;
       expect(converse.bedrock).toBeDefined();
       expect(converse.amazonBedrock).toBeDefined();
     });
@@ -510,15 +583,27 @@ describe('buildGatewayModelEntry', () => {
       expect(googleVertex).toBeDefined();
     });
 
+    it('preserves the Gemini Helium aspect ratio restriction on Google', () => {
+      expect(
+        entry('google/gemini-helium').providerOptions.google.imageConfig,
+      ).toMatchObject({
+        condition: expect.stringContaining('does not support aspectRatio'),
+      });
+    });
+
     it('uses google namespace only for Interactions API models even when served by Vertex', () => {
-      const omni = entry('google/gemini-omni-flash-preview').providerOptions;
+      const omniEntry = entry('google/gemini-omni-flash-preview');
+      expect(omniEntry.providers).toEqual(['vertex']);
+      const omni = omniEntry.providerOptions;
       expect(omni.google.thinkingLevel).toBeDefined();
       expect(omni.vertex).toBeUndefined();
       expect(omni.googleVertex).toBeUndefined();
     });
 
     it('maps Veo video models to vertex/googleVertex only (not google)', () => {
-      const veo = entry('google/veo-3.1-generate-001').providerOptions;
+      const veoEntry = entry('google/veo-3.1-generate-001');
+      expect(veoEntry.providers).toEqual(['vertex']);
+      const veo = veoEntry.providerOptions;
       expect(veo.googleVertex).toBeDefined();
       expect(veo.google).toBeUndefined();
       expect(veo.vertex.gcsOutputDirectory).toMatchObject({
@@ -549,31 +634,25 @@ describe('buildGatewayModelEntry', () => {
       }
     });
 
-    it('uses exact AI SDK runtime namespace keys for bfl and fish-audio models', () => {
+    it('uses exact AI SDK runtime namespace keys for bfl, fish-audio, and typesafe decision models', () => {
       const bfl = entry('bfl/flux-2-pro').providerOptions;
       expect(bfl.blackForestLabs).toBeDefined();
       expect(bfl.bfl).toBeUndefined();
       const fishAudio = entry('fish-audio/s2-pro').providerOptions;
       expect(fishAudio.fishAudio).toBeDefined();
       expect(fishAudio['fish-audio']).toBeUndefined();
-    });
 
-    it.each([
-      { providers: ['typesafe-ai'] },
-      { providers: ['modaic'] },
-      { providers: ['nace-ai'] },
-      { providers: ['boundless'] },
-      { providers: ['digitalocean'] },
-      { providers: ['azure'], azureTypesafe: true },
-    ] satisfies GatewayModelRowSpec[])(
-      'uses the typesafe namespace for decision models served by $providers',
-      row => {
-        expect(
-          buildGatewayModelEntry('creator/decision', 'decision', row)
-            .providerOptions.typesafe,
-        ).toBeDefined();
-      },
-    );
+      for (const id of [
+        'typesafe-ai/jev',
+        'typesafe-ai/jev-1.16.0',
+        'microsoft/decision-1.1',
+        'modaic/mo',
+        'nace-ai/drex-max-v1.2',
+        'convaiinnovations/laya',
+      ] as const) {
+        expect(entry(id).providerOptions.typesafe).toBeDefined();
+      }
+    });
 
     it('distinguishes Inworld TTS-2 and Flash speech options', () => {
       const shared = {
@@ -671,6 +750,10 @@ describe('buildGatewayModelEntry', () => {
           .sort(),
       ).toEqual(['delegation', 'input', 'speechEagerness', 'store', 'voice']);
 
+      const live12 = entry('openai/gpt-live-1.2');
+      expect(live12.providers).toEqual(['openai']);
+      expect(live12.providerOptions.openai).toEqual(live.openai);
+
       const { google: geminiLive } = entry(
         'google/gemini-3.8-live',
       ).providerOptions;
@@ -682,10 +765,22 @@ describe('buildGatewayModelEntry', () => {
       ).toBe(true);
     });
 
-    it('keeps stealth model backends private', () => {
+    it('advertises no providers or options for router models', () => {
       expect(
-        Object.keys(entry('stealth/glyph-cluster').providerOptions).sort(),
-      ).toEqual(['gateway', 'stealth']);
+        buildGatewayModelEntry('vercel/auto', 'language', {
+          providers: ['openai'],
+          router: true,
+        }),
+      ).toEqual({ type: 'language', providers: [], providerOptions: {} });
+    });
+
+    it('keeps stealth model backends private', () => {
+      const stealth = entry('stealth/glyph-cluster');
+      expect(stealth.providers).toEqual(['stealth']);
+      expect(Object.keys(stealth.providerOptions).sort()).toEqual([
+        'gateway',
+        'stealth',
+      ]);
     });
 
     it('applies per-model embedding and speech option disables, mirroring OpenAI disables onto Azure', () => {
@@ -697,9 +792,11 @@ describe('buildGatewayModelEntry', () => {
           .dimensions,
       ).toBe(true);
 
-      const { openai: tts } = entry('openai/tts-1').providerOptions;
-      expect(tts.instructions).toBe(false);
-      expect(tts.speed).toBe(true);
+      for (const id of ['openai/tts-1', 'openai/tts-1-hd'] as const) {
+        const { openai: tts } = entry(id).providerOptions;
+        expect(tts.instructions).toBe(false);
+        expect(tts.speed).toBe(true);
+      }
     });
   });
 });

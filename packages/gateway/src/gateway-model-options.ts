@@ -327,21 +327,25 @@ type UpstreamOptions<
   [NS in NAMESPACE]?: NS extends keyof ROUTES ? ROUTES[NS] : JSONObject;
 };
 
+// Unlisted models and routers (whose member model is chosen per request) keep
+// the open `gateway` options.
 type OptionsForRow<TYPE extends GatewayModelType, Row> = [Row] extends [never]
   ? { gateway?: GatewayProviderOptions }
-  : {
-      gateway?: NarrowProviderOptions<
-        Partial<
-          Pick<
-            GatewayOptions,
-            keyof (typeof gatewayProviderOptions)[TYPE] & string
-          >
-        >,
-        unknown,
-        UnsupportedGatewayOptions<TYPE, Row>,
-        { serviceTier: ServiceTier<Row> }
-      >;
-    } & UpstreamOptions<Row, UnionToIntersection<UpstreamRoute<TYPE, Row>>>;
+  : Row extends { readonly router: true }
+    ? { gateway?: GatewayProviderOptions }
+    : {
+        gateway?: NarrowProviderOptions<
+          Partial<
+            Pick<
+              GatewayOptions,
+              keyof (typeof gatewayProviderOptions)[TYPE] & string
+            >
+          >,
+          unknown,
+          UnsupportedGatewayOptions<TYPE, Row>,
+          { serviceTier: ServiceTier<Row> }
+        >;
+      } & UpstreamOptions<Row, UnionToIntersection<UpstreamRoute<TYPE, Row>>>;
 
 /**
  * Model-aware `providerOptions` derived from the Gateway model catalog: the

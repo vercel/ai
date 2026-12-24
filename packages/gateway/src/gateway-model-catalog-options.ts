@@ -451,6 +451,11 @@ export type GatewayModelSpec = {
   readonly providers: readonly string[];
   /** Synthesized variant suffix when applicable. */
   readonly variant?: GatewayModelVariant;
+  /**
+   * True for a router model, which picks a member model per request. The
+   * catalog advertises no provider options for it.
+   */
+  readonly router?: boolean;
   /** Whether the model supports reasoning in AI Gateway. */
   readonly reasoning?: boolean;
   /** Whether the model supports fast-mode routing. */
@@ -2128,6 +2133,11 @@ export function buildGatewayModelEntry(
   type: GatewayModelType,
   rowSpec: GatewayModelRowSpec,
 ): GatewayModelCatalogEntry {
+  // The member model, and with it the accepted options, is chosen per request.
+  if (rowSpec.router === true) {
+    return { type, providers: [], providerOptions: {} };
+  }
+
   const spec: GatewayModelSpec = { type, ...rowSpec };
   const namespaces: Record<string, GatewayNamespaceProviderOptions> = {
     gateway: buildGatewayNamespaceOptions(spec),
