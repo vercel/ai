@@ -4681,7 +4681,7 @@ describe('ClaudeCodeDrive', () => {
         state: 'running',
         uuid: '00000000-0000-0000-0000-000000000040',
         session_id: 'session-1',
-      } as SDKMessage);
+      });
       enqueue({
         type: 'system',
         subtype: 'background_tasks_changed',
@@ -4694,7 +4694,7 @@ describe('ClaudeCodeDrive', () => {
         ],
         uuid: '00000000-0000-0000-0000-000000000041',
         session_id: 'session-1',
-      } as SDKMessage);
+      });
       for (const msg of textResponse('Launched background agent.')) {
         enqueue(msg);
       }
@@ -4707,7 +4707,7 @@ describe('ClaudeCodeDrive', () => {
         state: 'requires_action',
         uuid: '00000000-0000-0000-0000-000000000042',
         session_id: 'session-1',
-      } as SDKMessage);
+      });
       await vi.advanceTimersByTimeAsync(10_000);
       expect(context.finishTurn).not.toHaveBeenCalled();
 
@@ -4717,7 +4717,7 @@ describe('ClaudeCodeDrive', () => {
         state: 'running',
         uuid: '00000000-0000-0000-0000-000000000043',
         session_id: 'session-1',
-      } as SDKMessage);
+      });
       await vi.advanceTimersByTimeAsync(2_000);
 
       for (const msg of textResponse('Background agent finished.')) {
@@ -4732,7 +4732,7 @@ describe('ClaudeCodeDrive', () => {
         tasks: [],
         uuid: '00000000-0000-0000-0000-000000000044',
         session_id: 'session-1',
-      } as SDKMessage);
+      });
       enqueue(result({ origin: { kind: 'task-notification' } }));
       enqueue({
         type: 'system',
@@ -4740,7 +4740,7 @@ describe('ClaudeCodeDrive', () => {
         state: 'idle',
         uuid: '00000000-0000-0000-0000-000000000045',
         session_id: 'session-1',
-      } as SDKMessage);
+      });
 
       await runPromise;
 

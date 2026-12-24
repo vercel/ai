@@ -8,7 +8,7 @@ const { driveConstructorMock, driveRunMock } = vi.hoisted(() => ({
 }));
 
 vi.mock('./claude-code-drive', async importOriginal => {
-  const actual = (await importOriginal()) as Record<string, unknown>;
+  const actual = await importOriginal<Record<string, unknown>>();
   return {
     ...actual,
     ClaudeCodeDrive: class MockClaudeCodeDrive {
