@@ -17,6 +17,7 @@ import { z } from './zod';
 import { asGatewayError } from './errors';
 import { parseAuthMethod } from './errors/parse-auth-method';
 import type { GatewayConfig } from './gateway-config';
+import { gatewayWarningSchema } from './gateway-warning-schema';
 import { withGatewayRequestTelemetryRedaction } from './redact-gateway-request-credentials';
 
 export class GatewayRerankingModel implements RerankingModelV4 {
@@ -104,29 +105,6 @@ export class GatewayRerankingModel implements RerankingModelV4 {
   }
 }
 
-const gatewayRerankingWarningSchema = () =>
-  z.discriminatedUnion('type', [
-    z.object({
-      type: z.literal('unsupported'),
-      feature: z.string(),
-      details: z.optional(z.string()),
-    }),
-    z.object({
-      type: z.literal('compatibility'),
-      feature: z.string(),
-      details: z.optional(z.string()),
-    }),
-    z.object({
-      type: z.literal('deprecated'),
-      setting: z.string(),
-      message: z.string(),
-    }),
-    z.object({
-      type: z.literal('other'),
-      message: z.string(),
-    }),
-  ]);
-
 const gatewayRerankingResponseSchema = lazySchema(() =>
   zodSchema(
     z.object({
@@ -136,7 +114,7 @@ const gatewayRerankingResponseSchema = lazySchema(() =>
           relevanceScore: z.number(),
         }),
       ),
-      warnings: z.optional(z.array(gatewayRerankingWarningSchema())),
+      warnings: z.optional(z.array(gatewayWarningSchema())),
       providerMetadata: z.optional(
         z.record(z.string(), z.record(z.string(), z.unknown())),
       ),

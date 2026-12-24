@@ -28,6 +28,7 @@ import { z } from './zod';
 import type { GatewayConfig } from './gateway-config';
 import { asGatewayError } from './errors';
 import { parseAuthMethod } from './errors/parse-auth-method';
+import { gatewayWarningSchema } from './gateway-warning-schema';
 import { withGatewayRequestTelemetryRedaction } from './redact-gateway-request-credentials';
 
 /**
@@ -441,36 +442,13 @@ const gatewayVideoDataSchema = () =>
     }),
   ]);
 
-const gatewayVideoWarningSchema = () =>
-  z.discriminatedUnion('type', [
-    z.object({
-      type: z.literal('unsupported'),
-      feature: z.string(),
-      details: z.optional(z.string()),
-    }),
-    z.object({
-      type: z.literal('compatibility'),
-      feature: z.string(),
-      details: z.optional(z.string()),
-    }),
-    z.object({
-      type: z.literal('deprecated'),
-      setting: z.string(),
-      message: z.string(),
-    }),
-    z.object({
-      type: z.literal('other'),
-      message: z.string(),
-    }),
-  ]);
-
 const gatewayVideoEventSchema = lazySchema(() =>
   zodSchema(
     z.discriminatedUnion('type', [
       z.object({
         type: z.literal('result'),
         videos: z.array(gatewayVideoDataSchema()),
-        warnings: z.optional(z.array(gatewayVideoWarningSchema())),
+        warnings: z.optional(z.array(gatewayWarningSchema())),
         providerMetadata: z.optional(
           z.record(z.string(), providerMetadataEntrySchema()),
         ),
@@ -490,7 +468,7 @@ const gatewayVideoStartResponseSchema = lazySchema(() =>
   zodSchema(
     z.object({
       operation: z.unknown(),
-      warnings: z.nullish(z.array(gatewayVideoWarningSchema())),
+      warnings: z.nullish(z.array(gatewayWarningSchema())),
       providerMetadata: z.nullish(
         z.record(z.string(), providerMetadataEntrySchema()),
       ),
@@ -503,7 +481,7 @@ const gatewayVideoStatusResponseSchema = lazySchema(() =>
     z.discriminatedUnion('status', [
       z.object({
         status: z.literal('pending'),
-        warnings: z.nullish(z.array(gatewayVideoWarningSchema())),
+        warnings: z.nullish(z.array(gatewayWarningSchema())),
         providerMetadata: z.nullish(
           z.record(z.string(), providerMetadataEntrySchema()),
         ),
@@ -511,7 +489,7 @@ const gatewayVideoStatusResponseSchema = lazySchema(() =>
       z.object({
         status: z.literal('completed'),
         videos: z.array(gatewayVideoDataSchema()),
-        warnings: z.nullish(z.array(gatewayVideoWarningSchema())),
+        warnings: z.nullish(z.array(gatewayWarningSchema())),
         providerMetadata: z.nullish(
           z.record(z.string(), providerMetadataEntrySchema()),
         ),

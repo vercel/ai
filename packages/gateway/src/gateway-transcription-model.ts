@@ -41,6 +41,7 @@ import {
   GATEWAY_TRANSCRIPTION_SUBPROTOCOL,
   getGatewayTranscriptionProtocols,
 } from './gateway-realtime-auth';
+import { gatewayWarningSchema } from './gateway-warning-schema';
 import { withGatewayRequestTelemetryRedaction } from './redact-gateway-request-credentials';
 
 export class GatewayTranscriptionModel implements TranscriptionModelV4 {
@@ -470,29 +471,6 @@ function createGatewayTranscriptionStream({
 
 const providerMetadataEntrySchema = () => z.catchall(z.object({}), z.unknown());
 
-const gatewayTranscriptionWarningSchema = () =>
-  z.discriminatedUnion('type', [
-    z.object({
-      type: z.literal('unsupported'),
-      feature: z.string(),
-      details: z.optional(z.string()),
-    }),
-    z.object({
-      type: z.literal('compatibility'),
-      feature: z.string(),
-      details: z.optional(z.string()),
-    }),
-    z.object({
-      type: z.literal('deprecated'),
-      setting: z.string(),
-      message: z.string(),
-    }),
-    z.object({
-      type: z.literal('other'),
-      message: z.string(),
-    }),
-  ]);
-
 const gatewayTranscriptionResponseSchema = lazySchema(() =>
   zodSchema(
     z.object({
@@ -517,7 +495,7 @@ const gatewayTranscriptionResponseSchema = lazySchema(() =>
       ),
       language: z.nullish(z.string()),
       durationInSeconds: z.nullish(z.number()),
-      warnings: z.optional(z.array(gatewayTranscriptionWarningSchema())),
+      warnings: z.optional(z.array(gatewayWarningSchema())),
       usage: z.optional(z.record(z.string(), z.json())),
       providerMetadata: z.optional(
         z.record(z.string(), providerMetadataEntrySchema()),
