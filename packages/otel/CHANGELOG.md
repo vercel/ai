@@ -1,5 +1,285 @@
 # @ai-sdk/otel
 
+## 1.0.211
+
+### Patch Changes
+
+- Updated dependencies [a49fdd1]
+  - ai@7.1.20
+
+## 1.0.210
+
+### Patch Changes
+
+- b6942d3: fix: parse API responses with the secure JSON helpers instead of `response.json()`
+- Updated dependencies [b6942d3]
+- Updated dependencies [58718c8]
+  - ai@7.1.19
+
+## 1.0.209
+
+### Patch Changes
+
+- Updated dependencies [b76cfed]
+- Updated dependencies [f1338f1]
+- Updated dependencies [c3e7b1f]
+  - ai@7.1.18
+
+## 1.0.208
+
+### Patch Changes
+
+- Updated dependencies [14e5a14]
+- Updated dependencies [1e1b321]
+- Updated dependencies [dd0b991]
+- Updated dependencies [3297dfe]
+- Updated dependencies [fdcbe05]
+- Updated dependencies [9bd9af3]
+- Updated dependencies [18f20c1]
+  - ai@7.1.17
+
+## 1.0.207
+
+### Patch Changes
+
+- 00eb4aa: Declare `ai` as a peer dependency so applications can share one compatible copy. Install `ai` alongside `@ai-sdk/otel` using the version range declared by the package.
+- Updated dependencies [ea8c63b]
+- Updated dependencies [94bffe0]
+- Updated dependencies [ce6307f]
+- Updated dependencies [0d9be52]
+- Updated dependencies [56d8d1e]
+- Updated dependencies [61a6a13]
+- Updated dependencies [9224ff8]
+- Updated dependencies [4175d36]
+  - ai@7.1.16
+
+## 1.0.206
+
+### Patch Changes
+
+- Updated dependencies [824f1f5]
+- Updated dependencies [bb46f0c]
+  - ai@7.1.15
+
+## 1.0.205
+
+### Patch Changes
+
+- Updated dependencies [808ed47]
+- Updated dependencies [d4d07c1]
+- Updated dependencies [85e5691]
+- Updated dependencies [94e47c0]
+- Updated dependencies [74b142e]
+- Updated dependencies [81bdf5a]
+- Updated dependencies [38a108e]
+- Updated dependencies [298c5ff]
+  - ai@7.1.14
+
+## 1.0.204
+
+### Patch Changes
+
+- Updated dependencies [24f345b]
+  - ai@7.1.13
+
+## 1.0.203
+
+### Patch Changes
+
+- Updated dependencies [56dde4b]
+- Updated dependencies [56dde4b]
+  - ai@7.1.12
+
+## 1.0.202
+
+### Patch Changes
+
+- Updated dependencies [afb8e01]
+  - @ai-sdk/provider@4.0.43
+  - ai@7.1.11
+
+## 1.0.201
+
+### Patch Changes
+
+- ai@7.1.10
+
+## 1.0.200
+
+### Patch Changes
+
+- Updated dependencies [105c6d3]
+  - ai@7.1.9
+
+## 1.0.199
+
+### Patch Changes
+
+- Updated dependencies [759022f]
+- Updated dependencies [8f17ea9]
+- Updated dependencies [96916f5]
+- Updated dependencies [ea7d695]
+- Updated dependencies [1a4307a]
+- Updated dependencies [05fc2d1]
+  - @ai-sdk/provider@4.0.42
+  - ai@7.1.8
+
+## 1.0.198
+
+### Patch Changes
+
+- ai@7.1.7
+
+## 1.0.197
+
+### Patch Changes
+
+- Updated dependencies [0aa9b3f]
+- Updated dependencies [f91a433]
+  - ai@7.1.6
+  - @ai-sdk/provider@4.0.41
+
+## 1.0.196
+
+### Patch Changes
+
+- 958a7bf: refactor: consolidate duplicate `isRecord` type guards
+- bf24f76: fix(otel): record Anthropic compaction summaries as marked text parts
+
+  `@ai-sdk/anthropic` returns a context-compaction block as a text part with `providerMetadata: { anthropic: { type: 'compaction' } }`. The OpenTelemetry integration dropped that marker, so `gen_ai.output.messages` and `gen_ai.input.messages` recorded the summary as an ordinary assistant reply and trace consumers could not tell where the context window was replaced.
+
+  Text parts that carry the Anthropic compaction discriminator now keep their `{ type: 'text', content }` shape and gain `providerMetadata: { anthropic: { type: 'compaction' } }`. Only the discriminator is recorded; signatures, cache control, and other provider metadata remain excluded, and all other parts are unchanged.
+
+- Updated dependencies [958a7bf]
+- Updated dependencies [9ac8756]
+- Updated dependencies [d18fcc9]
+- Updated dependencies [8f41d40]
+- Updated dependencies [2a7964a]
+  - ai@7.1.5
+
+## 1.0.195
+
+### Patch Changes
+
+- d367b8c: fix(otel): serialize binary file data in content tool results as base64
+- 7889526: fix(otel): map `ai.harness` operationId to `invoke_agent` for `gen_ai.operation.name`
+  - ai@7.1.4
+
+## 1.0.194
+
+### Patch Changes
+
+- 93b8ff6: chore: remove unnecessary type arguments
+- Updated dependencies [c1966ec]
+- Updated dependencies [93b8ff6]
+  - ai@7.1.4
+
+## 1.0.193
+
+### Patch Changes
+
+- Updated dependencies [8706855]
+- Updated dependencies [f4b9fb9]
+- Updated dependencies [654dd0d]
+- Updated dependencies [bbcb309]
+- Updated dependencies [c7e6ee8]
+  - ai@7.1.3
+
+## 1.0.192
+
+### Patch Changes
+
+- 4c55494: chore: remove unnecessary type assertions
+- Updated dependencies [f6c4ee4]
+- Updated dependencies [4c55494]
+  - ai@7.1.2
+
+## 1.0.191
+
+### Patch Changes
+
+- Updated dependencies [b039b9a]
+  - ai@7.1.1
+
+## 1.0.190
+
+### Patch Changes
+
+- Updated dependencies [0a479ef]
+- Updated dependencies [38fc845]
+  - ai@7.1.0
+
+## 1.0.189
+
+### Patch Changes
+
+- ai@7.0.189
+
+## 1.0.188
+
+### Patch Changes
+
+- ai@7.0.188
+
+## 1.0.187
+
+### Patch Changes
+
+- Updated dependencies [db4d3bd]
+- Updated dependencies [8246e9a]
+- Updated dependencies [f958ef0]
+- Updated dependencies [317a048]
+- Updated dependencies [a13a1da]
+  - ai@7.0.187
+  - @ai-sdk/provider@4.0.40
+
+## 1.0.186
+
+### Patch Changes
+
+- ai@7.0.186
+
+## 1.0.185
+
+### Patch Changes
+
+- ai@7.0.185
+
+## 1.0.184
+
+### Patch Changes
+
+- ai@7.0.184
+
+## 1.0.183
+
+### Patch Changes
+
+- ai@7.0.183
+
+## 1.0.182
+
+### Patch Changes
+
+- Updated dependencies [ac22e59]
+  - ai@7.0.182
+
+## 1.0.181
+
+### Patch Changes
+
+- Updated dependencies [d834c5b]
+- Updated dependencies [7760e33]
+- Updated dependencies [28d17e6]
+- Updated dependencies [797dc02]
+  - ai@7.0.181
+
+## 1.0.180
+
+### Patch Changes
+
+- ai@7.0.180
+
 ## 1.0.179
 
 ### Patch Changes

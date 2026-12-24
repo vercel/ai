@@ -22,3 +22,5 @@ export type {
   MiniMaxImageModelId,
   MiniMaxImageModelOptions,
 } from './minimax-image-model-options';
+
+export { minimaxModelCapabilities } from './minimax-model-capabilities';

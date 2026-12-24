@@ -5,3 +5,5 @@ export type {
 } from './anthropic-aws-provider';
 export type { AnthropicAwsCredentials } from './anthropic-aws-fetch';
 export { VERSION } from './version';
+
+export { anthropicAwsModelCapabilities } from './anthropic-aws-model-capabilities';

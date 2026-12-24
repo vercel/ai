@@ -1,6 +1,7 @@
 {
   "name": "@ai-sdk/react",
-  "version": "4.0.184",
+  "version": "4.0.216",
+  "description": "React hooks for the AI SDK — optional frontend integration for streaming chat, tool calls, and structured outputs.",
   "type": "module",
   "license": "Apache-2.0",
   "sideEffects": false,
@@ -10,7 +11,11 @@
     "build": "tsdown",
     "build:watch": "tsdown --watch",
     "type-check": "tsc --noEmit --rootDir ..",
+    "lint:types": "cd ../.. && oxlint --type-aware packages/react",
     "test": "vitest --config vitest.config.js --run",
+    "test:node22": "node ../../tools/with-node.mjs 22 pnpm test",
+    "test:node24": "node ../../tools/with-node.mjs 24 pnpm test",
+    "test:node26": "node ../../tools/with-node.mjs 26 pnpm test",
     "test:update": "vitest --config vitest.config.js --run -u",
     "test:watch": "vitest --config vitest.config.js"
   },
@@ -43,7 +48,7 @@
   },
   "devDependencies": {
     "@ai-sdk/test-server": "workspace:*",
-    "@testing-library/jest-dom": "^6.9.1",
+    "@testing-library/jest-dom": "^7.0.1",
     "@testing-library/react": "^16.3.2",
     "@testing-library/user-event": "^14.6.1",
     "@types/node": "22.19.19",
@@ -56,8 +61,8 @@
     "msw": "2.6.4",
     "react": "^18.3.1",
     "react-dom": "^18.3.1",
-    "tsdown": "^0.23.0",
-    "typescript": "6.0.3",
+    "tsdown": "^0.23.10",
+    "typescript": "7.1.2",
     "zod": "4.6.7"
   },
   "peerDependencies": {
@@ -81,6 +86,11 @@
   },
   "keywords": [
     "ai",
-    "react"
+    "ai-sdk",
+    "react",
+    "typescript",
+    "streaming",
+    "chat",
+    "hooks"
   ]
 }

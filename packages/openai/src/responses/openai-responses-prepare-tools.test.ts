@@ -1376,6 +1376,8 @@ describe('prepareResponsesTools', () => {
             {
               "external_web_access": undefined,
               "filters": undefined,
+              "image_settings": undefined,
+              "search_content_types": undefined,
               "search_context_size": undefined,
               "type": "web_search",
               "user_location": undefined,
@@ -1408,6 +1410,8 @@ describe('prepareResponsesTools', () => {
             {
               "external_web_access": true,
               "filters": undefined,
+              "image_settings": undefined,
+              "search_content_types": undefined,
               "search_context_size": undefined,
               "type": "web_search",
               "user_location": undefined,
@@ -1440,6 +1444,8 @@ describe('prepareResponsesTools', () => {
             {
               "external_web_access": false,
               "filters": undefined,
+              "image_settings": undefined,
+              "search_content_types": undefined,
               "search_context_size": undefined,
               "type": "web_search",
               "user_location": undefined,
@@ -1462,6 +1468,11 @@ describe('prepareResponsesTools', () => {
                 allowedDomains: ['example.com', 'test.org'],
                 blockedDomains: ['blocked.example', 'blocked.test'],
               },
+              imageSettings: {
+                caption: true,
+                maxResults: 3,
+              },
+              searchContentTypes: ['image', 'text'],
               searchContextSize: 'high',
               userLocation: {
                 type: 'approximate',
@@ -1493,6 +1504,14 @@ describe('prepareResponsesTools', () => {
                   "blocked.test",
                 ],
               },
+              "image_settings": {
+                "caption": true,
+                "max_results": 3,
+              },
+              "search_content_types": [
+                "image",
+                "text",
+              ],
               "search_context_size": "high",
               "type": "web_search",
               "user_location": {
@@ -1538,6 +1557,8 @@ describe('prepareResponsesTools', () => {
                   "example.com",
                 ],
               },
+              "image_settings": undefined,
+              "search_content_types": undefined,
               "search_context_size": undefined,
               "type": "web_search",
               "user_location": undefined,
@@ -1545,6 +1566,81 @@ describe('prepareResponsesTools', () => {
           ],
         }
       `);
+    });
+
+    it('should prepare web_search tool with searchContentTypes and imageSettings', async () => {
+      const result = await prepareResponsesTools({
+        tools: [
+          {
+            type: 'provider',
+            id: 'openai.web_search',
+            name: 'web_search',
+            args: {
+              searchContentTypes: ['image'],
+              imageSettings: {
+                maxResults: 5,
+                caption: false,
+              },
+            },
+          },
+        ],
+        toolChoice: undefined,
+      });
+
+      expect(result).toEqual({
+        toolChoice: undefined,
+        toolWarnings: [],
+        tools: [
+          {
+            type: 'web_search',
+            external_web_access: undefined,
+            filters: undefined,
+            image_settings: {
+              caption: false,
+              max_results: 5,
+            },
+            search_content_types: ['image'],
+            search_context_size: undefined,
+            user_location: undefined,
+          },
+        ],
+      });
+    });
+
+    it('should reject invalid web_search imageSettings and empty searchContentTypes', async () => {
+      await expect(
+        prepareResponsesTools({
+          tools: [
+            {
+              type: 'provider',
+              id: 'openai.web_search',
+              name: 'web_search',
+              args: {
+                searchContentTypes: [],
+              },
+            },
+          ],
+          toolChoice: undefined,
+        }),
+      ).rejects.toThrow();
+
+      await expect(
+        prepareResponsesTools({
+          tools: [
+            {
+              type: 'provider',
+              id: 'openai.web_search',
+              name: 'web_search',
+              args: {
+                imageSettings: {
+                  maxResults: 0,
+                },
+              },
+            },
+          ],
+          toolChoice: undefined,
+        }),
+      ).rejects.toThrow();
     });
 
     it('should handle tool choice selection with web_search', async () => {
@@ -1575,6 +1671,8 @@ describe('prepareResponsesTools', () => {
             {
               "external_web_access": true,
               "filters": undefined,
+              "image_settings": undefined,
+              "search_content_types": undefined,
               "search_context_size": undefined,
               "type": "web_search",
               "user_location": undefined,
@@ -1633,6 +1731,8 @@ describe('prepareResponsesTools', () => {
             {
               "external_web_access": false,
               "filters": undefined,
+              "image_settings": undefined,
+              "search_content_types": undefined,
               "search_context_size": "medium",
               "type": "web_search",
               "user_location": undefined,
@@ -3002,7 +3102,7 @@ describe('prepareResponsesTools', () => {
           const result = await prepareResponsesTools({
             tools: [tool as any],
             toolChoice: undefined,
-            allowedTools: { toolNames: [allowedName as string] },
+            allowedTools: { toolNames: [allowedName] },
           });
 
           expect(result.toolChoice).toEqual({
@@ -3147,7 +3247,7 @@ describe('prepareResponsesTools', () => {
             tools: [functionTool, problemTool as any],
             toolChoice: undefined,
             allowedTools: {
-              toolNames: ['get_weather', allowedName as string],
+              toolNames: ['get_weather', allowedName],
             },
           });
 

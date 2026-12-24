@@ -11,6 +11,10 @@ import {
 import { z } from 'zod/v4';
 import { HarnessCapabilityUnsupportedError } from '../errors/harness-capability-unsupported-error';
 import type { HarnessV1Prompt } from '../v1/harness-v1-prompt';
+import type {
+  HarnessV2FileData,
+  HarnessV2UserMessage,
+} from '../v2/harness-v2-user-message';
 
 const harnessPromptContentPartSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('text'), text: z.string() }),
@@ -18,6 +22,11 @@ const harnessPromptContentPartSchema = z.discriminatedUnion('type', [
     type: z.literal('image'),
     data: z.string(),
     mediaType: z.string(),
+  }),
+  z.object({
+    type: z.literal('image-url'),
+    url: z.string(),
+    mediaType: z.string().optional(),
   }),
 ]);
 
@@ -34,7 +43,7 @@ export type HarnessPromptContent = z.infer<typeof harnessPromptContentSchema>;
 export function extractHarnessPromptContent({
   prompt,
 }: {
-  prompt: HarnessV1Prompt;
+  prompt: HarnessV1Prompt | HarnessV2UserMessage;
 }): HarnessPromptContent {
   if (typeof prompt === 'string') return prompt;
   const { content } = prompt;
@@ -72,10 +81,17 @@ function convertUserImage({
   data,
   mediaType,
 }: {
-  data: FilePart['data'];
+  data: FilePart['data'] | HarnessV2FileData;
   mediaType: string;
-}): Extract<HarnessPromptContentPart, { type: 'image' }> {
-  const image = getInlineImage({ data });
+}): Extract<HarnessPromptContentPart, { type: 'image' | 'image-url' }> {
+  const image = getImageInput({ data });
+  if (image.type === 'image-url') {
+    return {
+      type: 'image-url',
+      url: image.url,
+      ...(isFullMediaType(mediaType) ? { mediaType } : {}),
+    };
+  }
   const resolvedMediaType = isFullMediaType(mediaType)
     ? mediaType
     : (image.mediaType ??
@@ -88,22 +104,33 @@ function convertUserImage({
   return { type: 'image', data: image.data, mediaType: resolvedMediaType };
 }
 
-function getInlineImage({ data }: { data: FilePart['data'] }): {
-  data: string;
-  mediaType?: string;
-} {
-  if (data instanceof URL) return getDataUrlImage({ url: data });
+function getImageInput({
+  data,
+}: {
+  data: FilePart['data'] | HarnessV2FileData;
+}):
+  | {
+      type: 'image';
+      data: string;
+      mediaType?: string;
+    }
+  | {
+      type: 'image-url';
+      url: string;
+    } {
+  if (data instanceof URL) return getUrlImage({ url: data });
   if (typeof data === 'string') {
     let url: URL | undefined;
     try {
       url = new URL(data);
     } catch {
-      return { data };
+      return { type: 'image', data };
     }
-    return getDataUrlImage({ url });
+    return getUrlImage({ url });
   }
   if (data instanceof Uint8Array || data instanceof ArrayBuffer) {
     return {
+      type: 'image',
       data: convertUint8ArrayToBase64(
         convertInlineFileDataToUint8Array({ type: 'data', data }),
       ),
@@ -117,10 +144,23 @@ function getInlineImage({ data }: { data: FilePart['data'] }): {
   switch (data.type) {
     case 'data':
       return typeof data.data === 'string'
-        ? { data: data.data }
-        : getInlineImage({ data: data.data });
-    case 'url':
-      return getDataUrlImage({ url: data.url });
+        ? { type: 'image', data: data.data }
+        : getImageInput({ data: data.data });
+    case 'url': {
+      let url: URL;
+      if (typeof data.url === 'string') {
+        try {
+          url = new URL(data.url);
+        } catch {
+          throw unsupportedUserContent({
+            description: `invalid image URL '${data.url}'`,
+          });
+        }
+      } else {
+        url = data.url;
+      }
+      return getUrlImage({ url });
+    }
     case 'reference':
       throw unsupportedUserContent({
         description: 'provider references',
@@ -132,13 +172,22 @@ function getInlineImage({ data }: { data: FilePart['data'] }): {
   }
 }
 
-function getDataUrlImage({ url }: { url: URL }): {
-  data: string;
-  mediaType?: string;
-} {
+function getUrlImage({ url }: { url: URL }):
+  | {
+      type: 'image';
+      data: string;
+      mediaType?: string;
+    }
+  | {
+      type: 'image-url';
+      url: string;
+    } {
+  if (url.protocol === 'http:' || url.protocol === 'https:') {
+    return { type: 'image-url', url: url.href };
+  }
   if (url.protocol !== 'data:') {
     throw unsupportedUserContent({
-      description: 'remote image URLs',
+      description: `image URLs with protocol '${url.protocol}'`,
     });
   }
   const [header, data] = url.href.split(',', 2);
@@ -148,7 +197,7 @@ function getDataUrlImage({ url }: { url: URL }): {
     });
   }
   const mediaType = header.slice('data:'.length).split(';')[0];
-  return { data, ...(mediaType ? { mediaType } : {}) };
+  return { type: 'image', data, ...(mediaType ? { mediaType } : {}) };
 }
 
 function unsupportedUserContent({
@@ -157,6 +206,6 @@ function unsupportedUserContent({
   description: string;
 }): HarnessCapabilityUnsupportedError {
   return new HarnessCapabilityUnsupportedError({
-    message: `The harness layer does not support ${description} in user messages. Pass text parts and inline images as bytes, base64 strings, or data URLs.`,
+    message: `The harness layer does not support ${description} in user messages. Pass text parts and images as bytes, base64 strings, data URLs, or HTTP(S) URLs.`,
   });
 }

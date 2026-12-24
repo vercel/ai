@@ -1,6 +1,6 @@
 # AI SDK - Pi Harness
 
-`HarnessV1` adapter backed by [`@earendil-works/pi-coding-agent`](https://www.npmjs.com/package/@earendil-works/pi-coding-agent). Pi runs in the host Node.js process and uses the sandbox as a remote filesystem + shell — no bridge process is installed inside the sandbox.
+`HarnessV2` adapter backed by [`@earendil-works/pi-agent-core`](https://www.npmjs.com/package/@earendil-works/pi-agent-core) that drives durable `HarnessAgent` sessions with Pi. The runtime runs in the host process while built-in tools operate on the session's sandbox.
 
 -> **Note**: This package is experimental.
 
@@ -14,44 +14,28 @@ npm i ai @ai-sdk/harness-pi @ai-sdk/harness @ai-sdk/sandbox-vercel zod
 
 ```ts
 import { HarnessAgent } from '@ai-sdk/harness/agent';
-import { createPi } from '@ai-sdk/harness-pi';
-import { createVercelNetworkSandboxSession } from '@ai-sdk/sandbox-vercel';
-import { tool } from 'ai';
-import { z } from 'zod/v4';
+import { pi } from '@ai-sdk/harness-pi';
+import {
+  createVercelNetworkSandboxSession,
+  resumeVercelNetworkSandboxSession,
+} from '@ai-sdk/sandbox-vercel';
 
 const agent = new HarnessAgent({
-  harness: createPi({ thinkingLevel: 'medium' }),
-  id: 'demo',
-  skills: [
-    {
-      name: 'careful-refactors',
-      description: 'Make minimal diffs and keep tests green.',
-      content: 'Prefer changes that touch the fewest files possible.',
-    },
-  ],
-  tools: {
-    deploy: tool({
-      description: 'Deploy a service.',
-      inputSchema: z.object({ env: z.enum(['staging', 'production']) }),
-      execute: async ({ env }) => ({ url: `https://${env}.example.com` }),
-    }),
-  },
+  harness: pi,
+  getSandboxSession: ({ sandboxId }) =>
+    resumeVercelNetworkSandboxSession({ sandboxId }),
 });
 
 const sandboxSession = await createVercelNetworkSandboxSession({
   runtime: 'node24',
 });
 const session = await agent.createSession({ sandboxSession });
-try {
-  const result = await agent.generate({
-    session,
-    prompt: 'Read README.md and summarise the goals.',
-  });
-  console.log(result.text);
-} finally {
-  await session.destroy();
-  await sandboxSession.destroy();
-}
+
+const result = await agent.generate({
+  session,
+  prompt: 'Read README.md and summarise the goals.',
+});
+console.log(result.text);
 ```
 
 See the [Pi Harness documentation](https://ai-sdk.dev/providers/ai-sdk-harnesses/pi) for more information.

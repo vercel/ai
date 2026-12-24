@@ -9,12 +9,16 @@ import type {
   Experimental_RealtimeModelV4SessionIntent as RealtimeModelV4SessionIntent,
 } from '@ai-sdk/provider';
 import {
+  createJsonResponseHandler,
+  lazySchema,
   resolve,
   resolveWith,
   removeUndefinedEntries,
   type Resolvable,
   type FetchFunction,
+  zodSchema,
 } from '@ai-sdk/provider-utils';
+import { z } from 'zod/v4';
 import {
   getRealtimeBaseURL,
   getRealtimeWebSocketURL,
@@ -50,6 +54,15 @@ function getServerWebSocketURL(baseURL: string): string {
   url.pathname = `${url.pathname.replace(/\/$/, '')}/ws/${realtimeServerWebSocketPath}`;
   return url.toString();
 }
+
+const googleAuthTokenResponseSchema = lazySchema(() =>
+  zodSchema(
+    z.object({
+      name: z.string(),
+      expireTime: z.string().nullish(),
+    }),
+  ),
+);
 
 export type GoogleRealtimeModelConfig = {
   provider: string;
@@ -108,20 +121,23 @@ export class GoogleRealtimeModel implements RealtimeModelV4 {
       this.modelId,
     );
 
+    const authTokensURL = getAuthTokensURL(this.config.baseURL);
+    const body = {
+      // `uses: 0` means no limit is applied to how many times the token can
+      // start a session (per the AuthToken spec). An unset value would
+      // default to 1, which breaks WebSocket reconnects within the session.
+      uses: 0,
+      expireTime,
+      newSessionExpireTime,
+      bidiGenerateContentSetup: setupPayload,
+    };
+
     const response = await fetchFn(
-      `${getAuthTokensURL(this.config.baseURL)}?key=${encodeURIComponent(apiKey)}`,
+      `${authTokensURL}?key=${encodeURIComponent(apiKey)}`,
       {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          // `uses: 0` means no limit is applied to how many times the token can
-          // start a session (per the AuthToken spec). An unset value would
-          // default to 1, which breaks WebSocket reconnects within the session.
-          uses: 0,
-          expireTime,
-          newSessionExpireTime,
-          bidiGenerateContentSetup: setupPayload,
-        }),
+        body: JSON.stringify(body),
       },
     );
 
@@ -132,10 +148,14 @@ export class GoogleRealtimeModel implements RealtimeModelV4 {
       );
     }
 
-    const data = (await response.json()) as {
-      name: string;
-      expireTime?: string;
-    };
+    const { value: data } = await createJsonResponseHandler(
+      googleAuthTokenResponseSchema,
+    )({
+      response,
+      // The request URL contains the API key, which must not end up in errors.
+      url: authTokensURL,
+      requestBodyValues: body,
+    });
 
     return {
       token: data.name,

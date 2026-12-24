@@ -25,7 +25,7 @@ describe('CartesiaRealtimeModel', () => {
           headers: { 'Content-Type': 'application/json' },
         }),
       );
-      const model = createModel(mockFetch as unknown as typeof fetch);
+      const model = createModel(mockFetch);
 
       const result = await model.doCreateClientSecret({
         expiresAfterSeconds: 60,
@@ -40,11 +40,11 @@ describe('CartesiaRealtimeModel', () => {
         'https://api.cartesia.ai/access-token',
         {
           method: 'POST',
-          headers: {
-            Authorization: 'Bearer test-key',
-            'Cartesia-Version': '2026-03-01',
-            'Content-Type': 'application/json',
-          },
+          headers: expect.objectContaining({
+            authorization: 'Bearer test-key',
+            'cartesia-version': '2026-03-01',
+            'content-type': 'application/json',
+          }),
           body: JSON.stringify({
             grants: { stt: true },
             expires_in: 60,
@@ -64,7 +64,7 @@ describe('CartesiaRealtimeModel', () => {
           status: 200,
         }),
       );
-      const model = createModel(mockFetch as unknown as typeof fetch);
+      const model = createModel(mockFetch);
 
       const result = await model.doCreateClientSecret({
         sessionConfig: {

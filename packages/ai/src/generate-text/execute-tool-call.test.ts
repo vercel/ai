@@ -97,7 +97,7 @@ describe('executeToolCall', () => {
       } satisfies SandboxSession;
       let receivedSandbox: SandboxSession | undefined;
 
-      const result = await executeToolCall({
+      await executeToolCall({
         toolCall: createToolCall(),
         tools: {
           testTool: tool({
@@ -304,7 +304,7 @@ describe('executeToolCall', () => {
       const toolExecutionStartEvents: ToolExecutionStartEvent<any>[] = [];
       const executionOrder: string[] = [];
 
-      const result = await executeToolCall({
+      await executeToolCall({
         toolCall: createToolCall(),
         tools: {
           testTool: tool({
@@ -385,7 +385,7 @@ describe('executeToolCall', () => {
 
       mockNow.mockReturnValueOnce(1000).mockReturnValueOnce(1050);
 
-      const result = await executeToolCall({
+      await executeToolCall({
         toolCall: createToolCall(),
         tools: {
           testTool: tool({

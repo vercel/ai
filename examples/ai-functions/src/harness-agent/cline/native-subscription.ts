@@ -10,7 +10,6 @@ run(async () => {
     harness: createCline({ auth: 'direct' }),
   });
   const sandboxSession = await createVercelNetworkSandboxSession({
-    runtime: 'node24',
     timeout: 10 * 60 * 1000,
     template: await agent.getSandboxTemplate(),
   });
@@ -23,7 +22,9 @@ run(async () => {
     });
     console.log(result.text);
   } finally {
-    await session?.destroy();
+    if (session && 'destroy' in session) {
+      await session.destroy();
+    }
     await sandboxSession.destroy();
   }
 });

@@ -70,6 +70,13 @@ describe('extractReasoningMiddleware', () => {
 
     const cases = [
       {
+        name: 'delimiters with repeated opening characters',
+        options: { tagName: { opening: '[[think]]', closing: '[[/think]]' } },
+        input: '[[think]]plan[[/think]]answer',
+        reasoning: 'plan',
+        text: 'answer',
+      },
+      {
         name: 'Gemma thought channel',
         options: { tagName: gemmaTags },
         input: '<|channel>thought\nChecking the sum.\nIt is four.<channel|>4',
@@ -666,6 +673,7 @@ describe('extractReasoningMiddleware', () => {
           {
             "finishReason": "stop",
             "rawFinishReason": "stop",
+            "stoppedBy": "model",
             "totalUsage": {
               "inputTokenDetails": {
                 "cacheReadTokens": 0,
@@ -830,6 +838,7 @@ describe('extractReasoningMiddleware', () => {
           {
             "finishReason": "stop",
             "rawFinishReason": "stop",
+            "stoppedBy": "model",
             "totalUsage": {
               "inputTokenDetails": {
                 "cacheReadTokens": 0,
@@ -971,6 +980,7 @@ describe('extractReasoningMiddleware', () => {
           {
             "finishReason": "stop",
             "rawFinishReason": "stop",
+            "stoppedBy": "model",
             "totalUsage": {
               "inputTokenDetails": {
                 "cacheReadTokens": 0,
@@ -1129,6 +1139,7 @@ describe('extractReasoningMiddleware', () => {
           {
             "finishReason": "stop",
             "rawFinishReason": "stop",
+            "stoppedBy": "model",
             "totalUsage": {
               "inputTokenDetails": {
                 "cacheReadTokens": 0,
@@ -1238,6 +1249,7 @@ describe('extractReasoningMiddleware', () => {
           {
             "finishReason": "stop",
             "rawFinishReason": "stop",
+            "stoppedBy": "model",
             "totalUsage": {
               "inputTokenDetails": {
                 "cacheReadTokens": 0,
@@ -1361,6 +1373,7 @@ describe('extractReasoningMiddleware', () => {
           {
             "finishReason": "stop",
             "rawFinishReason": "stop",
+            "stoppedBy": "model",
             "totalUsage": {
               "inputTokenDetails": {
                 "cacheReadTokens": 0,

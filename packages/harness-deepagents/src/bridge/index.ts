@@ -84,7 +84,7 @@ function buildModel({
   effort: StartMessage['effort'];
   headers: StartMessage['headers'];
 }) {
-  if (!rawModel) return undefined;
+  if (!rawModel) return;
   const baseUrl = procEnv.ANTHROPIC_BASE_URL;
   const model = baseUrl ? rawModel : rawModel.replace(/^anthropic[/:]/, '');
   return new ChatAnthropic({
@@ -228,7 +228,7 @@ function buildHostTools(toolSchemas: StartMessage['tools']) {
           toolName: schema.name,
           input: JSON.stringify(input),
           providerExecuted: false,
-        } as BridgeEvent);
+        });
         const streamEventState = currentStreamEventState;
         const emit = (event: Record<string, unknown>) =>
           turn.emit(event as BridgeEvent);
@@ -321,7 +321,7 @@ async function runTurn(start: StartMessage, turn: BridgeTurn): Promise<void> {
     if (agent != null && start.skillsChanged === true) {
       await agent.updateState(config, {
         skillsMetadata: new Overwrite([]),
-      } as never);
+      });
     }
     await closeMcpClient();
     const builtinToolFilteringMiddleware = createBuiltinToolFilteringMiddleware(
@@ -416,22 +416,29 @@ async function runTurn(start: StartMessage, turn: BridgeTurn): Promise<void> {
         content:
           typeof start.prompt === 'string'
             ? start.prompt
-            : start.prompt.map(part =>
-                part.type === 'text'
-                  ? part
-                  : {
+            : start.prompt.map(part => {
+                switch (part.type) {
+                  case 'text':
+                    return part;
+                  case 'image':
+                    return {
                       type: 'image' as const,
                       mimeType: part.mediaType,
                       data: part.data,
-                    },
-              ),
+                    };
+                  case 'image-url':
+                    throw new Error(
+                      "Harness 'deepagents' does not support remote image URLs in user messages.",
+                    );
+                }
+              }),
       },
     ],
   };
   let emittedStructuredOutput = false;
 
   while (true) {
-    const stream = await activeAgent.streamEvents(resumeInput as never, config);
+    const stream = await activeAgent.streamEvents(resumeInput, config);
 
     for await (const event of stream) {
       emitStreamEvent(event as DeepAgentsStreamEvent);
@@ -547,7 +554,7 @@ async function runTurn(start: StartMessage, turn: BridgeTurn): Promise<void> {
 
 await runBridge<StartMessage>({
   bridgeType: 'deepagents',
-  bridgeStateDir: bridgeStateDir!,
+  bridgeStateDir: bridgeStateDir,
   ...(args.hostDisconnectTimeoutMs !== undefined
     ? { hostDisconnectTimeoutMs: Number(args.hostDisconnectTimeoutMs) }
     : {}),

@@ -11,3 +11,5 @@ export type { ProdiaVideoModelId } from './prodia-video-model-settings';
 export type { ProdiaProvider, ProdiaProviderSettings } from './prodia-provider';
 export { createProdia, prodia } from './prodia-provider';
 export { VERSION } from './version';
+
+export { prodiaModelCapabilities } from './prodia-model-capabilities';

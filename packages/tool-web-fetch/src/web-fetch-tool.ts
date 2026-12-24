@@ -10,6 +10,7 @@ import {
   type ToolExecuteFunction,
 } from 'ai';
 import { z } from 'zod/v4';
+import { alignToCodePoint } from './align-to-code-point';
 import { classifyContent, decodeText, getMediaType } from './content-type';
 import { createDomainFilter, normalizeDomains } from './domain-filter';
 import { fetchWebResource } from './fetch-web-resource';
@@ -101,11 +102,11 @@ function createDocumentCache() {
     get(key: string) {
       const entry = entries.get(key);
       if (entry === undefined) {
-        return undefined;
+        return;
       }
       if (entry.expiresAt < Date.now()) {
         entries.delete(key);
-        return undefined;
+        return;
       }
       return entry.document;
     },
@@ -133,22 +134,22 @@ function sliceDocument({
   maxLength: number;
 }): WebFetchDocument {
   const totalLength = document.content.length;
-  let end = Math.min(offset + maxLength, totalLength);
-
-  // JavaScript strings are UTF-16. Characters outside the Basic Multilingual
-  // Plane, such as emoji, are stored as two code units (a surrogate pair).
-  // Cutting between them leaves an invalid half character in both slices.
-  const lastCode = document.content.charCodeAt(end - 1);
-  if (end < totalLength && lastCode >= 0xd800 && lastCode <= 0xdbff) {
-    end--;
+  const start = alignToCodePoint(document.content, offset);
+  let end = alignToCodePoint(
+    document.content,
+    Math.min(start + maxLength, totalLength),
+  );
+  // With maxLength 1, return the whole first character so pagination advances.
+  if (start === end && start < totalLength) {
+    end = start + 2;
   }
 
   return {
     ...document,
-    content: offset < totalLength ? document.content.slice(offset, end) : '',
-    offset,
+    content: document.content.slice(start, end),
+    offset: start,
     totalLength,
-    ...(offset < end && end < totalLength ? { nextOffset: end } : {}),
+    ...(start < end && end < totalLength ? { nextOffset: end } : {}),
   };
 }
 
@@ -257,11 +258,13 @@ function validatePositiveInteger({
  * subdomains. Cannot be combined with `blockedDomains`.
  * @param blockedDomains - Never fetch from these domains or their subdomains.
  * Cannot be combined with `allowedDomains`.
- * @param requireUrlInUserMessage - Only fetch URLs that appear in user
- * messages. Prevents the model from fetching URLs it constructed itself,
- * e.g. to exfiltrate data. Defaults to false.
+ * @param requireUrlInUserMessage - Only allow the model to request URLs that
+ * appear in user messages. Prevents the model from fetching URLs it constructed
+ * itself, e.g. to exfiltrate data. HTTP redirects from an allowed URL are still
+ * followed, subject to domain filters and address validation. Defaults to false.
  * @param maxLength - Maximum characters returned per call. Longer content can
- * be read with the `offset` input. Defaults to 50,000.
+ * be read with the `offset` input. Counts UTF-16 code units, but always
+ * returns at least one whole code point when available. Defaults to 50,000.
  * @param maxBytes - Maximum response size in bytes. Defaults to 10 MiB.
  * @param timeout - Timeout in milliseconds for fetching each URL, including
  * redirects. Defaults to 30,000.

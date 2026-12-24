@@ -98,7 +98,7 @@ describe('resolveTimeoutSettings', () => {
     ],
   ])('rejects %s', (_label, timeout, parameter) => {
     try {
-      resolveTimeoutSettings(timeout as never);
+      resolveTimeoutSettings(timeout);
     } catch (error) {
       expectInvalidArgument(error, parameter);
       return;

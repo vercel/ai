@@ -1,3 +1,4 @@
+import type { SharedV4Warning } from '@ai-sdk/provider';
 import type { AmazonBedrockReasoningMetadata } from './amazon-bedrock-chat-language-model';
 import { convertToAmazonBedrockChatMessages } from './convert-to-amazon-bedrock-chat-messages';
 import { describe, it, expect } from 'vitest';
@@ -475,6 +476,61 @@ describe('user messages', () => {
       'a'.repeat(200),
       'document-2',
       'report (final) [v2]draft',
+    ]);
+  });
+
+  it('keeps both tool results before a text attachment in the merged Converse message', async () => {
+    const ids = ['tooluse_A', 'tooluse_B'];
+    const { messages } = await convertToAmazonBedrockChatMessages([
+      {
+        role: 'assistant',
+        content: ids.map(toolCallId => ({
+          type: 'tool-call' as const,
+          toolCallId,
+          toolName: 'lookup',
+          input: {},
+        })),
+      },
+      {
+        role: 'tool',
+        content: ids.map(toolCallId => ({
+          type: 'tool-result' as const,
+          toolCallId,
+          toolName: 'lookup',
+          output: { type: 'json' as const, value: { ok: true } },
+        })),
+      },
+      {
+        role: 'user',
+        content: [
+          { type: 'text', text: 'Add a quote step' },
+          {
+            type: 'file',
+            data: { type: 'text', text: 'Quote' },
+            mediaType: 'text/plain',
+            filename: 'template.html',
+          },
+        ],
+      },
+    ]);
+
+    expect(messages).toMatchObject([
+      { role: 'assistant' },
+      {
+        role: 'user',
+        content: [
+          { toolResult: { toolUseId: 'tooluse_A' } },
+          { toolResult: { toolUseId: 'tooluse_B' } },
+          { text: 'Add a quote step' },
+          {
+            document: {
+              format: 'txt',
+              name: 'template',
+              source: { bytes: 'UXVvdGU=' },
+            },
+          },
+        ],
+      },
     ]);
   });
 
@@ -1494,6 +1550,43 @@ describe('assistant messages', () => {
       ],
       system: [],
     });
+  });
+
+  it('should warn when it removes an assistant custom part', async () => {
+    const warnings: SharedV4Warning[] = [];
+    const result = await convertToAmazonBedrockChatMessages(
+      [
+        { role: 'system', content: 'You are a helpful assistant.' },
+        {
+          role: 'assistant',
+          content: [
+            {
+              type: 'custom',
+              kind: 'openai.compaction',
+              providerOptions: {
+                openai: { itemId: 'cmp_1', encryptedContent: 'opaque' },
+              },
+            },
+          ],
+        },
+        { role: 'user', content: [{ type: 'text', text: 'Continue' }] },
+      ],
+      false,
+      warnings,
+    );
+
+    expect(result).toEqual({
+      system: [{ text: 'You are a helpful assistant.' }],
+      messages: [{ role: 'user', content: [{ text: 'Continue' }] }],
+    });
+    expect(warnings).toEqual([
+      {
+        type: 'unsupported',
+        feature: "custom content part 'openai.compaction'",
+        details:
+          "Amazon Bedrock cannot replay custom content of kind 'openai.compaction'. It was removed from the assistant message.",
+      },
+    ]);
   });
 
   it('should properly convert reasoning content type', async () => {
@@ -2766,6 +2859,123 @@ describe('citations', () => {
         citations: {
           enabled: true,
         },
+      },
+    });
+  });
+
+  it.each([
+    { name: 'inline text', data: { type: 'text' as const, text: 'Größe: 30' } },
+    {
+      name: 'base64 data',
+      data: {
+        type: 'data' as const,
+        data: Buffer.from('Größe: 30').toString('base64'),
+      },
+    },
+    {
+      name: 'binary data',
+      data: {
+        type: 'data' as const,
+        data: new TextEncoder().encode('Größe: 30'),
+      },
+    },
+  ])(
+    'should send a plain text document as text when citations are enabled ($name)',
+    async ({ data }) => {
+      const result = await convertToAmazonBedrockChatMessages([
+        {
+          role: 'user',
+          content: [
+            {
+              type: 'file',
+              data,
+              mediaType: 'text/plain',
+              filename: 'policy.txt',
+              providerOptions: { bedrock: { citations: { enabled: true } } },
+            },
+          ],
+        },
+      ]);
+
+      expect(result.messages[0].content[0]).toEqual({
+        document: {
+          format: 'txt',
+          name: 'policy',
+          source: { text: 'Größe: 30' },
+          citations: { enabled: true },
+        },
+      });
+    },
+  );
+
+  it('should send a plain text document as bytes when citations are not enabled', async () => {
+    const result = await convertToAmazonBedrockChatMessages([
+      {
+        role: 'user',
+        content: [
+          {
+            type: 'file',
+            data: { type: 'text', text: 'policy' },
+            mediaType: 'text/plain',
+            filename: 'policy.txt',
+          },
+        ],
+      },
+    ]);
+
+    expect(result.messages[0].content[0]).toEqual({
+      document: {
+        format: 'txt',
+        name: 'policy',
+        source: { bytes: Buffer.from('policy').toString('base64') },
+      },
+    });
+  });
+
+  it('should send a plain text tool result document as text when citations are enabled', async () => {
+    const result = await convertToAmazonBedrockChatMessages([
+      {
+        role: 'tool',
+        content: [
+          {
+            type: 'tool-result',
+            toolCallId: 'call-1',
+            toolName: 'lookup',
+            output: {
+              type: 'content',
+              value: [
+                {
+                  type: 'file',
+                  data: {
+                    type: 'data',
+                    data: Buffer.from('policy').toString('base64'),
+                  },
+                  mediaType: 'text/plain',
+                  filename: 'policy.txt',
+                  providerOptions: {
+                    bedrock: { citations: { enabled: true } },
+                  },
+                },
+              ],
+            },
+          },
+        ],
+      },
+    ]);
+
+    expect(result.messages[0].content[0]).toEqual({
+      toolResult: {
+        toolUseId: 'call-1',
+        content: [
+          {
+            document: {
+              format: 'txt',
+              name: 'policy',
+              source: { text: 'policy' },
+              citations: { enabled: true },
+            },
+          },
+        ],
       },
     });
   });

@@ -4,6 +4,7 @@ import {
   harnessV1BridgeReadySchema,
   harnessV1BridgeStartBaseSchema,
   harnessV1BridgeToolWireSchema,
+  type HarnessV1BridgeOutboundMessage,
   type HarnessV1BuiltinTool,
   type HarnessV1DebugConfig,
   type HarnessV1LifecycleState,
@@ -242,14 +243,19 @@ export const acpHostToolCallResolutionResultSchema = z.object({
     .nullable(),
 });
 
-export const outboundMessageSchema = z.union([
+export const outboundMessageSchema: z.ZodType<OutboundMessage> = z.union([
   harnessV1BridgeOutboundMessageSchema,
   acpToolCallCandidateSchema,
   acpQuestionRequestSchema,
   acpQuestionResolvedSchema,
   acpHostToolCallResolutionRequestSchema,
 ]);
-export type OutboundMessage = z.infer<typeof outboundMessageSchema>;
+export type OutboundMessage =
+  | HarnessV1BridgeOutboundMessage
+  | z.infer<typeof acpToolCallCandidateSchema>
+  | z.infer<typeof acpQuestionRequestSchema>
+  | z.infer<typeof acpQuestionResolvedSchema>
+  | z.infer<typeof acpHostToolCallResolutionRequestSchema>;
 
 export const startMessageSchema = harnessV1BridgeStartBaseSchema.extend({
   prompt: z.array(acpContentBlockSchema),

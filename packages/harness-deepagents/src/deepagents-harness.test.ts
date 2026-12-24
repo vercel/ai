@@ -209,9 +209,6 @@ function fakeSandboxSession({
     async getPortEndpoint() {
       return bridgePortEndpoint;
     },
-    async getPortUrl() {
-      return 'ws://127.0.0.1:4319';
-    },
     async stop() {},
     ...session,
   } as unknown as HarnessV1NetworkSandboxSession;
@@ -224,7 +221,7 @@ async function startTurn() {
     sessionId: 'test-session',
     sessionWorkDir: '/vercel/sandbox/deepagents-test-session',
     sandboxSession: fakeSandboxSession(),
-  } as unknown as Parameters<typeof harness.doStart>[0]);
+  });
   const control = await session.doPromptTurn({
     skills: [],
     prompt: 'hi',
@@ -260,7 +257,7 @@ describe('createDeepAgents', () => {
     expect(deleteTool.toolUseKind).toBe('edit');
     expect(deleteTool).not.toHaveProperty('commonName');
     expect(deleteTool).not.toHaveProperty('nativeName');
-    const schema = asSchema(deleteTool.inputSchema!);
+    const schema = asSchema(deleteTool.inputSchema);
     await expect(
       schema.validate!({ file_path: '/workspace/file.txt' }),
     ).resolves.toEqual({
@@ -320,7 +317,7 @@ describe('createDeepAgents', () => {
       sessionId: 'test-session',
       sessionWorkDir: '/vercel/sandbox/deepagents-test-session',
       sandboxSession: fakeSandboxSession({ spawnEnvs, spawns }),
-    } as unknown as Parameters<typeof harness.doStart>[0]);
+    });
 
     expect(spawnEnvs.at(0)?.AI_SDK_HARNESS_CLIENT_APP).toBe(
       'ai-sdk-harness-deepagents/0.0.0-test',
@@ -358,9 +355,7 @@ describe('createDeepAgents', () => {
       sessionId: 'test-session',
       sessionWorkDir: '/vercel/sandbox/deepagents-test-session',
       sandboxSession: fakeSandboxSession(),
-    } as unknown as Parameters<
-      ReturnType<typeof createDeepAgents>['doStart']
-    >[0]);
+    });
 
     const control = await session.doPromptTurn({
       skills: [],
@@ -387,6 +382,34 @@ describe('createDeepAgents', () => {
         { type: 'image', mediaType: 'image/png', data: 'AQID' },
       ],
     });
+
+    await session.doDestroy();
+  });
+
+  it('rejects remote image URLs with HarnessCapabilityUnsupportedError', async () => {
+    const session = await createDeepAgents().doStart({
+      sessionId: 'test-session',
+      sessionWorkDir: '/vercel/sandbox/deepagents-test-session',
+      sandboxSession: fakeSandboxSession(),
+    });
+
+    await expect(
+      session.doPromptTurn({
+        skills: [],
+        tools: [],
+        prompt: {
+          role: 'user',
+          content: [
+            {
+              type: 'file',
+              mediaType: 'image/png',
+              data: new URL('https://example.com/photo.png'),
+            },
+          ],
+        },
+        emit: () => {},
+      }),
+    ).rejects.toThrow('remote image URLs');
 
     await session.doDestroy();
   });
@@ -443,9 +466,7 @@ describe('createDeepAgents', () => {
       headers: { 'x-tenant': 'acme' },
       sessionWorkDir: '/vercel/sandbox/deepagents-gateway',
       sandboxSession: fakeSandboxSession(),
-    } as unknown as Parameters<
-      ReturnType<typeof createDeepAgents>['doStart']
-    >[0]);
+    });
 
     await gatewaySession.doPromptTurn({
       skills: [],
@@ -467,9 +488,7 @@ describe('createDeepAgents', () => {
       headers: { 'x-tenant': 'acme' },
       sessionWorkDir: '/vercel/sandbox/deepagents-direct',
       sandboxSession: fakeSandboxSession(),
-    } as unknown as Parameters<
-      ReturnType<typeof createDeepAgents>['doStart']
-    >[0]);
+    });
 
     await directSession.doPromptTurn({
       skills: [],
@@ -508,7 +527,7 @@ describe('createDeepAgents', () => {
       sessionId: 'test-session',
       sessionWorkDir: '/vercel/sandbox/deepagents-test-session',
       sandboxSession,
-    } as unknown as Parameters<typeof harness.doStart>[0]);
+    });
 
     expect(addRequestTransformations).toHaveBeenCalledWith([
       {
@@ -522,6 +541,20 @@ describe('createDeepAgents', () => {
           ],
         },
         transform: { headers: { 'x-api-key': 'anthropic-secret' } },
+      },
+      {
+        match: {
+          host: 'anthropic.example',
+          headers: [
+            {
+              key: { exact: 'Authorization' },
+              value: { exact: 'Bearer ephemeral-ANTHROPIC_API_KEY' },
+            },
+          ],
+        },
+        transform: {
+          headers: { Authorization: 'Bearer anthropic-secret' },
+        },
       },
     ]);
     expect(forwardedCredentials).toEqual([
@@ -560,7 +593,7 @@ describe('createDeepAgents', () => {
           },
         },
       },
-    } as Parameters<typeof harness.doStart>[0]);
+    });
 
     expect(spawnEnvs[0]?.ANTHROPIC_API_KEY).toBe('saved-anthropic-placeholder');
     expect(spawnEnvs[0]?.AI_GATEWAY_API_KEY).toMatch(
@@ -581,6 +614,20 @@ describe('createDeepAgents', () => {
           ],
         },
         transform: { headers: { 'x-api-key': 'current-gateway-secret' } },
+      },
+      {
+        match: {
+          host: 'ai-gateway.vercel.sh',
+          headers: [
+            {
+              key: { exact: 'Authorization' },
+              value: { exact: 'Bearer saved-anthropic-placeholder' },
+            },
+          ],
+        },
+        transform: {
+          headers: { Authorization: 'Bearer current-gateway-secret' },
+        },
       },
     ]);
     await session.doDestroy();
@@ -605,7 +652,7 @@ describe('createDeepAgents', () => {
       sessionId: 'test-session',
       sessionWorkDir: '/vercel/sandbox/deepagents-test-session',
       sandboxSession: fakeSandboxSession({ spawnEnvs }),
-    } as unknown as Parameters<typeof harness.doStart>[0]);
+    });
 
     expect(forwardedCredentials).toEqual([
       {
@@ -629,7 +676,7 @@ describe('createDeepAgents', () => {
       sessionId: 'identity-session',
       sessionWorkDir: '/vercel/sandbox/deepagents-identity-session',
       sandboxSession: fakeSandboxSession(),
-    } as unknown as Parameters<typeof identityHarness.doStart>[0]);
+    });
 
     expect(warn).toHaveBeenCalledExactlyOnceWith(
       'The sandbox implementation does not support configuring request transformations, so credential brokering does not work. Falling back to less secure credential forwarding.',
@@ -649,7 +696,7 @@ describe('createDeepAgents', () => {
       sessionId: 'test-session',
       sessionWorkDir: '/vercel/sandbox/deepagents-test-session',
       sandboxSession: fakeSandboxSession(),
-    } as unknown as Parameters<typeof harness.doStart>[0]);
+    });
 
     await session.doPromptTurn({
       skills: [],
@@ -703,7 +750,7 @@ describe('createDeepAgents', () => {
       sessionId: 'test-session',
       sessionWorkDir: '/vercel/sandbox/deepagents-test-session',
       sandboxSession: fakeSandboxSession(),
-    } as unknown as Parameters<typeof harness.doStart>[0]);
+    });
 
     await session.doPromptTurn({
       skills: [],

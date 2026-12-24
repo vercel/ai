@@ -40,6 +40,7 @@ import type {
 import type { ToolInputRefinement } from '../generate-text/tool-input-refinement';
 import type { ToolOrder } from '../generate-text/tool-order';
 import type { ToolsContextParameter } from '../generate-text/tools-context-parameter';
+import type { LogWarningsFunction } from '../logger/log-warnings';
 import type { LanguageModelCallOptions } from '../prompt/language-model-call-options';
 import type { Instructions, Prompt } from '../prompt/prompt';
 import type { RequestOptions } from '../prompt/request-options';
@@ -56,6 +57,8 @@ export type ToolLoopAgentSettings<
   TOOLS extends ToolSet = {},
   RUNTIME_CONTEXT extends Context = Context,
   OUTPUT extends Output = never,
+  MODEL extends LanguageModel = LanguageModel,
+  OPTIONS = ProviderOptions,
 > = LanguageModelCallOptions &
   Omit<RequestOptions<TOOLS>, 'abortSignal'> &
   ToolsContextParameter<TOOLS> & {
@@ -84,7 +87,7 @@ export type ToolLoopAgentSettings<
     /**
      * The language model to use.
      */
-    model: LanguageModel;
+    model: MODEL;
 
     /**
      * The tool choice strategy. Default: 'auto'.
@@ -274,6 +277,16 @@ export type ToolLoopAgentSettings<
     >;
 
     /**
+     * Callback that receives the warnings of the agent calls, e.g. unsupported
+     * settings, deprecated prompt parts, or reaching the default step limit.
+     * When it is set, the warnings are not sent to the global warning logger
+     * (`AI_SDK_LOG_WARNINGS`).
+     *
+     * Like `onStepError`, it can only be set here and not per call.
+     */
+    onWarning?: LogWarningsFunction;
+
+    /**
      * Callback that is called when an error occurs. For `stream()` it receives
      * the errors of the stream, for `generate()` it receives the error before
      * it is thrown. Aborts and timeouts are not reported.
@@ -320,7 +333,7 @@ export type ToolLoopAgentSettings<
      * to the provider from the AI SDK and enable provider-specific
      * functionality that can be fully encapsulated in the provider.
      */
-    providerOptions?: ProviderOptions;
+    providerOptions?: OPTIONS;
 
     /**
      * Custom download function to use for URLs.

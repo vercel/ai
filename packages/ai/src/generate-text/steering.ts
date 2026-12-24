@@ -112,6 +112,8 @@ export interface Steering {
  */
 export type SteeringRun = {
   hasPendingMessages(): boolean;
+  /** Wake a held tool wait as soon as a user message arrives. */
+  watchMessage(onMessage: () => void): () => void;
 
   /**
    * Moves the oldest queued message to the waiting messages for the next
@@ -154,6 +156,7 @@ type PendingSteer = {
 
 class DefaultSteering implements Steering {
   private state: 'idle' | 'running' | 'ended' = 'idle';
+  private endReason: SteeringNotDeliveredReason = 'finished';
   private pending: Array<PendingSteer> = [];
   private queued: Array<PendingSteer> = [];
   private taken: Array<PendingSteer> = [];
@@ -163,6 +166,7 @@ class DefaultSteering implements Steering {
   // at a step boundary, because they are then delivered without cancelling a
   // model call.
   private interruptRequested = false;
+  private onMessage?: () => void;
   private onInterrupt: (() => void) | undefined;
 
   steer(
@@ -176,6 +180,7 @@ class DefaultSteering implements Steering {
       target: this.pending,
     });
 
+    if (isNew) this.onMessage?.();
     if (options?.interrupt === true && isNew) {
       this.requestInterrupt();
     }
@@ -227,7 +232,7 @@ class DefaultSteering implements Steering {
             type: 'not-delivered',
             id,
             message: userMessage,
-            reason: 'finished',
+            reason: this.endReason,
           })
         : new Promise<SteeringOutcome>(resolve => {
             target.push({ id, message: userMessage, resolve });
@@ -274,6 +279,13 @@ class DefaultSteering implements Steering {
         this.interruptRequested = false;
 
         return this.taken.map(({ message }) => message);
+      },
+
+      watchMessage: onMessage => {
+        this.onMessage = onMessage;
+        return () => {
+          this.onMessage = undefined;
+        };
       },
 
       watchInterrupt: onInterrupt => {
@@ -329,6 +341,7 @@ class DefaultSteering implements Steering {
         this.pending = [];
         this.queued = [];
         this.state = 'ended';
+        this.endReason = reason;
         this.interruptRequested = false;
         this.onInterrupt = undefined;
 
@@ -340,8 +353,9 @@ class DefaultSteering implements Steering {
   }
 }
 
-// prepareStep can map messages to new objects, e.g. to add provider options,
-// so a message also counts as sent when a user message has the same content:
+// prepareStep can map messages to new objects, e.g. to add provider options or
+// to turn text into a text part, so a message also counts as sent when a user
+// message has the same content parts, ignoring the provider options of parts:
 function isSent({
   message,
   sentMessages,
@@ -349,13 +363,24 @@ function isSent({
   message: UserModelMessage;
   sentMessages: ReadonlyArray<ModelMessage>;
 }): boolean {
-  const content = JSON.stringify(message.content);
+  const content = normalizeContent(message.content);
 
   return sentMessages.some(
     sentMessage =>
       sentMessage === message ||
       (sentMessage.role === 'user' &&
-        JSON.stringify(sentMessage.content) === content),
+        normalizeContent(sentMessage.content) === content),
+  );
+}
+
+function normalizeContent(content: UserModelMessage['content']): string {
+  const parts =
+    typeof content === 'string'
+      ? [{ type: 'text' as const, text: content }]
+      : content;
+
+  return JSON.stringify(
+    parts.map(({ providerOptions: _providerOptions, ...part }) => part),
   );
 }
 

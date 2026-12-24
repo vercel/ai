@@ -152,7 +152,7 @@ export class GroqChatLanguageModel implements LanguageModelV4 {
     const warnings: SharedV4Warning[] = [];
     const {
       capabilities: { language: capabilities },
-      requestConfig: { language: defaults },
+      requestConfig: { language: languageConfig },
     } = getGroqLanguageModelEntry(this.modelId);
 
     const groqOptions = await parseProviderOptions({
@@ -183,9 +183,9 @@ export class GroqChatLanguageModel implements LanguageModelV4 {
     }
 
     const structuredOutputs =
-      groqOptions?.structuredOutputs ?? defaults.structuredOutputs;
+      groqOptions?.structuredOutputs ?? languageConfig.structuredOutputs;
     const strictJsonSchema =
-      groqOptions?.strictJsonSchema ?? defaults.strictJsonSchema;
+      groqOptions?.strictJsonSchema ?? languageConfig.strictJsonSchema;
 
     if (topK != null && capabilities.sampling.topK === false) {
       warnings.push({ type: 'unsupported', feature: 'topK' });
@@ -225,12 +225,11 @@ export class GroqChatLanguageModel implements LanguageModelV4 {
 
     let reasoningEffort = groqOptions?.reasoningEffort;
     if (reasoningEffort == null && isCustomReasoning(reasoning)) {
-      const supportsNoneReasoning = capabilities.reasoning.disable;
-      // GPT-OSS models always reason, so reasoning 'none' maps to the lowest
-      // effort. Other models do not reason, so there is nothing to disable.
-      const alwaysReasons = capabilities.reasoning.always;
+      const supportsNoneReasoning = languageConfig.reasoning === 'optional';
 
-      if (reasoning === 'none' && !supportsNoneReasoning && !alwaysReasons) {
+      // A model that always reasons maps reasoning 'none' to the lowest
+      // effort. For any other model, there is nothing to disable.
+      if (reasoning === 'none' && languageConfig.reasoning === 'unknown') {
         warnings.push({
           type: 'unsupported',
           feature: 'reasoning',
@@ -367,7 +366,7 @@ export class GroqChatLanguageModel implements LanguageModelV4 {
             type: 'tool-call',
             toolCallId: toolCall.id || generateId(),
             toolName: toolCall.function.name,
-            input: toolCall.function.arguments!,
+            input: toolCall.function.arguments,
           });
         }
       }

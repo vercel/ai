@@ -36,6 +36,7 @@ export async function postHostToolRelay({
         response.on('data', (chunk: Buffer) => chunks.push(chunk));
         response.on('error', reject);
         response.on('end', () => {
+          // oxlint-disable-next-line ai-sdk/no-direct-json-parse -- tool results may contain keys that the secure parser rejects.
           void new Response(Buffer.concat(chunks)).json().then(value => {
             const status = response.statusCode ?? 0;
             resolve({

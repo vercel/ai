@@ -260,6 +260,9 @@ variant when enabled. This includes `eleven_multilingual_v2`, `eleven_v3`,
 
 ### Model Capabilities
 
+Use `elevenLabsModelCapabilities(modelId)` from `@ai-sdk/elevenlabs` to look up a model's
+declared capabilities and provider options, grouped by endpoint.
+
 {/* model-capabilities:elevenlabs-speech:start */}
 
 | Model                      | Speech    | Streaming Speech                                           | Instructions |
@@ -534,10 +537,10 @@ without audio arrives as an empty audio part carrying only `isFinalAudioForTurn`
 You can create models that call the [ElevenLabs transcription API](https://elevenlabs.io/speech-to-text)
 using the `.transcription()` factory method.
 
-The first argument is the model id e.g. `scribe_v2`.
+The first argument is the model id e.g. `scribe_v3`.
 
 ```ts
-const model = elevenLabs.transcription('scribe_v2');
+const model = elevenLabs.transcription('scribe_v3');
 ```
 
 You can also pass additional provider-specific options using the `providerOptions` argument. For example, supplying the input language in ISO-639-1 (e.g. `en`) format can sometimes improve transcription performance if known beforehand.
@@ -550,7 +553,7 @@ import {
 } from '@ai-sdk/elevenlabs';
 
 const result = await transcribe({
-  model: elevenLabs.transcription('scribe_v2'),
+  model: elevenLabs.transcription('scribe_v3'),
   audio: new Uint8Array([1, 2, 3, 4]),
   providerOptions: {
     elevenlabs: {
@@ -605,6 +608,23 @@ The following provider options are available:
   Use it for large files: ElevenLabs downloads the file itself, so pass an empty `audio` input.
   Any `audio` input is ignored when `sourceUrl` is set.
 
+- **numbersFormat** _enum_
+
+  How numbers are written in the transcript.
+  Allowed values: `'digits'` (e.g. `42`), `'words'` (e.g. `forty-two`).
+  When omitted, the model chooses the format.
+  Supported by `scribe_v3` only: other listed models return a warning and the
+  option is not sent.
+
+- **secondaryLanguageCodes** _string[]_
+
+  ISO-639-1 or ISO-639-3 codes of other languages that may be spoken in the audio, alongside `languageCode`.
+  Can improve transcription of audio where speakers switch between languages.
+  ElevenLabs requires `languageCode` with it, and skips codes it does not
+  recognize without reporting an error.
+  Supported by `scribe_v3` only: other listed models return a warning and the
+  option is not sent.
+
 ### Transcribing from a URL
 
 `transcribe()` downloads a `URL` passed as `audio` and uploads the bytes. To let
@@ -612,7 +632,7 @@ ElevenLabs fetch the file instead, pass the URL as `sourceUrl`:
 
 ```ts
 const result = await transcribe({
-  model: elevenLabs.transcription('scribe_v2'),
+  model: elevenLabs.transcription('scribe_v3'),
   audio: new Uint8Array(),
   providerOptions: {
     elevenlabs: {
@@ -635,10 +655,23 @@ providerOptions: {
 ```
 
 `result.providerMetadata.elevenlabs.words` preserves each token's native
-`start`, `end`, `type`, `speaker_id`, and optional `characters` array. Each
-character has `text`, `start`, and `end`; these times are in seconds.
+`start`, `end`, `type`, `speaker_id`, `logprob`, and optional `characters`
+array. Each character has `text`, `start`, and `end`; these times are in
+seconds. `logprob` is the log of the probability with which the token was
+predicted.
 For realtime Scribe, set `streaming.includeTimestamps: true` and read the
 timestamped word segments from `await result.segments` after the stream finishes.
+
+`result.providerMetadata.elevenlabs` also contains `languageProbability`, the
+confidence of the detected language from 0 to 1, and `transcriptionId`, the
+ElevenLabs id of the transcript.
+
+ElevenLabs reports the credits a request used in its `character-cost` response
+header (ElevenLabs formerly called its credits characters). Transcription uses
+credits by audio duration, so the value is not a count of characters or a price.
+The provider passes it on as `usage.credits`, which
+[telemetry integrations](/docs/ai-sdk-core/telemetry) receive. The header is
+also available in `result.responses[0].headers`.
 
 ### Model Capabilities
 
@@ -650,15 +683,15 @@ timestamped word segments from `await result.segments` after the stream finishes
 | `scribe_v1_experimental` | <Check />     | <Cross /> | <Check /> | <Check /> | <Check /> |
 | `scribe_v2`              | <Check />     | <Cross /> | <Check /> | <Check /> | <Check /> |
 | `scribe_v2_realtime`     | <Cross />     | <Check /> | <Check /> | <Check /> | <Check /> |
+| `scribe_v3`              | <Check />     | <Cross /> | <Check /> | <Check /> | <Check /> |
+| `scribe_v3_live`         | <Cross />     | <Check /> | <Check /> | <Check /> | <Check /> |
 
 {/* model-capabilities:elevenlabs-transcription:end */}
 
 ## Streaming Transcription Models
 
-<Note type="warning">Streaming transcription is an experimental feature.</Note>
-
-Scribe v2 Realtime supports live transcription through
-`experimental_streamTranscribe`. It accepts raw PCM audio at 8, 16, 22.05, 24,
+Scribe v3 Live and Scribe v2 Realtime support live transcription through
+`streamTranscription`. They accept raw PCM audio at 8, 16, 22.05, 24,
 44.1, or 48 kHz, or 8 kHz mu-law audio.
 
 ```ts
@@ -666,15 +699,15 @@ import {
   createElevenLabs,
   type ElevenLabsProviderSettings,
 } from '@ai-sdk/elevenlabs';
-import { experimental_streamTranscribe as streamTranscribe } from 'ai';
+import { streamTranscription } from 'ai';
 import { WebSocket } from 'ws';
 
 const elevenLabs = createElevenLabs({
   webSocket: WebSocket as unknown as ElevenLabsProviderSettings['webSocket'],
 });
 
-const result = streamTranscribe({
-  model: elevenLabs.transcription('scribe_v2_realtime'),
+const result = streamTranscription({
+  model: elevenLabs.transcription('scribe_v3_live'),
   audio,
   inputAudioFormat: { type: 'audio/pcm', rate: 16000 },
   providerOptions: {
@@ -704,26 +737,248 @@ header-capable WebSocket implementation, such as `ws`, in runtimes whose native
 WebSocket constructor cannot send headers.
 
 The `streaming` provider options mirror ElevenLabs' realtime transcription
-settings: `commitStrategy`, `enableLogging`, `filterBackgroundAudio`,
+settings: `commitStrategy`, `diarize`, `enableLogging`, `entityDetection`,
+`entityRedaction`, `entityRedactionMode`, `filterBackgroundAudio`,
 `includeLanguageDetection`, `includeTimestamps`, `keyterms`,
-`minSilenceDurationMs`, `minSpeechDurationMs`, `noVerbatim`, `previousText`,
-`secondaryLanguages`, `vadSilenceThresholdSecs`, and `vadThreshold`.
+`minSilenceDurationMs`, `minSpeechDurationMs`, `multilangMode`, `noVerbatim`,
+`previousText`, `secondaryLanguages`, `transcriptEdit`,
+`vadSilenceThresholdSecs`, and `vadThreshold`.
+
+`commitStrategy` controls when ElevenLabs commits a transcript segment, which
+arrives as a `transcript-final` part:
+
+- `'manual'` (default): the provider commits when the audio input ends.
+  ElevenLabs also commits on its own after about 36 seconds of uncommitted
+  audio, so a long stream can have several `transcript-final` parts.
+- `'vad'`: ElevenLabs also commits when it detects silence.
+- `'turn_prediction'`: ElevenLabs commits when the model predicts that the
+  speaker has finished their turn, in addition to silence commits. Supported by
+  `scribe_v3_live` only; other models reject it before connecting.
+
+`scribe_v3_live` reports the estimated probability that the speaker has finished
+their turn on every `transcript-partial` part, as
+`providerMetadata.elevenlabs.turnProbability`, with every commit strategy.
 
 ElevenLabs delivers detected language on its timestamp-bearing committed event.
 When `includeLanguageDetection` is enabled, the provider requests that event
 internally, but only returns timestamp segments when `includeTimestamps` is also
 enabled. `filterBackgroundAudio` cannot be combined with either option.
 
+ElevenLabs sets the detected `language_code` on that event only with
+`includeLanguageDetection`. With `includeTimestamps` alone it is `null`, and
+`result.language` is the `languageCode` you passed, if any.
+
+With `includeLanguageDetection`, `result.language` is the language of the last
+committed transcript, and the language of each committed transcript is
+returned in `providerMetadata.elevenlabs.committedTranscriptsWithTimestamps`
+when the stream finishes, as entries with `text` and `language_code`. Use it for
+audio in more than one language. Word timing is returned as `segments`; to read
+each word's native `type`, `logprob`, and per-character timing (`characters`),
+set `includeRawChunks: true` and read the `committed_transcript_with_timestamps`
+events from the `raw` parts. These events are the only ones on which ElevenLabs
+sends per-character timing, and only with `includeTimestamps` (which
+`includeLanguageDetection` turns on).
+
+The finish metadata also contains `sessionId`, the ElevenLabs session id, and
+`warnings`, the warnings ElevenLabs sent during the session, if any. They are
+returned only with the `finish` part; to see a warning as it arrives (for
+example one that comes before a `rate_limited` error), set
+`includeRawChunks: true` and read the `warning` events from the `raw` parts.
+
+### Realtime Errors
+
+When ElevenLabs reports an error on the realtime connection, the stream fails
+with an `APICallError` whose message is the ElevenLabs error message.
+`error.data.message_type` is the ElevenLabs error type, such as `auth_error`,
+`invalid_request`, `quota_exceeded`, or `rate_limited`. `error.isRetryable` is
+`true` for the capacity errors `rate_limited`, `queue_overflow`, and
+`resource_exhausted`, and for the server errors `transcriber_error` and `error`.
+An error event of a type not listed here also fails the stream with its message,
+and is not retryable. `streamTranscription` does not retry on its own, so use
+`isRetryable` to decide whether to start a new session. `error.url` is the
+realtime endpoint without its query, and `error.statusCode` is `undefined`,
+because the error arrives on an open WebSocket, not as an HTTP response.
+
+When the connection closes before the stream completes, the stream fails with a
+plain `Error` instead. Its message includes the close code and reason when the
+connection reported them, for example `ElevenLabs realtime transcription stream
+closed before completion (code 1011: internal error).` When the WebSocket itself
+fails, the stream also fails with a plain `Error`, which has no close code or
+reason.
+
+```ts
+import { APICallError } from 'ai';
+
+try {
+  for await (const part of result.fullStream) {
+    // ...
+  }
+} catch (error) {
+  if (APICallError.isInstance(error)) {
+    const { message_type } = error.data as { message_type: string };
+    console.error(message_type, error.message, error.isRetryable);
+  } else {
+    // An unexpected close or a WebSocket error.
+    console.error(error);
+  }
+}
+```
+
 See [Transcription](/docs/ai-sdk-core/transcription) for more information about
 streaming transcription.
+
+### Scribe v3 Live Options
+
+`scribe_v3_live` supports the following `streaming` options. ElevenLabs rejects
+them for `scribe_v2_realtime`.
+
+- **diarize** _boolean_
+
+  Whether to label which speaker said each word.
+  Cannot be combined with `filterBackgroundAudio`.
+
+- **multilangMode** _boolean_
+
+  Whether to follow speakers who switch languages, including in the middle of a
+  sentence. Each language is transcribed in its own script.
+
+- **entityDetection** _string | string[]_
+
+  Detect entities in each committed transcript. Use `'all'`, a category
+  (`'pii'`, `'phi'`, `'pci'`, `'other'`, `'offensive_language'`), or specific
+  entity types such as `'email_address'`.
+
+- **entityRedaction** _string | string[]_
+
+  Redact entities from each committed transcript. Accepts the same values as
+  `entityDetection`. The stream never finishes without a redacted transcript
+  for every committed transcript with text: if entity detection fails,
+  ElevenLabs sends an `error` event and closes the connection, and the stream
+  fails with that error, even after the final committed transcript; if a
+  redacted transcript has not arrived when the wait after the audio input
+  ends runs out (see below) or ElevenLabs closes the connection, the stream
+  fails too.
+
+- **entityRedactionMode** _enum_
+
+  How redacted entities are written.
+  Allowed values: `'redacted'` (`{REDACTED}`), `'entity_type'` (`{EMAIL_ADDRESS}`),
+  `'enumerated_entity_type'` (`{EMAIL_ADDRESS_0}`).
+  Defaults to `'enumerated_entity_type'`.
+
+- **transcriptEdit** _string_
+
+  A natural-language instruction that ElevenLabs applies to each committed
+  transcript, e.g. `'Write all dates in ISO 8601 format (YYYY-MM-DD).'`.
+  1 to 2000 characters. Cannot be combined with `entityDetection` or
+  `entityRedaction`. ElevenLabs bills transcript editing at a higher rate.
+
+ElevenLabs sends the results of `diarize`, `entityDetection`, `entityRedaction`,
+and `transcriptEdit` as separate events after each committed transcript. The
+`transcript-final` parts are not delayed and not changed by them: with
+`entityRedaction` or `transcriptEdit`, the `transcript-final` parts and
+`result.text` still contain the original text.
+
+The provider collects these events and returns them in
+`providerMetadata.elevenlabs` when the stream finishes, with ElevenLabs' own
+field names, as in the batch `words` metadata. Its type is exported as
+`ElevenLabsStreamingTranscriptionProviderMetadata`. Entries for commits without
+text are omitted:
+
+- `diarizedTranscripts`: for each committed transcript, its `segment_index`,
+  `text`, and `words`. Each word has a `speaker_id` (`speaker_0`, `speaker_1`,
+  ..., or `null` when the speaker is not identified), `start`, `end`, `type`,
+  and `logprob`. When ElevenLabs later reports that two speaker ids are the
+  same person, the earlier words are relabeled.
+- `committedTranscriptEntities`: for each committed transcript, its `text` and
+  the detected `entities`, each with `text`, `entity_type`, `start_char`, and
+  `end_char`.
+- `redactedTranscripts`: for each committed transcript, its `text` and
+  `redacted_text`.
+- `editedTranscripts`: for each committed transcript, its `text` and
+  `edited_text`. ElevenLabs sends no entry for a transcript it could not edit.
+
+Only `diarizedTranscripts` entries carry a `segment_index`. The entity,
+redacted, and edited entries have none, and an edit can be missing, so they do
+not line up by position with the `transcript-final` parts. Match them to a
+committed transcript by its `text`. These entries keep the `text` exactly as
+ElevenLabs sent it, while the `transcript-final` parts and `result.text` are
+trimmed, so compare trimmed text. An edit can be missing; a redacted transcript
+cannot, because the stream fails without one:
+
+```ts
+import type { ElevenLabsStreamingTranscriptionProviderMetadata } from '@ai-sdk/elevenlabs';
+
+const metadata = (
+  (await result.providerMetadata) as
+    | ElevenLabsStreamingTranscriptionProviderMetadata
+    | undefined
+)?.elevenlabs;
+const edits = new Map(
+  (metadata?.editedTranscripts ?? []).map(entry => [
+    entry.text.trim(),
+    entry.edited_text,
+  ]),
+);
+// For a `transcript-final` part: edits.get(part.text) ?? part.text
+```
+
+```ts
+const result = streamTranscription({
+  model: elevenLabs.transcription('scribe_v3_live'),
+  audio,
+  inputAudioFormat: { type: 'audio/pcm', rate: 16000 },
+  providerOptions: {
+    elevenlabs: {
+      streaming: { diarize: true },
+    },
+  },
+});
+
+for await (const part of result.fullStream) {
+  if (part.type === 'transcript-final') {
+    console.log('final:', part.text);
+  }
+}
+
+const diarizedTranscripts = (await result.providerMetadata).elevenlabs
+  ?.diarizedTranscripts;
+```
+
+With `diarize`, each `transcript-partial` part also carries draft speaker
+labels in `providerMetadata.elevenlabs.words`, and each `transcript-final` part
+carries `providerMetadata.elevenlabs.segmentIndex`, which matches the
+`segment_index` of its entry in `diarizedTranscripts`. To read the other events
+as they arrive, set `includeRawChunks: true` and read the `raw` parts.
+
+After the audio input ends, the stream waits up to 5 seconds for the entity
+and edited events of the final committed transcript with text, and for a
+redacted transcript of every committed transcript with text, and finishes
+250 ms after the last of them arrives. With `diarize`, it waits the
+full 5 seconds, because ElevenLabs can send a `speakers_merged` event at any
+point in the session. An error event from ElevenLabs during that wait, such as
+`transcriber_error`, fails the stream, and the transcript that was already
+complete is not returned.
+
+The provider holds these entries for the whole session and returns them in the
+single `finish` part, so its size grows with the length of the session. For
+long sessions, or to process the events as they arrive, set
+`includeRawChunks: true` and read the `raw` parts instead.
+
+The words in `diarizedTranscripts` have no per-character timing: ElevenLabs
+sends `characters: null` on diarized words. It sends per-character timing only
+on the words of `committed_transcript_with_timestamps` events, which require
+`includeTimestamps`; read them from the `raw` parts with
+`includeRawChunks: true`.
 
 ### Model Capabilities
 
 {/* model-capabilities:elevenlabs-streaming-transcription:start */}
 
-| Model                | Streaming Transcription | Timestamps | Language Detection |
-| -------------------- | ----------------------- | ---------- | ------------------ |
-| `scribe_v2_realtime` | <Check />               | <Check />  | <Check />          |
+| Model                | Streaming Transcription | Timestamps | Language Detection | Turn Prediction |
+| -------------------- | ----------------------- | ---------- | ------------------ | --------------- |
+| `scribe_v2_realtime` | <Check />               | <Check />  | <Check />          | <Cross />       |
+| `scribe_v3_live`     | <Check />               | <Check />  | <Check />          | <Check />       |
 
 {/* model-capabilities:elevenlabs-streaming-transcription:end */}
 
@@ -761,6 +1016,8 @@ streaming transcription.
 | transcription | `diarize`                         | Identify speakers in batch transcripts.                                   |
 | transcription | `fileFormat`                      | Input audio format for batch transcription.                               |
 | transcription | `sourceUrl`                       | Transcribe a remote audio source in batch mode.                           |
+| transcription | `numbersFormat`                   | Write numbers as digits or words in batch transcripts.                    |
+| transcription | `secondaryLanguageCodes`          | Other languages that may be spoken in batch audio.                        |
 | transcription | `streaming`                       | Scribe realtime transcription settings.                                   |
 
 {/* model-capabilities:elevenlabs-provider-options:end */}

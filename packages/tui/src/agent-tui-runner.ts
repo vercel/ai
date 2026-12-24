@@ -501,6 +501,11 @@ async function* textStreamToUIMessageStream(
       case 'start-step':
         yield { type: 'start-step' };
         break;
+      case 'reset-step':
+        openTextParts.clear();
+        openReasoningParts.clear();
+        yield { type: 'reset-step' };
+        break;
       case 'finish-step':
         latestStepUsage = part.usage;
         latestPerformance = part.performance;

@@ -1,8 +1,10 @@
 import {
   InvalidArgumentError,
   NoSuchModelError,
+  type ExtensibleProviderOptions,
   type LanguageModelV4,
   type ProviderV4,
+  type WithProviderOptions,
 } from '@ai-sdk/provider';
 import {
   convertUint8ArrayToBase64,
@@ -11,11 +13,14 @@ import {
   parseProviderOptions,
   withoutTrailingSlash,
   type FetchFunction,
+  type InferSchema,
   type Resolvable,
 } from '@ai-sdk/provider-utils';
 import {
   anthropicTools,
   AnthropicLanguageModel,
+  type AnthropicLanguageModelOptions,
+  type AnthropicModelProviderOptions,
 } from '@ai-sdk/anthropic/internal';
 import {
   googleVertexAnthropicProviderOptions,
@@ -122,16 +127,40 @@ export const googleVertexAnthropicTools: GoogleVertexAnthropicTools = {
    */
   toolSearchBm25_20251119: anthropicTools.toolSearchBm25_20251119,
 };
+type GoogleVertexAnthropicTypedLanguageModel<MODEL_ID extends string = string> =
+  WithProviderOptions<
+    LanguageModelV4,
+    {
+      anthropic?: AnthropicModelProviderOptions<
+        AnthropicLanguageModelOptions,
+        MODEL_ID
+      >;
+      vertex?: ExtensibleProviderOptions<
+        InferSchema<typeof googleVertexAnthropicProviderOptions>
+      >;
+    }
+  >;
+
 export interface GoogleVertexAnthropicProvider extends ProviderV4 {
   /**
    * Creates a model for text generation.
    */
-  (modelId: GoogleVertexAnthropicModelId): LanguageModelV4;
+  <MODEL_ID extends GoogleVertexAnthropicModelId>(
+    modelId: MODEL_ID,
+  ): GoogleVertexAnthropicTypedLanguageModel<MODEL_ID>;
+  (
+    modelId: GoogleVertexAnthropicModelId,
+  ): GoogleVertexAnthropicTypedLanguageModel;
 
   /**
    * Creates a model for text generation.
    */
-  languageModel(modelId: GoogleVertexAnthropicModelId): LanguageModelV4;
+  languageModel<MODEL_ID extends GoogleVertexAnthropicModelId>(
+    modelId: MODEL_ID,
+  ): GoogleVertexAnthropicTypedLanguageModel<MODEL_ID>;
+  languageModel(
+    modelId: GoogleVertexAnthropicModelId,
+  ): GoogleVertexAnthropicTypedLanguageModel;
 
   /**
    * Anthropic tools supported by Google Vertex.

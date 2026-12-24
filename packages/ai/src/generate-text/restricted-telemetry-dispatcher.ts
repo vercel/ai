@@ -178,32 +178,32 @@ export function createRestrictedTelemetryDispatcher<
       ),
     onStepError: event =>
       telemetryDispatcher.onStepError?.(restrictStepStartEvent(event)),
-    onEnd: event =>
-      telemetryDispatcher.onEnd?.(
-        ((restrictedSteps: StepResult<TOOLS, Context>[]) => {
-          return {
-            ...event,
-            runtimeContext: filterIncludedContext({
-              context: event.runtimeContext,
-              includeContext: includeRuntimeContext,
-            }),
-            steps: restrictedSteps,
-            finalStep: restrictedSteps.at(-1)!,
-            toolsContext: filterToolsContext({
-              toolsContext: event.toolsContext,
-              includeToolsContext,
-            }),
-          };
-        })(
-          event.steps.map(step =>
-            restrictStepResult({
-              step,
-              includeRuntimeContext,
-              includeToolsContext,
-            }),
-          ),
-        ),
-      ),
+    onEnd: event => {
+      if (telemetryDispatcher.onEnd == null) {
+        return;
+      }
+
+      const restrictedSteps = event.steps.map(step =>
+        restrictStepResult({
+          step,
+          includeRuntimeContext,
+          includeToolsContext,
+        }),
+      );
+      return telemetryDispatcher.onEnd({
+        ...event,
+        runtimeContext: filterIncludedContext({
+          context: event.runtimeContext,
+          includeContext: includeRuntimeContext,
+        }),
+        steps: restrictedSteps,
+        finalStep: restrictedSteps.at(-1)!,
+        toolsContext: filterToolsContext({
+          toolsContext: event.toolsContext,
+          includeToolsContext,
+        }),
+      });
+    },
     onAbort: event =>
       telemetryDispatcher.onAbort?.({
         ...event,

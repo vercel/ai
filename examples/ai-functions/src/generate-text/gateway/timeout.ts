@@ -78,7 +78,7 @@ run(async () => {
     if ((error as any).cause) {
       console.error('\n📋 Original Error (cause):');
       console.error('  Name:', ((error as any).cause as Error).name);
-      console.error('  Code:', ((error as any).cause as any).code);
+      console.error('  Code:', (error as any).cause.code);
       console.error('  Message:', ((error as any).cause as Error).message);
       console.error(
         '  Constructor:',
