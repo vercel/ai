@@ -34,6 +34,7 @@ import {
   adaptWorkspaceBuiltinTool,
   createOpenCodeSandboxEnvironment,
   type OpenCodeSandboxAccessor,
+  pinnedOpenCodeReadPathStorage,
   SAVED_OUTPUT_PATTERN,
   SAVED_OUTPUT_REPLACEMENT,
   wrapRipgrepWithSandboxFallback,
@@ -159,6 +160,8 @@ export type OpenCodeHostCallbacks = {
     readonly input: unknown;
     readonly runNative: (options: {
       readonly abortSignal: AbortSignal;
+      readonly input?: unknown;
+      readonly pinnedReadPath?: string;
     }) => Promise<OpenCodeToolCallbackResult>;
   }): Promise<OpenCodeToolCallbackResult>;
 };
@@ -889,26 +892,38 @@ export async function createOpenCodeHost(options: {
                         toolCallId: String(execContext.id),
                         toolName: exposedName,
                         input,
-                        runNative: async ({ abortSignal }) => {
+                        runNative: async ({
+                          abortSignal,
+                          input: resolvedInput,
+                          pinnedReadPath,
+                        }) => {
                           if (abortSignal.aborted) {
                             return {
                               ok: false,
                               message: 'Tool execution aborted.',
                             };
                           }
+                          const effectiveInput = resolvedInput ?? input;
                           try {
-                            const nativeResult =
+                            const runTool = () =>
                               exposedName === 'shell'
-                                ? await executeOpenCodeShellTool({
+                                ? executeOpenCodeShellTool({
                                     accessor: options.sandboxAccessor,
                                     workspaceDir: options.workspaceDir,
                                     sessionId: String(execContext.sessionID),
-                                    input,
+                                    input: effectiveInput,
                                     abortSignal,
                                   })
-                                : await runtime.runPromise(
-                                    nativeExecute(input, execContext),
+                                : runtime.runPromise(
+                                    nativeExecute(effectiveInput, execContext),
                                   );
+                            const nativeResult =
+                              pinnedReadPath != null
+                                ? await pinnedOpenCodeReadPathStorage.run(
+                                    pinnedReadPath,
+                                    runTool,
+                                  )
+                                : await runTool();
                             return {
                               ok: true,
                               output: nativeResult.output,
