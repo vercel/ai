@@ -3724,11 +3724,14 @@ describe('processUIMessageStream', () => {
     });
   });
 
-  describe('static and dynamic tool part differences', () => {
-    async function getToolParts(chunks: UIMessageChunk[]) {
+  describe('static and dynamic tool parts', () => {
+    async function getToolParts(
+      chunks: UIMessageChunk[],
+      lastMessage?: UIMessage,
+    ) {
       state = createStreamingUIMessageState({
         messageId: 'msg-123',
-        lastMessage: undefined,
+        lastMessage,
       });
 
       await consumeStream({
@@ -3782,41 +3785,49 @@ describe('processUIMessageStream', () => {
       });
     });
 
-    it('only sets raw input on new static parts, but on existing parts of both kinds', async () => {
-      const createChunks = (dynamic: boolean): UIMessageChunk[] => [
-        { type: 'start-step' },
-        {
-          type: 'tool-input-start',
-          toolCallId: 'call-1',
-          toolName: 'testTool',
-          dynamic,
-        },
-        // the next delta adds a new part because the current step has none
-        { type: 'start-step' },
-        {
-          type: 'tool-input-delta',
-          toolCallId: 'call-1',
-          inputTextDelta: '{"value":',
-        },
-      ];
-      const nextDelta: UIMessageChunk = {
-        type: 'tool-input-delta',
-        toolCallId: 'call-1',
-        inputTextDelta: '1}',
-      };
-
-      const newStaticPart = (await getToolParts(createChunks(false)))[1];
-      expect(newStaticPart).toHaveProperty('rawInput', '{"value":');
-
-      const newDynamicPart = (await getToolParts(createChunks(true)))[1];
-      expect(newDynamicPart).not.toHaveProperty('rawInput');
-
-      for (const dynamic of [false, true]) {
-        const parts = await getToolParts([...createChunks(dynamic), nextDelta]);
+    it.each([
+      { kind: 'static', dynamic: false },
+      { kind: 'dynamic', dynamic: true },
+    ])(
+      'resumes $kind tool input when a delta added the tool part',
+      async ({ dynamic }) => {
+        const parts = await getToolParts([
+          { type: 'start-step' },
+          {
+            type: 'tool-input-start',
+            toolCallId: 'call-1',
+            toolName: 'testTool',
+            dynamic,
+          },
+          // the next delta adds a new part because the current step has none
+          { type: 'start-step' },
+          {
+            type: 'tool-input-delta',
+            toolCallId: 'call-1',
+            inputTextDelta: '{"value":',
+          },
+        ]);
         expect(parts).toHaveLength(2);
-        expect(parts[1]).toHaveProperty('rawInput', '{"value":1}');
-      }
-    });
+        expect(parts[1]).toHaveProperty('rawInput', '{"value":');
+
+        const resumedParts = await getToolParts(
+          [
+            {
+              type: 'tool-input-delta',
+              toolCallId: 'call-1',
+              inputTextDelta: '1}',
+            },
+          ],
+          structuredClone(state!.message),
+        );
+        expect(resumedParts).toHaveLength(2);
+        expect(resumedParts[1]).toMatchObject({
+          state: 'input-streaming',
+          input: { value: 1 },
+          rawInput: '{"value":1}',
+        });
+      },
+    );
   });
 
   describe('start with message id', () => {
@@ -6131,6 +6142,7 @@ describe('processUIMessageStream', () => {
                   "output": undefined,
                   "preliminary": undefined,
                   "providerExecuted": true,
+                  "rawInput": undefined,
                   "state": "input-streaming",
                   "title": undefined,
                   "toolCallId": "tool-call-1",
@@ -6257,6 +6269,7 @@ describe('processUIMessageStream', () => {
                   "output": undefined,
                   "preliminary": undefined,
                   "providerExecuted": true,
+                  "rawInput": undefined,
                   "state": "input-available",
                   "title": undefined,
                   "toolCallId": "tool-call-2",
@@ -6739,6 +6752,7 @@ describe('processUIMessageStream', () => {
                   "output": undefined,
                   "preliminary": undefined,
                   "providerExecuted": undefined,
+                  "rawInput": undefined,
                   "state": "input-streaming",
                   "title": undefined,
                   "toolCallId": "tool-call-1",
@@ -6834,6 +6848,7 @@ describe('processUIMessageStream', () => {
                   "output": undefined,
                   "preliminary": undefined,
                   "providerExecuted": undefined,
+                  "rawInput": undefined,
                   "state": "input-available",
                   "title": undefined,
                   "toolCallId": "tool-call-2",
@@ -6877,6 +6892,7 @@ describe('processUIMessageStream', () => {
                   "output": undefined,
                   "preliminary": undefined,
                   "providerExecuted": undefined,
+                  "rawInput": undefined,
                   "state": "input-available",
                   "title": undefined,
                   "toolCallId": "tool-call-2",
@@ -8354,6 +8370,7 @@ describe('processUIMessageStream', () => {
                   "output": undefined,
                   "preliminary": undefined,
                   "providerExecuted": undefined,
+                  "rawInput": undefined,
                   "state": "input-available",
                   "title": undefined,
                   "toolCallId": "call-1",
@@ -8383,6 +8400,7 @@ describe('processUIMessageStream', () => {
                   "output": undefined,
                   "preliminary": undefined,
                   "providerExecuted": undefined,
+                  "rawInput": undefined,
                   "state": "approval-requested",
                   "title": undefined,
                   "toolCallId": "call-1",
@@ -8414,6 +8432,7 @@ describe('processUIMessageStream', () => {
             "output": undefined,
             "preliminary": undefined,
             "providerExecuted": undefined,
+            "rawInput": undefined,
             "state": "approval-requested",
             "title": undefined,
             "toolCallId": "call-1",
@@ -8941,82 +8960,85 @@ describe('processUIMessageStream', () => {
     it('should keep automatic approval metadata through execution', () => {
       expect(writeCalls.map(call => call.message.parts[1]))
         .toMatchInlineSnapshot(`
-        [
-          {
-            "errorText": undefined,
-            "input": {
-              "value": "value",
+          [
+            {
+              "errorText": undefined,
+              "input": {
+                "value": "value",
+              },
+              "output": undefined,
+              "preliminary": undefined,
+              "providerExecuted": undefined,
+              "rawInput": undefined,
+              "state": "input-available",
+              "title": undefined,
+              "toolCallId": "call-1",
+              "toolName": "tool1",
+              "type": "dynamic-tool",
             },
-            "output": undefined,
-            "preliminary": undefined,
-            "providerExecuted": undefined,
-            "state": "input-available",
-            "title": undefined,
-            "toolCallId": "call-1",
-            "toolName": "tool1",
-            "type": "dynamic-tool",
-          },
-          {
-            "approval": {
-              "id": "id-1",
-              "isAutomatic": true,
+            {
+              "approval": {
+                "id": "id-1",
+                "isAutomatic": true,
+              },
+              "errorText": undefined,
+              "input": {
+                "value": "value",
+              },
+              "output": undefined,
+              "preliminary": undefined,
+              "providerExecuted": undefined,
+              "rawInput": undefined,
+              "state": "approval-requested",
+              "title": undefined,
+              "toolCallId": "call-1",
+              "toolName": "tool1",
+              "type": "dynamic-tool",
             },
-            "errorText": undefined,
-            "input": {
-              "value": "value",
+            {
+              "approval": {
+                "approved": true,
+                "id": "id-1",
+                "isAutomatic": true,
+                "reason": "trusted internal tool",
+              },
+              "errorText": undefined,
+              "input": {
+                "value": "value",
+              },
+              "output": undefined,
+              "preliminary": undefined,
+              "providerExecuted": undefined,
+              "rawInput": undefined,
+              "state": "approval-responded",
+              "title": undefined,
+              "toolCallId": "call-1",
+              "toolName": "tool1",
+              "type": "dynamic-tool",
             },
-            "output": undefined,
-            "preliminary": undefined,
-            "providerExecuted": undefined,
-            "state": "approval-requested",
-            "title": undefined,
-            "toolCallId": "call-1",
-            "toolName": "tool1",
-            "type": "dynamic-tool",
-          },
-          {
-            "approval": {
-              "approved": true,
-              "id": "id-1",
-              "isAutomatic": true,
-              "reason": "trusted internal tool",
+            {
+              "approval": {
+                "approved": true,
+                "id": "id-1",
+                "isAutomatic": true,
+                "reason": "trusted internal tool",
+              },
+              "errorText": undefined,
+              "input": {
+                "value": "value",
+              },
+              "output": "result1",
+              "preliminary": undefined,
+              "providerExecuted": undefined,
+              "rawInput": undefined,
+              "state": "output-available",
+              "title": undefined,
+              "toolCallId": "call-1",
+              "toolName": "tool1",
+              "type": "dynamic-tool",
             },
-            "errorText": undefined,
-            "input": {
-              "value": "value",
-            },
-            "output": undefined,
-            "preliminary": undefined,
-            "providerExecuted": undefined,
-            "state": "approval-responded",
-            "title": undefined,
-            "toolCallId": "call-1",
-            "toolName": "tool1",
-            "type": "dynamic-tool",
-          },
-          {
-            "approval": {
-              "approved": true,
-              "id": "id-1",
-              "isAutomatic": true,
-              "reason": "trusted internal tool",
-            },
-            "errorText": undefined,
-            "input": {
-              "value": "value",
-            },
-            "output": "result1",
-            "preliminary": undefined,
-            "providerExecuted": undefined,
-            "rawInput": undefined,
-            "state": "output-available",
-            "title": undefined,
-            "toolCallId": "call-1",
-            "toolName": "tool1",
-            "type": "dynamic-tool",
-          },
-        ]
-      `);
+          ]
+        `);
 
       expect(state!.message.parts[1]).toMatchInlineSnapshot(`
         {

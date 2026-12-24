@@ -332,8 +332,7 @@ export function processUIMessageStream<UI_MESSAGE extends UIMessage>({
                   ? { inputEncoding: anyOptions.inputEncoding }
                   : {}),
                 output: anyOptions.output,
-                // new dynamic parts only get their raw input on the next update
-                ...(options.dynamic ? {} : { rawInput: anyOptions.rawInput }),
+                rawInput: anyOptions.rawInput,
                 errorText: anyOptions.errorText,
                 providerExecuted: anyOptions.providerExecuted,
                 preliminary: anyOptions.preliminary,
