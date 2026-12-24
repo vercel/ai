@@ -172,7 +172,7 @@ const { ... } = useCompletion({
 By default, the `useCompletion` hook sends an HTTP POST request to the `/api/completion` endpoint with the prompt as part of the request body. You can customize the request by passing additional options to the `useCompletion` hook:
 
 ```tsx
-const { messages, input, handleInputChange, handleSubmit } = useCompletion({
+const { completion, input, handleInputChange, handleSubmit } = useCompletion({
   api: '/api/custom-completion',
   headers: {
     Authorization: 'your_token',
