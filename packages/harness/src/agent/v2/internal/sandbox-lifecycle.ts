@@ -1,4 +1,5 @@
 import type { Experimental_SandboxSession as SandboxSession } from '@ai-sdk/provider-utils';
+import { resolveSandboxHomeDir as resolveCachedSandboxHomeDir } from '../../../utils/sandbox-home-dir';
 import type { HarnessV2NetworkSandboxSession } from '../../../v2/harness-v2-network-sandbox-session';
 import type { HarnessAgentSandboxConfig } from '../../harness-agent-settings';
 import {
@@ -262,7 +263,8 @@ async function resolveOnBootstrapMarkerPath(options: {
 }
 
 /**
- * Resolves the sandbox user's home directory (`$HOME`).
+ * Resolves the sandbox user's home directory (`$HOME`), delegating to the
+ * shared cached `resolveSandboxHomeDir` helper.
  */
 export async function resolveSandboxHomeDir(options: {
   /**
@@ -275,17 +277,10 @@ export async function resolveSandboxHomeDir(options: {
    */
   abortSignal?: AbortSignal;
 }): Promise<string> {
-  const result = await options.session.run({
-    command: 'printf %s "$HOME"',
-    maxOutputLength: BOOTSTRAP_COMMAND_MAX_OUTPUT_LENGTH,
+  const rawHome = await resolveCachedSandboxHomeDir({
+    sandbox: options.session,
     abortSignal: options.abortSignal,
   });
-  if (result.exitCode !== 0) {
-    throw new Error(
-      `Failed to resolve sandbox home directory (exit ${result.exitCode}): ${result.stderr || result.stdout}`,
-    );
-  }
-  const rawHome = result.stdout.trim();
   const home = normalizeSandboxRootPath(rawHome);
   if (home == null) {
     throw new Error(

@@ -9,7 +9,7 @@ const silence = Buffer.alloc(960).toString('base64');
 run(async () => {
   const controller = new AbortController();
   const session = await connectRealtime({
-    model: gateway.experimental_realtime('openai/gpt-live-1.1'),
+    model: gateway.experimental_realtime('openai/gpt-live-1.2'),
     webSocket: WebSocket,
     abortSignal: AbortSignal.any([
       controller.signal,
@@ -19,6 +19,8 @@ run(async () => {
       instructions: 'Keep replies to one short sentence.',
       inputAudioFormat: { type: 'audio/pcm', rate: 24000 },
       outputAudioFormat: { type: 'audio/pcm', rate: 24000 },
+      // Reply sooner when the caller pauses: 'low', 'medium' (default) or 'high'.
+      providerOptions: { openai: { speechEagerness: 'high' } },
     },
   });
 

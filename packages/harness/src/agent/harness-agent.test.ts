@@ -12,6 +12,7 @@ import type {
   HarnessV1ToolSpec,
 } from '../v1';
 import {
+  jsonSchema,
   tool,
   type Experimental_SandboxSession as SandboxSession,
 } from '@ai-sdk/provider-utils';
@@ -47,6 +48,17 @@ test.each(['provider-default', 'none', 'low', 'high'] as const)(
     );
   },
 );
+
+test('rejects top-level providerOptions with HarnessV1', () => {
+  const { harness } = mockHarness({ script: () => [] });
+  expect(
+    () =>
+      new HarnessAgent({
+        harness,
+        providerOptions: { gateway: { order: ['anthropic'] } },
+      }),
+  ).toThrow('top-level `providerOptions` is only supported with HarnessV2');
+});
 
 /**
  * Build a mock harness whose session emits a canned event script. Each
@@ -546,6 +558,7 @@ describe('HarnessAgent', () => {
           manualCompaction: false,
           browserRuntime: false,
           builtinToolFiltering: false,
+          providerOptions: false,
         },
         drive: async () => {},
       },
@@ -571,6 +584,7 @@ describe('HarnessAgent', () => {
           manualCompaction: false,
           browserRuntime: false,
           builtinToolFiltering: false,
+          providerOptions: false,
         },
         drive: async () => {},
       },
@@ -602,6 +616,7 @@ describe('HarnessAgent', () => {
           manualCompaction: false,
           browserRuntime: false,
           builtinToolFiltering: false,
+          providerOptions: false,
         },
         drive: async () => {},
       },
@@ -629,6 +644,7 @@ describe('HarnessAgent', () => {
               manualCompaction: false,
               browserRuntime: false,
               builtinToolFiltering: false,
+              providerOptions: false,
             },
             drive: async () => {},
           },
@@ -1445,6 +1461,41 @@ describe('HarnessAgent', () => {
       ['lookup', true],
       ['echo', undefined],
     ]);
+    await session.destroy();
+  });
+
+  test('resolves an async tool input schema before it goes over the wire', async () => {
+    const promptOptions: HarnessV1PromptTurnOptions[] = [];
+    const { harness } = mockHarness({
+      script: () => finishEvents(),
+      onPromptTurn: options => promptOptions.push(options),
+    });
+    const agent = new HarnessAgent({
+      harness,
+      tools: {
+        lookup: tool({
+          inputSchema: jsonSchema(async () => ({
+            type: 'object',
+            properties: { term: { type: 'string' } },
+            required: ['term'],
+          })),
+        }),
+      },
+    });
+
+    const session = await agent.createSession({
+      sandboxSession: makeSandboxSession(),
+    });
+    await agent.generate({ session, prompt: 'Hello' });
+
+    const spec = promptOptions[0]?.tools?.find(
+      candidate => candidate.name === 'lookup',
+    );
+    expect(spec?.inputSchema).toEqual({
+      type: 'object',
+      properties: { term: { type: 'string' } },
+      required: ['term'],
+    });
     await session.destroy();
   });
 
@@ -3786,17 +3837,19 @@ describe('HarnessAgent', () => {
     };
     const stat = vi.fn(async () => null);
     const writeTextFile = vi.fn(async () => {});
-    const run = vi.fn(async (args: { command: string }) => ({
-      // No marker yet, so the bootstrap recipe is applied.
-      exitCode: args.command === 'test -e "$SANDBOX_PATH"' ? 1 : 0,
-      stdout:
-        args.command === 'pwd'
-          ? '/work\n'
-          : args.command === 'printf "%s" "$HOME"'
-            ? '/home/agent'
-            : '',
-      stderr: '',
-    }));
+    const run = vi.fn(
+      async (args: { command: string; env?: Record<string, string> }) => ({
+        // No marker yet, so the bootstrap recipe is applied.
+        exitCode: args.command === 'test -e "$SANDBOX_PATH"' ? 1 : 0,
+        stdout:
+          args.command === 'pwd'
+            ? '/work\n'
+            : args.command === 'printf "%s" "$HOME"'
+              ? '/home/agent'
+              : '',
+        stderr: '',
+      }),
+    );
     const restrictedSession = {
       stat,
       writeTextFile,
@@ -3815,13 +3868,13 @@ describe('HarnessAgent', () => {
       },
     });
 
-    expect(writeTextFile).toHaveBeenCalledWith({
-      path: expect.stringMatching(
-        /^\/home\/agent\/\.ai-sdk-harness\/\.harness-bootstrap\/mock\/\.bootstrap-[0-9a-f]{16}\.ok$/,
-      ),
-      content: expect.any(String),
-      abortSignal: undefined,
-    });
+    const bootstrapRuns = run.mock.calls.filter(
+      ([args]) => args.env?.BOOTSTRAP_MARKER != null,
+    );
+    expect(bootstrapRuns).toHaveLength(1);
+    expect(bootstrapRuns[0]?.[0].env?.BOOTSTRAP_MARKER).toMatch(
+      /^\/home\/agent\/\.ai-sdk-harness\/\.harness-bootstrap\/mock\/\.bootstrap-[0-9a-f]{16}\.ok$/,
+    );
     expect(run).toHaveBeenCalledWith({
       command: 'pwd',
       maxOutputLength: expect.any(Number),
@@ -4023,25 +4076,21 @@ describe('HarnessAgent', () => {
       },
     });
 
-    const markerProbes = run.mock.calls.filter(
-      ([args]) => args.command === 'test -e "$SANDBOX_PATH"',
+    const bootstrapRuns = run.mock.calls.filter(
+      ([args]) => args.env?.BOOTSTRAP_MARKER != null,
     );
-    expect(markerProbes[0]?.[0].env?.SANDBOX_PATH).toMatch(
+    expect(bootstrapRuns).toHaveLength(1);
+    expect(bootstrapRuns[0]?.[0].env?.BOOTSTRAP_MARKER).toMatch(
       /^\/home\/agent\/\.ai-sdk-harness\/\.harness-bootstrap\/mock\/\.bootstrap-[0-9a-f]{16}\.ok$/,
     );
-    expect(markerProbes[0]?.[0].maxOutputLength).toBeGreaterThan(0);
+    expect(bootstrapRuns[0]?.[0].maxOutputLength).toBeGreaterThan(0);
     // The marker is only probed for, never read into the host.
     expect(
       readTextFile.mock.calls.some(([args]) =>
         args.path.includes('.bootstrap-'),
       ),
     ).toBe(false);
-    const writeCalls = writeTextFile.mock.calls as unknown as Array<
-      [{ path: string }]
-    >;
-    expect(writeCalls.at(-1)?.[0]?.path).toMatch(
-      /^\/home\/agent\/\.ai-sdk-harness\/\.harness-bootstrap\/mock\/\.bootstrap-[0-9a-f]{16}\.ok$/,
-    );
+    expect(writeTextFile).not.toHaveBeenCalled();
 
     await session.destroy();
   });
@@ -6050,6 +6099,22 @@ describe('HarnessAgent', () => {
     ).rejects.toThrow(
       'HarnessAgent: top-level `mcpServers` is only supported with HarnessV2. Configure MCP servers on the individual harness instead.',
     );
+
+    const agentWithProviderOptions = new HarnessAgent({
+      harness,
+      prepareCall: call => ({
+        ...call,
+        providerOptions: { gateway: { order: ['anthropic'] } },
+      }),
+    });
+    const session3 = await agentWithProviderOptions.createSession({
+      sandboxSession: makeSandboxSession(),
+    });
+    await expect(
+      agentWithProviderOptions.generate({ session: session3, prompt: 'hi' }),
+    ).rejects.toThrow(
+      'HarnessAgent: top-level `providerOptions` is only supported with HarnessV2.',
+    );
   });
 
   test('rejects toolsContext and runtimeContext on createSession() with a HarnessV2 adapter', async () => {
@@ -6063,6 +6128,7 @@ describe('HarnessAgent', () => {
         manualCompaction: false,
         browserRuntime: false,
         builtinToolFiltering: false,
+        providerOptions: false,
       },
       builtinTools: {},
       drive: async () => {},

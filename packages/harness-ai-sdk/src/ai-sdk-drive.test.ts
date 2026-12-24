@@ -1489,4 +1489,48 @@ describe('AiSdkDrive integration', () => {
       await sandboxSession.destroy();
     }
   });
+
+  it('merges HarnessAgent providerOptions per namespace while enforcing openai.store = false', async () => {
+    const { calls, restore } = installTestDefaultProvider({
+      steps: [textStreamParts({ text: 'Routed.' })],
+    });
+
+    const sandboxSession = await createJustBashNetworkSandboxSession();
+    try {
+      const agent = new HarnessAgent({
+        harness: createAiSdk({
+          defaultModel: 'openai/gpt-5',
+          providerOptions: {
+            gateway: { only: ['anthropic', 'bedrock'] },
+            openai: { reasoningEffort: 'low' },
+          },
+        }),
+        providerOptions: {
+          gateway: { order: ['anthropic', 'bedrock'] },
+          openai: { store: true, user: 'u-123' },
+        },
+        getSandboxSession: async () => sandboxSession,
+      });
+
+      const session = await agent.createSession({ sandboxSession });
+      const result = await agent.generate({ session, prompt: 'Hello' });
+      expect(result.text).toBe('Routed.');
+
+      expect(calls).toHaveLength(1);
+      expect(calls[0]?.options.providerOptions).toMatchObject({
+        gateway: {
+          only: ['anthropic', 'bedrock'],
+          order: ['anthropic', 'bedrock'],
+        },
+        openai: {
+          reasoningEffort: 'low',
+          user: 'u-123',
+          store: false,
+        },
+      });
+    } finally {
+      restore();
+      await sandboxSession.destroy();
+    }
+  });
 });

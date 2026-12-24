@@ -19,7 +19,6 @@ run(async () => {
     },
   });
   const sandboxSession = await createVercelNetworkSandboxSession({
-    runtime: 'node24',
     template: await agent.getSandboxTemplate(),
   });
   let session: HarnessAgentSession | undefined;

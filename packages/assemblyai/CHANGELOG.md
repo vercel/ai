@@ -1,5 +1,29 @@
 # @ai-sdk/assemblyai
 
+## 3.0.103
+
+### Patch Changes
+
+- b6942d3: fix: parse API responses with the secure JSON helpers instead of `response.json()`
+- Updated dependencies [b6942d3]
+  - @ai-sdk/provider-utils@5.0.99
+
+## 3.0.102
+
+### Patch Changes
+
+- Updated dependencies [9bd9af3]
+- Updated dependencies [07cec96]
+  - @ai-sdk/provider-utils@5.0.98
+
+## 3.0.101
+
+### Patch Changes
+
+- Updated dependencies [645ac88]
+- Updated dependencies [e281018]
+  - @ai-sdk/provider-utils@5.0.97
+
 ## 3.0.100
 
 ### Patch Changes

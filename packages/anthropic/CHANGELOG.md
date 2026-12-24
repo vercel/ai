@@ -1,5 +1,33 @@
 # @ai-sdk/anthropic
 
+## 4.0.128
+
+### Patch Changes
+
+- Updated dependencies [b6942d3]
+  - @ai-sdk/provider-utils@5.0.99
+
+## 4.0.127
+
+### Patch Changes
+
+- 5d67eaa: Add Claude Opus 5.6 and Sonnet 5.6 with adaptive thinking and automatic recovery from thinking prefix mismatches. Support streaming titles and estimated thinking tokens, and prevent failed schema enforcement from returning executable tool calls.
+- 98d8322: Add the Anthropic wait tool and support running, completed, and failed tool results in message history.
+- fdcbe05: Honor `toolCallConcurrency` across async and foreground tools, preserve late results in UI message history, and fix `DefaultChatTransport` initialization in webpack development bundles.
+- 9bd9af3: Let generateText run opted-in client tools across steps, answer wait calls, and deliver results when ready. Enable this with Anthropic's wait tool and providerOptions.anthropic.async.
+- Updated dependencies [9bd9af3]
+- Updated dependencies [07cec96]
+  - @ai-sdk/provider-utils@5.0.98
+
+## 4.0.126
+
+### Patch Changes
+
+- 3a6896a: Finish the input stream for a client tool call cut short by `max_tokens` and include its accumulated input in the result. The finish reason remains `length`.
+- Updated dependencies [645ac88]
+- Updated dependencies [e281018]
+  - @ai-sdk/provider-utils@5.0.97
+
 ## 4.0.125
 
 ### Patch Changes

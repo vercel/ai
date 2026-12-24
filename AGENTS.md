@@ -1,14 +1,6 @@
-# AGENTS.md
-
-This file provides context for AI coding assistants (Cursor, GitHub Copilot, Claude Code, etc.) working with the Vercel AI SDK repository.
-
-## Project Overview
+# AI SDK - AGENTS.md
 
 The **AI SDK** by Vercel is a TypeScript/JavaScript SDK for building AI-powered applications with Large Language Models (LLMs). It provides a unified interface for multiple AI providers and framework integrations.
-
-- **Repository**: https://github.com/vercel/ai
-- **Documentation**: https://ai-sdk.dev/docs
-- **License**: Apache-2.0
 
 ## Repository Structure
 
@@ -16,20 +8,27 @@ This is a **monorepo** using pnpm workspaces and Turborepo.
 
 ### Key Directories
 
-| Directory                 | Description                                                                          |
-| ------------------------- | ------------------------------------------------------------------------------------ |
-| `packages/ai`             | Main SDK package (`ai` on npm)                                                       |
-| `packages/provider`       | Provider interface specifications (`@ai-sdk/provider`)                               |
-| `packages/provider-utils` | Shared utilities for providers and core (`@ai-sdk/provider-utils`)                   |
-| `packages/<provider>`     | AI provider implementations (openai, anthropic, google, azure, amazon-bedrock, etc.) |
-| `packages/<framework>`    | UI framework integrations (react, vue, svelte, angular, rsc)                         |
-| `packages/codemod`        | Automated migrations for major releases                                              |
-| `examples/`               | Example applications (ai-functions, next-openai, etc.)                               |
-| `content/`                | Documentation source files (MDX)                                                     |
-| `contributing/`           | Contributor guides and documentation                                                 |
-| `tools/`                  | Internal tooling (tsconfig)                                                          |
+| Directory                   | Description                                                                          |
+| --------------------------- | ------------------------------------------------------------------------------------ |
+| `packages/ai`               | Main SDK package (`ai` on npm)                                                       |
+| `packages/provider`         | Provider interface specifications (`@ai-sdk/provider`)                               |
+| `packages/provider-utils`   | Shared utilities for providers and core (`@ai-sdk/provider-utils`)                   |
+| `packages/<provider>`       | AI provider implementations (openai, anthropic, google, azure, amazon-bedrock, etc.) |
+| `packages/<framework>`      | UI framework integrations (react, vue, svelte, angular, rsc)                         |
+| `packages/harness`          | Harness abstraction and harness adapter interface specifications                     |
+| `packages/harness-<harness> | Harness implementations (claude-code, codex, fx, pi, etc.)                           |
+| `packages/sandbox-<sandbox> | Sandbox implementations (just-bash, vercel)                                          |
+| `packages/codemod`          | Automated migrations for major releases                                              |
+| `examples/`                 | Example applications (ai-functions, next-openai, etc.)                               |
+| `content/`                  | Documentation source files (MDX)                                                     |
+| `contributing/`             | Contributor guides and documentation                                                 |
+| `tools/`                    | Internal tooling (tsconfig)                                                          |
 
 ### Core Package Dependencies
+
+AI SDK uses a consumer & adapter pattern, where the consumer-facing APIs are strictly separated from adapter-facing APIs.
+
+For AI SDK Core, the consumer API surface is `ai`, and the provider adapter specifications are in `@ai-sdk/provider`:
 
 ```
 ai ─────────────────┬──▶ @ai-sdk/provider-utils ──▶ @ai-sdk/provider
@@ -37,18 +36,12 @@ ai ─────────────────┬──▶ @ai-sdk/provi
 @ai-sdk/<provider> ─┴──▶ @ai-sdk/provider-utils ──▶ @ai-sdk/provider
 ```
 
-## Development Setup
+For the harness layer, the consumer API surface is `@ai-sdk/harness/agent`, and the harness adapter specifications are in `@ai-sdk/harness`:
 
-### Requirements
-
-- **Node.js**: v22.13+, v24, or v26 (v22.13 recommended for development)
-- **pnpm**: v12+ (`npm install -g pnpm@12`)
-
-### Initial Setup
-
-```bash
-pnpm install        # Install all dependencies
-pnpm build          # Build all packages
+```
+@ai-sdk/harness/agent ─────┬──▶ @ai-sdk/harness/utils ──▶ @ai-sdk/harness
+                           │
+@ai-sdk/harness-<harness> ─┴──▶ @ai-sdk/harness/utils ──▶ @ai-sdk/harness
 ```
 
 ## Development Commands
@@ -81,67 +74,71 @@ Run these from within a package directory (e.g., `packages/ai`):
 | `pnpm test:edge`   | Run Edge runtime tests only |
 | `pnpm test:watch`  | Run tests in watch mode     |
 
-### Guidelines And Verifiers
+## Project Philosophies
+
+For an overview of the project's key philosophies that guide decision making, see `contributing/project-philosophies.md`.
+
+## Glossary
+
+Developing and documenting AI SDK requires familiarity with several terms, some of which do not yet have industry-wide agreement on and are frequently used without clear meaning.
+
+AI SDK relies on terminology documented in `contributing/glossary.md`. When explaining concepts or considering naming new symbols, stick to the terminology established there.
+
+## Guidelines And Verifiers
 
 Individual domain-scoped guideline Markdown files are found in `.agents/guidelines`. As you make code changes, you can run `pnpm discover-guidelines --modified` to get a list of all matching guidelines for the current set of added/modified files in the git diff.
 
 Many guideline files are accompanied by matching verifier scripts in `.agents/verifiers`. You can run `pnpm run-verifiers --modified` to deterministically check whether the given files satisfy the guidelines. Verifiers aren't necessarily comprehensive; but when they flag something, it is a clear guideline violation.
 
-### Running Examples
+## Architecture Decision Records (ADRs)
 
-```bash
-cd examples/ai-functions
-pnpm tsx src/stream-text/openai/basic.ts    # Run a specific example
-```
+This repo uses ADRs in `contributing/decisions/` to capture important architecture decisions. Before making changes that touch architecture (new dependencies, new patterns, API design, infrastructure), check existing ADRs:
 
-### AI Functions Example Layout
+1. Read `contributing/decisions/README.md` for the index of decisions.
+2. Read any accepted ADRs relevant to your area of work. Follow the decisions and implementation patterns they specify.
+3. If you encounter a pattern in the code and wonder "why is it done this way?", check whether an ADR explains it.
+4. If your work would contradict an existing accepted ADR, stop and discuss with the human before proceeding.
 
-- Place examples under `examples/ai-functions/src/<function>/<provider>/`
-- Use `basic.ts` for the provider entry example file
-- Place all other examples in the same provider folder using descriptive `kebab-case` file names
-- Do not create flat top-level provider files like `src/stream-text/openai.ts`
+To propose or create a new ADR, use the ADR skill.
 
-## Core APIs
+## Architecture
 
-| Function                   | Purpose                    | Package |
-| -------------------------- | -------------------------- | ------- |
-| `generateText`             | Generate text completion   | `ai`    |
-| `streamText`               | Stream text completion     | `ai`    |
-| `generateObject`           | Generate structured output | `ai`    |
-| `streamObject`             | Stream structured output   | `ai`    |
-| `embed` / `embedMany`      | Generate embeddings        | `ai`    |
-| `generateImage`            | Generate images            | `ai`    |
-| `tool`                     | Define a tool              | `ai`    |
-| `jsonSchema` / `zodSchema` | Define schemas             | `ai`    |
+These documents provide crucial information about architecture of specific AI SDK components.
 
-## Import Patterns
+### Provider Layer
 
-| What                                          | Import From                                                         |
-| --------------------------------------------- | ------------------------------------------------------------------- |
-| Core functions (`generateText`, `streamText`) | `ai`                                                                |
-| Client-side UI utilities, transports & types  | `ai/ui` (e.g., `DefaultChatTransport`, `UIMessage`, `isToolUIPart`) |
-| Tool/schema utilities (`tool`, `jsonSchema`)  | `ai`                                                                |
-| Provider implementations                      | `@ai-sdk/<provider>` (e.g., `@ai-sdk/openai`)                       |
-| Error classes                                 | `ai` (re-exports from `@ai-sdk/provider`)                           |
-| Provider type interfaces (`LanguageModelV4`)  | `@ai-sdk/provider`                                                  |
-| Provider implementation utilities             | `@ai-sdk/provider-utils`                                            |
+- [Provider Abstraction Architecture](architecture/provider-abstraction.md)
+- [File Uploads Architecture](architecture/file-uploads.md)
+- [Message Layers](architecture/message-layers.md)
+- [Model Capabilities](architecture/model-capabilities.md)
+- [Experimental Realtime Provider Integration](architecture/realtime-provider-integration.md)
+- [Stream Text Loop Control](architecture/stream-text-loop-control.md)
+
+### Harness Layer
+
+- [Harness Abstraction Architecture](architecture/harness-abstraction.md)
+- [Harness Adapter Requirements](architecture/harness-adapter-requirements.md)
+
+### Sandbox layer
+
+- [Sandbox Abstraction Architecture](architecture/sandbox-abstraction.md)
+
+## Verification
+
+New features or bug fixes must be verified end-to-end. End-to-end verification requires running a real example against a real provider or harness. Unit tests or examples that use mocks are insufficient for most cases as sole verification.
+
+End-to-end verification is done by either temporarily implementing a custom end-to-end example or by running a suitable existing example configuration in one of the following:
+
+- `examples/ai-functions`: runnable example scripts mostly focused on testing AI providers and harnesses
+  - `examples/ai-functions/src/<function>/<provider>`: example scripts focused on testing providers; run from `examples/ai-functions` via e.g. `pnpm tsx src/stream-text/openai/basic.ts`
+  - `examples/ai-functions/src/harness-agent/<harness>`: subset of example scripts focused on testing harnesses; run from `examples/ai-functions` or use `./tools/run-harness-agent-examples.sh --example <example> [--harness <harness>]` to run examples in bulk (`--example` and `--harness` are both repeatable flags)
+- `examples/ai-e2e-next`: a Next.js app for testing AI providers interactively
+- `examples/harness-e2e-next`: a Next.js app for testing (non-durable) harnesses interactively
+  - alternatively to manual testing, use runnable scripts in `./tools/harness-e2e/` which each start the dev server and use `agent-browser` to script the UI
+- `examples/durable-harness-e2e-next`: a Next.js app for testing durable harnesses interactively
+  - alternatively to manual testing, use runnable scripts in `./tools/durable-harness-e2e/` which each start the dev server and use `agent-browser` to script the UI
 
 ## Coding Standards
-
-### Formatting
-
-- **Formatter**: oxfmt (via `pnpm fix` or `ultracite fix`)
-- **Linter**: oxlint (via `pnpm check` or `ultracite check`). Type-aware rules (e.g. `typescript/no-unnecessary-type-assertion`) need built packages, so they only run in the per-package `lint:types` task (`pnpm lint:types` from the root)
-- **Config**: `.oxfmtrc.jsonc` (formatter) and `.oxlintrc.json` (linter)
-- **Pre-commit hook**: Runs `pnpm install` if `package.json` changes are staged
-
-### Testing
-
-- **Framework**: Vitest
-- **Test files**: `*.test.ts` alongside source files
-- **Type tests**: `*.test-d.ts` for type-level tests
-- **Fixtures**: Store in `__fixtures__` subfolders
-- **Snapshots**: Store in `__snapshots__` subfolders
 
 ### Zod Usage
 
@@ -158,21 +155,6 @@ import * as z4 from 'zod/v4';
 
 Installed versions are a separate matter: every first-party `package.json` (packages, harness bridges, examples, tools) must declare `zod` in `dependencies` or `devDependencies` at exactly the version used in `packages/ai/package.json` (Zod 4, optionally with `^`), never Zod 3. Only published `peerDependencies` keep the Zod 3 and Zod 4 compatibility range. See `.agents/guidelines/zod-dependency-version.md`. `pnpm run-verifiers` enforces this.
 
-### JSON parsing
-
-Never use `JSON.parse` directly in production code to prevent security risks.
-Instead use `parseJSON` or `safeParseJSON` from `@ai-sdk/provider-utils`.
-
-### Type Checking
-
-Always run type checking after making code changes:
-
-```bash
-pnpm type-check    # Run from workspace root
-```
-
-This ensures your changes don't introduce type errors across the codebase, including examples. Each package type-checks against the built type declarations of its dependencies, so Turborepo builds those first.
-
 ### File Naming Conventions
 
 - Source files: `kebab-case.ts`
@@ -180,7 +162,7 @@ This ensures your changes don't introduce type errors across the codebase, inclu
 - Type test files: `kebab-case.test-d.ts`
 - React/UI components: `kebab-case.tsx`
 
-## Error Pattern
+### Error Pattern
 
 Errors extend `AISDKError` from `@ai-sdk/provider` and use a marker pattern for `instanceof` checks:
 
@@ -204,41 +186,7 @@ export class MyError extends AISDKError {
 }
 ```
 
-## Architecture Decision Records (ADRs)
-
-This repo uses ADRs in `contributing/decisions/` to capture important architecture decisions. Before making changes that touch architecture (new dependencies, new patterns, API design, infrastructure), check existing ADRs:
-
-1. Read `contributing/decisions/README.md` for the index of decisions.
-2. Read any accepted ADRs relevant to your area of work. Follow the decisions and implementation patterns they specify.
-3. If you encounter a pattern in the code and wonder "why is it done this way?", check whether an ADR explains it.
-4. If your work would contradict an existing accepted ADR, stop and discuss with the human before proceeding.
-
-To propose or create a new ADR, use the ADR skill.
-
-## Project Philosophies
-
-For an overview of the project's key philosophies that guide decision making, see `contributing/project-philosophies.md`.
-
-## Glossary
-
-Developing and documenting AI SDK requires familiarity with several terms, some of which do not yet have industry-wide agreement on and are frequently used without clear meaning.
-
-AI SDK relies on terminology documented in `contributing/glossary.md`. When explaining concepts or considering naming new symbols, stick to the terminology established there.
-
-## Architecture
-
-### Provider Pattern
-
-The SDK uses a layered provider architecture following the adapter pattern:
-
-1. **Specifications** (`@ai-sdk/provider`): Defines interfaces like `LanguageModelV4`
-2. **Utilities** (`@ai-sdk/provider-utils`): Shared code for implementing providers
-3. **Providers** (`@ai-sdk/<provider>`): Concrete implementations for each AI service
-4. **Core** (`ai`): High-level functions like `generateText`, `streamText`, `generateObject`
-
-For a focused conceptual walkthrough of AI functions, model specifications, and provider implementations, see `architecture/provider-abstraction.md`.
-
-### Provider Development
+## Provider Development
 
 **Model capabilities**:
 
@@ -269,12 +217,6 @@ For a focused conceptual walkthrough of AI functions, model specifications, and 
 - Pass `credentialedOrigin` when a response URL may legitimately carry the API
   key on its first hop, so credentials are withheld off-origin.
 - See [contributing/secure-url-handling.md](contributing/secure-url-handling.md).
-
-### Adding New Packages
-
-1. Create folder under `packages/<name>`
-2. Add a `type-check` script (`tsc --noEmit`) to its `package.json`
-3. Add a `lint:types` script (`cd ../.. && oxlint --type-aware packages/<name>`) to its `package.json`
 
 ## Contributing Guides
 

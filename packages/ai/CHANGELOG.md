@@ -1,5 +1,66 @@
 # ai
 
+## 7.1.20
+
+### Patch Changes
+
+- a49fdd1: chore(ai): share tool part schemas in UI message validation to reduce bundle size
+
+## 7.1.19
+
+### Patch Changes
+
+- b6942d3: fix: parse API responses with the secure JSON helpers instead of `response.json()`
+- 58718c8: chore: fix declaration types for TypeScript 7.1 compatibility
+- Updated dependencies [b6942d3]
+  - @ai-sdk/provider-utils@5.0.99
+  - @ai-sdk/gateway@4.0.180
+
+## 7.1.18
+
+### Patch Changes
+
+- b76cfed: feat(gateway): add `verifyGatewayWebhook` helper and `GatewayWebhookVerificationError` for verifying and parsing AI Gateway completion webhooks
+- f1338f1: fix(ai): prevent `elementStream` from skipping array elements after a `reset-step` event
+- c3e7b1f: fix(ai): fully support `reset-step` stream part in `TextStreamPart` and `toUIMessageChunk` / `toUIMessageStream`
+- Updated dependencies [b76cfed]
+  - @ai-sdk/gateway@4.0.179
+
+## 7.1.17
+
+### Patch Changes
+
+- 14e5a14: perf(ai): avoid redundant stream consumption across result getters
+- 1e1b321: refactor(ai): deduplicate tool approval, step continuation, and deferred tool tracking helpers to reduce bundle size
+- dd0b991: perf(ai): skip unnecessary onChunk notifications
+- 3297dfe: perf(ai): skip unused stream completion event construction
+- fdcbe05: Honor `toolCallConcurrency` across async and foreground tools, preserve late results in UI message history, and fix `DefaultChatTransport` initialization in webpack development bundles.
+- 9bd9af3: Let generateText run opted-in client tools across steps, answer wait calls, and deliver results when ready. Enable this with Anthropic's wait tool and providerOptions.anthropic.async.
+- 18f20c1: Support async client tools in streamText and ToolLoopAgent. Stream the actual tool output when it arrives and include running acknowledgements on finish-step.
+- Updated dependencies [8e9ea21]
+- Updated dependencies [5d67eaa]
+- Updated dependencies [9bd9af3]
+- Updated dependencies [07cec96]
+  - @ai-sdk/gateway@4.0.178
+  - @ai-sdk/provider-utils@5.0.98
+
+## 7.1.16
+
+### Patch Changes
+
+- ea8c63b: Reset the array element count on new steps and stream retries so `elementStream` delivers the first elements of the recovered attempt.
+- 94bffe0: fix(ai): derive `defaultSettingsMiddleware` settings type from `LanguageModelV4CallOptions` to support `reasoning`
+- ce6307f: Drain the pending tool queue when dispatching it so a repeated finish event cannot execute an already dispatched tool call again.
+- 0d9be52: fix(generateText, streamText): respect abortSignal during pre-step approved tool execution
+- 56d8d1e: Keep the longest partial delimiter when streaming reasoning so splitting a custom opening or closing tag after repeated characters preserves both text and reasoning.
+- 61a6a13: Preserve the optional `filename` of a streamed `file` chunk when building UI messages.
+- 9224ff8: Return empty embeddings and zero tokens without calling the provider when `embedMany` receives an empty input, including on models with no finite batch limit.
+- 4175d36: fix(ai): restore deferred tools from direct search results and successful direct tool calls in conversation history
+- Updated dependencies [645ac88]
+- Updated dependencies [e281018]
+  - @ai-sdk/provider-utils@5.0.97
+  - @ai-sdk/gateway@4.0.177
+
 ## 7.1.15
 
 ### Patch Changes

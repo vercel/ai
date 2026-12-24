@@ -4488,6 +4488,8 @@ describe('OpenAIResponsesLanguageModel', () => {
           providerOptions: { openai: { store: false } },
         });
 
+        expect(result.finishReason.unified).toBe('tool-calls');
+
         const clientToolSearchParts = result.content
           .filter(
             (
@@ -5866,6 +5868,269 @@ describe('OpenAIResponsesLanguageModel', () => {
             },
           },
         });
+      });
+
+      it('should auto-include web_search_call.results and map image and text results when searchContentTypes includes image', async () => {
+        server.urls['https://api.openai.com/v1/responses'].response = {
+          type: 'json-value',
+          body: {
+            id: 'resp_image_results',
+            object: 'response',
+            created_at: 1741631111,
+            status: 'completed',
+            error: null,
+            incomplete_details: null,
+            instructions: null,
+            max_output_tokens: null,
+            model: 'gpt-6-luna',
+            output: [
+              {
+                type: 'web_search_call',
+                id: 'ws_images',
+                status: 'completed',
+                action: {
+                  type: 'search',
+                  query: 'Golden Gate Bridge sunset',
+                  queries: ['Golden Gate Bridge sunset'],
+                  sources: [
+                    {
+                      type: 'url',
+                      url: 'https://example.com/golden-gate',
+                    },
+                  ],
+                },
+                results: [
+                  {
+                    type: 'image_result',
+                    image_url: 'https://cdn.example/golden-gate-sunset.jpg',
+                    thumbnail_url:
+                      'https://cdn.example/golden-gate-sunset-thumb.jpg',
+                    source_website_url: 'https://example.com/golden-gate',
+                    caption: 'Golden Gate Bridge at sunset',
+                    image_width: 2400,
+                    image_height: 1600,
+                    thumbnail_width: 640,
+                    thumbnail_height: 427,
+                  },
+                  {
+                    type: 'image_result',
+                    image_url: 'https://cdn.example/minimal.jpg',
+                    source_website_url: 'https://example.com/minimal',
+                    thumbnail_url: null,
+                    caption: null,
+                  },
+                  {
+                    type: 'text_result',
+                    url: 'https://example.com/golden-gate',
+                    title: 'Golden Gate Bridge',
+                    snippet: 'Viewpoints at sunset.',
+                  },
+                ],
+              },
+              {
+                type: 'message',
+                id: 'msg_done',
+                status: 'completed',
+                role: 'assistant',
+                content: [
+                  {
+                    type: 'output_text',
+                    text: 'Here are photos of the Golden Gate Bridge at sunset.',
+                    annotations: [],
+                  },
+                ],
+              },
+            ],
+            usage: {
+              input_tokens: 10,
+              output_tokens: 5,
+              total_tokens: 15,
+            },
+          },
+        };
+
+        const result = await createModel('gpt-6-luna').doGenerate({
+          prompt: TEST_PROMPT,
+          tools: [
+            {
+              type: 'provider',
+              id: 'openai.web_search',
+              name: 'webSearch',
+              args: {
+                searchContentTypes: ['image', 'text'],
+                imageSettings: {
+                  maxResults: 3,
+                  caption: true,
+                },
+              },
+            },
+          ],
+        });
+
+        const requestBody = await server.calls[0].requestBodyJson;
+        expect(requestBody.include).toEqual([
+          'web_search_call.action.sources',
+          'web_search_call.results',
+        ]);
+        expect(requestBody.tools).toEqual([
+          {
+            type: 'web_search',
+            search_content_types: ['image', 'text'],
+            image_settings: {
+              max_results: 3,
+              caption: true,
+            },
+          },
+        ]);
+
+        const webSearchResultPart = result.content.find(
+          part => part.type === 'tool-result',
+        );
+
+        expect(webSearchResultPart).toEqual({
+          type: 'tool-result',
+          toolCallId: 'ws_images',
+          toolName: 'webSearch',
+          result: {
+            action: {
+              type: 'search',
+              query: 'Golden Gate Bridge sunset',
+              queries: ['Golden Gate Bridge sunset'],
+            },
+            sources: [
+              {
+                type: 'url',
+                url: 'https://example.com/golden-gate',
+              },
+            ],
+            results: [
+              {
+                type: 'imageResult',
+                imageUrl: 'https://cdn.example/golden-gate-sunset.jpg',
+                thumbnailUrl:
+                  'https://cdn.example/golden-gate-sunset-thumb.jpg',
+                sourceWebsiteUrl: 'https://example.com/golden-gate',
+                caption: 'Golden Gate Bridge at sunset',
+                imageWidth: 2400,
+                imageHeight: 1600,
+                thumbnailWidth: 640,
+                thumbnailHeight: 427,
+              },
+              {
+                type: 'imageResult',
+                imageUrl: 'https://cdn.example/minimal.jpg',
+                sourceWebsiteUrl: 'https://example.com/minimal',
+              },
+              {
+                type: 'textResult',
+                url: 'https://example.com/golden-gate',
+                title: 'Golden Gate Bridge',
+                snippet: 'Viewpoints at sunset.',
+              },
+            ],
+          },
+        });
+
+        // Should only emit URL sources from action.sources, not duplicate results
+        const sourceParts = result.content.filter(
+          part => part.type === 'source',
+        );
+        expect(sourceParts).toHaveLength(1);
+        expect(sourceParts[0]).toMatchObject({
+          type: 'source',
+          sourceType: 'url',
+          url: 'https://example.com/golden-gate',
+        });
+      });
+
+      it('should preserve web_search_call.results even when action is absent', async () => {
+        server.urls['https://api.openai.com/v1/responses'].response = {
+          type: 'json-value',
+          body: {
+            id: 'resp_results_no_action',
+            object: 'response',
+            created_at: 1741631111,
+            status: 'completed',
+            error: null,
+            incomplete_details: null,
+            instructions: null,
+            max_output_tokens: null,
+            model: 'gpt-6-luna',
+            output: [
+              {
+                type: 'web_search_call',
+                id: 'ws_no_action',
+                status: 'completed',
+                results: [
+                  {
+                    type: 'image_result',
+                    image_url: 'https://cdn.example/eiffel.jpg',
+                    source_website_url: 'https://example.com/eiffel',
+                  },
+                ],
+              },
+            ],
+            usage: {
+              input_tokens: 10,
+              output_tokens: 5,
+              total_tokens: 15,
+            },
+          },
+        };
+
+        const result = await createModel('gpt-6-luna').doGenerate({
+          prompt: TEST_PROMPT,
+          tools: [
+            {
+              type: 'provider',
+              id: 'openai.web_search',
+              name: 'webSearch',
+              args: {
+                searchContentTypes: ['image'],
+              },
+            },
+          ],
+        });
+
+        const webSearchResultPart = result.content.find(
+          part => part.type === 'tool-result',
+        );
+
+        expect(webSearchResultPart).toEqual({
+          type: 'tool-result',
+          toolCallId: 'ws_no_action',
+          toolName: 'webSearch',
+          result: {
+            results: [
+              {
+                type: 'imageResult',
+                imageUrl: 'https://cdn.example/eiffel.jpg',
+                sourceWebsiteUrl: 'https://example.com/eiffel',
+              },
+            ],
+          },
+        });
+      });
+
+      it('should not auto-include web_search_call.results when searchContentTypes is text only', async () => {
+        prepareJsonFixtureResponse('openai-web-search-tool.1');
+
+        await createModel('gpt-6-luna').doGenerate({
+          prompt: TEST_PROMPT,
+          tools: [
+            {
+              type: 'provider',
+              id: 'openai.web_search',
+              name: 'webSearch',
+              args: {
+                searchContentTypes: ['text'],
+              },
+            },
+          ],
+        });
+
+        const requestBody = await server.calls[0].requestBodyJson;
+        expect(requestBody.include).toEqual(['web_search_call.action.sources']);
       });
     });
 
@@ -10569,6 +10834,75 @@ describe('OpenAIResponsesLanguageModel', () => {
           result: {},
         });
       });
+
+      it('should stream web_search_call.results with image and text results', async () => {
+        server.urls['https://api.openai.com/v1/responses'].response = {
+          type: 'stream-chunks',
+          chunks: [
+            `data:{"type":"response.created","response":{"id":"resp_stream_images","object":"response","created_at":1741630255,"status":"in_progress","error":null,"incomplete_details":null,"instructions":null,"max_output_tokens":null,"model":"gpt-6-luna","output":[]}}\n\n`,
+            `data:{"type":"response.output_item.added","output_index":0,"item":{"type":"web_search_call","id":"ws_stream_img","status":"in_progress"}}\n\n`,
+            `data:{"type":"response.web_search_call.in_progress","output_index":0,"item_id":"ws_stream_img"}\n\n`,
+            `data:{"type":"response.web_search_call.searching","output_index":0,"item_id":"ws_stream_img"}\n\n`,
+            `data:{"type":"response.web_search_call.completed","output_index":0,"item_id":"ws_stream_img"}\n\n`,
+            `data:{"type":"response.output_item.done","output_index":0,"item":{"type":"web_search_call","id":"ws_stream_img","status":"completed","action":{"type":"search","query":"Golden Gate Bridge sunset","queries":["Golden Gate Bridge sunset"]},"results":[{"type":"image_result","image_url":"https://cdn.example/golden-gate.jpg","thumbnail_url":"https://cdn.example/golden-gate-thumb.jpg","source_website_url":"https://example.com/golden-gate","caption":"Golden Gate Bridge at sunset","image_width":2400,"image_height":1600,"thumbnail_width":640,"thumbnail_height":427},{"type":"text_result","url":"https://example.com/golden-gate","title":"Golden Gate Bridge","snippet":"Viewpoints at sunset."}]}}\n\n`,
+            `data:{"type":"response.completed","response":{"id":"resp_stream_images","object":"response","created_at":1741630255,"status":"completed","error":null,"incomplete_details":null,"instructions":null,"max_output_tokens":null,"model":"gpt-6-luna","output":[],"usage":{"input_tokens":10,"output_tokens":5,"total_tokens":15}}}\n\n`,
+            'data: [DONE]\n\n',
+          ],
+        };
+
+        const { stream } = await createModel('gpt-6-luna').doStream({
+          tools: [
+            {
+              type: 'provider',
+              id: 'openai.web_search',
+              name: 'webSearch',
+              args: {
+                searchContentTypes: ['image', 'text'],
+                imageSettings: {
+                  maxResults: 2,
+                  caption: true,
+                },
+              },
+            },
+          ],
+          prompt: TEST_PROMPT,
+        });
+
+        const parts = await convertReadableStreamToArray(stream);
+        const toolResultPart = parts.find(part => part.type === 'tool-result');
+
+        expect(toolResultPart).toEqual({
+          type: 'tool-result',
+          toolCallId: 'ws_stream_img',
+          toolName: 'webSearch',
+          result: {
+            action: {
+              type: 'search',
+              query: 'Golden Gate Bridge sunset',
+              queries: ['Golden Gate Bridge sunset'],
+            },
+            results: [
+              {
+                type: 'imageResult',
+                imageUrl: 'https://cdn.example/golden-gate.jpg',
+                thumbnailUrl: 'https://cdn.example/golden-gate-thumb.jpg',
+                sourceWebsiteUrl: 'https://example.com/golden-gate',
+                caption: 'Golden Gate Bridge at sunset',
+                imageWidth: 2400,
+                imageHeight: 1600,
+                thumbnailWidth: 640,
+                thumbnailHeight: 427,
+              },
+              {
+                type: 'textResult',
+                url: 'https://example.com/golden-gate',
+                title: 'Golden Gate Bridge',
+                snippet: 'Viewpoints at sunset.',
+              },
+            ],
+          },
+        });
+      });
     });
 
     describe('tool search tool', () => {
@@ -10815,6 +11149,10 @@ describe('OpenAIResponsesLanguageModel', () => {
         });
 
         const allParts = await convertReadableStreamToArray(stream);
+
+        expect(
+          allParts.find(part => part.type === 'finish')?.finishReason.unified,
+        ).toBe('tool-calls');
 
         const clientToolSearchParts = allParts
           .filter(

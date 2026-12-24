@@ -89,16 +89,18 @@ const agent = new HarnessAgent({
   id: 'coding-assistant',
   harness: claudeCode,
   world: createWorld(),
-  getSandboxSession: async ({ sandboxId }) => {
+  getSandboxSession: async ({ sandboxId, abortSignal, getSandboxTemplate }) => {
     try {
-      return await resumeVercelNetworkSandboxSession({ sandboxId });
+      return await resumeVercelNetworkSandboxSession({
+        sandboxId,
+        abortSignal,
+      });
     } catch {
       return createVercelNetworkSandboxSession({
         sandboxId,
+        abortSignal,
         runtime: 'node24',
-        template: await createHarnessSandboxTemplate({
-          harnesses: [claudeCode],
-        }),
+        template: await getSandboxTemplate(),
       });
     }
   },
@@ -180,15 +182,6 @@ reads, file edits, and shell commands) are now exposed via
 This is most relevant when rendering built-in tool calls and results in a UI:
 inspect `canonicalTool` metadata (or the harness's native tool names) instead
 of assuming V1 renamed common tool names.
-
-## UI Message Streams (`result.toUIMessageStream()`)
-
-In V1, chat routes typically passed `result.stream` to the standalone
-`toUIMessageStream(...)` helper from `ai`.
-
-In V2, call `result.toUIMessageStream(...)` directly on the `HarnessAgent`
-stream result so durable step retractions translate cleanly into `reset-step`
-UI chunks.
 
 ## Constructor-Only Unserializable Settings
 

@@ -1,5 +1,51 @@
 # @ai-sdk/amazon-bedrock
 
+## 5.0.172
+
+### Patch Changes
+
+- dff6a1a: Send plain text documents as text when citations are enabled, because Bedrock rejects them as bytes.
+- Updated dependencies [b6942d3]
+- Updated dependencies [a4646a7]
+- Updated dependencies [8a979ba]
+- Updated dependencies [8e8f022]
+  - @ai-sdk/provider-utils@5.0.99
+  - @ai-sdk/openai@4.0.144
+  - @ai-sdk/anthropic@4.0.128
+
+## 5.0.171
+
+### Patch Changes
+
+- d7838ff: fix(amazon-bedrock): warn when an assistant custom part is removed from the prompt
+
+## 5.0.170
+
+### Patch Changes
+
+- 5d67eaa: Add Claude Opus 5.6 and Sonnet 5.6 with adaptive thinking and automatic recovery from thinking prefix mismatches. Support streaming titles and estimated thinking tokens, and prevent failed schema enforcement from returning executable tool calls.
+- Updated dependencies [5d67eaa]
+- Updated dependencies [8e9ea21]
+- Updated dependencies [98d8322]
+- Updated dependencies [fdcbe05]
+- Updated dependencies [9bd9af3]
+- Updated dependencies [07cec96]
+  - @ai-sdk/anthropic@4.0.127
+  - @ai-sdk/openai@4.0.143
+  - @ai-sdk/provider-utils@5.0.98
+
+## 5.0.169
+
+### Patch Changes
+
+- Updated dependencies [0901a65]
+- Updated dependencies [645ac88]
+- Updated dependencies [e281018]
+- Updated dependencies [3a6896a]
+  - @ai-sdk/openai@4.0.142
+  - @ai-sdk/provider-utils@5.0.97
+  - @ai-sdk/anthropic@4.0.126
+
 ## 5.0.168
 
 ### Patch Changes

@@ -320,11 +320,17 @@ const result = await transcribe({
 });
 ```
 
-The Fish Audio speech-to-text endpoint currently exposes no model selector and
-serves a single model, so the model ID is optional and defaults to
-`'transcribe-1'`. It is a routing label and is not sent to the API. Fish Audio
-expects to add more ASR models and to select them with the `model` HTTP header,
-matching the text-to-speech endpoint.
+The model ID is optional and defaults to `'transcribe-1'`. It is sent as the
+`model` HTTP header, matching the text-to-speech endpoint, so you can select
+another Fish Audio ASR model such as `'transcribe-2-pro'`. Fish Audio serves
+`'transcribe-1'` when the header is missing or not an exact match.
+
+```ts
+const result = await transcribe({
+  model: fishAudio.transcription('transcribe-2-pro'),
+  audio: await readFile('audio.mp3'),
+});
+```
 
 ### Provider Options
 

@@ -4,6 +4,7 @@ import type {
   HarnessV2LogSubmissionEvent,
   HarnessV2TurnSettings,
   HarnessV2Usage,
+  HarnessV2UserMessage,
 } from '@ai-sdk/harness';
 import {
   extractHarnessPromptContent,
@@ -308,7 +309,7 @@ export function mergeUserMessages(options: {
   /**
    * Ordered user messages to merge.
    */
-  messages: ReadonlyArray<UserModelMessage>;
+  messages: ReadonlyArray<HarnessV2UserMessage>;
 }): UserModelMessage {
   const extracted: HarnessPromptContent[] = options.messages.map(message =>
     extractHarnessPromptContent({ prompt: message }),
@@ -345,6 +346,12 @@ export function mergeUserMessages(options: {
             type: 'file',
             data: part.data,
             mediaType: part.mediaType,
+          });
+        } else if (part.type === 'image-url') {
+          parts.push({
+            type: 'file',
+            data: part.url,
+            mediaType: part.mediaType ?? 'image',
           });
         }
       }

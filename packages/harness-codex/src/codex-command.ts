@@ -47,6 +47,12 @@ const UNGATED_FEATURES = [
   'tool_suggest',
   // Switches to `shell_command` so ungated `write_stdin` is not exposed.
   'unified_exec',
+  /*
+   * Disables interactive TTY sessions in `exec_command` (Codex >= 0.150.0
+   * ignores user-level `unified_exec=false`), closing stdin so ungated
+   * `write_stdin` cannot send input into approved programs.
+   */
+  'unified_exec_tty',
   // Local image read tool (`view_image`); runs without approval request.
   'view_image',
 ] as const;
@@ -123,8 +129,10 @@ export function getCodexCommand(options: {
   } = options;
   const disabledFeatures = UNGATED_FEATURES.filter(
     feature =>
-      !(backgroundTerminals && feature === 'unified_exec') &&
-      !(subAgents && feature === 'multi_agent'),
+      !(
+        backgroundTerminals &&
+        (feature === 'unified_exec' || feature === 'unified_exec_tty')
+      ) && !(subAgents && feature === 'multi_agent'),
   );
   const overrides: Array<[string, TomlValue]> = [
     ['model_provider', MODEL_PROVIDER_ID],

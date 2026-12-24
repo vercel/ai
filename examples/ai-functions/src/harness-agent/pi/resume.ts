@@ -11,33 +11,24 @@ import {
   type HarnessAgentNonDurableCheckpoint,
 } from '@ai-sdk/harness/agent';
 import { createPi } from '@ai-sdk/harness-pi';
-import {
-  createVercelNetworkSandboxSession,
-  resumeVercelNetworkSandboxSession,
-} from '@ai-sdk/sandbox-vercel';
 import { getHarnessAgentAuth } from '../_auth';
+import { createExampleSandbox } from '../_sandbox';
 import { printFullStream } from '../../lib/print-full-stream';
 import { run } from '../../lib/run';
 
 run(async () => {
-  const sandboxName = `harness-${crypto.randomUUID()}`;
-  let sandboxCreated = false;
+  const sandbox = createExampleSandbox();
   try {
     let checkpoint: HarnessAgentNonDurableCheckpoint;
     {
-      const sandboxSession = await createVercelNetworkSandboxSession({
-        sandboxId: sandboxName,
-        runtime: 'node24',
-        timeout: 10 * 60 * 1000,
-      });
-      sandboxCreated = true;
       const agent = new HarnessAgent({
         auth: getHarnessAgentAuth(),
         harness: createPi(),
-        getSandboxSession: ({ sandboxId }) =>
-          resumeVercelNetworkSandboxSession({ sandboxId }),
+        getSandboxSession: sandbox.getSandboxSession,
       });
-      const session = await agent.createSession({ sandboxSession });
+      const session = await agent.createSession({
+        sandboxId: sandbox.sandboxId,
+      });
       console.log('--- turn 1 ---');
       const result = await agent.stream({
         session,
@@ -55,8 +46,7 @@ run(async () => {
       const agent = new HarnessAgent({
         auth: getHarnessAgentAuth(),
         harness: createPi(),
-        getSandboxSession: ({ sandboxId }) =>
-          resumeVercelNetworkSandboxSession({ sandboxId }),
+        getSandboxSession: sandbox.getSandboxSession,
       });
       const session = await agent.createSession({ resumeFrom: checkpoint });
       console.log('--- turn 2 (resumed) ---');
@@ -78,11 +68,6 @@ run(async () => {
       }
     }
   } finally {
-    if (sandboxCreated) {
-      const sandboxSession = await resumeVercelNetworkSandboxSession({
-        sandboxId: sandboxName,
-      });
-      await sandboxSession.destroy();
-    }
+    await sandbox.destroy();
   }
 });

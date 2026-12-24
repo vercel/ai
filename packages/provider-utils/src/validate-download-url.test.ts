@@ -291,6 +291,32 @@ describe('validateDownloadUrl', () => {
         validateDownloadUrl('https://example.com./image.png'),
       ).not.toThrow();
     });
+
+    it('should block localhost with multiple trailing dots', () => {
+      expect(() => validateDownloadUrl('http://localhost../file')).toThrow(
+        DownloadError,
+      );
+    });
+  });
+
+  // Regression: stripping trailing dots with /\.+$/ backtracks quadratically
+  // on a long run of dots inside a hostname, blocking the event loop.
+  describe('long dot runs', () => {
+    it('validates a hostname with a long dot run in linear time', () => {
+      const url = `https://host${'.'.repeat(100_000)}example.com/file`;
+
+      const start = performance.now();
+      expect(() => validateDownloadUrl(url)).not.toThrow();
+      expect(performance.now() - start).toBeLessThan(1000);
+    });
+
+    it('blocks a .localhost hostname with a long dot run in linear time', () => {
+      const url = `http://host${'.'.repeat(100_000)}localhost/file`;
+
+      const start = performance.now();
+      expect(() => validateDownloadUrl(url)).toThrow(DownloadError);
+      expect(performance.now() - start).toBeLessThan(1000);
+    });
   });
 
   // Regression: numeric IPv4 in non-dotted notation is normalized to dotted

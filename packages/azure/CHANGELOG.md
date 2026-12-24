@@ -1,5 +1,39 @@
 # @ai-sdk/azure
 
+## 4.0.152
+
+### Patch Changes
+
+- Updated dependencies [b6942d3]
+- Updated dependencies [a4646a7]
+- Updated dependencies [8a979ba]
+- Updated dependencies [8e8f022]
+  - @ai-sdk/provider-utils@5.0.99
+  - @ai-sdk/openai@4.0.144
+  - @ai-sdk/deepseek@3.0.105
+
+## 4.0.151
+
+### Patch Changes
+
+- Updated dependencies [8e9ea21]
+- Updated dependencies [9bd9af3]
+- Updated dependencies [07cec96]
+  - @ai-sdk/openai@4.0.143
+  - @ai-sdk/provider-utils@5.0.98
+  - @ai-sdk/deepseek@3.0.104
+
+## 4.0.150
+
+### Patch Changes
+
+- Updated dependencies [0901a65]
+- Updated dependencies [645ac88]
+- Updated dependencies [e281018]
+  - @ai-sdk/openai@4.0.142
+  - @ai-sdk/provider-utils@5.0.97
+  - @ai-sdk/deepseek@3.0.103
+
 ## 4.0.149
 
 ### Patch Changes

@@ -37,7 +37,7 @@ export type DownloadFunction = (
  */
 export const createDefaultDownloadFunction =
   (
-    download: typeof originalDownload = originalDownload,
+    downloadFn: typeof originalDownload = originalDownload,
     abortSignal?: AbortSignal,
   ): DownloadFunction =>
   requestedDownloads =>
@@ -45,7 +45,7 @@ export const createDefaultDownloadFunction =
       requestedDownloads.map(async requestedDownload =>
         requestedDownload.isUrlSupportedByModel
           ? null
-          : await download({
+          : await downloadFn({
               ...requestedDownload,
               abortSignal: abortSignal ?? requestedDownload.abortSignal,
             }),

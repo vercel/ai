@@ -1,8 +1,8 @@
+import type { HarnessV2UserMessage } from '@ai-sdk/harness';
 import {
   extractHarnessPromptContent,
   type HarnessPromptContentPart,
 } from '@ai-sdk/harness/utils';
-import type { UserModelMessage } from '@ai-sdk/provider-utils';
 import type { SDKUserMessage } from '@anthropic-ai/claude-agent-sdk';
 
 /**
@@ -11,7 +11,8 @@ import type { SDKUserMessage } from '@anthropic-ai/claude-agent-sdk';
 export type ClaudeCodeUserContent = SDKUserMessage['message']['content'];
 
 /**
- * Claude Code-specific options accepted on `UserModelMessage.providerOptions.claudeCode`.
+ * Claude Code-specific options accepted on `HarnessV2UserMessage.harnessOptions.claudeCode`
+ * (translated from consumer `UserModelMessage.providerOptions.claudeCode`).
  */
 export type ClaudeCodeUserMessageProviderOptions = {
   /**
@@ -28,12 +29,12 @@ export type ClaudeCodeUserMessageProviderOptions = {
 };
 
 /**
- * Reads Claude Code message flags from a user message's `providerOptions.claudeCode`.
+ * Reads Claude Code message flags from a user message's `harnessOptions.claudeCode`.
  */
 function getClaudeCodeUserMessageOptions(options: {
-  message: UserModelMessage;
+  message: HarnessV2UserMessage;
 }): ClaudeCodeUserMessageProviderOptions {
-  const claudeCodeOptions = options.message.providerOptions?.claudeCode;
+  const claudeCodeOptions = options.message.harnessOptions?.claudeCode;
   return {
     isSynthetic: claudeCodeOptions?.isSynthetic === true,
     clientComposed: claudeCodeOptions?.clientComposed === true,
@@ -49,7 +50,7 @@ export function toClaudeCodeUserContent(options: {
   /**
    * User messages to merge, in submission order.
    */
-  messages: ReadonlyArray<UserModelMessage>;
+  messages: ReadonlyArray<HarnessV2UserMessage>;
 }): ClaudeCodeUserContent {
   const contents = options.messages.map(message =>
     extractHarnessPromptContent({ prompt: message }),
@@ -62,10 +63,12 @@ export function toClaudeCodeUserContent(options: {
   return contents.flatMap((content, index) => {
     const parts: HarnessPromptContentPart[] =
       typeof content === 'string' ? [{ type: 'text', text: content }] : content;
-    const blocks = parts.map(part =>
-      part.type === 'text'
-        ? { type: 'text' as const, text: part.text }
-        : {
+    const blocks = parts.map(part => {
+      switch (part.type) {
+        case 'text':
+          return { type: 'text' as const, text: part.text };
+        case 'image':
+          return {
             type: 'image' as const,
             source: {
               type: 'base64' as const,
@@ -76,8 +79,17 @@ export function toClaudeCodeUserContent(options: {
                 | 'image/webp',
               data: part.data,
             },
-          },
-    );
+          };
+        case 'image-url':
+          return {
+            type: 'image' as const,
+            source: {
+              type: 'url' as const,
+              url: part.url,
+            },
+          };
+      }
+    });
     return index === 0
       ? blocks
       : [{ type: 'text' as const, text: '\n\n' }, ...blocks];
@@ -115,6 +127,12 @@ function createClaudeCodeUserMessage(options: {
    * slash-command dispatch.
    */
   clientComposed?: boolean;
+
+  /**
+   * When `false`, appends the message to Claude Code's transcript without
+   * triggering an assistant turn.
+   */
+  shouldQuery?: boolean;
 }): SDKUserMessage {
   const message: SDKUserMessage = {
     type: 'user',
@@ -131,6 +149,9 @@ function createClaudeCodeUserMessage(options: {
   if (options.clientComposed === true) {
     message.client_composed = true;
   }
+  if (options.shouldQuery === false) {
+    message.shouldQuery = false;
+  }
   return message;
 }
 
@@ -145,7 +166,7 @@ export function createClaudeCodeUserMessages(options: {
   /**
    * User messages to convert, in submission order.
    */
-  messages: ReadonlyArray<UserModelMessage>;
+  messages: ReadonlyArray<HarnessV2UserMessage>;
 
   /**
    * Produces a UUID for each resulting Claude Code user message.
@@ -156,10 +177,16 @@ export function createClaudeCodeUserMessages(options: {
    * Whether the messages steer the running turn.
    */
   steer?: boolean;
+
+  /**
+   * When `false`, appends the messages to Claude Code's transcript without
+   * triggering an assistant turn.
+   */
+  shouldQuery?: boolean;
 }): SDKUserMessage[] {
   const groups: Array<{
     options: ClaudeCodeUserMessageProviderOptions;
-    messages: UserModelMessage[];
+    messages: HarnessV2UserMessage[];
   }> = [];
 
   for (const message of options.messages) {
@@ -186,6 +213,7 @@ export function createClaudeCodeUserMessages(options: {
       steer: options.steer,
       isSynthetic: group.options.isSynthetic,
       clientComposed: group.options.clientComposed,
+      shouldQuery: options.shouldQuery,
     }),
   );
 }

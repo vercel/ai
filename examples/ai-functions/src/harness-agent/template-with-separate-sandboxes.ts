@@ -50,7 +50,6 @@ run(async () => {
 
   for (const { name, harness } of harnesses) {
     const sandboxSession = await createVercelNetworkSandboxSession({
-      runtime: 'node24',
       ports: [4000],
       template,
     });

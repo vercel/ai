@@ -1,5 +1,36 @@
 # @ai-sdk/meta
 
+## 3.0.10
+
+### Patch Changes
+
+- Updated dependencies [b6942d3]
+- Updated dependencies [a4646a7]
+- Updated dependencies [8a979ba]
+- Updated dependencies [8e8f022]
+  - @ai-sdk/provider-utils@5.0.99
+  - @ai-sdk/openai@4.0.144
+
+## 3.0.9
+
+### Patch Changes
+
+- Updated dependencies [8e9ea21]
+- Updated dependencies [9bd9af3]
+- Updated dependencies [07cec96]
+  - @ai-sdk/openai@4.0.143
+  - @ai-sdk/provider-utils@5.0.98
+
+## 3.0.8
+
+### Patch Changes
+
+- Updated dependencies [0901a65]
+- Updated dependencies [645ac88]
+- Updated dependencies [e281018]
+  - @ai-sdk/openai@4.0.142
+  - @ai-sdk/provider-utils@5.0.97
+
 ## 3.0.7
 
 ### Patch Changes

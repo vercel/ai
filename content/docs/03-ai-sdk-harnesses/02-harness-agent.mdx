@@ -24,7 +24,10 @@ Configure `HarnessAgent` with a stable `id`, a `world` for durability, and a
 `sandboxId`:
 
 ```ts
-import { HarnessAgent } from '@ai-sdk/harness/agent';
+import {
+  HarnessAgent,
+  type HarnessAgentSandboxSessionResolver,
+} from '@ai-sdk/harness/agent';
 import { claudeCode } from '@ai-sdk/harness-claude-code';
 import {
   createVercelNetworkSandboxSession,
@@ -34,13 +37,21 @@ import { createWorld } from '@workflow/world-local';
 
 export const world = createWorld();
 
-export async function getSandboxSession({ sandboxId }: { sandboxId: string }) {
+export const getSandboxSession: HarnessAgentSandboxSessionResolver = async ({
+  sandboxId,
+  abortSignal,
+  getSandboxTemplate,
+}) => {
   try {
-    return await resumeVercelNetworkSandboxSession({ sandboxId });
+    return await resumeVercelNetworkSandboxSession({ sandboxId, abortSignal });
   } catch {
-    return createVercelNetworkSandboxSession({ sandboxId });
+    return createVercelNetworkSandboxSession({
+      sandboxId,
+      abortSignal,
+      template: await getSandboxTemplate(),
+    });
   }
-}
+};
 
 export const agent = new HarnessAgent({
   id: 'coding-assistant',
@@ -111,6 +122,7 @@ for await (const part of result.fullStream) {
 - `getSandboxSession`: callback that resolves or creates the session's sandbox from `sandboxId`.
 - `model`: model identifier used by the harness runtime (defaults to the harness's default model).
 - `reasoning`: controls how much [reasoning](#reasoning) the harness model performs.
+- `providerOptions`: additional AI SDK [provider options](#provider-options) forwarded to underlying model requests.
 - `instructions`: system instructions for the agent.
 - `headers`: additional HTTP headers sent with model requests.
 - `auth`: authentication mode (`'auto'`, `'ai-gateway'`, `'direct'`, or a custom resolver).
@@ -144,6 +156,60 @@ harness model. It accepts the same top-level values as AI SDK's
 
 For harness adapters and underlying models that don't support the concrete effort value
 provided, it will be mapped to the closest supported effort.
+
+### Provider Options
+
+Set `providerOptions` on `HarnessAgent` (or override it per turn via `prepareCall`)
+to forward AI SDK provider-specific options to underlying model requests, such as
+AI Gateway routing preferences:
+
+```ts
+const agent = new HarnessAgent({
+  id: 'routed-assistant',
+  harness: openCode,
+  world: createWorld(),
+  getSandboxSession,
+  providerOptions: {
+    gateway: {
+      order: ['anthropic', 'bedrock'],
+    },
+  },
+});
+```
+
+Only harness adapters that declare `capabilities.providerOptions: true` support
+this option; unsupported adapters throw `HarnessCapabilityUnsupportedError`.
+Non-matching provider namespaces are ignored, matching standard AI SDK provider
+behavior.
+
+### Harness Options
+
+While top-level `providerOptions` on `HarnessAgent` targets underlying model
+providers, `providerOptions` attached to a user message (in `generate`,
+`stream`, `prompt`, or `steer`) or a host `tool` is passed to the harness
+adapter as harness-specific options (under the harness's namespace, regardless
+of `capabilities.providerOptions`):
+
+```ts
+const result = await agent.generate({
+  session,
+  messages: [
+    {
+      role: 'user',
+      content: 'Reviewer agent: looks good.',
+      providerOptions: {
+        claudeCode: {
+          isSynthetic: true,
+          clientComposed: true,
+        },
+      },
+    },
+  ],
+});
+```
+
+Adapters ignore namespaces they do not recognize. Check each adapter's
+documentation for supported harness-specific options.
 
 ### Image Inputs
 
@@ -326,6 +392,7 @@ serializable call `options`. `prepareCall` can override:
 
 - `model`
 - `reasoning`
+- `providerOptions`
 - `instructions`
 - `skills`
 - `mcpServers`
@@ -509,38 +576,39 @@ const agent = new HarnessAgent({
 ### Prepare Reusable Sandboxes
 
 To avoid reinstalling harness binaries or running `onBootstrap` on every new
-sandbox, pass `agent.getSandboxTemplate()` when creating a pre-bootstrapped
-sandbox snapshot (for example inside your sandbox provisioning helper or
-`getSandboxSession` callback). The template captures the adapter's bootstrap
-recipe and your `sandboxConfig.onBootstrap` hook keyed by `bootstrapHash`.
+sandbox, pass `await getSandboxTemplate()` from the `getSandboxSession` callback
+(or `await agent.getSandboxTemplate()` outside the callback) when creating a
+sandbox. The template captures the adapter's bootstrap recipe and your
+`sandboxConfig.onBootstrap` hook keyed by `bootstrapHash`.
 
 ## Settings
 
-| Setting                             | Purpose                                                                           |
-| ----------------------------------- | --------------------------------------------------------------------------------- |
-| `id`                                | Stable identifier for registering a durable agent (required with `world`).        |
-| `harness`                           | Harness adapter instance (e.g. `claudeCode`).                                     |
-| `world`                             | Durable World backend (e.g. `@workflow/world-vercel` or `@workflow/world-local`). |
-| `getSandboxSession`                 | Callback resolving the sandbox session from `{ sandboxId }`.                      |
-| `model`                             | Model identifier used by the harness runtime.                                     |
-| `reasoning`                         | Reasoning effort level (`'low'`, `'medium'`, `'high'`, etc.).                     |
-| `instructions`                      | System instructions for the agent.                                                |
-| `headers`                           | Additional HTTP headers sent with model requests.                                 |
-| `skills`                            | Reusable skill bundles made available to the harness.                             |
-| `tools`                             | Host-executed and client-side AI SDK tools.                                       |
-| `mcpServers`                        | Remote Streamable HTTP MCP servers exposed to the harness.                        |
-| `activeTools` / `inactiveTools`     | Allowlist or denylist of active built-in and host tool names.                     |
-| `toolsContext`                      | Host-only per-tool context validated against each tool's `contextSchema`.         |
-| `runtimeContext`                    | Host-only runtime context exposed to callbacks and `StepResult`.                  |
-| `callOptionsSchema` / `prepareCall` | Validate serializable call `options` and override per-turn settings.              |
-| `builtinToolApprovalPolicy`         | Approval policy for built-in file reads, file edits, and shell commands.          |
-| `toolApproval`                      | Per-tool approval status for host-executed tools.                                 |
-| `output`                            | Structured output specification (`Output.object(...)`, etc.).                     |
-| `stopWhen`                          | Stop conditions evaluated after non-terminal tool steps.                          |
-| `auth`                              | Authentication mode (`'auto'`, `'ai-gateway'`, `'direct'`, or custom resolver).   |
-| `sandboxConfig`                     | Workspace directory, trust policy, and sandbox lifecycle hooks.                   |
-| `telemetry`                         | AI SDK telemetry configuration (`TelemetryOptions`).                              |
-| `onStart` ... `onEnd`               | Construction-time lifecycle callbacks.                                            |
+| Setting                             | Purpose                                                                                                   |
+| ----------------------------------- | --------------------------------------------------------------------------------------------------------- |
+| `id`                                | Stable identifier for registering a durable agent (required with `world`).                                |
+| `harness`                           | Harness adapter instance (e.g. `claudeCode`).                                                             |
+| `world`                             | Durable World backend (e.g. `@workflow/world-vercel` or `@workflow/world-local`).                         |
+| `getSandboxSession`                 | Callback resolving or creating the sandbox session from `{ sandboxId, abortSignal, getSandboxTemplate }`. |
+| `model`                             | Model identifier used by the harness runtime.                                                             |
+| `reasoning`                         | Reasoning effort level (`'low'`, `'medium'`, `'high'`, etc.).                                             |
+| `providerOptions`                   | Additional AI SDK provider-specific options forwarded to model requests.                                  |
+| `instructions`                      | System instructions for the agent.                                                                        |
+| `headers`                           | Additional HTTP headers sent with model requests.                                                         |
+| `skills`                            | Reusable skill bundles made available to the harness.                                                     |
+| `tools`                             | Host-executed and client-side AI SDK tools.                                                               |
+| `mcpServers`                        | Remote Streamable HTTP MCP servers exposed to the harness.                                                |
+| `activeTools` / `inactiveTools`     | Allowlist or denylist of active built-in and host tool names.                                             |
+| `toolsContext`                      | Host-only per-tool context validated against each tool's `contextSchema`.                                 |
+| `runtimeContext`                    | Host-only runtime context exposed to callbacks and `StepResult`.                                          |
+| `callOptionsSchema` / `prepareCall` | Validate serializable call `options` and override per-turn settings.                                      |
+| `builtinToolApprovalPolicy`         | Approval policy for built-in file reads, file edits, and shell commands.                                  |
+| `toolApproval`                      | Per-tool approval status for host-executed tools.                                                         |
+| `output`                            | Structured output specification (`Output.object(...)`, etc.).                                             |
+| `stopWhen`                          | Stop conditions evaluated after non-terminal tool steps.                                                  |
+| `auth`                              | Authentication mode (`'auto'`, `'ai-gateway'`, `'direct'`, or custom resolver).                           |
+| `sandboxConfig`                     | Workspace directory, trust policy, and sandbox lifecycle hooks.                                           |
+| `telemetry`                         | AI SDK telemetry configuration (`TelemetryOptions`).                                                      |
+| `onStart` ... `onEnd`               | Construction-time lifecycle callbacks.                                                                    |
 
 ## Running in Non-Durable Mode
 
@@ -574,11 +642,18 @@ import {
 
 const agent = new HarnessAgent({
   harness: claudeCode,
-  getSandboxSession: async ({ sandboxId }) => {
+  getSandboxSession: async ({ sandboxId, abortSignal, getSandboxTemplate }) => {
     try {
-      return await resumeVercelNetworkSandboxSession({ sandboxId });
+      return await resumeVercelNetworkSandboxSession({
+        sandboxId,
+        abortSignal,
+      });
     } catch {
-      return createVercelNetworkSandboxSession({ sandboxId });
+      return createVercelNetworkSandboxSession({
+        sandboxId,
+        abortSignal,
+        template: await getSandboxTemplate(),
+      });
     }
   },
 });

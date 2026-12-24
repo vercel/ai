@@ -5568,6 +5568,128 @@ describe('convertToOpenAIResponsesInput', () => {
       `);
     });
 
+    it.each([
+      { name: 'logs', outputs: [{ type: 'logs', logs: '391' }] },
+      {
+        name: 'images',
+        outputs: [{ type: 'image', url: 'data:image/png;base64,AA==' }],
+      },
+      { name: 'null outputs', outputs: null },
+    ])(
+      'should replay Code Interpreter $name at the call position with store: false',
+      async ({ outputs }) => {
+        const result = await convertToOpenAIResponsesInput({
+          toolNameMapping: testToolNameMapping,
+          prompt: [
+            {
+              role: 'assistant',
+              content: [
+                {
+                  type: 'tool-call',
+                  toolCallId: 'ci_1',
+                  toolName: 'code_interpreter',
+                  providerExecuted: true,
+                  input: { code: 'print(17 * 23)', containerId: 'cntr_1' },
+                },
+                {
+                  type: 'tool-call',
+                  toolCallId: 'call_1',
+                  toolName: 'checkpoint',
+                  input: {},
+                },
+                {
+                  type: 'tool-result',
+                  toolCallId: 'ci_1',
+                  toolName: 'code_interpreter',
+                  output: { type: 'json', value: { outputs } },
+                },
+              ],
+            },
+          ],
+          systemMessageMode: 'system',
+          providerOptionsName: 'openai',
+          store: false,
+        });
+
+        expect(result).toEqual({
+          input: [
+            {
+              type: 'code_interpreter_call',
+              id: 'ci_1',
+              status: 'completed',
+              code: 'print(17 * 23)',
+              container_id: 'cntr_1',
+              outputs,
+            },
+            {
+              type: 'function_call',
+              call_id: 'call_1',
+              name: 'checkpoint',
+              arguments: '{}',
+            },
+          ],
+          warnings: [],
+        });
+      },
+    );
+
+    it.each([
+      {
+        name: 'unmatched result',
+        id: 'ci_2',
+        input: { containerId: 'cntr_1' },
+        outputs: [],
+      },
+      { name: 'invalid input', id: 'ci_1', input: '{', outputs: [] },
+      {
+        name: 'invalid output',
+        id: 'ci_1',
+        input: { containerId: 'cntr_1' },
+        outputs: [{ type: 'unknown' }],
+      },
+    ])(
+      'should warn on a Code Interpreter $name with store: false',
+      async ({ id, input, outputs }) => {
+        const result = await convertToOpenAIResponsesInput({
+          toolNameMapping: testToolNameMapping,
+          prompt: [
+            {
+              role: 'assistant',
+              content: [
+                {
+                  type: 'tool-call',
+                  toolCallId: id,
+                  toolName: 'code_interpreter',
+                  providerExecuted: true,
+                  input,
+                },
+                {
+                  type: 'tool-result',
+                  toolCallId: 'ci_1',
+                  toolName: 'code_interpreter',
+                  output: { type: 'json', value: { outputs } },
+                },
+              ],
+            },
+          ],
+          systemMessageMode: 'system',
+          providerOptionsName: 'openai',
+          store: false,
+        });
+
+        expect(result).toEqual({
+          input: [],
+          warnings: [
+            {
+              type: 'other',
+              message:
+                'Results for OpenAI tool code_interpreter are not sent to the API when store is false',
+            },
+          ],
+        });
+      },
+    );
+
     it('should reconstruct hosted tool search call and output with store: false', async () => {
       const result = await convertToOpenAIResponsesInput({
         toolNameMapping: testToolNameMapping,
@@ -6026,6 +6148,145 @@ describe('convertToOpenAIResponsesInput', () => {
               url: 'https://ai-sdk.dev/docs',
               pattern: 'streamText',
             },
+          },
+        ],
+        warnings: [],
+      });
+    });
+
+    it('should reconstruct web search image and text results with store: false', async () => {
+      const result = await convertToOpenAIResponsesInput({
+        toolNameMapping: testToolNameMapping,
+        prompt: [
+          {
+            role: 'assistant',
+            content: [
+              {
+                type: 'tool-result',
+                toolCallId: 'ws_image_results',
+                toolName: 'web_search',
+                output: {
+                  type: 'json',
+                  value: {
+                    action: {
+                      type: 'search',
+                      query: 'Golden Gate Bridge sunset',
+                      queries: ['Golden Gate Bridge sunset'],
+                    },
+                    results: [
+                      {
+                        type: 'imageResult',
+                        imageUrl: 'https://cdn.example/golden-gate.jpg',
+                        sourceWebsiteUrl: 'https://example.com/golden-gate',
+                        thumbnailUrl:
+                          'https://cdn.example/golden-gate-thumb.jpg',
+                        caption: 'Golden Gate Bridge at sunset',
+                        imageWidth: 2400,
+                        imageHeight: 1600,
+                        thumbnailWidth: 640,
+                        thumbnailHeight: 427,
+                      },
+                      {
+                        type: 'textResult',
+                        url: 'https://example.com/article',
+                        title: 'Golden Gate Bridge',
+                        snippet: 'Scenic sunset viewpoints.',
+                      },
+                    ],
+                  },
+                },
+              },
+            ],
+          },
+        ],
+        systemMessageMode: 'system',
+        providerOptionsName: 'openai',
+        store: false,
+      });
+
+      expect(result).toEqual({
+        input: [
+          {
+            type: 'web_search_call',
+            id: 'ws_image_results',
+            status: 'completed',
+            action: {
+              type: 'search',
+              query: 'Golden Gate Bridge sunset',
+              queries: ['Golden Gate Bridge sunset'],
+            },
+            results: [
+              {
+                type: 'image_result',
+                image_url: 'https://cdn.example/golden-gate.jpg',
+                source_website_url: 'https://example.com/golden-gate',
+                thumbnail_url: 'https://cdn.example/golden-gate-thumb.jpg',
+                caption: 'Golden Gate Bridge at sunset',
+                image_width: 2400,
+                image_height: 1600,
+                thumbnail_width: 640,
+                thumbnail_height: 427,
+              },
+              {
+                type: 'text_result',
+                url: 'https://example.com/article',
+                title: 'Golden Gate Bridge',
+                snippet: 'Scenic sunset viewpoints.',
+              },
+            ],
+          },
+        ],
+        warnings: [],
+      });
+    });
+
+    it('should reconstruct action-less web search image results with store: false', async () => {
+      const result = await convertToOpenAIResponsesInput({
+        toolNameMapping: testToolNameMapping,
+        prompt: [
+          {
+            role: 'assistant',
+            content: [
+              {
+                type: 'tool-result',
+                toolCallId: 'ws_results_only',
+                toolName: 'web_search',
+                output: {
+                  type: 'json',
+                  value: {
+                    results: [
+                      {
+                        type: 'imageResult',
+                        imageUrl: 'https://cdn.example/eiffel.jpg',
+                        sourceWebsiteUrl: 'https://example.com/eiffel',
+                        caption: 'Eiffel Tower at sunset',
+                      },
+                    ],
+                  },
+                },
+              },
+            ],
+          },
+        ],
+        systemMessageMode: 'system',
+        providerOptionsName: 'openai',
+        store: false,
+      });
+
+      expect(result).toEqual({
+        input: [
+          {
+            type: 'web_search_call',
+            id: 'ws_results_only',
+            status: 'completed',
+            results: [
+              {
+                type: 'image_result',
+                image_url: 'https://cdn.example/eiffel.jpg',
+                source_website_url: 'https://example.com/eiffel',
+                caption: 'Eiffel Tower at sunset',
+              },
+            ],
           },
         ],
         warnings: [],

@@ -61,6 +61,26 @@
       "rules": {
         "ai-sdk/no-duplicate-is-record": "off"
       }
+    },
+    {
+      "files": ["packages/*/src/**"],
+      "rules": {
+        "ai-sdk/no-direct-json-parse": "error"
+      }
+    },
+    {
+      "files": [
+        "**/*.test.ts",
+        "**/*.test.tsx",
+        "**/*.test-d.ts",
+        "**/test-helpers.ts",
+        "packages/devtools/**",
+        "packages/test-server/**",
+        "packages/vue/src/Test*.vue"
+      ],
+      "rules": {
+        "ai-sdk/no-direct-json-parse": "off"
+      }
     }
   ],
   "rules": {

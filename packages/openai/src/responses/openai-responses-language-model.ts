@@ -96,6 +96,7 @@ import {
   type OpenAIResponsesIncludeValue,
   type OpenAIResponsesLogprobs,
   type OpenAIResponsesWebSearchAction,
+  type OpenAIResponsesWebSearchResult,
 } from './openai-responses-api';
 import {
   openaiLanguageModelResponsesOptionsSchema,
@@ -821,6 +822,19 @@ export class OpenAIResponsesLanguageModel implements LanguageModelV4 {
       addInclude('web_search_call.action.sources');
     }
 
+    // when web search requests image results, automatically include the results
+    // (OpenAI requires `web_search_call.results` for image-only searches and
+    // omits image results without it):
+    const hasImageWebSearch = openaiTools?.some(
+      tool =>
+        tool.type === 'web_search' &&
+        tool.search_content_types?.includes('image'),
+    );
+
+    if (hasImageWebSearch) {
+      addInclude('web_search_call.results');
+    }
+
     // when a code interpreter tool is present, automatically include the outputs:
     if (hasOpenAITool('openai.code_interpreter')) {
       addInclude('code_interpreter_call.outputs');
@@ -1235,6 +1249,8 @@ export class OpenAIResponsesLanguageModel implements LanguageModelV4 {
 
           if (isHosted) {
             hostedToolSearchCallIds.push(toolCallId);
+          } else {
+            hasFunctionCall = true;
           }
 
           content.push({
@@ -2707,6 +2723,7 @@ export class OpenAIResponsesLanguageModel implements LanguageModelV4 {
                   if (isHosted) {
                     hostedToolSearchCallIds.push(toolCallId);
                   } else {
+                    hasFunctionCall = true;
                     controller.enqueue({
                       type: 'tool-input-start',
                       id: toolCallId,
@@ -3682,23 +3699,58 @@ function isResponseOutputChunk(chunk: OpenAIResponsesChunk): boolean {
 
 export function mapWebSearchResult({
   action,
+  results,
   status,
 }: {
   action?: OpenAIResponsesWebSearchAction | null;
+  results?: Array<OpenAIResponsesWebSearchResult> | null;
   status: string;
 }):
   | { isError: true; result: { status: string } }
   | { result: InferSchema<typeof webSearchOutputSchema> } {
   return status === 'completed'
-    ? { result: mapWebSearchOutput(action) }
+    ? { result: mapWebSearchOutput(action, results) }
     : { isError: true, result: { status } };
 }
 
 function mapWebSearchOutput(
   action: OpenAIResponsesWebSearchAction | null | undefined,
+  results?: Array<OpenAIResponsesWebSearchResult> | null,
 ): InferSchema<typeof webSearchOutputSchema> {
+  const mappedResults = results?.map(item => {
+    switch (item.type) {
+      case 'image_result':
+        return {
+          type: 'imageResult' as const,
+          imageUrl: item.image_url,
+          sourceWebsiteUrl: item.source_website_url,
+          ...(item.thumbnail_url != null && {
+            thumbnailUrl: item.thumbnail_url,
+          }),
+          ...(item.caption != null && { caption: item.caption }),
+          ...(item.image_width != null && { imageWidth: item.image_width }),
+          ...(item.image_height != null && { imageHeight: item.image_height }),
+          ...(item.thumbnail_width != null && {
+            thumbnailWidth: item.thumbnail_width,
+          }),
+          ...(item.thumbnail_height != null && {
+            thumbnailHeight: item.thumbnail_height,
+          }),
+        };
+      case 'text_result':
+        return {
+          type: 'textResult' as const,
+          ...(item.url != null && { url: item.url }),
+          ...(item.title != null && { title: item.title }),
+          ...(item.snippet != null && { snippet: item.snippet }),
+        };
+    }
+  });
+
   if (action == null) {
-    return {};
+    return {
+      ...(mappedResults != null && { results: mappedResults }),
+    };
   }
 
   switch (action.type) {
@@ -3709,11 +3761,15 @@ function mapWebSearchOutput(
           query: action.query ?? undefined,
           ...(action.queries != null && { queries: action.queries }),
         },
+        ...(mappedResults != null && { results: mappedResults }),
         // include sources when provided by the Responses API (behind include flag)
         ...(action.sources != null && { sources: action.sources }),
       };
     case 'open_page':
-      return { action: { type: 'openPage', url: action.url } };
+      return {
+        action: { type: 'openPage', url: action.url },
+        ...(mappedResults != null && { results: mappedResults }),
+      };
     case 'find_in_page':
       return {
         action: {
@@ -3721,6 +3777,7 @@ function mapWebSearchOutput(
           url: action.url,
           pattern: action.pattern,
         },
+        ...(mappedResults != null && { results: mappedResults }),
       };
   }
 }

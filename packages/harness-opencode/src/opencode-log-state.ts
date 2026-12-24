@@ -4,9 +4,9 @@ import type {
   HarnessV2LogSubmissionEvent,
   HarnessV2TurnSettings,
   HarnessV2Usage,
+  HarnessV2UserMessage,
 } from '@ai-sdk/harness';
 import type { JSONValue } from '@ai-sdk/provider';
-import type { UserModelMessage } from '@ai-sdk/provider-utils';
 
 /**
  * Serialized OpenCode durable event captured in a turn checkpoint.
@@ -152,7 +152,7 @@ export type OpenCodePromptSubmission = {
   /**
    * User message of the submission.
    */
-  readonly message: UserModelMessage;
+  readonly message: HarnessV2UserMessage;
 
   /**
    * Turn settings associated with the submission.
@@ -172,7 +172,7 @@ export type OpenCodeSteerSubmission = {
   /**
    * User message of the steering submission.
    */
-  readonly message: UserModelMessage;
+  readonly message: HarnessV2UserMessage;
 };
 
 /**

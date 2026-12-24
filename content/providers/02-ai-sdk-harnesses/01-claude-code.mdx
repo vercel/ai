@@ -114,6 +114,10 @@ Settings:
   `name-only`, `user-invocable-only`, or `off`.
 - `maxBudgetUsd`: maximum estimated spend in USD for each Claude query. When it
   is exceeded, the query stops and the turn ends with an error.
+- `fallbackModel`: fallback model(s) to use if the primary `model` configured
+  via `HarnessAgent` is overloaded or unavailable. Accepts a single model ID or
+  a comma-separated list of fallback models tried in order, re-trying the
+  primary model at the start of each user turn.
 - `excludeDynamicSections`: moves per-session sections (working directory,
   memory, git status) out of the Claude Code system prompt into the first user
   message, so the system prompt can be cached across sessions.
@@ -121,9 +125,31 @@ Settings:
   subagents. Summaries are available on `raw` `task_progress` stream parts.
 - `forwardSubagentText`: forwards subagent text and reasoning messages as `raw`
   stream parts, in addition to the tool activity forwarded by default.
+- `backgroundTasks`: enables Claude Code background tasks (`Bash` with
+  `run_in_background` and background `Agent` subagents). Accepts a boolean or
+  `{ enabled, waitMs }`. Defaults to `false`, which sets
+  `CLAUDE_CODE_DISABLE_BACKGROUND_TASKS=1` because background tasks do not
+  survive drive boundaries durably. When enabled, the drive stays open while
+  non-ambient background tasks are running (up to `waitMs`, defaulting to
+  `600_000` ms / 10 minutes; pass `Infinity` to disable the ceiling) so they
+  complete within the same turn.
 - `env`: additional environment variables for the Claude Code process in the
   sandbox. Adapter-managed authentication and proxy variables still take
   precedence.
+- `managedSettings`: restrictive policy-tier settings forwarded to Claude
+  Code's `managedSettings` option (for example `permissions.deny`,
+  `deniedMcpServers`, `availableModels`, or sandbox network restrictions).
+  Claude Code filters this object restrictive-only and ignores permissive keys.
+  `settingSources` and user-tier `settings` are intentionally unsupported so
+  untrusted sandbox files cannot execute hooks or widen permissions.
+- `agents`: programmatic Claude Code subagent definitions keyed by agent name,
+  invocable by the main agent via Claude Code's `Agent` tool. Each entry accepts
+  `description`, `prompt`, and optional `tools`, `disallowedTools`, `model`,
+  `skills`, `maxTurns`, and `effort`. `tools` and `disallowedTools` use Claude
+  Code's native tool names (such as `Read`, `Bash`, or
+  `mcp__harness__<toolName>`), and `model` accepts either an alias (`inherit`,
+  `sonnet`, `opus`, `haiku`) or a model ID (including `anthropic/...` AI Gateway
+  IDs).
 
 ## Structured Output
 
@@ -131,6 +157,17 @@ Claude Code supports schema-backed
 [`HarnessAgent` structured output](/docs/ai-sdk-harnesses/harness-agent#generate-structured-output).
 The adapter passes the JSON Schema through the Agent SDK's native
 `outputFormat` option and returns its `structured_output` value as JSON text.
+
+## Harness Options
+
+Claude Code supports the following `providerOptions.claudeCode` values via
+[Harness Options](/docs/ai-sdk-harnesses/harness-agent#harness-options):
+
+- **User messages** (`messages`, `prompt`, `steer`):
+  - `isSynthetic` (`boolean`): Marks the message as not written by the human user (for example, relayed output from another agent or a host-generated notice).
+  - `clientComposed` (`boolean`): Delivers the message text verbatim without `@path` file-mention expansion or `/` slash-command dispatch.
+- **Host tools** (`tool({ providerOptions: { claudeCode: ... } })`):
+  - `endTurn` (`boolean`): Ends Claude Code's turn immediately after a successful call to the tool without another model step.
 
 ## Auto Permission Mode
 

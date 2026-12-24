@@ -162,6 +162,78 @@ describe('translateStreamPart', () => {
     ]);
   });
 
+  test('translates harnessMetadata to providerMetadata on tool-input-* and tool-call parts', async () => {
+    const metadata = { claudeCode: { parentToolUseId: 'toolu_parent_1' } };
+    expect(
+      await translate({
+        part: {
+          type: 'tool-input-start',
+          id: 'call-1',
+          toolName: 'weather',
+          harnessMetadata: metadata,
+        },
+      }),
+    ).toEqual([
+      {
+        type: 'tool-input-start',
+        id: 'call-1',
+        toolName: 'weather',
+        providerMetadata: metadata,
+      },
+    ]);
+    expect(
+      await translate({
+        part: {
+          type: 'tool-input-delta',
+          id: 'call-1',
+          delta: '{"city":"Berlin"}',
+          harnessMetadata: metadata,
+        },
+      }),
+    ).toEqual([
+      {
+        type: 'tool-input-delta',
+        id: 'call-1',
+        delta: '{"city":"Berlin"}',
+        providerMetadata: metadata,
+      },
+    ]);
+    expect(
+      await translate({
+        part: {
+          type: 'tool-input-end',
+          id: 'call-1',
+          harnessMetadata: metadata,
+        },
+      }),
+    ).toEqual([
+      {
+        type: 'tool-input-end',
+        id: 'call-1',
+        providerMetadata: metadata,
+      },
+    ]);
+    expect(
+      await translate({
+        part: {
+          type: 'tool-call',
+          toolCallId: 'call-1',
+          toolName: 'weather',
+          input: '{"city":"Berlin"}',
+          harnessMetadata: metadata,
+        },
+      }),
+    ).toEqual([
+      {
+        type: 'tool-call',
+        toolCallId: 'call-1',
+        toolName: 'weather',
+        input: { city: 'Berlin' },
+        providerMetadata: metadata,
+      },
+    ]);
+  });
+
   test('marks calls of unknown tools as dynamic and invalid input as invalid', async () => {
     expect(
       await translate({
