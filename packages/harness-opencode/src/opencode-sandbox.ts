@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { posix } from 'node:path';
 import type { HarnessV2ScopedSandboxSession } from '@ai-sdk/harness';
 import { createGlobMatcherV2, shellQuote } from '@ai-sdk/harness/utils';
@@ -21,6 +22,18 @@ export const SAVED_OUTPUT_PATTERN =
  * the model.
  */
 export const SAVED_OUTPUT_REPLACEMENT = '; the rest is not shown]';
+
+/**
+ * Per-call pinned real sandbox path for OpenCode's `read` tool.
+ *
+ * When a file is not found, `@opencode/core`'s `ReadTool` invokes
+ * `alternatePath()` to fall back to a sibling matching a canonicalized
+ * filename (for example folding curly apostrophes to straight apostrophes).
+ * Pinning `Environment.Files.read` to the exact path approved by
+ * `builtinToolApprovalPolicy` prevents `alternatePath()` from reading an
+ * unapproved sibling file.
+ */
+export const pinnedOpenCodeReadPathStorage = new AsyncLocalStorage<string>();
 
 /**
  * Shell binaries whose `-c <script>` invocation runs as a shell script inside
@@ -496,7 +509,18 @@ export function createOpenCodeSandboxEnvironment(options: {
     read: (filePath, range) =>
       onSandbox({
         path: filePath,
-        work: async ({ session, resolvedPath, abortSignal }) => {
+        work: async ({ session, workDir, resolvedPath, abortSignal }) => {
+          const pinnedReadPath = pinnedOpenCodeReadPathStorage.getStore();
+          if (pinnedReadPath != null) {
+            const expectedPath = resolveSandboxWorkDirPath({
+              targetPath: pinnedReadPath,
+              workDir,
+              workspaceDir,
+            });
+            if (resolvedPath !== expectedPath) {
+              throw Object.assign(new Error('not found'), { code: 'ENOENT' });
+            }
+          }
           const stat = await session.stat({ path: resolvedPath, abortSignal });
           if (stat == null) {
             throw Object.assign(new Error('not found'), { code: 'ENOENT' });
