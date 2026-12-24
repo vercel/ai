@@ -5,7 +5,7 @@ description: Use the Anti-Refusal OpenAI compatible API with the AI SDK.
 
 # Anti-Refusal Provider
 
-[Anti-Refusal](https://antirefusal.com/en/docs) serves uncensored and original versions of DeepSeek V4.1 Flash 1214, Qwen4 35B and Kimi K3.1 Pro, and an uncensored version of GLM 5.3 Flash, through an OpenAI-compatible Chat Completions API. You can use it with the AI SDK through the `@ai-sdk/openai-compatible` module.
+[Anti-Refusal](https://antirefusal.com/en/docs) serves uncensored and original versions of DeepSeek V4.1 Flash 1214 and Kimi K3.1 Pro, and uncensored versions of Qwen4 35B and GLM 5.3 Flash, through an OpenAI-compatible Chat Completions API. You can use it with the AI SDK through the `@ai-sdk/openai-compatible` module.
 
 <Note type="warning">
   The uncensored models are tuned for fewer refusals and can still refuse.
@@ -55,7 +55,6 @@ const model = antirefusal('deepseek-v4.1-flash-uncensored');
 | `deepseek-v4.1-flash-uncensored` | DeepSeek V4.1 Flash 1214 | Uncensored | 1,048,576      | 131,072           |
 | `deepseek-v4.1-flash-1214`       | DeepSeek V4.1 Flash 1214 | Original   | 1,048,576      | 131,072           |
 | `qwen4-35b-uncensored`           | Qwen4 35B                | Uncensored | 1,048,576      | 131,072           |
-| `qwen4-35b`                      | Qwen4 35B                | Original   | 1,048,576      | 66,560            |
 | `glm-5.3-flash-uncensored`       | GLM 5.3 Flash            | Uncensored | 1,048,576      | 131,072           |
 | `kimi-k3.1-pro-uncensored`       | Kimi K3.1 Pro            | Uncensored | 655,360        | 131,072           |
 | `kimi-k3.1-pro`                  | Kimi K3.1 Pro            | Original   | 1,048,576      | 131,072           |
