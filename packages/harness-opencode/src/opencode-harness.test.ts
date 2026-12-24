@@ -618,6 +618,13 @@ describe('opencode-sandbox helpers', () => {
   test('normalizes relative traversals and tilde paths against workspaceDir and sandbox homeDir', () => {
     expect(
       stripOpenCodeWorkspacePrefix({
+        value: 'README.md',
+        workspaceDir: '/workspace',
+      }),
+    ).toBe('README.md');
+
+    expect(
+      stripOpenCodeWorkspacePrefix({
         value: '../workspace/.env',
         workspaceDir: '/workspace',
       }),

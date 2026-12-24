@@ -177,6 +177,9 @@ export function stripOpenCodeWorkspacePrefix(options: {
     }
     return posix.resolve(homeDir, value === '~' ? '.' : value.slice(2));
   }
+  if (!value.startsWith('/') && !value.split('/').includes('..')) {
+    return value;
+  }
   const normalizedWorkspace = posix.resolve('/', workspaceDir);
   const normalizedValue = value.startsWith('/')
     ? posix.resolve('/', value)
@@ -922,16 +925,6 @@ export class OpenCodeDrive {
         authentication: modelRuntime.authentication,
       });
       const workspaceDir = checkpoint?.directory ?? '/workspace';
-      let cachedHomeDir: Promise<string | undefined> | undefined;
-      const getSandboxHomeDir = (): Promise<string | undefined> => {
-        cachedHomeDir ??= this.context.sandbox().then(({ session }) =>
-          resolveSandboxHomeDir({
-            sandbox: session,
-            abortSignal: turnAbortController.signal,
-          }),
-        );
-        return cachedHomeDir;
-      };
 
       const modelFetch: typeof fetch = async (
         // oxlint-disable-next-line ai-sdk/require-object-parameter -- `fetch` signature.
@@ -1226,10 +1219,16 @@ export class OpenCodeDrive {
               return result;
             }
             const rawInput = (input ?? {}) as JSONValue;
-            let normalizedInput: JSONValue;
+            let normalizedInput: JSONValue = rawInput;
+            let normalizationError: string | undefined;
             try {
               const homeDir = inputHasTildePath(rawInput)
-                ? await getSandboxHomeDir()
+                ? await this.context.sandbox().then(({ session }) =>
+                    resolveSandboxHomeDir({
+                      sandbox: session,
+                      abortSignal: turnAbortController.signal,
+                    }),
+                  )
                 : undefined;
               normalizedInput = normalizeOpenCodeBuiltinInput({
                 input: rawInput,
@@ -1237,10 +1236,7 @@ export class OpenCodeDrive {
                 homeDir,
               });
             } catch (error) {
-              return {
-                ok: false,
-                message: getErrorMessage(error),
-              };
+              normalizationError = getErrorMessage(error);
             }
             const pinnedReadPath =
               toolName === 'read' &&
@@ -1259,6 +1255,16 @@ export class OpenCodeDrive {
               toolName,
               input: normalizedInput,
               execute: async ({ abortSignal }) => {
+                if (normalizationError != null) {
+                  return {
+                    raw: { error: normalizationError } as JSONValue,
+                    modelOutput: {
+                      type: 'error-text',
+                      value: normalizationError,
+                    },
+                    isError: true,
+                  };
+                }
                 const nativeResult = await runNative({
                   abortSignal,
                   input: normalizedInput,
