@@ -667,6 +667,19 @@ describe('opencode-sandbox helpers', () => {
       }),
     ).toBe('skill://demo/SKILL.md');
 
+    expect(
+      normalizeOpenCodeBuiltinInput({
+        input: {
+          path: '../workspace/.env',
+          workdir: '../tools',
+        },
+        workspaceDir: '/workspace',
+      }),
+    ).toEqual({
+      path: './.env',
+      workdir: '../tools',
+    });
+
     const resolvedPatch = normalizeOpenCodeBuiltinInput({
       input: {
         patchText: [

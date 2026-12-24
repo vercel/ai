@@ -164,8 +164,14 @@ export function stripOpenCodeWorkspacePrefix(options: {
   value: string;
   workspaceDir: string;
   homeDir?: string;
+  resolveRelativeAgainstWorkspace?: boolean;
 }): string {
-  const { value, workspaceDir, homeDir } = options;
+  const {
+    value,
+    workspaceDir,
+    homeDir,
+    resolveRelativeAgainstWorkspace = true,
+  } = options;
   if (value.startsWith('skill://')) {
     return value;
   }
@@ -177,7 +183,10 @@ export function stripOpenCodeWorkspacePrefix(options: {
     }
     return posix.resolve(homeDir, value === '~' ? '.' : value.slice(2));
   }
-  if (!value.startsWith('/') && !value.split('/').includes('..')) {
+  if (
+    !value.startsWith('/') &&
+    (!resolveRelativeAgainstWorkspace || !value.split('/').includes('..'))
+  ) {
     return value;
   }
   const normalizedWorkspace = posix.resolve('/', workspaceDir);
@@ -245,6 +254,7 @@ export function normalizeOpenCodeBuiltinInput(options: {
         value,
         workspaceDir,
         homeDir,
+        resolveRelativeAgainstWorkspace: field !== 'workdir',
       });
       if (stripped !== value) {
         copy[field] = stripped;
