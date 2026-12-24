@@ -43,12 +43,12 @@
     "@ai-sdk/mcp": "workspace:*",
     "@ai-sdk/provider": "workspace:*",
     "@ai-sdk/provider-utils": "workspace:*",
-    "@opencode/client": "2.6.4",
-    "@opencode/core": "2.6.4",
-    "@opencode/plugin": "2.6.4",
-    "@opencode/schema": "2.6.4",
-    "@opencode/server": "2.6.4",
-    "@opencode/util": "2.6.4",
+    "@opencode/client": "2.6.6",
+    "@opencode/core": "2.6.6",
+    "@opencode/plugin": "2.6.6",
+    "@opencode/schema": "2.6.6",
+    "@opencode/server": "2.6.6",
+    "@opencode/util": "2.6.6",
     "effect": "4.1.0"
   },
   "peerDependencies": {
