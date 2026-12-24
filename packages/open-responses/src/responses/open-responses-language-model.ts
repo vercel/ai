@@ -578,6 +578,7 @@ export class OpenResponsesLanguageModel implements LanguageModelV4 {
     const content: Array<LanguageModelV4Content> = [];
     const logprobs: Array<Array<LogProb>> = [];
     let hasToolCalls = false;
+    let hasRefusal = false;
 
     for (const part of response.output) {
       switch (part.type) {
@@ -610,6 +611,21 @@ export class OpenResponsesLanguageModel implements LanguageModelV4 {
 
         case 'message': {
           for (const contentPart of part.content) {
+            if (contentPart.type === 'refusal') {
+              hasRefusal = true;
+              content.push({
+                type: 'text',
+                text: contentPart.refusal,
+                providerMetadata: {
+                  [this.config.providerOptionsName]: {
+                    itemId: part.id,
+                    ...(part.phase != null && { phase: part.phase }),
+                  },
+                },
+              });
+              continue;
+            }
+
             if (!('text' in contentPart)) {
               continue;
             }
@@ -722,6 +738,7 @@ export class OpenResponsesLanguageModel implements LanguageModelV4 {
         unified: mapOpenResponsesFinishReason({
           finishReason: response.incomplete_details?.reason,
           hasToolCalls,
+          hasRefusal,
         }),
         raw: response.incomplete_details?.reason ?? undefined,
       },
@@ -849,6 +866,7 @@ export class OpenResponsesLanguageModel implements LanguageModelV4 {
 
     let activeReasoningId: string | undefined;
     let hasToolCalls = false;
+    let hasRefusal = false;
     let responseId: string | undefined;
     let serviceTier: string | undefined;
     const logprobs: Array<Array<LogProb>> = [];
@@ -858,6 +876,7 @@ export class OpenResponsesLanguageModel implements LanguageModelV4 {
     >();
     const streamedTextLengthsByItemId = new Map<string, Map<number, number>>();
     const streamedLogprobsByItemId = new Map<string, Map<number, LogProb[]>>();
+    const streamedTextDeltaItemIds = new Set<string>();
     // A clean end without the provider's completion signal is interrupted.
     let finishReason: LanguageModelV4FinishReason = {
       unified: 'interrupted',
@@ -1184,11 +1203,37 @@ export class OpenResponsesLanguageModel implements LanguageModelV4 {
                 byContent.set(contentIndex, existing);
                 streamedLogprobsByItemId.set(chunk.item_id, byContent);
               }
+              streamedTextDeltaItemIds.add(chunk.item_id);
               controller.enqueue({
                 type: 'text-delta',
                 id: chunk.item_id,
                 delta: chunk.delta,
               });
+            } else if (chunk.type === 'response.refusal.delta') {
+              hasRefusal = true;
+              const lengths =
+                streamedTextLengthsByItemId.get(chunk.item_id) ??
+                new Map<number, number>();
+              const contentIndex = chunk.content_index ?? 0;
+              lengths.set(
+                contentIndex,
+                (lengths.get(contentIndex) ?? 0) + chunk.delta.length,
+              );
+              streamedTextLengthsByItemId.set(chunk.item_id, lengths);
+              streamedTextDeltaItemIds.add(chunk.item_id);
+              controller.enqueue({
+                type: 'text-delta',
+                id: chunk.item_id,
+                delta: chunk.delta,
+              });
+            } else if (chunk.type === 'response.refusal.done') {
+              hasRefusal = true;
+              const contentIndex = chunk.content_index ?? 0;
+              const lengths =
+                streamedTextLengthsByItemId.get(chunk.item_id) ??
+                new Map<number, number>();
+              lengths.set(contentIndex, chunk.refusal.length);
+              streamedTextLengthsByItemId.set(chunk.item_id, lengths);
             } else if (chunk.type === 'response.output_text.done') {
               const contentIndex = chunk.content_index ?? 0;
               const lengths =
@@ -1232,9 +1277,26 @@ export class OpenResponsesLanguageModel implements LanguageModelV4 {
               const contentOffsets = new Map<number, number>();
               let cumulativeOffset = 0;
 
+              const hadStreamedTextDelta = streamedTextDeltaItemIds.has(
+                chunk.item.id,
+              );
+              streamedTextDeltaItemIds.delete(chunk.item.id);
+
               for (let i = 0; i < chunk.item.content.length; i++) {
                 const contentPart = chunk.item.content[i];
                 contentOffsets.set(i, cumulativeOffset);
+                if (contentPart.type === 'refusal') {
+                  hasRefusal = true;
+                  if (!hadStreamedTextDelta && contentPart.refusal.length > 0) {
+                    controller.enqueue({
+                      type: 'text-delta',
+                      id: chunk.item.id,
+                      delta: contentPart.refusal,
+                    });
+                  }
+                  cumulativeOffset += contentPart.refusal.length;
+                  continue;
+                }
                 for (const annotation of getOutputTextAnnotations(
                   contentPart,
                 )) {
@@ -1360,6 +1422,7 @@ export class OpenResponsesLanguageModel implements LanguageModelV4 {
                 unified: mapOpenResponsesFinishReason({
                   finishReason: reason,
                   hasToolCalls,
+                  hasRefusal,
                 }),
                 raw: reason ?? undefined,
               };

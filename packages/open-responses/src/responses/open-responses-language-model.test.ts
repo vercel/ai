@@ -3688,6 +3688,169 @@ describe('OpenResponsesLanguageModel', () => {
           },
         });
       });
+
+      it('should handle refusal content in doGenerate with content-filter finish reason', async () => {
+        server.urls[URL].response = {
+          type: 'json-value',
+          body: {
+            id: 'resp_refusal',
+            object: 'response',
+            created_at: 0,
+            model: 'test-model',
+            status: 'completed',
+            output: [
+              {
+                id: 'msg_refusal',
+                type: 'message',
+                role: 'assistant',
+                status: 'completed',
+                content: [{ type: 'refusal', refusal: 'I cannot help.' }],
+              },
+            ],
+            usage: { input_tokens: 1, output_tokens: 3, total_tokens: 4 },
+          },
+        };
+
+        const result = await createModel().doGenerate({ prompt: TEST_PROMPT });
+
+        expect(result.content).toEqual([
+          {
+            type: 'text',
+            text: 'I cannot help.',
+            providerMetadata: {
+              lmstudio: {
+                itemId: 'msg_refusal',
+              },
+            },
+          },
+        ]);
+        expect(result.finishReason).toEqual({
+          unified: 'content-filter',
+          raw: undefined,
+        });
+      });
+
+      it('should handle refusal streaming events in doStream with content-filter finish reason', async () => {
+        server.urls[URL].response = {
+          type: 'stream-chunks',
+          chunks: [
+            `data: ${JSON.stringify({
+              type: 'response.created',
+              sequence_number: 0,
+              response: {
+                id: 'resp_refusal_stream',
+                object: 'response',
+                created_at: 0,
+                model: 'test-model',
+                status: 'in_progress',
+                output: [],
+              },
+            })}\n\n`,
+            `data: ${JSON.stringify({
+              type: 'response.output_item.added',
+              sequence_number: 1,
+              output_index: 0,
+              item: {
+                id: 'msg_refusal_stream',
+                type: 'message',
+                role: 'assistant',
+                status: 'in_progress',
+                content: [],
+              },
+            })}\n\n`,
+            `data: ${JSON.stringify({
+              type: 'response.refusal.delta',
+              sequence_number: 2,
+              item_id: 'msg_refusal_stream',
+              output_index: 0,
+              content_index: 0,
+              delta: 'I cannot ',
+            })}\n\n`,
+            `data: ${JSON.stringify({
+              type: 'response.refusal.delta',
+              sequence_number: 3,
+              item_id: 'msg_refusal_stream',
+              output_index: 0,
+              content_index: 0,
+              delta: 'help.',
+            })}\n\n`,
+            `data: ${JSON.stringify({
+              type: 'response.refusal.done',
+              sequence_number: 4,
+              item_id: 'msg_refusal_stream',
+              output_index: 0,
+              content_index: 0,
+              refusal: 'I cannot help.',
+            })}\n\n`,
+            `data: ${JSON.stringify({
+              type: 'response.output_item.done',
+              sequence_number: 5,
+              output_index: 0,
+              item: {
+                id: 'msg_refusal_stream',
+                type: 'message',
+                role: 'assistant',
+                status: 'completed',
+                content: [{ type: 'refusal', refusal: 'I cannot help.' }],
+              },
+            })}\n\n`,
+            `data: ${JSON.stringify({
+              type: 'response.completed',
+              sequence_number: 6,
+              response: {
+                id: 'resp_refusal_stream',
+                object: 'response',
+                created_at: 0,
+                model: 'test-model',
+                status: 'completed',
+                output: [],
+                usage: { input_tokens: 1, output_tokens: 3, total_tokens: 4 },
+              },
+            })}\n\n`,
+            'data: [DONE]\n\n',
+          ],
+        };
+
+        const result = await createModel().doStream({ prompt: TEST_PROMPT });
+        const parts = await convertReadableStreamToArray(result.stream);
+
+        expect(
+          parts.filter(
+            p =>
+              p.type === 'text-start' ||
+              p.type === 'text-delta' ||
+              p.type === 'text-end',
+          ),
+        ).toEqual([
+          { type: 'text-start', id: 'msg_refusal_stream' },
+          {
+            type: 'text-delta',
+            id: 'msg_refusal_stream',
+            delta: 'I cannot ',
+          },
+          {
+            type: 'text-delta',
+            id: 'msg_refusal_stream',
+            delta: 'help.',
+          },
+          {
+            type: 'text-end',
+            id: 'msg_refusal_stream',
+            providerMetadata: {
+              lmstudio: {
+                itemId: 'msg_refusal_stream',
+              },
+            },
+          },
+        ]);
+        expect(parts.at(-1)).toMatchObject({
+          type: 'finish',
+          finishReason: {
+            unified: 'content-filter',
+            raw: undefined,
+          },
+        });
+      });
     });
   });
 });
