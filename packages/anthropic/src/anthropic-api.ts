@@ -469,13 +469,7 @@ export interface AnthropicMcpToolResultContent {
   type: 'mcp_tool_result';
   tool_use_id: string;
   is_error: boolean;
-  content:
-    | string
-    | Array<{
-        type: 'text';
-        text: string;
-        citations?: Citation[] | null;
-      }>;
+  content: z.infer<ReturnType<typeof anthropicMcpToolResultContentSchema>>;
   cache_control: AnthropicCacheControl | undefined;
 }
 
@@ -826,6 +820,14 @@ const anthropicMcpToolResultContentSchema = () =>
           // MCP tool-result citations are opaque third-party pass-through data.
           // Keep them permissive so new shapes do not reject whole responses.
           citations: z.array(z.json()).nullable().optional(),
+        }),
+        z.object({
+          type: z.literal('image'),
+          source: z.object({
+            type: z.literal('base64'),
+            media_type: z.string(),
+            data: z.string(),
+          }),
         }),
       ]),
     ),

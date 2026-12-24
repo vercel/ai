@@ -45,6 +45,279 @@ describe('AnthropicLanguageModel', () => {
     'https://api.anthropic.com/v1/messages': {},
   });
 
+  describe('MCP connector versions', () => {
+    const beta = 'mcp-client-2026-11-21';
+    const connection = {
+      type: 'url',
+      name: 'echo',
+      url: 'https://example.com/mcp',
+    };
+    const mcpServers = [
+      { ...connection, toolConfiguration: { allowedTools: ['chart'] } },
+    ];
+    const toolset = {
+      type: 'mcp_toolset',
+      mcp_server_name: 'echo',
+      default_config: { enabled: false },
+      configs: { chart: { enabled: true } },
+    };
+    const content = [
+      { type: 'text', text: 'Revenue' },
+      {
+        type: 'image',
+        source: { type: 'base64', media_type: 'image/png', data: 'aW1hZ2U=' },
+      },
+    ];
+    const blocks = [
+      {
+        type: 'mcp_tool_use',
+        id: 'mcptoolu_1',
+        name: 'chart',
+        input: {},
+        server_name: 'echo',
+      },
+      {
+        type: 'mcp_tool_result',
+        tool_use_id: 'mcptoolu_1',
+        is_error: false,
+        content,
+      },
+    ];
+    const message = {
+      id: 'msg_1',
+      role: 'assistant',
+      type: 'message',
+      model: 'claude-sonnet-5-5',
+      usage: { input_tokens: 1, output_tokens: 1 },
+      stop_reason: 'end_turn',
+    };
+
+    it('preserves image results and replays them with a single connector beta', async () => {
+      server.urls['https://api.anthropic.com/v1/messages'].response = {
+        type: 'json-value',
+        body: { ...message, content: blocks },
+      };
+      const result = await model.doGenerate({
+        prompt: [
+          ...TEST_PROMPT,
+          {
+            role: 'assistant',
+            content: [
+              {
+                type: 'tool-call',
+                toolName: 'chart',
+                toolCallId: 'mcptoolu_1',
+                input: {},
+                providerExecuted: true,
+                providerOptions: {
+                  anthropic: { type: 'mcp-tool-use', serverName: 'echo' },
+                },
+              },
+              {
+                type: 'tool-result',
+                toolName: 'chart',
+                toolCallId: 'mcptoolu_1',
+                output: { type: 'json', value: content },
+              },
+            ],
+          },
+          ...TEST_PROMPT,
+        ],
+        headers: { 'Anthropic-Beta': 'other-beta, ' + beta },
+        providerOptions: { anthropic: { mcpServers } },
+      });
+      expect(result.content[1]).toMatchObject({
+        type: 'tool-result',
+        result: content,
+      });
+      expect(
+        server.calls[0].requestHeaders['anthropic-beta'].split(',').sort(),
+      ).toEqual([beta, 'other-beta']);
+      const body = await server.calls[0].requestBodyJson;
+      expect(body.mcp_servers).toEqual([connection]);
+      expect(body.tools).toEqual([toolset]);
+      expect(body.messages[1].content[1]).toEqual(blocks[1]);
+    });
+
+    it('streams mixed text and image results with the provider beta option', async () => {
+      const events = [
+        {
+          type: 'message_start',
+          message: { ...message, content: [], stop_reason: null },
+        },
+        ...blocks.flatMap((block, index) => [
+          { type: 'content_block_start', index, content_block: block },
+          { type: 'content_block_stop', index },
+        ]),
+        {
+          type: 'message_delta',
+          delta: { stop_reason: 'end_turn' },
+          usage: { output_tokens: 1 },
+        },
+        { type: 'message_stop' },
+      ];
+      server.urls['https://api.anthropic.com/v1/messages'].response = {
+        type: 'stream-chunks',
+        chunks: events.map(event => 'data: ' + JSON.stringify(event) + '\n\n'),
+      };
+      const result = await model.doStream({
+        prompt: TEST_PROMPT,
+        providerOptions: { anthropic: { mcpServers, anthropicBeta: [beta] } },
+      });
+      const parts = await convertReadableStreamToArray(result.stream);
+      expect(parts.filter(p => p.type === 'error')).toEqual([]);
+      expect(parts.find(p => p.type === 'tool-result')).toMatchObject({
+        result: content,
+      });
+      expect(server.calls[0].requestHeaders['anthropic-beta']).toBe(beta);
+      expect((await server.calls[0].requestBodyJson).tools).toEqual([toolset]);
+    });
+
+    it('preserves local tools and does not enable disabled or empty allowlists', async () => {
+      prepareJsonFixtureResponse('anthropic-mcp.1');
+      await model.doGenerate({
+        prompt: TEST_PROMPT,
+        headers: { 'anthropic-beta': 'mcp-client-2025-11-20' },
+        tools: [
+          { type: 'function', name: 'local', inputSchema: { type: 'object' } },
+        ],
+        providerOptions: {
+          anthropic: {
+            mcpServers: [
+              {
+                ...connection,
+                toolConfiguration: { enabled: false, allowedTools: ['chart'] },
+              },
+              {
+                ...connection,
+                name: 'empty',
+                toolConfiguration: { allowedTools: [] },
+              },
+              { ...connection, name: 'all' },
+            ],
+          },
+        },
+      });
+      const body = await server.calls[0].requestBodyJson;
+      expect(body.tools).toEqual([
+        expect.objectContaining({ name: 'local' }),
+        {
+          type: 'mcp_toolset',
+          mcp_server_name: 'echo',
+          default_config: { enabled: false },
+        },
+        {
+          type: 'mcp_toolset',
+          mcp_server_name: 'empty',
+          default_config: { enabled: false },
+        },
+        { type: 'mcp_toolset', mcp_server_name: 'all' },
+      ]);
+    });
+
+    it('keeps the JSON fallback from re-enabling allowlisted MCP tools', async () => {
+      prepareJsonFixtureResponse('anthropic-json-tool.1');
+      await model.doGenerate({
+        prompt: TEST_PROMPT,
+        toolChoice: { type: 'none' },
+        responseFormat: { type: 'json', schema: { type: 'object' } },
+        providerOptions: {
+          anthropic: {
+            mcpServers,
+            anthropicBeta: [beta],
+            structuredOutputMode: 'jsonTool',
+          },
+        },
+      });
+      expect((await server.calls[0].requestBodyJson).tools).toContainEqual({
+        type: 'mcp_toolset',
+        mcp_server_name: 'echo',
+        default_config: { enabled: false },
+      });
+    });
+
+    it.each(['allowlist', 'disabled', 'none'] as const)(
+      'rejects a restricted MCP toolset on thread continuation (%s)',
+      async restriction => {
+        await expect(
+          provider('claude-opus-5-5').doGenerate({
+            prompt: TEST_PROMPT,
+            toolChoice: restriction === 'none' ? { type: 'none' } : undefined,
+            providerOptions: {
+              anthropic: {
+                thread: { type: 'continue', previousMessageId: 'msg_previous' },
+                anthropicBeta: [beta],
+                mcpServers: [
+                  {
+                    ...connection,
+                    ...(restriction === 'allowlist'
+                      ? { toolConfiguration: { allowedTools: ['chart'] } }
+                      : restriction === 'disabled'
+                        ? { toolConfiguration: { enabled: false } }
+                        : {}),
+                  },
+                ],
+              },
+            },
+          }),
+        ).rejects.toThrow('MCP tool restrictions');
+        expect(server.calls).toHaveLength(0);
+      },
+    );
+
+    it('keeps the legacy shape for an explicit legacy beta', async () => {
+      prepareJsonFixtureResponse('anthropic-mcp.1');
+      await model.doGenerate({
+        prompt: TEST_PROMPT,
+        providerOptions: {
+          anthropic: {
+            mcpServers,
+            anthropicBeta: ['mcp-client-2025-04-04'],
+          },
+        },
+      });
+      const body = await server.calls[0].requestBodyJson;
+      expect(body.mcp_servers).toEqual([
+        { ...connection, tool_configuration: { allowed_tools: ['chart'] } },
+      ]);
+      expect(body.tools).toBeUndefined();
+    });
+
+    it('disables modern MCP tools for toolChoice none without a JSON fallback', async () => {
+      prepareJsonFixtureResponse('anthropic-mcp.1');
+      await model.doGenerate({
+        prompt: TEST_PROMPT,
+        toolChoice: { type: 'none' },
+        providerOptions: {
+          anthropic: {
+            mcpServers,
+            anthropicBeta: [beta],
+          },
+        },
+      });
+      expect((await server.calls[0].requestBodyJson).tools).toEqual([
+        {
+          type: 'mcp_toolset',
+          mcp_server_name: 'echo',
+          default_config: { enabled: false },
+        },
+      ]);
+    });
+
+    it('rejects conflicting connector versions before sending a request', async () => {
+      await expect(
+        model.doGenerate({
+          prompt: TEST_PROMPT,
+          headers: { 'anthropic-beta': beta },
+          providerOptions: {
+            anthropic: { mcpServers, anthropicBeta: ['mcp-client-2025-04-04'] },
+          },
+        }),
+      ).rejects.toThrow('MCP connector');
+      expect(server.calls).toHaveLength(0);
+    });
+  });
+
   describe('async tools', () => {
     const wait = {
       type: 'provider',

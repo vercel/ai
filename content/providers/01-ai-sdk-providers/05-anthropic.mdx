@@ -2466,7 +2466,23 @@ const result = await generateText({
 });
 ```
 
-The tool calls and results are dynamic, i.e. the input and output schemas are not known.
+MCP tools have dynamic input and output schemas. The provider defaults to
+`mcp-client-2025-04-04` for compatibility. To receive base64 image blocks
+alongside text from MCP tools on supported models and platforms, set
+`anthropicBeta: ['mcp-client-2026-11-21']` alongside `mcpServers` or pass
+the same value in the `anthropic-beta` header.
+
+Select one MCP connector version per request. For `mcp-client-2025-11-20`
+and later, the provider sends a separate `mcp_toolset` for each server.
+An explicit `allowedTools` list enables only the named tools. An empty list
+or `enabled: false` disables all tools for that server. Setting
+`toolChoice: 'none'` disables all MCP toolsets.
+
+Thread continuations omit tool definitions. If a newer connector needs a
+restricted toolset, the provider rejects the continuation before sending it.
+Start a new thread with the full history to apply the restrictions.
+For Message Batches, select the beta in the top-level
+`providerOptions.anthropic.anthropicBeta` on `startBatch`.
 
 #### Configuration Options
 

@@ -1257,10 +1257,22 @@ export class AnthropicLanguageModel implements LanguageModelV4 {
       baseArgs.max_tokens = maxOutputTokensForModel;
     }
 
-    if (
-      anthropicOptions?.mcpServers &&
-      anthropicOptions.mcpServers.length > 0
-    ) {
+    const explicitBetas = new Set(
+      [...userSuppliedBetas, ...(anthropicOptions?.anthropicBeta ?? [])]
+        .flatMap(value => value.split(',').map(beta => beta.trim()))
+        .filter(Boolean),
+    );
+    const mcpBetas = [...explicitBetas].filter(beta =>
+      beta.startsWith('mcp-client-'),
+    );
+    if (mcpBetas.length > 1) {
+      throw new InvalidArgumentError({
+        argument: 'anthropic-beta',
+        message:
+          'Select only one MCP connector beta across headers and anthropicBeta.',
+      });
+    }
+    if (baseArgs.mcp_servers && mcpBetas.length === 0) {
       betas.add('mcp-client-2025-04-04');
     }
 
@@ -1501,13 +1513,54 @@ export class AnthropicLanguageModel implements LanguageModelV4 {
       }
     }
 
+    // Translate only after forced-choice and JSON fallbacks have restricted MCP.
+    // New connectors separate server credentials from tool permissions.
+    const mcpToolsets =
+      mcpBetas[0] >= 'mcp-client-2025-11-20'
+        ? baseArgs.mcp_servers?.map(server => {
+            const config = server.tool_configuration;
+            server.tool_configuration = undefined;
+            const disabled =
+              config?.enabled === false || toolChoice?.type === 'none';
+            const allowed = config?.allowed_tools;
+            // A continuation reuses stored tool definitions and omits tools.
+            // Never silently drop restrictions that only a toolset can carry.
+            if (thread?.type === 'continue' && (disabled || allowed != null)) {
+              throw new InvalidArgumentError({
+                argument: 'providerOptions.anthropic.mcpServers',
+                message:
+                  'Cannot send MCP tool restrictions on a thread continuation. Start a new thread with the full history.',
+              });
+            }
+            return {
+              type: 'mcp_toolset' as const,
+              mcp_server_name: server.name,
+              ...(disabled || allowed != null
+                ? { default_config: { enabled: false } }
+                : {}),
+              ...(!disabled && allowed?.length
+                ? {
+                    configs: Object.fromEntries(
+                      allowed.map(name => [name, { enabled: true }]),
+                    ),
+                  }
+                : {}),
+            };
+          })
+        : undefined;
+
     // Extract cache control warnings once at the end
     const cacheWarnings = cacheControlValidator.getWarnings();
 
     return {
       args: withAnthropicRequestTelemetryRedaction({
         ...baseArgs,
-        tools: thread?.type === 'continue' ? undefined : anthropicTools,
+        tools:
+          thread?.type === 'continue'
+            ? undefined
+            : mcpToolsets
+              ? [...(anthropicTools ?? []), ...mcpToolsets]
+              : anthropicTools,
         tool_choice: anthropicToolChoice,
         stream: stream === true ? true : undefined, // do not send when not streaming
       }),
@@ -1516,8 +1569,7 @@ export class AnthropicLanguageModel implements LanguageModelV4 {
         ...(thread != null ? ['message-threads-2026-08-12'] : []),
         ...betas,
         ...toolsBetas,
-        ...userSuppliedBetas,
-        ...(anthropicOptions?.anthropicBeta ?? []),
+        ...explicitBetas,
       ]),
       markCodeExecutionDynamic:
         hasDynamicFilteringWebToolWithoutCodeExecution(anthropicTools),
@@ -1565,6 +1617,13 @@ export class AnthropicLanguageModel implements LanguageModelV4 {
       betas.size > 0 ? { 'anthropic-beta': Array.from(betas).join(',') } : {},
     );
 
+    // The merged beta list replaces any differently cased input header.
+    for (const key of Object.keys(combinedHeaders)) {
+      if (key !== 'anthropic-beta' && key.toLowerCase() === 'anthropic-beta') {
+        delete combinedHeaders[key];
+      }
+    }
+
     return this.config.transformRequestHeaders
       ? this.config.transformRequestHeaders(combinedHeaders, providerOptions)
       : combinedHeaders;
@@ -1574,16 +1633,13 @@ export class AnthropicLanguageModel implements LanguageModelV4 {
     configHeaders: Record<string, string | undefined> | undefined,
     requestHeaders: Record<string, string | undefined> | undefined,
   ) {
-    const configBetaHeader = configHeaders?.['anthropic-beta'] ?? '';
-    const requestBetaHeader = requestHeaders?.['anthropic-beta'] ?? '';
-
     return new Set(
-      [
-        ...configBetaHeader.toLowerCase().split(','),
-        ...requestBetaHeader.toLowerCase().split(','),
-      ]
+      [configHeaders, requestHeaders]
+        .flatMap(headers => Object.entries(headers ?? {}))
+        .filter(([name]) => name.toLowerCase() === 'anthropic-beta')
+        .flatMap(([, value]) => value?.toLowerCase().split(',') ?? [])
         .map(beta => beta.trim())
-        .filter(beta => beta !== ''),
+        .filter(Boolean),
     );
   }
 

@@ -29,6 +29,7 @@ import {
   anthropicReasoningMetadataSchema,
   type AnthropicAssistantMessage,
   type AnthropicImageContent,
+  type AnthropicMcpToolResultContent,
   type AnthropicPrompt,
   type AnthropicSystemMessage,
   type AnthropicTextContent,
@@ -1286,9 +1287,8 @@ export async function convertToAnthropicPrompt({
                     type: 'mcp_tool_result',
                     tool_use_id: part.toolCallId,
                     is_error: output.type === 'error-json',
-                    content: output.value as unknown as
-                      | string
-                      | Array<{ type: 'text'; text: string }>,
+                    content:
+                      output.value as AnthropicMcpToolResultContent['content'],
                     cache_control: cacheControl,
                   });
                 } else if (providerToolName === 'code_execution') {
