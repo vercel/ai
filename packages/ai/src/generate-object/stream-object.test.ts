@@ -604,6 +604,293 @@ describe('streamObject', () => {
 
         // unhandled promise rejection should not be thrown (Vitest does this automatically)
       });
+
+      it('should resolve without consuming any stream', async () => {
+        const result = streamObject({
+          model: createTestModel(),
+          schema: z.object({ content: z.string() }),
+          prompt: 'prompt',
+        });
+
+        await expect(result.object).resolves.toStrictEqual({
+          content: 'Hello, world!',
+        });
+      });
+
+      it('should reject without consuming any stream when schema validation fails', async () => {
+        const result = streamObject({
+          model: createTestModel({
+            stream: convertArrayToReadableStream([
+              { type: 'text-start', id: '1' },
+              { type: 'text-delta', id: '1', delta: '{ "invalid": "hello" }' },
+              { type: 'text-end', id: '1' },
+              {
+                type: 'finish',
+                finishReason: { unified: 'stop', raw: 'stop' },
+                usage: testUsage,
+              },
+            ]),
+          }),
+          schema: z.object({ content: z.string() }),
+          prompt: 'prompt',
+        });
+
+        await expect(result.object).rejects.toThrow(NoObjectGeneratedError);
+      });
+
+      it('should reject without consuming any stream when stream emits an error chunk', async () => {
+        const error = new Error('stream error');
+        const onError = vitest.fn();
+        const result = streamObject({
+          model: createTestModel({
+            stream: convertArrayToReadableStream([{ type: 'error', error }]),
+          }),
+          schema: z.object({ content: z.string() }),
+          prompt: 'prompt',
+          onError,
+        });
+
+        await expect(result.object).rejects.toBe(error);
+        expect(onError).toHaveBeenCalledWith({ error });
+      });
+
+      it('should reject without consuming any stream when underlying stream errors', async () => {
+        const error = new Error('raw stream error');
+        const onError = vitest.fn();
+        const result = streamObject({
+          model: createTestModel({
+            stream: new ReadableStream({
+              start(controller) {
+                controller.error(error);
+              },
+            }),
+          }),
+          schema: z.object({ content: z.string() }),
+          prompt: 'prompt',
+          onError,
+        });
+
+        await expect(result.object).rejects.toBe(error);
+        expect(onError).toHaveBeenCalledWith({ error });
+      });
+
+      it('should resolve promise getters independently without consuming any stream', async () => {
+        const warning: SharedV4Warning = {
+          type: 'other',
+          message: 'test warning',
+        };
+
+        const usageResult = streamObject({
+          model: createTestModel(),
+          schema: z.object({ content: z.string() }),
+          prompt: 'prompt',
+        });
+        await expect(usageResult.usage).resolves.toStrictEqual(
+          asLanguageModelUsage(testUsage),
+        );
+
+        const finishReasonResult = streamObject({
+          model: createTestModel(),
+          schema: z.object({ content: z.string() }),
+          prompt: 'prompt',
+        });
+        await expect(finishReasonResult.finishReason).resolves.toStrictEqual(
+          'stop',
+        );
+
+        const warningsResult = streamObject({
+          model: createTestModel({ warnings: [warning] }),
+          schema: z.object({ content: z.string() }),
+          prompt: 'prompt',
+        });
+        await expect(warningsResult.warnings).resolves.toStrictEqual([warning]);
+
+        const responseResult = streamObject({
+          model: createTestModel({
+            response: { headers: { 'x-test': '1' } },
+          }),
+          schema: z.object({ content: z.string() }),
+          prompt: 'prompt',
+        });
+        await expect(responseResult.response).resolves.toStrictEqual({
+          id: 'id-0',
+          modelId: 'mock-model-id',
+          timestamp: new Date(0),
+          headers: { 'x-test': '1' },
+        });
+
+        const providerMetadataResult = streamObject({
+          model: createTestModel(),
+          schema: z.object({ content: z.string() }),
+          prompt: 'prompt',
+        });
+        await expect(
+          providerMetadataResult.providerMetadata,
+        ).resolves.toStrictEqual({
+          testProvider: {
+            testKey: 'testValue',
+          },
+        });
+      });
+
+      it('should support awaiting result.object alongside consuming partialObjectStream, textStream, and fullStream', async () => {
+        const result = streamObject({
+          model: createTestModel(),
+          schema: z.object({ content: z.string() }),
+          prompt: 'prompt',
+        });
+
+        const objectPromise = result.object;
+        const [partials, textChunks, fullParts, object] = await Promise.all([
+          convertAsyncIterableToArray(result.partialObjectStream),
+          convertAsyncIterableToArray(result.textStream),
+          convertAsyncIterableToArray(result.fullStream),
+          objectPromise,
+        ]);
+
+        expect(object).toStrictEqual({ content: 'Hello, world!' });
+        expect(partials).toStrictEqual([
+          {},
+          { content: 'Hello, ' },
+          { content: 'Hello, world' },
+          { content: 'Hello, world!' },
+        ]);
+        expect(textChunks.join('')).toBe('{ "content": "Hello, world!" }');
+        expect(fullParts.some(part => part.type === 'finish')).toBe(true);
+      });
+
+      it('should preserve backpressure when only consuming partialObjectStream', async () => {
+        let pulledChunks = 0;
+        const chunks: LanguageModelV4StreamPart[] = [
+          { type: 'text-start', id: '1' },
+          { type: 'text-delta', id: '1', delta: '{ "content": "a' },
+          { type: 'text-delta', id: '1', delta: 'b' },
+          { type: 'text-delta', id: '1', delta: 'c" }' },
+          { type: 'text-end', id: '1' },
+          {
+            type: 'finish',
+            finishReason: { unified: 'stop', raw: 'stop' },
+            usage: testUsage,
+          },
+        ];
+
+        const result = streamObject({
+          model: createTestModel({
+            stream: new ReadableStream<LanguageModelV4StreamPart>(
+              {
+                pull(controller) {
+                  if (pulledChunks < chunks.length) {
+                    controller.enqueue(chunks[pulledChunks++]);
+                  } else {
+                    controller.close();
+                  }
+                },
+              },
+              { highWaterMark: 0 },
+            ),
+          }),
+          schema: z.object({ content: z.string() }),
+          prompt: 'prompt',
+        });
+
+        const reader = result.partialObjectStream.getReader();
+        const first = await reader.read();
+        expect(first).toStrictEqual({
+          done: false,
+          value: { content: 'a' },
+        });
+        expect(pulledChunks).toBeLessThan(chunks.length);
+
+        await reader.cancel();
+      });
+
+      it('should still resolve result.object if partialObjectStream is cancelled early', async () => {
+        const result = streamObject({
+          model: createTestModel(),
+          schema: z.object({ content: z.string() }),
+          prompt: 'prompt',
+        });
+
+        const objectPromise = result.object;
+        const reader = result.partialObjectStream.getReader();
+        await reader.read();
+        await reader.cancel();
+
+        await expect(objectPromise).resolves.toStrictEqual({
+          content: 'Hello, world!',
+        });
+      });
+
+      it('should resolve result.object without consuming any stream in array mode', async () => {
+        const result = streamObject({
+          model: createTestModel({
+            stream: convertArrayToReadableStream([
+              { type: 'text-start', id: '1' },
+              {
+                type: 'text-delta',
+                id: '1',
+                delta: '{"elements":[{"content":"a"},{"content":"b"}]}',
+              },
+              { type: 'text-end', id: '1' },
+              {
+                type: 'finish',
+                finishReason: { unified: 'stop', raw: 'stop' },
+                usage: testUsage,
+              },
+            ]),
+          }),
+          schema: z.object({ content: z.string() }),
+          output: 'array',
+          prompt: 'prompt',
+        });
+
+        await expect(result.object).resolves.toStrictEqual([
+          { content: 'a' },
+          { content: 'b' },
+        ]);
+      });
+    });
+
+    describe('result.consumeStream', () => {
+      it('should consume the stream and trigger onFinish', async () => {
+        const onFinish = vitest.fn();
+        const result = streamObject({
+          model: createTestModel(),
+          schema: z.object({ content: z.string() }),
+          prompt: 'prompt',
+          onFinish,
+        });
+
+        await result.consumeStream();
+
+        expect(onFinish).toHaveBeenCalledOnce();
+        await expect(result.object).resolves.toStrictEqual({
+          content: 'Hello, world!',
+        });
+      });
+
+      it('should call onError callback when stream errors during consumeStream', async () => {
+        const error = new Error('consume stream error');
+        const onConsumeError = vitest.fn();
+        const result = streamObject({
+          model: createTestModel({
+            stream: new ReadableStream({
+              start(controller) {
+                controller.error(error);
+              },
+            }),
+          }),
+          schema: z.object({ content: z.string() }),
+          prompt: 'prompt',
+          onError: () => {},
+        });
+
+        await expect(
+          result.consumeStream({ onError: onConsumeError }),
+        ).resolves.toBeUndefined();
+        expect(onConsumeError).toHaveBeenCalledWith(error);
+        await expect(result.object).rejects.toBe(error);
+      });
     });
 
     describe('result.finishReason', () => {
