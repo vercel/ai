@@ -1,0 +1,105 @@
+---
+title: Ainestra Cloud
+description: Use the Ainestra Cloud OpenAI compatible API with the AI SDK.
+---
+
+# Ainestra Cloud Provider
+
+[Ainestra Cloud](https://ainestracloud.com/) is an API gateway that serves models from OpenAI, Anthropic, Google Gemini, DeepSeek, Moonshot (Kimi), Zhipu (GLM), and others through one OpenAI-compatible API. You can use its Chat Completions endpoint with the AI SDK through the `@ai-sdk/openai-compatible` module.
+
+## Setup
+
+Install the OpenAI Compatible provider:
+
+<InstallPackages packages="@ai-sdk/openai-compatible" />
+
+Create an API key in the [Ainestra Cloud console](https://api.ainestracloud.com/home) and set it as a server-side environment variable:
+
+```bash
+export AINESTRA_API_KEY=your-api-key
+```
+
+## Provider Instance
+
+Create an Ainestra Cloud provider instance with `createOpenAICompatible`:
+
+```ts
+import { createOpenAICompatible } from '@ai-sdk/openai-compatible';
+
+const ainestra = createOpenAICompatible({
+  name: 'ainestra',
+  apiKey: process.env.AINESTRA_API_KEY,
+  baseURL: 'https://api.ainestracloud.com/v1',
+});
+```
+
+The `apiKey` setting sends your key as a Bearer token in the `Authorization` header.
+
+## Language Models
+
+Create a language model by passing an Ainestra Cloud model ID to the provider instance:
+
+```ts
+const model = ainestra('gpt-5.6-sol');
+```
+
+Single-group API keys accept the raw model ID (for example, `gpt-5.6-sol`, `claude-opus-4-8`, or `deepseek-v4-pro`). Multi-group API keys also accept `route_slug/model` IDs.
+
+### Generate Text
+
+Use `generateText` to generate text with the model:
+
+```ts
+import { createOpenAICompatible } from '@ai-sdk/openai-compatible';
+import { generateText } from 'ai';
+
+const ainestra = createOpenAICompatible({
+  name: 'ainestra',
+  apiKey: process.env.AINESTRA_API_KEY,
+  baseURL: 'https://api.ainestracloud.com/v1',
+});
+
+const { text } = await generateText({
+  model: ainestra('gpt-5.6-sol'),
+  prompt: 'Explain what an API gateway does in one sentence.',
+});
+
+console.log(text);
+```
+
+### Stream Text
+
+Use `streamText` to stream text as it is generated:
+
+```ts
+import { createOpenAICompatible } from '@ai-sdk/openai-compatible';
+import { streamText } from 'ai';
+
+const ainestra = createOpenAICompatible({
+  name: 'ainestra',
+  apiKey: process.env.AINESTRA_API_KEY,
+  baseURL: 'https://api.ainestracloud.com/v1',
+});
+
+const result = streamText({
+  model: ainestra('claude-opus-4-8'),
+  prompt: 'Count from 1 to 5, separated by spaces.',
+});
+
+for await (const textPart of result.textStream) {
+  process.stdout.write(textPart);
+}
+```
+
+## Supported Models and Capabilities
+
+This integration uses Ainestra Cloud's OpenAI-compatible Chat Completions endpoint for text generation and streaming. Support for tools, vision, structured outputs, and reasoning depends on the selected model.
+
+The model catalog changes over time. Use the authenticated `GET https://api.ainestracloud.com/v1/models` endpoint to list the model IDs available to your key, and see the [Ainestra Cloud model catalog](https://ainestracloud.com/models/) and [pricing page](https://ainestracloud.com/pricing/) for current models and rates.
+
+## Resources
+
+- [Ainestra Cloud documentation](https://docs.ainestracloud.com/)
+- [Ainestra Cloud models](https://ainestracloud.com/models/)
+- [Ainestra Cloud pricing](https://ainestracloud.com/pricing/)
+- [AI SDK OpenAI Compatible provider](/providers/openai-compatible-providers)
