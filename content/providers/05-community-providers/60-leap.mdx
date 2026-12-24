@@ -1,0 +1,96 @@
+---
+title: Leap
+description: Leap provider for AI SDK 7
+---
+
+# Leap
+
+[Leap](https://www.tryleap.ai) runs image, video, music and speech models from Google, OpenAI, Black Forest Labs, ByteDance, Kling, ElevenLabs and others through one API and one balance in dollars. The Leap provider brings its image and video models to the AI SDK's `generateImage` and `experimental_generateVideo`.
+
+A run that fails isn't charged. Learn more in the [Leap documentation](https://www.tryleap.ai/docs).
+
+## Setup
+
+The `@leap-ai/ai-sdk-provider` package supports AI SDK 7 and the Provider V4 specification.
+
+<Tabs items={["pnpm", "npm", "yarn", "bun"]}>
+  <Tab>
+    <Snippet text="pnpm add @leap-ai/ai-sdk-provider ai@^7" dark />
+  </Tab>
+  <Tab>
+    <Snippet text="npm install @leap-ai/ai-sdk-provider ai@^7" dark />
+  </Tab>
+  <Tab>
+    <Snippet text="yarn add @leap-ai/ai-sdk-provider ai@^7" dark />
+  </Tab>
+  <Tab>
+    <Snippet text="bun add @leap-ai/ai-sdk-provider ai@^7" dark />
+  </Tab>
+</Tabs>
+
+Create a key at [app.tryleap.ai/go/api](https://app.tryleap.ai/go/api) and set it as an environment variable. Keys run on paid credit, added on the same page.
+
+```bash
+export LEAP_API_KEY="leap_..."
+```
+
+## Provider Instance
+
+You can use the default `leap` export when `LEAP_API_KEY` is set, or create an instance with `createLeap`:
+
+```typescript
+import { createLeap } from "@leap-ai/ai-sdk-provider";
+
+const leap = createLeap({
+  apiKey: process.env.LEAP_API_KEY,
+});
+```
+
+## Image Models
+
+Pass any image model ID from [Leap's catalog](https://www.tryleap.ai/models), such as `google/nano-banana`, `openai/gpt-image-2` or `black-forest-labs/flux-3-image`:
+
+```typescript
+import { leap } from "@leap-ai/ai-sdk-provider";
+import { generateImage } from "ai";
+
+const { image } = await generateImage({
+  model: leap.image("google/nano-banana"),
+  prompt: "A ceramic teapot on a linen tablecloth, morning light",
+  aspectRatio: "4:5",
+});
+```
+
+Pictures passed with the prompt (`prompt: { text, images }`) are uploaded and sent where the model takes images, for edits.
+
+## Video Models
+
+```typescript
+import { leap } from "@leap-ai/ai-sdk-provider";
+import { experimental_generateVideo as generateVideo } from "ai";
+
+const { video } = await generateVideo({
+  model: leap.video("bytedance/seedance-2.0"),
+  prompt: "A heron lands on a still lake at dawn",
+  duration: 5,
+  resolution: "1280x720",
+});
+```
+
+The provider implements the start and status flow, so the SDK polls the run or waits for Leap's webhook.
+
+## Provider Options
+
+Each model has its own input schema. The provider sends only the options a model takes and returns a warning for the rest. Other inputs go under `providerOptions.leap.input`:
+
+```typescript
+await generateImage({
+  model: leap.image("google/nano-banana-pro"),
+  prompt: "A poster for a Saturday market",
+  providerOptions: {
+    leap: { input: { settings: { resolution: "4K" } } },
+  },
+});
+```
+
+`providerOptions.leap` also takes `webhook`, an https URL for the run's signed event, and `idempotencyKey`, which makes a retry return the same run.
