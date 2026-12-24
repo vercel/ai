@@ -24,6 +24,7 @@ import {
   mergeSkillsV2,
   readWorkDirInstructionsV2,
   readWorkDirSkillsV2,
+  resolveSandboxHomeDir,
 } from '@ai-sdk/harness/utils';
 import type { JSONValue } from '@ai-sdk/provider';
 import {
@@ -162,22 +163,46 @@ export function formatOpenCodePrompt(options: {
 export function stripOpenCodeWorkspacePrefix(options: {
   value: string;
   workspaceDir: string;
+  homeDir?: string;
+  resolveRelativeAgainstWorkspace?: boolean;
 }): string {
-  if (!options.value.startsWith('/')) {
-    return options.value;
+  const {
+    value,
+    workspaceDir,
+    homeDir,
+    resolveRelativeAgainstWorkspace = true,
+  } = options;
+  if (value.startsWith('skill://')) {
+    return value;
   }
-  const normalizedWorkspace = posix.resolve('/', options.workspaceDir);
-  const normalizedValue = posix.resolve('/', options.value);
+  if (value === '~' || value.startsWith('~/')) {
+    if (homeDir == null || !posix.isAbsolute(homeDir)) {
+      throw new Error(
+        'Cannot resolve `~` path without an absolute sandbox home directory.',
+      );
+    }
+    return posix.resolve(homeDir, value === '~' ? '.' : value.slice(2));
+  }
+  if (
+    !value.startsWith('/') &&
+    (!resolveRelativeAgainstWorkspace || !value.split('/').includes('..'))
+  ) {
+    return value;
+  }
+  const normalizedWorkspace = posix.resolve('/', workspaceDir);
+  const normalizedValue = value.startsWith('/')
+    ? posix.resolve('/', value)
+    : posix.resolve(normalizedWorkspace, value);
   const workspaceSegments =
     normalizedWorkspace === '/' ? [] : normalizedWorkspace.slice(1).split('/');
   const valueSegments =
     normalizedValue === '/' ? [] : normalizedValue.slice(1).split('/');
   if (valueSegments.length < workspaceSegments.length) {
-    return options.value;
+    return value.startsWith('/') ? value : normalizedValue;
   }
   for (let i = 0; i < workspaceSegments.length; i++) {
     if (valueSegments[i].toLowerCase() !== workspaceSegments[i].toLowerCase()) {
-      return options.value;
+      return value.startsWith('/') ? value : normalizedValue;
     }
   }
   const remaining = valueSegments.slice(workspaceSegments.length);
@@ -196,24 +221,23 @@ export function stripOpenCodeWorkspacePrefix(options: {
 export function toOpenCodePatchHeaderPath(options: {
   value: string;
   workspaceDir: string;
+  homeDir?: string;
 }): string {
   const mapped = stripOpenCodeWorkspacePrefix(options);
   return mapped === mapped.trim() ? mapped : `${mapped}/`;
 }
 
 /**
- * Normalizes OpenCode's virtual `workspaceDir` paths on a built-in tool input
- * before passing it to `executeBuiltinTool()`.
- *
- * `patch` inputs are rewritten the same way the sandbox maps paths when it runs
- * a patch, so `fileEdits` rules are evaluated against the file that the patch
- * writes.
+ * Normalizes OpenCode's virtual `workspaceDir` paths, relative traversals, and
+ * `~` paths on a built-in tool input so `executeBuiltinTool()` and OpenCode's
+ * native executor operate on the exact same resolved path.
  */
 export function normalizeOpenCodeBuiltinInput(options: {
   input: JSONValue;
   workspaceDir: string;
+  homeDir?: string;
 }): JSONValue {
-  const { input, workspaceDir } = options;
+  const { input, workspaceDir, homeDir } = options;
   if (input == null || typeof input !== 'object' || Array.isArray(input)) {
     return input;
   }
@@ -226,7 +250,12 @@ export function normalizeOpenCodeBuiltinInput(options: {
   for (const field of ['path', 'workdir'] as const) {
     const value = record[field];
     if (typeof value === 'string') {
-      const stripped = stripOpenCodeWorkspacePrefix({ value, workspaceDir });
+      const stripped = stripOpenCodeWorkspacePrefix({
+        value,
+        workspaceDir,
+        homeDir,
+        resolveRelativeAgainstWorkspace: field !== 'workdir',
+      });
       if (stripped !== value) {
         copy[field] = stripped;
         changed = true;
@@ -236,7 +265,8 @@ export function normalizeOpenCodeBuiltinInput(options: {
   if (typeof record.patchText === 'string') {
     const mapped = mapOpenCodePatchFilePaths({
       patchText: record.patchText,
-      mapPath: value => toOpenCodePatchHeaderPath({ value, workspaceDir }),
+      mapPath: value =>
+        toOpenCodePatchHeaderPath({ value, workspaceDir, homeDir }),
     });
     if (mapped !== record.patchText) {
       copy.patchText = mapped;
@@ -244,6 +274,38 @@ export function normalizeOpenCodeBuiltinInput(options: {
     }
   }
   return changed ? copy : input;
+}
+
+/**
+ * Returns whether a raw built-in tool input contains a `~` path that requires
+ * resolving the sandbox home directory before normalization.
+ */
+function inputHasTildePath(input: JSONValue): boolean {
+  if (input == null || typeof input !== 'object' || Array.isArray(input)) {
+    return false;
+  }
+  const record = input as Record<string, JSONValue>;
+  for (const field of ['path', 'workdir'] as const) {
+    const value = record[field];
+    if (
+      typeof value === 'string' &&
+      (value === '~' || value.startsWith('~/'))
+    ) {
+      return true;
+    }
+  }
+  if (typeof record.patchText === 'string') {
+    let found = false;
+    mapOpenCodePatchFilePaths({
+      patchText: record.patchText,
+      mapPath: value => {
+        if (value === '~' || value.startsWith('~/')) found = true;
+        return value;
+      },
+    });
+    return found;
+  }
+  return false;
 }
 
 /**
@@ -1166,16 +1228,58 @@ export class OpenCodeDrive {
               }
               return result;
             }
-            const normalizedInput = normalizeOpenCodeBuiltinInput({
-              input: (input ?? {}) as JSONValue,
-              workspaceDir,
-            });
+            const rawInput = (input ?? {}) as JSONValue;
+            let normalizedInput: JSONValue = rawInput;
+            let normalizationError: string | undefined;
+            try {
+              const homeDir = inputHasTildePath(rawInput)
+                ? await this.context.sandbox().then(({ session }) =>
+                    resolveSandboxHomeDir({
+                      sandbox: session,
+                      abortSignal: turnAbortController.signal,
+                    }),
+                  )
+                : undefined;
+              normalizedInput = normalizeOpenCodeBuiltinInput({
+                input: rawInput,
+                workspaceDir,
+                homeDir,
+              });
+            } catch (error) {
+              normalizationError = getErrorMessage(error);
+            }
+            const pinnedReadPath =
+              toolName === 'read' &&
+              normalizedInput != null &&
+              typeof normalizedInput === 'object' &&
+              !Array.isArray(normalizedInput) &&
+              typeof (normalizedInput as Record<string, unknown>).path ===
+                'string' &&
+              !(
+                (normalizedInput as Record<string, unknown>).path as string
+              ).startsWith('skill://')
+                ? ((normalizedInput as Record<string, unknown>).path as string)
+                : undefined;
             const output = await this.context.executeBuiltinTool({
               toolCallId,
               toolName,
               input: normalizedInput,
               execute: async ({ abortSignal }) => {
-                const nativeResult = await runNative({ abortSignal });
+                if (normalizationError != null) {
+                  return {
+                    raw: { error: normalizationError } as JSONValue,
+                    modelOutput: {
+                      type: 'error-text',
+                      value: normalizationError,
+                    },
+                    isError: true,
+                  };
+                }
+                const nativeResult = await runNative({
+                  abortSignal,
+                  input: normalizedInput,
+                  pinnedReadPath,
+                });
                 if (!nativeResult.ok) {
                   return {
                     raw: { error: nativeResult.message } as JSONValue,

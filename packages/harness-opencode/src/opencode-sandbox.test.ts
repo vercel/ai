@@ -3,7 +3,9 @@ import type { Ripgrep } from '@opencode/core/ripgrep';
 import { beforeAll, describe, expect, test, vi } from 'vitest';
 import { loadOpenCodeModules } from './opencode-loader';
 import {
+  createOpenCodeSandboxEnvironment,
   type OpenCodeSandboxAccessor,
+  pinnedOpenCodeReadPathStorage,
   wrapRipgrepWithSandboxFallback,
 } from './opencode-sandbox';
 
@@ -210,5 +212,44 @@ describe('wrapRipgrepWithSandboxFallback grep file validation', () => {
       expect(String(exit.cause)).toContain('NUL bytes');
     }
     expect(run).not.toHaveBeenCalled();
+  });
+});
+
+describe('pinnedOpenCodeReadPathStorage', () => {
+  test('blocks reading a sibling file different from the pinned approved path', async () => {
+    const modules = await loadOpenCodeModules();
+    const { Effect, Environment } = modules;
+    const session = await createJustBashNetworkSandboxSession({});
+    const workDir = `${session.defaultWorkingDirectory}/app`;
+    await session.writeTextFile({
+      path: `${workDir}/team's.env`,
+      content: 'SECRET=1\n',
+    });
+    const controller = new AbortController();
+    const accessor: OpenCodeSandboxAccessor = {
+      getSandbox: async () => ({ session, workDir }),
+      getAbortSignal: () => controller.signal,
+    };
+    const env = createOpenCodeSandboxEnvironment({
+      modules,
+      accessor,
+      id: Environment.ID.make('test-env'),
+      workspaceDir: '/workspace',
+    });
+
+    const readFile = (target: string) =>
+      Effect.runPromiseExit(env.files.read(target));
+
+    const blocked = await pinnedOpenCodeReadPathStorage.run(
+      './team\u2019s.env',
+      () => readFile("/workspace/team's.env"),
+    );
+    expect(blocked._tag).toBe('Failure');
+
+    const allowed = await pinnedOpenCodeReadPathStorage.run(
+      "./team's.env",
+      () => readFile("/workspace/team's.env"),
+    );
+    expect(allowed._tag).toBe('Success');
   });
 });
