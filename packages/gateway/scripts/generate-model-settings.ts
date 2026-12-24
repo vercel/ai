@@ -95,6 +95,10 @@ async function fetchNewModelRow(
     ...(type === 'language'
       ? { reasoning: model.tags?.includes('reasoning') === true }
       : {}),
+    // Bedrock serves Anthropic models through its Claude integration.
+    ...(model.id.startsWith('anthropic/') && providers.has('bedrock')
+      ? { bedrockAnthropic: true }
+      : {}),
     ...(vertexAnthropic ? { vertexAnthropic: true } : {}),
   };
 }
@@ -207,7 +211,7 @@ async function main() {
     if (skippedIds.length > 0) {
       // Emitted as a GitHub Actions annotation so the run summary lists the
       // models that still need a hand-written catalog row.
-      console.warn(
+      console.log(
         `::warning::Skipped models without listed endpoints; add their catalog rows by hand: ${skippedIds.join(', ')}`,
       );
     }

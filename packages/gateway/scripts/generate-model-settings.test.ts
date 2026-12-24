@@ -102,7 +102,7 @@ it('fills new rows from the providers listed by the endpoints route', async () =
     ],
     endpoints: {
       'anthropic/claude-new': ['bedrock', 'vertexAnthropic', 'anthropic'],
-      'creator/chat': ['deepinfra', 'deepinfra'],
+      'creator/chat': ['deepinfra', 'bedrock', 'deepinfra'],
       'provider/extract': ['provider'],
     },
   });
@@ -110,10 +110,10 @@ it('fills new rows from the providers listed by the endpoints route', async () =
   const written = await runGenerator();
 
   expect(written).toContain(
-    '"anthropic/claude-new": {"providers":["anthropic","bedrock","vertex"],"reasoning":true,"vertexAnthropic":true},',
+    '"anthropic/claude-new": {"providers":["anthropic","bedrock","vertex"],"reasoning":true,"bedrockAnthropic":true,"vertexAnthropic":true},',
   );
   expect(written).toContain(
-    '"creator/chat": {"providers":["deepinfra"],"reasoning":false},',
+    '"creator/chat": {"providers":["bedrock","deepinfra"],"reasoning":false},',
   );
   expect(written).toContain(
     [
@@ -125,7 +125,7 @@ it('fills new rows from the providers listed by the endpoints route', async () =
 });
 
 it('leaves out new models whose endpoints are not listed', async () => {
-  const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+  const log = vi.spyOn(console, 'log').mockImplementation(() => {});
   stubApi({
     models: [
       { id: 'creator/chat', type: 'language' },
@@ -138,8 +138,8 @@ it('leaves out new models whose endpoints are not listed', async () => {
 
   expect(written).toContain('"creator/chat":');
   expect(written).not.toContain('"creator/chat-batch"');
-  expect(warn).toHaveBeenCalledWith(
-    expect.stringContaining('creator/chat-batch'),
+  expect(log).toHaveBeenCalledWith(
+    expect.stringMatching(/^::warning::.*creator\/chat-batch/),
   );
 });
 
