@@ -29,7 +29,7 @@ import type { JSONSchema7 } from '@ai-sdk/provider';
 /**
  * Version of libfx whose fx release the definitions in this file mirror.
  */
-export const FX_BUILTIN_TOOL_SPECS_LIBFX_VERSION = '0.0.20';
+export const FX_BUILTIN_TOOL_SPECS_LIBFX_VERSION = '0.0.21';
 
 /**
  * Name of one of fx's kernel tools.
@@ -267,7 +267,9 @@ const FILE_PATH_DESCRIPTION = 'Relative to the workspace, or absolute.';
 
 /*
  * Mirrors `read_file_description` and the `read_file` spec:
- * https://github.com/vercel-labs/fx/blob/v0.0.20/src/builtins/tools.zig
+ * https://github.com/vercel-labs/fx/blob/v0.0.21/src/builtins/tools.zig
+ * Omits `for_edit` because the sandbox `read_file` implementation does not
+ * emit `edit_range` guard tokens.
  */
 const READ_FILE_SPEC: FxBuiltinToolSpec = {
   description:
@@ -278,19 +280,22 @@ const READ_FILE_SPEC: FxBuiltinToolSpec = {
       path: { type: 'string', description: FILE_PATH_DESCRIPTION },
       start_line: {
         type: 'integer',
+        minimum: 1,
         description: '1-based first line.',
       },
       line_count: {
         type: 'integer',
+        minimum: 1,
       },
     },
+    additionalProperties: false,
     required: ['path'],
   },
 };
 
 /*
  * Mirrors `glob_files_description` and the `glob_files` spec:
- * https://github.com/vercel-labs/fx/blob/v0.0.20/src/builtins/tools.zig
+ * https://github.com/vercel-labs/fx/blob/v0.0.21/src/builtins/tools.zig
  */
 const GLOB_FILES_SPEC: FxBuiltinToolSpec = {
   description:
@@ -317,7 +322,7 @@ const GLOB_FILES_SPEC: FxBuiltinToolSpec = {
 
 /*
  * Mirrors `grep_files_description` and the `grep_files` spec:
- * https://github.com/vercel-labs/fx/blob/v0.0.20/src/builtins/tools.zig
+ * https://github.com/vercel-labs/fx/blob/v0.0.21/src/builtins/tools.zig
  */
 const GREP_FILES_SPEC: FxBuiltinToolSpec = {
   description: 'Search file contents for literal text (not a regex).',
@@ -347,24 +352,31 @@ const GREP_FILES_SPEC: FxBuiltinToolSpec = {
       },
       context_lines: {
         type: 'integer',
+        minimum: 0,
+        maximum: 5,
         description: 'Lines to show before and after each match.',
       },
       head_limit: {
         type: 'integer',
+        minimum: 1,
         description: 'Maximum results.',
       },
       offset: {
         type: 'integer',
+        minimum: 0,
         description: 'Results to skip, for paging.',
       },
     },
+    additionalProperties: false,
     required: ['pattern'],
   },
 };
 
 /*
  * Mirrors `edit_file_description` and the `edit_file` spec:
- * https://github.com/vercel-labs/fx/blob/v0.0.20/src/builtins/tools.zig
+ * https://github.com/vercel-labs/fx/blob/v0.0.21/src/builtins/tools.zig
+ * Omits `edit_range` because the sandbox `read_file` and `edit_file`
+ * implementations do not issue or validate `edit_range` guard tokens.
  */
 const EDIT_FILE_SPEC: FxBuiltinToolSpec = {
   description:
@@ -375,6 +387,8 @@ const EDIT_FILE_SPEC: FxBuiltinToolSpec = {
       path: { type: 'string', description: FILE_PATH_DESCRIPTION },
       old_string: {
         type: 'string',
+        description:
+          'Include enough surrounding text to identify the intended location uniquely.',
       },
       new_string: {
         type: 'string',
@@ -386,7 +400,7 @@ const EDIT_FILE_SPEC: FxBuiltinToolSpec = {
 
 /*
  * Mirrors `write_file_description` and the `write_file` spec:
- * https://github.com/vercel-labs/fx/blob/v0.0.20/src/builtins/tools.zig
+ * https://github.com/vercel-labs/fx/blob/v0.0.21/src/builtins/tools.zig
  */
 const WRITE_FILE_SPEC: FxBuiltinToolSpec = {
   description:

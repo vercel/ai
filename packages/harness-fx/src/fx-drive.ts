@@ -2064,7 +2064,16 @@ export class FxDrive {
         messages: steerIds.map(id => this.state.steersById.get(id)!.message),
       });
       for (const id of steerIds) run.givenSteerIds.add(id);
-      await run.engineTurn.steer(text);
+      /*
+       * `turn.steer()` writes the `libfx/steer` request to the core
+       * synchronously, then waits for the core to consume the steer after
+       * this tool call returns its result. Awaiting the promise here would
+       * deadlock the tool handler.
+       */
+      void run.engineTurn.steer(text).catch(error => {
+        if (this.halted || run.cancelled) return;
+        this.halt({ error });
+      });
       return;
     }
 
@@ -2086,7 +2095,16 @@ export class FxDrive {
       run.pendingSteerIds.push(steer.id);
     }
     try {
-      await run.engineTurn.steer(text);
+      /*
+       * `turn.steer()` writes the `libfx/steer` request to the core
+       * synchronously, then waits for the core to consume the steer after
+       * this tool call returns its result. Awaiting the promise here would
+       * deadlock the tool handler.
+       */
+      void run.engineTurn.steer(text).catch(error => {
+        if (this.halted || run.cancelled) return;
+        this.halt({ error });
+      });
     } catch (error) {
       if (this.halted || run.cancelled) return;
       this.halt({ error });

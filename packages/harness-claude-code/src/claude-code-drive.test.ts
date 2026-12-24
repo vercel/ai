@@ -534,6 +534,7 @@ describe('ClaudeCodeDrive', () => {
     expect(workDirFiles.readWorkDirSkillsV2).not.toHaveBeenCalled();
     expect({
       settingSources: options.settingSources,
+      settingsDelivery: options.settingsDelivery,
       strictMcpConfig: options.strictMcpConfig,
       settings: options.settings,
       systemPrompt: options.systemPrompt,
@@ -544,6 +545,7 @@ describe('ClaudeCodeDrive', () => {
           "autoMemoryEnabled": false,
           "disableSkillShellExecution": true,
         },
+        "settingsDelivery": "initialize",
         "strictMcpConfig": true,
         "systemPrompt": {
           "append": undefined,
