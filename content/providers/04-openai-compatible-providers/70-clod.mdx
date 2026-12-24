@@ -1,0 +1,137 @@
+---
+title: CLōD
+description: Use the CLōD OpenAI compatible API with the AI SDK.
+---
+
+# CLōD Provider
+
+[CLōD](https://clod.io) gives you text, vision, image, video and audio models behind one OpenAI-compatible API key, including DeepSeek V4, GLM 5.4, MiniMax M4, Kimi K3.1 and free tool-calling models such as Gemma 4 31B. You can use it with the AI SDK through the `@ai-sdk/openai-compatible` module. No separate CLōD package is needed.
+
+## Setup
+
+The CLōD provider is available via the `@ai-sdk/openai-compatible` module as it is compatible with the OpenAI API. You can install it with:
+
+<InstallPackages packages="@ai-sdk/openai-compatible" />
+
+Create an account and an API key in the [CLōD dashboard](https://app.clod.io) (sign-up is free and needs no credit card), then set it as a server-side environment variable:
+
+```bash
+export CLOD_API_KEY=your-api-key
+```
+
+## Provider Instance
+
+To use CLōD, create a custom provider instance with the `createOpenAICompatible` function from `@ai-sdk/openai-compatible`:
+
+```ts
+import { createOpenAICompatible } from '@ai-sdk/openai-compatible';
+
+const clod = createOpenAICompatible({
+  name: 'clod',
+  apiKey: process.env.CLOD_API_KEY,
+  baseURL: 'https://api.clod.io/v1',
+});
+```
+
+## Language Models
+
+You can create CLōD models using the provider instance. The first argument is a model ID, and CLōD model IDs start with `clod/`:
+
+```ts
+const model = clod('clod/gemma-4-31b-it');
+```
+
+| Model ID                     | Tool calling | Vision |
+| ---------------------------- | ------------ | ------ |
+| `clod/gemma-4-31b-it`        | Yes          | Yes    |
+| `clod/qwen3p5-9b`            | Yes          | Yes    |
+| `clod/trinity-mini`          | Yes          | No     |
+| `clod/nemotron-3p5-super-vl` | Yes          | Yes    |
+| `clod/deepseek-v4-pro`       | Yes          | No     |
+| `clod/glm-5-4-261123`        | Yes          | Yes    |
+| `clod/minimax-m4`            | Yes          | Yes    |
+
+`GET https://api.clod.io/v1/models` lists every current model ID with its `supports_tools`, `supports_vision` and `supports_reasoning` flags. See the [CLōD model catalog](https://app.clod.io/models) for current rates.
+
+### Example
+
+You can use CLōD language models to generate text with the `generateText` function:
+
+```ts
+import { createOpenAICompatible } from '@ai-sdk/openai-compatible';
+import { generateText } from 'ai';
+
+const clod = createOpenAICompatible({
+  name: 'clod',
+  apiKey: process.env.CLOD_API_KEY,
+  baseURL: 'https://api.clod.io/v1',
+});
+
+const { text } = await generateText({
+  model: clod('clod/gemma-4-31b-it'),
+  prompt: 'Reply with exactly: hello from clod',
+});
+
+console.log(text);
+```
+
+CLōD language models can also generate text in a streaming fashion with the `streamText` function:
+
+```ts
+import { createOpenAICompatible } from '@ai-sdk/openai-compatible';
+import { streamText } from 'ai';
+
+const clod = createOpenAICompatible({
+  name: 'clod',
+  apiKey: process.env.CLOD_API_KEY,
+  baseURL: 'https://api.clod.io/v1',
+});
+
+const result = streamText({
+  model: clod('clod/qwen3p5-9b'),
+  prompt: 'Write a short story about a robot learning to paint.',
+});
+
+for await (const textPart of result.textStream) {
+  process.stdout.write(textPart);
+}
+```
+
+### Tool Calling
+
+Tool calling works with the standard AI SDK APIs on models whose `supports_tools` flag is `true`, including the free models `clod/gemma-4-31b-it`, `clod/qwen3p5-9b` and `clod/trinity-mini`.
+
+```ts
+import { createOpenAICompatible } from '@ai-sdk/openai-compatible';
+import { generateText, tool } from 'ai';
+import { z } from 'zod';
+
+const clod = createOpenAICompatible({
+  name: 'clod',
+  apiKey: process.env.CLOD_API_KEY,
+  baseURL: 'https://api.clod.io/v1',
+});
+
+const { toolCalls } = await generateText({
+  model: clod('clod/gemma-4-31b-it'),
+  tools: {
+    getWeather: tool({
+      description: 'Get the weather for a city',
+      inputSchema: z.object({ city: z.string() }),
+    }),
+  },
+  prompt: 'What is the weather in Vancouver?',
+});
+
+console.log(toolCalls);
+```
+
+### JSON Mode
+
+`generateText` with `Output.object` works with CLōD through JSON object mode. Schema-enforced `json_schema` output has not been verified, so validate structured results in your application.
+
+## Resources
+
+- [CLōD Vercel AI SDK guide](https://clod.io/docs/vercel-ai-sdk)
+- [CLōD documentation](https://clod.io/docs)
+- [AI SDK OpenAI Compatible provider](/providers/openai-compatible-providers)
