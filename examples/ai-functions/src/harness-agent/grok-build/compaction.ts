@@ -13,7 +13,6 @@ const grokBuild = createGrokBuild();
 run(async () => {
   const agent = new HarnessAgent({ harness: grokBuild });
   const sandboxSession = await createVercelNetworkSandboxSession({
-    runtime: 'node24',
     ports: [4000],
     timeout: 10 * 60 * 1000,
     template: await agent.getSandboxTemplate(),
@@ -28,7 +27,9 @@ run(async () => {
     });
     await session.compact();
   } finally {
-    await session?.destroy();
+    if (session && 'destroy' in session) {
+      await session.destroy();
+    }
     await sandboxSession.destroy();
   }
 });

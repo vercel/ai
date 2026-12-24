@@ -126,6 +126,13 @@ const result = await transcribe({
 
 The following provider options are available:
 
+- **pollTimeoutMs** _number_
+
+  Set `providerOptions.revai.pollTimeoutMs` to a positive integer in milliseconds
+  to allow longer jobs to finish. For example, use `300000` for five minutes.
+  The default is `60000`. The SDK checks the elapsed time before each poll,
+  starting after submission. An in-flight request can finish after this limit.
+
 - **metadata** _string_
 
   Optional metadata string to associate with the transcription job.
@@ -246,6 +253,9 @@ The following provider options are available:
 
 ### Model Capabilities
 
+Use `revaiModelCapabilities(modelId)` from `@ai-sdk/revai` to look up a model's
+declared capabilities and provider options, grouped by endpoint.
+
 {/* model-capabilities:revai-transcription:start */}
 
 | Model      | Transcription | Streaming | Duration  | Segments  | Language  |
@@ -262,6 +272,7 @@ The following provider options are available:
 
 | Operation     | Option                     | Description                                                            |
 | ------------- | -------------------------- | ---------------------------------------------------------------------- |
+| transcription | `pollTimeoutMs`            | Time in milliseconds to poll a transcription job after submission.     |
 | transcription | `metadata`                 | Optional metadata string to associate with the transcription job.      |
 | transcription | `notification_config`      | Configuration for webhook notifications when job is complete.          |
 | transcription | `delete_after_seconds`     | Number of seconds after which the job will be automatically deleted.   |

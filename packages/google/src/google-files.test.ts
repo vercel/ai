@@ -445,7 +445,6 @@ describe('GoogleFiles', () => {
       });
 
       it('should poll until file state becomes ACTIVE', async () => {
-        let pollCount = 0;
         const { files, fetchFn } = createMockFiles({
           pollResponses: [
             { state: 'PROCESSING' },
@@ -511,7 +510,7 @@ describe('GoogleFiles', () => {
           state: 'PROCESSING',
         };
 
-        const fetchFn = vi.fn(async (url: string | URL, init?: RequestInit) => {
+        const fetchFn = vi.fn(async (url: string | URL) => {
           const urlString = url.toString();
 
           if (urlString.includes('/upload/v1beta/files')) {
@@ -587,7 +586,7 @@ describe('GoogleFiles', () => {
           provider: 'google.generative-ai',
           baseURL: 'https://generativelanguage.googleapis.com/v1beta',
           headers: () => ({ 'x-goog-api-key': 'test-api-key' }),
-          fetch: fetchFn as any,
+          fetch: fetchFn,
         });
 
         await expect(
@@ -597,6 +596,37 @@ describe('GoogleFiles', () => {
             providerOptions: {},
           }),
         ).rejects.toThrow(/No upload URL/);
+      });
+
+      it('should throw when the upload response has no file', async () => {
+        const mockFetch = vi
+          .fn()
+          .mockResolvedValueOnce(
+            new Response(null, {
+              headers: {
+                'x-goog-upload-url': 'https://upload.example.com/session',
+              },
+            }),
+          )
+          .mockResolvedValueOnce(new Response('{}'));
+
+        const files = new GoogleFiles({
+          provider: 'google.files',
+          baseURL: 'https://generativelanguage.googleapis.com/v1beta',
+          headers: () => ({}),
+          fetch: mockFetch,
+        });
+
+        await expect(
+          files.uploadFile({
+            data: { type: 'data', data: new Uint8Array([1]) },
+            mediaType: 'text/plain',
+          }),
+        ).rejects.toMatchObject({
+          name: 'AI_APICallError',
+          message: 'Invalid JSON response',
+          url: 'https://generativelanguage.googleapis.com/upload/v1beta/files',
+        });
       });
 
       it('should throw when upload request fails', async () => {
@@ -669,7 +699,7 @@ describe('GoogleFiles', () => {
           state: 'ACTIVE',
         };
 
-        const fetchFn = vi.fn(async (url: string | URL, init?: RequestInit) => {
+        const fetchFn = vi.fn(async (url: string | URL) => {
           const urlString = url.toString();
 
           if (urlString.includes('/upload/v1beta/files')) {

@@ -31,11 +31,19 @@ export type GoogleSearchToolArgs = z.infer<
 >;
 
 export const googleSearch = createProviderExecutedToolFactory<
-  {},
+  {
+    queries?: Array<string>;
+  },
   {},
   GoogleSearchToolArgs
 >({
   id: 'google.google_search',
-  inputSchema: lazySchema(() => zodSchema(z.object({}))),
+  inputSchema: lazySchema(() =>
+    zodSchema(
+      z.looseObject({
+        queries: z.array(z.string()).optional(),
+      }),
+    ),
+  ),
   outputSchema: lazySchema(() => zodSchema(z.object({}))),
 });

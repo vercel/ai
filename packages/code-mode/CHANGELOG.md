@@ -1,5 +1,277 @@
 # @ai-sdk/code-mode
 
+## 2.0.20
+
+### Patch Changes
+
+- Updated dependencies [a49fdd1]
+  - ai@7.1.20
+
+## 2.0.19
+
+### Patch Changes
+
+- bab7d4d: fix(code-mode): preserve field types and example values for nested or reused JSON Schema references and objects with constraint-only `oneOf`, `anyOf`, or `allOf` branches
+
+  Bound the size of code mode catalogs in both discovery modes and use TypeScript aliases for large shared schemas.
+
+- b6942d3: chore: annotate intentional direct JSON parsing for the new lint rule
+- bc9cd0c: fix(code-mode): apply catalog size limits consistently when rendering schemas
+- Updated dependencies [b6942d3]
+- Updated dependencies [58718c8]
+  - @ai-sdk/provider-utils@5.0.99
+  - ai@7.1.19
+
+## 2.0.18
+
+### Patch Changes
+
+- Updated dependencies [b76cfed]
+- Updated dependencies [f1338f1]
+- Updated dependencies [c3e7b1f]
+  - ai@7.1.18
+
+## 2.0.17
+
+### Patch Changes
+
+- Updated dependencies [14e5a14]
+- Updated dependencies [1e1b321]
+- Updated dependencies [dd0b991]
+- Updated dependencies [3297dfe]
+- Updated dependencies [fdcbe05]
+- Updated dependencies [9bd9af3]
+- Updated dependencies [18f20c1]
+- Updated dependencies [07cec96]
+  - ai@7.1.17
+  - @ai-sdk/provider-utils@5.0.98
+
+## 2.0.16
+
+### Patch Changes
+
+- Updated dependencies [ea8c63b]
+- Updated dependencies [94bffe0]
+- Updated dependencies [ce6307f]
+- Updated dependencies [0d9be52]
+- Updated dependencies [645ac88]
+- Updated dependencies [56d8d1e]
+- Updated dependencies [61a6a13]
+- Updated dependencies [e281018]
+- Updated dependencies [9224ff8]
+- Updated dependencies [4175d36]
+  - ai@7.1.16
+  - @ai-sdk/provider-utils@5.0.97
+
+## 2.0.15
+
+### Patch Changes
+
+- Updated dependencies [824f1f5]
+- Updated dependencies [bb46f0c]
+  - ai@7.1.15
+
+## 2.0.14
+
+### Patch Changes
+
+- Updated dependencies [808ed47]
+- Updated dependencies [d4d07c1]
+- Updated dependencies [85e5691]
+- Updated dependencies [94e47c0]
+- Updated dependencies [74b142e]
+- Updated dependencies [81bdf5a]
+- Updated dependencies [38a108e]
+- Updated dependencies [298c5ff]
+  - ai@7.1.14
+  - @ai-sdk/provider-utils@5.0.96
+
+## 2.0.13
+
+### Patch Changes
+
+- Updated dependencies [24f345b]
+  - ai@7.1.13
+
+## 2.0.12
+
+### Patch Changes
+
+- Updated dependencies [56dde4b]
+- Updated dependencies [56dde4b]
+  - ai@7.1.12
+
+## 2.0.11
+
+### Patch Changes
+
+- ai@7.1.11
+- @ai-sdk/provider-utils@5.0.95
+
+## 2.0.10
+
+### Patch Changes
+
+- ai@7.1.10
+
+## 2.0.9
+
+### Patch Changes
+
+- Updated dependencies [105c6d3]
+  - ai@7.1.9
+
+## 2.0.8
+
+### Patch Changes
+
+- Updated dependencies [759022f]
+- Updated dependencies [8f17ea9]
+- Updated dependencies [96916f5]
+- Updated dependencies [ea7d695]
+- Updated dependencies [1a4307a]
+- Updated dependencies [759022f]
+- Updated dependencies [05fc2d1]
+  - @ai-sdk/provider-utils@5.0.94
+  - ai@7.1.8
+
+## 2.0.7
+
+### Patch Changes
+
+- ai@7.1.7
+
+## 2.0.6
+
+### Patch Changes
+
+- ab44cc3: chore(code-mode): upgrade `run` to 3.0.0. Each invocation now uses a separate native process. Linux requires Bubblewrap and user and network namespaces. Bundled deployments must include the platform executable.
+- Updated dependencies [0aa9b3f]
+- Updated dependencies [f91a433]
+  - ai@7.1.6
+  - @ai-sdk/provider-utils@5.0.93
+
+## 2.0.5
+
+### Patch Changes
+
+- 958a7bf: refactor: consolidate duplicate `isRecord` type guards
+- Updated dependencies [958a7bf]
+- Updated dependencies [9ac8756]
+- Updated dependencies [d18fcc9]
+- Updated dependencies [8f41d40]
+- Updated dependencies [2a7964a]
+  - ai@7.1.5
+  - @ai-sdk/provider-utils@5.0.92
+
+## 2.0.4
+
+### Patch Changes
+
+- 93b8ff6: chore: remove unnecessary type arguments
+- Updated dependencies [c1966ec]
+- Updated dependencies [93b8ff6]
+  - ai@7.1.4
+
+## 2.0.3
+
+### Patch Changes
+
+- Updated dependencies [8706855]
+- Updated dependencies [f4b9fb9]
+- Updated dependencies [654dd0d]
+- Updated dependencies [bbcb309]
+- Updated dependencies [c7e6ee8]
+  - ai@7.1.3
+
+## 2.0.2
+
+### Patch Changes
+
+- 4c55494: chore: remove unnecessary type assertions
+- Updated dependencies [f6c4ee4]
+- Updated dependencies [4c55494]
+  - ai@7.1.2
+
+## 2.0.1
+
+### Patch Changes
+
+- Updated dependencies [b039b9a]
+  - ai@7.1.1
+
+## 2.0.0
+
+### Patch Changes
+
+- Updated dependencies [0a479ef]
+- Updated dependencies [38fc845]
+  - ai@7.1.0
+
+## 1.0.146
+
+### Patch Changes
+
+- ai@7.0.189
+
+## 1.0.145
+
+### Patch Changes
+
+- ai@7.0.188
+
+## 1.0.144
+
+### Patch Changes
+
+- Updated dependencies [db4d3bd]
+- Updated dependencies [8246e9a]
+- Updated dependencies [f958ef0]
+- Updated dependencies [317a048]
+- Updated dependencies [a13a1da]
+  - ai@7.0.187
+
+## 1.0.143
+
+### Patch Changes
+
+- ai@7.0.186
+
+## 1.0.142
+
+### Patch Changes
+
+- ai@7.0.185
+
+## 1.0.141
+
+### Patch Changes
+
+- ai@7.0.184
+
+## 1.0.140
+
+### Patch Changes
+
+- ai@7.0.183
+
+## 1.0.139
+
+### Patch Changes
+
+- Updated dependencies [ac22e59]
+  - ai@7.0.182
+
+## 1.0.138
+
+### Patch Changes
+
+- Updated dependencies [d834c5b]
+- Updated dependencies [7760e33]
+- Updated dependencies [28d17e6]
+- Updated dependencies [797dc02]
+  - ai@7.0.181
+
 ## 1.0.137
 
 ### Patch Changes

@@ -37,6 +37,7 @@ const googleImageModelsWithFileInputSupport = new Set<string>([
   'gemini-3-pro-image-preview',
   'gemini-3.1-flash-image-preview',
   'gemini-nano-banana-2.1',
+  'gemini-nano-banana-3',
 ]);
 
 export class GoogleImageModel implements ImageModelV4 {
@@ -195,10 +196,7 @@ export class GoogleImageModel implements ImageModelV4 {
       seed,
       providerOptions: {
         google: {
-          ...(passthroughGoogleOptions as Omit<
-            GoogleLanguageModelOptions,
-            'responseModalities' | 'imageConfig'
-          >),
+          ...passthroughGoogleOptions,
           responseModalities: ['IMAGE'],
           imageConfig:
             aspectRatio != null || userImageConfig != null

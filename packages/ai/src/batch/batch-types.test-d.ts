@@ -25,7 +25,10 @@ import {
   experimental_getBatchStatus as getBatchStatus,
   experimental_startBatch as startBatch,
   experimental_listBatches as listBatches,
+  GatewayWebhookVerificationError,
+  verifyGatewayWebhook,
   type GatewayProviderMetadata,
+  type GatewayWebhookEvent,
   type Experimental_BatchError as BatchError,
   type Experimental_BatchProvider as BatchProvider,
   type Experimental_BatchReference as BatchReference,
@@ -53,6 +56,15 @@ it('exposes typed Gateway async-job metadata', () => {
   expectTypeOf<
     NonNullable<GatewayProviderMetadata['asyncJob']>['webhookSigningSecret']
   >().toEqualTypeOf<string | undefined>();
+});
+
+it('re-exports verifyGatewayWebhook and GatewayWebhookVerificationError', () => {
+  expectTypeOf(
+    verifyGatewayWebhook,
+  ).returns.resolves.toEqualTypeOf<GatewayWebhookEvent>();
+  expectTypeOf(
+    GatewayWebhookVerificationError.isInstance,
+  ).guards.toEqualTypeOf<GatewayWebhookVerificationError>();
 });
 
 it('uses a modality-independent batch reference', () => {

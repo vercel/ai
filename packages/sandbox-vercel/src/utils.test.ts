@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   createLiveSandboxFromSnapshot,
   ensureTemplateSnapshot,
+  normalizeLegacySandboxRuntime,
   pollForTemplateSnapshot,
 } from './utils';
 
@@ -39,7 +40,7 @@ function createOptions(
   overrides: Partial<Parameters<typeof ensureTemplateSnapshot>[0]> = {},
 ) {
   return {
-    baseParams: { runtime: 'node24' as const, timeout: 60_000 },
+    baseParams: { image: 'vercel/sandbox/universal', timeout: 60_000 },
     templateName: 'prepared-template',
     lookupParams: {},
     onCreate: vi.fn(async (_sandbox: Sandbox) => {}),
@@ -57,7 +58,7 @@ describe('Vercel template snapshots', () => {
     vi.useRealTimers();
   });
 
-  it('prepares and manually snapshots a named template once when a cache is supplied', async () => {
+  it('prepares and manually snapshots a named template', async () => {
     const sandbox = createSandboxMock();
     getOrCreateMock.mockImplementation(async options => {
       await options.onCreate(sandbox);
@@ -65,19 +66,16 @@ describe('Vercel template snapshots', () => {
     });
     const onCreate = vi.fn(async (_sandbox: Sandbox) => {});
     const abortSignal = new AbortController().signal;
-    const snapshotCache = new Map<string, string>();
     const options = createOptions({
       abortSignal,
       onCreate,
-      snapshotCache,
     });
 
-    expect(await ensureTemplateSnapshot(options)).toBe('snap_derived');
     expect(await ensureTemplateSnapshot(options)).toBe('snap_derived');
 
     expect(getOrCreateMock).toHaveBeenCalledOnce();
     expect(getOrCreateMock).toHaveBeenCalledWith({
-      runtime: 'node24',
+      image: 'vercel/sandbox/universal',
       timeout: 60_000,
       name: 'prepared-template',
       persistent: false,
@@ -91,7 +89,6 @@ describe('Vercel template snapshots', () => {
       expiration: 0,
       signal: abortSignal,
     });
-    expect(snapshotCache.get('prepared-template')).toBe('snap_derived');
   });
 
   it('makes concurrent callers wait for the creator to publish a manual snapshot', async () => {
@@ -141,7 +138,6 @@ describe('Vercel template snapshots', () => {
   it('waits for the winner when concurrent builders hit a name conflict', async () => {
     vi.useFakeTimers();
     const sandbox = createSandboxMock();
-    const snapshotCache = new Map<string, string>();
     const conflict = Object.assign(
       new Error(
         "Status code 400 is not ok: A sandbox with the name 'prepared-template' already exists for this project.",
@@ -169,12 +165,11 @@ describe('Vercel template snapshots', () => {
         ]),
       );
 
-    const pending = ensureTemplateSnapshot(createOptions({ snapshotCache }));
+    const pending = ensureTemplateSnapshot(createOptions());
     await vi.advanceTimersByTimeAsync(500);
     await expect(pending).resolves.toBe('snap_manual');
     expect(getOrCreateMock).toHaveBeenCalledOnce();
     expect(snapshotListMock).toHaveBeenCalledTimes(2);
-    expect(snapshotCache.get('prepared-template')).toBe('snap_manual');
     expect(sandbox.snapshot).not.toHaveBeenCalled();
   });
 
@@ -277,7 +272,7 @@ describe('Vercel template snapshots', () => {
   it('keeps persistent: false on the live sandbox so stopping it writes no snapshot', async () => {
     await createLiveSandboxFromSnapshot({
       baseParams: {
-        runtime: 'node24',
+        image: 'vercel/sandbox/node:24',
         timeout: 60_000,
         persistent: false,
       },
@@ -289,5 +284,89 @@ describe('Vercel template snapshots', () => {
       persistent: false,
       source: { type: 'snapshot', snapshotId: 'snap_derived' },
     });
+  });
+
+  it('strips architecture and legacy runtime when forking from a snapshot', async () => {
+    await createLiveSandboxFromSnapshot({
+      baseParams: {
+        image: 'vercel/sandbox/node:24',
+        architecture: 'arm64',
+        runtime: 'node24',
+        timeout: 60_000,
+      } as unknown as Parameters<
+        typeof createLiveSandboxFromSnapshot
+      >[0]['baseParams'],
+      snapshotId: 'snap_derived',
+    });
+
+    expect(createMock).toHaveBeenCalledWith({
+      timeout: 60_000,
+      source: { type: 'snapshot', snapshotId: 'snap_derived' },
+    });
+  });
+});
+
+describe('normalizeLegacySandboxRuntime', () => {
+  it('auto-maps known Node runtimes to managed images on @vercel/sandbox v5+', () => {
+    expect(
+      normalizeLegacySandboxRuntime({ runtime: 'node22', timeout: 60_000 }),
+    ).toEqual({
+      image: 'vercel/sandbox/node:22',
+      timeout: 60_000,
+    });
+    expect(
+      normalizeLegacySandboxRuntime({ runtime: 'node24', timeout: 60_000 }),
+    ).toEqual({
+      image: 'vercel/sandbox/node:24',
+      timeout: 60_000,
+    });
+    expect(
+      normalizeLegacySandboxRuntime({ runtime: 'node26', timeout: 60_000 }),
+    ).toEqual({
+      image: 'vercel/sandbox/node:26',
+      timeout: 60_000,
+    });
+  });
+
+  it('throws on unsupported runtimes or conflicting options on @vercel/sandbox v5+', () => {
+    expect(() =>
+      normalizeLegacySandboxRuntime({ runtime: 'python3.13' }),
+    ).toThrow(
+      'Unsupported Vercel Sandbox runtime "python3.13" for @vercel/sandbox v5+',
+    );
+    expect(() =>
+      normalizeLegacySandboxRuntime({
+        runtime: 'node24',
+        image: 'vercel/sandbox/universal',
+      }),
+    ).toThrow('`runtime` and `image` cannot be used together.');
+    expect(() =>
+      normalizeLegacySandboxRuntime({
+        runtime: 'node24',
+        source: { type: 'snapshot', snapshotId: 'snap_123' },
+      }),
+    ).toThrow('`runtime` cannot be used with a snapshot source.');
+  });
+
+  it('forwards runtime unchanged when Sandbox.prototype exposes legacy runtime (v3/v4)', async () => {
+    const { Sandbox: MockSandbox } = await import('@vercel/sandbox');
+    const mockSandbox = MockSandbox as unknown as {
+      prototype?: Record<string, unknown>;
+    };
+    const originalPrototype = mockSandbox.prototype;
+    mockSandbox.prototype = { runtime: undefined };
+    try {
+      expect(
+        normalizeLegacySandboxRuntime({
+          runtime: 'python3.13',
+          timeout: 60_000,
+        }),
+      ).toEqual({
+        runtime: 'python3.13',
+        timeout: 60_000,
+      });
+    } finally {
+      mockSandbox.prototype = originalPrototype;
+    }
   });
 });

@@ -36,10 +36,14 @@ export interface LangGraphEventState {
   unfinishedToolCallsByNamespace: Map<string, Set<string>>;
   /** Maps image IDs to their message IDs (for chunks that don't include the ID) */
   emittedImages: Set<string>;
-  /** Maps reasoning block IDs to their message IDs (for chunks that don't include the ID) */
-  emittedReasoningIds: Set<string>;
-  /** Maps message IDs to their reasoning block IDs (for chunks that don't include the ID) */
+  /** Tracks message IDs observed in LangGraph `messages` events during this run */
+  streamedMessageIds: Set<string>;
+  /** Tracks message IDs and reasoning block IDs for which reasoning has already been emitted */
+  reasoningEmittedIds: Set<string>;
+  /** Maps streamed message IDs to their reasoning block IDs (for dedup if chunk and values message IDs differ) */
   messageReasoningIds: Map<string, string>;
+  /** Tracks message IDs present in each namespace's initial `values` snapshot (input/checkpoint state) */
+  inputMessageIdsByNamespace: Map<string, Set<string>>;
   /** Maps message ID + tool call index to tool call info (for streaming chunks without ID) */
   toolCallInfoByIndex: Map<string, Map<number, { id: string; name: string }>>;
   /** Tracks each namespace's current LangGraph step */

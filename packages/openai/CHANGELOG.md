@@ -1,5 +1,195 @@
 # @ai-sdk/openai
 
+## 4.0.144
+
+### Patch Changes
+
+- b6942d3: fix: parse API responses with the secure JSON helpers instead of `response.json()`
+- a4646a7: feat(provider/openai): support image results in `webSearch` tool (`searchContentTypes`, `imageSettings`, and `web_search_call.results`)
+- 8a979ba: fix(openai): preserve Code Interpreter calls and outputs in follow-up Responses requests when `store` is false
+- 8e8f022: Forward `keywords` and `prompt` to supported OpenAI realtime transcription models instead of dropping them and emitting unsupported option warnings.
+- Updated dependencies [b6942d3]
+  - @ai-sdk/provider-utils@5.0.99
+
+## 4.0.143
+
+### Patch Changes
+
+- 8e9ea21: feat(openai): add `gpt-live-1.1` and `gpt-live-1.2` as known Live model IDs and the `speechEagerness` Live session option
+
+  `openai.experimental_realtime('gpt-live-1.1')` and `('gpt-live-1.2')` now use the Live API without `{ api: 'live' }`. Previously `gpt-live-1.1` without an `api` option routed to the Realtime API; pass `{ api: 'realtime' }` to keep that.
+
+- Updated dependencies [9bd9af3]
+- Updated dependencies [07cec96]
+  - @ai-sdk/provider-utils@5.0.98
+
+## 4.0.142
+
+### Patch Changes
+
+- 0901a65: Return `tool-calls` from Responses when a client-side tool search needs execution, including when streaming. Hosted searches retain their existing finish reason.
+- Updated dependencies [645ac88]
+- Updated dependencies [e281018]
+  - @ai-sdk/provider-utils@5.0.97
+
+## 4.0.141
+
+### Patch Changes
+
+- 293c920: fix(azure): read `imageDetail` on image parts under both `providerOptions.azure` and `providerOptions.openai` for Azure OpenAI models
+
+## 4.0.140
+
+### Patch Changes
+
+- a32f3bd: Preserve reasoning effort for OpenAI reasoning models accessed through Amazon Bedrock.
+- Updated dependencies [d4d07c1]
+- Updated dependencies [38a108e]
+  - @ai-sdk/provider-utils@5.0.96
+
+## 4.0.139
+
+### Patch Changes
+
+- afb8e01: feat(realtime): add `input-video-append` client event for streaming video frames to realtime models
+
+  The Google realtime model sends frames as Gemini Live realtime video input. OpenAI and xAI realtime models drop video frames, and other realtime models reject them as unsupported.
+
+- Updated dependencies [afb8e01]
+  - @ai-sdk/provider@4.0.43
+  - @ai-sdk/provider-utils@5.0.95
+
+## 4.0.138
+
+### Patch Changes
+
+- 9d97319: feat(openai): support `outputFormat: 'svg'` for GPT Image 2.6 generation
+
+## 4.0.137
+
+### Patch Changes
+
+- Updated dependencies [759022f]
+- Updated dependencies [ea7d695]
+- Updated dependencies [759022f]
+  - @ai-sdk/provider-utils@5.0.94
+  - @ai-sdk/provider@4.0.42
+
+## 4.0.136
+
+### Patch Changes
+
+- 96cfeda: fix(azure): read `promptCacheBreakpoint` on messages and content parts under both `providerOptions.azure` and `providerOptions.openai` for Azure OpenAI models. Responses models ignored a breakpoint under `openai`, and chat models ignored one under `azure`, so the breakpoint was not sent.
+- 8f41a51: fix(openai): leave prompt cache breakpoints out of requests to models that do not support them. OpenAI rejects `prompt_cache_breakpoint` on models before GPT-5.6, so a prompt with a `promptCacheBreakpoint` failed with a 400 error on those models. The breakpoints are now removed and a warning is returned. Model IDs that are not in the model catalog are not affected.
+
+## 4.0.135
+
+### Patch Changes
+
+- 7827ef1: Add model-aware typed `providerOptions` across all model types for Tier 1 providers (OpenAI, Anthropic, Google, xAI).
+- Updated dependencies [0aa9b3f]
+  - @ai-sdk/provider@4.0.41
+  - @ai-sdk/provider-utils@5.0.93
+
+## 4.0.134
+
+### Patch Changes
+
+- 958a7bf: refactor: consolidate duplicate `isRecord` type guards
+- d18fcc9: refactor: replace remaining local record guards with shared `isRecord`
+- ae3beec: Add OpenAI Responses API audio understanding support for `gpt-6.3-astra`.
+- d3ac4a7: feat(openai): let providers built on the Responses API model opt out of requesting encrypted reasoning with a previous response ID
+- 6cba764: Add the GPT-6.3 Astra model ID to OpenAI and AI Gateway.
+- d3ac4a7: feat(openai): let providers built on the Responses API model set their provider options key
+- 9019102: Add OpenAI Responses API video understanding support for `gpt-6.3-astra`.
+- Updated dependencies [9ac8756]
+  - @ai-sdk/provider-utils@5.0.92
+
+## 4.0.133
+
+### Patch Changes
+
+- Updated dependencies [93b8ff6]
+  - @ai-sdk/provider-utils@5.0.91
+
+## 4.0.132
+
+### Patch Changes
+
+- Updated dependencies [654dd0d]
+  - @ai-sdk/provider-utils@5.0.90
+
+## 4.0.131
+
+### Patch Changes
+
+- 4c55494: chore: remove unnecessary type assertions
+- Updated dependencies [4c55494]
+  - @ai-sdk/provider-utils@5.0.89
+
+## 4.0.130
+
+### Patch Changes
+
+- 710c9e5: Declare discontinued models directly in their catalog entries instead of separate model ID lists or comments, retaining historical capabilities and model ID compatibility.
+
+## 4.0.129
+
+### Patch Changes
+
+- 52a423f: Export provider-specific model capability lookup functions with typed model IDs, endpoint-specific capabilities, and provider option descriptions and support, without API requests or configuration.
+- Updated dependencies [52a423f]
+  - @ai-sdk/provider-utils@5.0.88
+
+## 4.0.128
+
+### Patch Changes
+
+- 968673e: Align OpenAI model capabilities with the API audit: restrict logprobs to non-reasoning requests, correct Pro model endpoints and flex support, declare provider option value restrictions, and update image sizes, transcription duration, and discontinued models.
+
+## 4.0.127
+
+### Patch Changes
+
+- 8246e9a: Promote `streamSpeechTranslation` (formerly `experimental_streamTranslate`), `StreamSpeechTranslationResult`, `SpeechTranslationStreamPart`, the OpenAI and Google speech translation model exports, and the `speechTranslation()` provider shortcut to stable. The experimental names and `translation()` remain as deprecated aliases.
+- f958ef0: Promote `streamTranscription` (formerly `experimental_streamTranscribe`) and the `TranscriptionModelV4Stream*` provider types to stable, with deprecated experimental aliases for backwards compatibility.
+- Updated dependencies [f958ef0]
+  - @ai-sdk/provider@4.0.40
+  - @ai-sdk/provider-utils@5.0.87
+
+## 4.0.126
+
+### Patch Changes
+
+- Updated dependencies [743e15b]
+  - @ai-sdk/provider-utils@5.0.86
+
+## 4.0.125
+
+### Patch Changes
+
+- 80d778a: fix(openai, xai): accept Responses stream events larger than 64 MiB
+
+  `createEventSourceResponseHandler` has a new `maxEventSize` option. The OpenAI and xAI Responses language models use it to accept events of up to 512 MiB, because `response.completed` repeats every output item, including base64 image generation results. Streams with several large generated images exceeded the default limit and failed after all images were delivered.
+
+- Updated dependencies [80d778a]
+  - @ai-sdk/provider-utils@5.0.85
+
+## 4.0.124
+
+### Patch Changes
+
+- 47c1403: feat(provider/openai): add an `outputFileExpiresAfter` batch provider option that sets `output_expires_after` on batch creation, and expose the batch output and error file IDs on batch status and list results as `providerMetadata.openai.outputFileId` / `errorFileId`
+- 2c7a5a0: chore(openai): align model catalog capabilities with live OpenAI API results and list discontinued model IDs
+- Updated dependencies [aa7cb79]
+  - @ai-sdk/provider-utils@5.0.84
+
+## 4.0.123
+
+### Patch Changes
+
+- c3ee424: refactor(openai): declare language model capabilities per model ID in the model catalog
+
 ## 4.0.122
 
 ### Patch Changes

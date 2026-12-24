@@ -42,7 +42,7 @@ export async function POST(req: Request) {
       getWeatherInformation: {
         description: 'show the weather in a given city to the user',
         inputSchema: z.object({ city: z.string() }),
-        execute: async ({}: { city: string }) => {
+        execute: async () => {
           const weatherOptions = ['sunny', 'cloudy', 'rainy', 'snowy', 'windy'];
           return {
             weather:

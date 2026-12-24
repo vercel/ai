@@ -1,5 +1,5 @@
 import { safeParseJSON } from '@ai-sdk/provider-utils';
-import { falErrorDataSchema } from './fal-error';
+import { falErrorDataSchema, falQueueFailedResponseHandler } from './fal-error';
 import { describe, it, expect } from 'vitest';
 
 describe('falErrorDataSchema', () => {
@@ -29,6 +29,40 @@ describe('falErrorDataSchema', () => {
           code: 429,
         },
       },
+    });
+  });
+});
+
+describe('falQueueFailedResponseHandler', () => {
+  const handle = (response: Response) =>
+    falQueueFailedResponseHandler({
+      response,
+      url: 'https://queue.fal.run/request',
+      requestBodyValues: {},
+    });
+
+  it('should report requests that are still in progress', async () => {
+    const { value } = await handle(
+      new Response(JSON.stringify({ detail: 'Request is still in progress' }), {
+        status: 400,
+      }),
+    );
+
+    expect(value.message).toBe('Request is still in progress');
+  });
+
+  it('should keep the status and body of non-JSON errors', async () => {
+    const { value } = await handle(
+      new Response('<html>Bad Gateway</html>', {
+        status: 502,
+        statusText: 'Bad Gateway',
+      }),
+    );
+
+    expect(value).toMatchObject({
+      message: 'Bad Gateway',
+      statusCode: 502,
+      responseBody: '<html>Bad Gateway</html>',
     });
   });
 });

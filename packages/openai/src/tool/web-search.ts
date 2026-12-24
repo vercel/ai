@@ -15,6 +15,16 @@ export const webSearchArgsSchema = lazySchema(() =>
           blockedDomains: z.array(z.string()).optional(),
         })
         .optional(),
+      imageSettings: z
+        .object({
+          caption: z.boolean().optional(),
+          maxResults: z.number().int().min(1).optional(),
+        })
+        .optional(),
+      searchContentTypes: z
+        .array(z.enum(['text', 'image']))
+        .min(1)
+        .optional(),
       searchContextSize: z.enum(['low', 'medium', 'high']).optional(),
       userLocation: z
         .object({
@@ -51,6 +61,29 @@ export const webSearchOutputSchema = lazySchema(() =>
             pattern: z.string().nullish(),
           }),
         ])
+        .optional(),
+      results: z
+        .array(
+          z.discriminatedUnion('type', [
+            z.object({
+              type: z.literal('imageResult'),
+              imageUrl: z.string(),
+              sourceWebsiteUrl: z.string(),
+              thumbnailUrl: z.string().optional(),
+              caption: z.string().optional(),
+              imageWidth: z.number().optional(),
+              imageHeight: z.number().optional(),
+              thumbnailWidth: z.number().optional(),
+              thumbnailHeight: z.number().optional(),
+            }),
+            z.object({
+              type: z.literal('textResult'),
+              url: z.string().optional(),
+              title: z.string().optional(),
+              snippet: z.string().optional(),
+            }),
+          ]),
+        )
         .optional(),
       sources: z
         .array(
@@ -121,6 +154,75 @@ export const webSearchToolFactory = createProviderExecutedToolFactory<
         };
 
     /**
+     * Results returned by the web search call when `web_search_call.results`
+     * is included in the response (automatically included when
+     * `searchContentTypes` contains `'image'`).
+     */
+    results?: Array<
+      | {
+          type: 'imageResult';
+
+          /**
+           * The canonical image URL for the result.
+           */
+          imageUrl: string;
+
+          /**
+           * The source website URL where the image was found.
+           */
+          sourceWebsiteUrl: string;
+
+          /**
+           * Optional thumbnail URL for the image result.
+           */
+          thumbnailUrl?: string;
+
+          /**
+           * Optional short caption or description for the image result.
+           */
+          caption?: string;
+
+          /**
+           * Indexed original image width in pixels, when available.
+           */
+          imageWidth?: number;
+
+          /**
+           * Indexed original image height in pixels, when available.
+           */
+          imageHeight?: number;
+
+          /**
+           * Indexed thumbnail width in pixels, when available.
+           */
+          thumbnailWidth?: number;
+
+          /**
+           * Indexed thumbnail height in pixels, when available.
+           */
+          thumbnailHeight?: number;
+        }
+      | {
+          type: 'textResult';
+
+          /**
+           * The URL of the webpage result.
+           */
+          url?: string;
+
+          /**
+           * The title of the webpage result.
+           */
+          title?: string;
+
+          /**
+           * The snippet of the webpage result.
+           */
+          snippet?: string;
+        }
+    >;
+
+    /**
      * Optional sources cited by the model for the web search call.
      */
     sources?: Array<
@@ -154,6 +256,30 @@ export const webSearchToolFactory = createProviderExecutedToolFactory<
        */
       blockedDomains?: string[];
     };
+
+    /**
+     * Image-specific settings applied when searching for image results.
+     */
+    imageSettings?: {
+      /**
+       * Whether to include short captions or descriptions for image results
+       * when available.
+       */
+      caption?: boolean;
+
+      /**
+       * Maximum number of image results to return (must be at least 1).
+       */
+      maxResults?: number;
+    };
+
+    /**
+     * Content types to include in web search results.
+     * Include `'image'` to return image results (automatically includes
+     * `web_search_call.results` in the request). Add `'text'` alongside
+     * `'image'` for supporting text results.
+     */
+    searchContentTypes?: Array<'text' | 'image'>;
 
     /**
      * Search context size to use for the web search.

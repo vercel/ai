@@ -145,7 +145,6 @@ describe('Vercel network policy response rules', () => {
       });
       const session = new VercelNetworkSandboxSession({
         sandbox,
-        ownsLifecycle: false,
       });
 
       expect(sandbox.currentSession().networkPolicy).toEqual(

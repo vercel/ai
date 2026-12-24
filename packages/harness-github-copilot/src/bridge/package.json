@@ -5,8 +5,8 @@
   "type": "module",
   "dependencies": {
     "@agentclientprotocol/sdk": "1.9.0",
-    "@github/copilot": "1.0.106",
-    "@modelcontextprotocol/sdk": "1.32.2",
+    "@github/copilot": "1.0.129",
+    "@modelcontextprotocol/sdk": "1.32.3",
     "ws": "8.21.0",
     "zod": "4.6.7"
   }

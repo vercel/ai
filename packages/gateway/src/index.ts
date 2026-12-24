@@ -5,6 +5,7 @@ export type { GatewayEmbeddingModelId } from './gateway-embedding-model-settings
 export type { GatewayDecisionModelId } from './gateway-decision-model-settings';
 export type { GatewayExtractionModelId } from './gateway-extraction-model-settings';
 export type { GatewayImageModelId } from './gateway-image-model-settings';
+export { gatewayModelCapabilities } from './gateway-model-catalog';
 export type { GatewayModelId } from './gateway-language-model-settings';
 export {
   GATEWAY_AUTH_SUBPROTOCOL_PREFIX,
@@ -57,6 +58,14 @@ export type {
   GatewayAsyncJobMetadata,
   GatewayProviderMetadata,
 } from './gateway-provider-metadata';
+export { verifyGatewayWebhook } from './gateway-webhook';
+export type {
+  GatewayBatchWebhookEvent,
+  GatewayVideoWebhookEvent,
+  GatewayWebhookError,
+  GatewayWebhookEvent,
+  VerifyGatewayWebhookOptions,
+} from './gateway-webhook';
 export type {
   DecisionFallbackCondition,
   GatewayModelFallback,
@@ -76,6 +85,7 @@ export {
   GatewayNotFoundError,
   GatewayInternalServerError,
   GatewayResponseError,
+  GatewayWebhookVerificationError,
 } from './errors';
 export type { GatewayErrorResponse } from './errors';
 export { VERSION } from './version';

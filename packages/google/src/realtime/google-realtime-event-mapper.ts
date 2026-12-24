@@ -462,6 +462,16 @@ export class GoogleRealtimeEventMapper {
           },
         };
 
+      case 'input-video-append':
+        return {
+          realtimeInput: {
+            video: {
+              data: event.frame,
+              mimeType: event.mediaType,
+            },
+          },
+        };
+
       case 'input-audio-commit':
         return {
           realtimeInput: {

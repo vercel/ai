@@ -1321,6 +1321,224 @@ describe('convertToOpenAIResponsesInput', () => {
     });
   });
 
+  describe('prompt cache breakpoint provider options keys', () => {
+    const promptCacheBreakpoint = { mode: 'explicit' } as const;
+
+    it('should read breakpoints under the openai key for Azure', async () => {
+      const providerOptions = { openai: { promptCacheBreakpoint } };
+
+      const result = await convertToOpenAIResponsesInput({
+        prompt: [
+          { role: 'system', content: 'Instructions', providerOptions },
+          {
+            role: 'user',
+            content: [
+              { type: 'text', text: 'Hello', providerOptions },
+              {
+                type: 'file',
+                mediaType: 'image/png',
+                data: {
+                  type: 'url',
+                  url: new URL('https://example.com/image.png'),
+                },
+                providerOptions,
+              },
+            ],
+          },
+          {
+            role: 'tool',
+            content: [
+              {
+                type: 'tool-result',
+                toolCallId: 'call_scalar',
+                toolName: 'lookup',
+                output: { type: 'text', value: 'stable tool output' },
+                providerOptions,
+              },
+              {
+                type: 'tool-result',
+                toolCallId: 'call_content',
+                toolName: 'lookup',
+                output: {
+                  type: 'content',
+                  value: [
+                    {
+                      type: 'text',
+                      text: 'stable tool content',
+                      providerOptions,
+                    },
+                  ],
+                },
+              },
+            ],
+          },
+        ],
+        toolNameMapping: testToolNameMapping,
+        systemMessageMode: 'developer',
+        providerOptionsName: 'azure',
+        store: true,
+      });
+
+      expect(result.input).toEqual([
+        {
+          role: 'developer',
+          content: [
+            {
+              type: 'input_text',
+              text: 'Instructions',
+              prompt_cache_breakpoint: promptCacheBreakpoint,
+            },
+          ],
+        },
+        {
+          role: 'user',
+          content: [
+            {
+              type: 'input_text',
+              text: 'Hello',
+              prompt_cache_breakpoint: promptCacheBreakpoint,
+            },
+            {
+              type: 'input_image',
+              image_url: 'https://example.com/image.png',
+              detail: undefined,
+              prompt_cache_breakpoint: promptCacheBreakpoint,
+            },
+          ],
+        },
+        {
+          type: 'function_call_output',
+          call_id: 'call_scalar',
+          output: [
+            {
+              type: 'input_text',
+              text: 'stable tool output',
+              prompt_cache_breakpoint: promptCacheBreakpoint,
+            },
+          ],
+        },
+        {
+          type: 'function_call_output',
+          call_id: 'call_content',
+          output: [
+            {
+              type: 'input_text',
+              text: 'stable tool content',
+              prompt_cache_breakpoint: promptCacheBreakpoint,
+            },
+          ],
+        },
+      ]);
+      expect(result.warnings).toEqual([]);
+    });
+
+    it('should prefer the azure key over the openai key for Azure', async () => {
+      const result = await convertToOpenAIResponsesInput({
+        prompt: [
+          {
+            role: 'user',
+            content: [
+              {
+                type: 'text',
+                text: 'Hello',
+                providerOptions: {
+                  azure: {
+                    promptCacheBreakpoint: { mode: 'explicit', ttl: '12h' },
+                  },
+                  openai: { promptCacheBreakpoint },
+                },
+              },
+            ],
+          },
+        ],
+        toolNameMapping: testToolNameMapping,
+        systemMessageMode: 'system',
+        providerOptionsName: 'azure',
+        store: true,
+      });
+
+      expect(result.input).toEqual([
+        {
+          role: 'user',
+          content: [
+            {
+              type: 'input_text',
+              text: 'Hello',
+              prompt_cache_breakpoint: { mode: 'explicit', ttl: '12h' },
+            },
+          ],
+        },
+      ]);
+    });
+
+    it('should read a breakpoint under the openai key when the azure key has other options', async () => {
+      const result = await convertToOpenAIResponsesInput({
+        prompt: [
+          {
+            role: 'user',
+            content: [
+              {
+                type: 'file',
+                mediaType: 'image/png',
+                data: {
+                  type: 'url',
+                  url: new URL('https://example.com/image.png'),
+                },
+                providerOptions: {
+                  azure: { imageDetail: 'low' },
+                  openai: { promptCacheBreakpoint },
+                },
+              },
+            ],
+          },
+        ],
+        toolNameMapping: testToolNameMapping,
+        systemMessageMode: 'system',
+        providerOptionsName: 'azure',
+        store: true,
+      });
+
+      expect(result.input).toEqual([
+        {
+          role: 'user',
+          content: [
+            {
+              type: 'input_image',
+              image_url: 'https://example.com/image.png',
+              detail: 'low',
+              prompt_cache_breakpoint: promptCacheBreakpoint,
+            },
+          ],
+        },
+      ]);
+    });
+
+    it('should not read breakpoints under the openai key for other provider options names', async () => {
+      const result = await convertToOpenAIResponsesInput({
+        prompt: [
+          {
+            role: 'user',
+            content: [
+              {
+                type: 'text',
+                text: 'Hello',
+                providerOptions: { openai: { promptCacheBreakpoint } },
+              },
+            ],
+          },
+        ],
+        toolNameMapping: testToolNameMapping,
+        systemMessageMode: 'system',
+        providerOptionsName: 'meta',
+        store: true,
+      });
+
+      expect(result.input).toEqual([
+        { role: 'user', content: [{ type: 'input_text', text: 'Hello' }] },
+      ]);
+    });
+  });
+
   describe('user messages', () => {
     it('should convert messages with only a text part to a string content', async () => {
       const result = await convertToOpenAIResponsesInput({
@@ -1669,7 +1887,7 @@ describe('convertToOpenAIResponsesInput', () => {
         providerOptionsName: 'openai',
         store: true,
       });
-      const firstItem = result.input[0]!;
+      const firstItem = result.input[0];
       expect(
         'content' in firstItem ? (firstItem.content as unknown[])[0] : null,
       ).toEqual({
@@ -1757,6 +1975,182 @@ describe('convertToOpenAIResponsesInput', () => {
               type: 'input_image',
               image_url: 'data:image/png;base64,AAECAw==',
               detail: 'low',
+            },
+          ],
+        },
+      ]);
+    });
+
+    it('should fall back to openai.imageDetail when providerOptionsName is azure', async () => {
+      const result = await convertToOpenAIResponsesInput({
+        prompt: [
+          {
+            role: 'user',
+            content: [
+              {
+                type: 'file',
+                mediaType: 'image/png',
+                data: {
+                  type: 'url',
+                  url: new URL('https://example.com/a.png'),
+                },
+                providerOptions: {
+                  openai: { imageDetail: 'low' },
+                  azure: { promptCacheBreakpoint: { mode: 'explicit' } },
+                },
+              },
+              {
+                type: 'file',
+                mediaType: 'image/png',
+                data: {
+                  type: 'reference',
+                  reference: { azure: 'assistant-img-1' },
+                },
+                providerOptions: {
+                  openai: { imageDetail: 'high' },
+                },
+              },
+            ],
+          },
+          {
+            role: 'tool',
+            content: [
+              {
+                type: 'tool-result',
+                toolCallId: 'call_1',
+                toolName: 'screenshot',
+                output: {
+                  type: 'content',
+                  value: [
+                    {
+                      type: 'file',
+                      mediaType: 'image/png',
+                      data: {
+                        type: 'url',
+                        url: new URL('https://example.com/tool.png'),
+                      },
+                      providerOptions: {
+                        openai: { imageDetail: 'low' },
+                      },
+                    },
+                  ],
+                },
+              },
+            ],
+          },
+        ],
+        toolNameMapping: testToolNameMapping,
+        systemMessageMode: 'system',
+        providerOptionsName: 'azure',
+        store: true,
+      });
+
+      expect(result.input).toEqual([
+        {
+          role: 'user',
+          content: [
+            {
+              type: 'input_image',
+              image_url: 'https://example.com/a.png',
+              detail: 'low',
+              prompt_cache_breakpoint: { mode: 'explicit' },
+            },
+            {
+              type: 'input_image',
+              file_id: 'assistant-img-1',
+              detail: 'high',
+            },
+          ],
+        },
+        {
+          type: 'function_call_output',
+          call_id: 'call_1',
+          output: [
+            {
+              type: 'input_image',
+              image_url: 'https://example.com/tool.png',
+              detail: 'low',
+            },
+          ],
+        },
+      ]);
+    });
+
+    it('should prefer azure.imageDetail over openai.imageDetail when providerOptionsName is azure', async () => {
+      const result = await convertToOpenAIResponsesInput({
+        prompt: [
+          {
+            role: 'user',
+            content: [
+              {
+                type: 'file',
+                mediaType: 'image/png',
+                data: {
+                  type: 'url',
+                  url: new URL('https://example.com/a.png'),
+                },
+                providerOptions: {
+                  openai: { imageDetail: 'high' },
+                  azure: { imageDetail: 'low' },
+                },
+              },
+            ],
+          },
+        ],
+        toolNameMapping: testToolNameMapping,
+        systemMessageMode: 'system',
+        providerOptionsName: 'azure',
+        store: true,
+      });
+
+      expect(result.input).toEqual([
+        {
+          role: 'user',
+          content: [
+            {
+              type: 'input_image',
+              image_url: 'https://example.com/a.png',
+              detail: 'low',
+            },
+          ],
+        },
+      ]);
+    });
+
+    it('should not fall back to openai.imageDetail for non-azure custom providerOptionsName', async () => {
+      const result = await convertToOpenAIResponsesInput({
+        prompt: [
+          {
+            role: 'user',
+            content: [
+              {
+                type: 'file',
+                mediaType: 'image/png',
+                data: {
+                  type: 'url',
+                  url: new URL('https://example.com/a.png'),
+                },
+                providerOptions: {
+                  openai: { imageDetail: 'low' },
+                },
+              },
+            ],
+          },
+        ],
+        toolNameMapping: testToolNameMapping,
+        systemMessageMode: 'system',
+        providerOptionsName: 'meta',
+        store: true,
+      });
+
+      expect(result.input).toEqual([
+        {
+          role: 'user',
+          content: [
+            {
+              type: 'input_image',
+              image_url: 'https://example.com/a.png',
+              detail: undefined,
             },
           ],
         },
@@ -5174,6 +5568,128 @@ describe('convertToOpenAIResponsesInput', () => {
       `);
     });
 
+    it.each([
+      { name: 'logs', outputs: [{ type: 'logs', logs: '391' }] },
+      {
+        name: 'images',
+        outputs: [{ type: 'image', url: 'data:image/png;base64,AA==' }],
+      },
+      { name: 'null outputs', outputs: null },
+    ])(
+      'should replay Code Interpreter $name at the call position with store: false',
+      async ({ outputs }) => {
+        const result = await convertToOpenAIResponsesInput({
+          toolNameMapping: testToolNameMapping,
+          prompt: [
+            {
+              role: 'assistant',
+              content: [
+                {
+                  type: 'tool-call',
+                  toolCallId: 'ci_1',
+                  toolName: 'code_interpreter',
+                  providerExecuted: true,
+                  input: { code: 'print(17 * 23)', containerId: 'cntr_1' },
+                },
+                {
+                  type: 'tool-call',
+                  toolCallId: 'call_1',
+                  toolName: 'checkpoint',
+                  input: {},
+                },
+                {
+                  type: 'tool-result',
+                  toolCallId: 'ci_1',
+                  toolName: 'code_interpreter',
+                  output: { type: 'json', value: { outputs } },
+                },
+              ],
+            },
+          ],
+          systemMessageMode: 'system',
+          providerOptionsName: 'openai',
+          store: false,
+        });
+
+        expect(result).toEqual({
+          input: [
+            {
+              type: 'code_interpreter_call',
+              id: 'ci_1',
+              status: 'completed',
+              code: 'print(17 * 23)',
+              container_id: 'cntr_1',
+              outputs,
+            },
+            {
+              type: 'function_call',
+              call_id: 'call_1',
+              name: 'checkpoint',
+              arguments: '{}',
+            },
+          ],
+          warnings: [],
+        });
+      },
+    );
+
+    it.each([
+      {
+        name: 'unmatched result',
+        id: 'ci_2',
+        input: { containerId: 'cntr_1' },
+        outputs: [],
+      },
+      { name: 'invalid input', id: 'ci_1', input: '{', outputs: [] },
+      {
+        name: 'invalid output',
+        id: 'ci_1',
+        input: { containerId: 'cntr_1' },
+        outputs: [{ type: 'unknown' }],
+      },
+    ])(
+      'should warn on a Code Interpreter $name with store: false',
+      async ({ id, input, outputs }) => {
+        const result = await convertToOpenAIResponsesInput({
+          toolNameMapping: testToolNameMapping,
+          prompt: [
+            {
+              role: 'assistant',
+              content: [
+                {
+                  type: 'tool-call',
+                  toolCallId: id,
+                  toolName: 'code_interpreter',
+                  providerExecuted: true,
+                  input,
+                },
+                {
+                  type: 'tool-result',
+                  toolCallId: 'ci_1',
+                  toolName: 'code_interpreter',
+                  output: { type: 'json', value: { outputs } },
+                },
+              ],
+            },
+          ],
+          systemMessageMode: 'system',
+          providerOptionsName: 'openai',
+          store: false,
+        });
+
+        expect(result).toEqual({
+          input: [],
+          warnings: [
+            {
+              type: 'other',
+              message:
+                'Results for OpenAI tool code_interpreter are not sent to the API when store is false',
+            },
+          ],
+        });
+      },
+    );
+
     it('should reconstruct hosted tool search call and output with store: false', async () => {
       const result = await convertToOpenAIResponsesInput({
         toolNameMapping: testToolNameMapping,
@@ -5632,6 +6148,145 @@ describe('convertToOpenAIResponsesInput', () => {
               url: 'https://ai-sdk.dev/docs',
               pattern: 'streamText',
             },
+          },
+        ],
+        warnings: [],
+      });
+    });
+
+    it('should reconstruct web search image and text results with store: false', async () => {
+      const result = await convertToOpenAIResponsesInput({
+        toolNameMapping: testToolNameMapping,
+        prompt: [
+          {
+            role: 'assistant',
+            content: [
+              {
+                type: 'tool-result',
+                toolCallId: 'ws_image_results',
+                toolName: 'web_search',
+                output: {
+                  type: 'json',
+                  value: {
+                    action: {
+                      type: 'search',
+                      query: 'Golden Gate Bridge sunset',
+                      queries: ['Golden Gate Bridge sunset'],
+                    },
+                    results: [
+                      {
+                        type: 'imageResult',
+                        imageUrl: 'https://cdn.example/golden-gate.jpg',
+                        sourceWebsiteUrl: 'https://example.com/golden-gate',
+                        thumbnailUrl:
+                          'https://cdn.example/golden-gate-thumb.jpg',
+                        caption: 'Golden Gate Bridge at sunset',
+                        imageWidth: 2400,
+                        imageHeight: 1600,
+                        thumbnailWidth: 640,
+                        thumbnailHeight: 427,
+                      },
+                      {
+                        type: 'textResult',
+                        url: 'https://example.com/article',
+                        title: 'Golden Gate Bridge',
+                        snippet: 'Scenic sunset viewpoints.',
+                      },
+                    ],
+                  },
+                },
+              },
+            ],
+          },
+        ],
+        systemMessageMode: 'system',
+        providerOptionsName: 'openai',
+        store: false,
+      });
+
+      expect(result).toEqual({
+        input: [
+          {
+            type: 'web_search_call',
+            id: 'ws_image_results',
+            status: 'completed',
+            action: {
+              type: 'search',
+              query: 'Golden Gate Bridge sunset',
+              queries: ['Golden Gate Bridge sunset'],
+            },
+            results: [
+              {
+                type: 'image_result',
+                image_url: 'https://cdn.example/golden-gate.jpg',
+                source_website_url: 'https://example.com/golden-gate',
+                thumbnail_url: 'https://cdn.example/golden-gate-thumb.jpg',
+                caption: 'Golden Gate Bridge at sunset',
+                image_width: 2400,
+                image_height: 1600,
+                thumbnail_width: 640,
+                thumbnail_height: 427,
+              },
+              {
+                type: 'text_result',
+                url: 'https://example.com/article',
+                title: 'Golden Gate Bridge',
+                snippet: 'Scenic sunset viewpoints.',
+              },
+            ],
+          },
+        ],
+        warnings: [],
+      });
+    });
+
+    it('should reconstruct action-less web search image results with store: false', async () => {
+      const result = await convertToOpenAIResponsesInput({
+        toolNameMapping: testToolNameMapping,
+        prompt: [
+          {
+            role: 'assistant',
+            content: [
+              {
+                type: 'tool-result',
+                toolCallId: 'ws_results_only',
+                toolName: 'web_search',
+                output: {
+                  type: 'json',
+                  value: {
+                    results: [
+                      {
+                        type: 'imageResult',
+                        imageUrl: 'https://cdn.example/eiffel.jpg',
+                        sourceWebsiteUrl: 'https://example.com/eiffel',
+                        caption: 'Eiffel Tower at sunset',
+                      },
+                    ],
+                  },
+                },
+              },
+            ],
+          },
+        ],
+        systemMessageMode: 'system',
+        providerOptionsName: 'openai',
+        store: false,
+      });
+
+      expect(result).toEqual({
+        input: [
+          {
+            type: 'web_search_call',
+            id: 'ws_results_only',
+            status: 'completed',
+            results: [
+              {
+                type: 'image_result',
+                image_url: 'https://cdn.example/eiffel.jpg',
+                source_website_url: 'https://example.com/eiffel',
+                caption: 'Eiffel Tower at sunset',
+              },
+            ],
           },
         ],
         warnings: [],

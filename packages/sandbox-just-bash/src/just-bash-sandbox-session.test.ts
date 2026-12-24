@@ -276,7 +276,7 @@ describe('JustBashSandboxSession', () => {
       Object.defineProperty(nativeSandbox.bashEnvInstance, 'fs', {
         value: new Proxy(fs, {
           get: (target, property) => {
-            if (property === 'readdirWithFileTypes') return undefined;
+            if (property === 'readdirWithFileTypes') return;
             const value = Reflect.get(target, property, target);
             return typeof value === 'function' ? value.bind(target) : value;
           },

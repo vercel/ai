@@ -6,6 +6,7 @@ import type {
   Tool,
   ToolCall,
   ToolSet,
+  ToolResultPart,
 } from '@ai-sdk/provider-utils';
 import type { ProviderMetadata } from '../types/provider-metadata';
 import type { ProviderReference } from '../types/provider-reference';
@@ -277,6 +278,9 @@ export type SteeringMessageUIPart = {
  */
 export type StepStartUIPart = {
   type: 'step-start';
+  /** Preserve the model's tool history while the UI displays the latest output. */
+  runningToolResults?: ToolResultPart[];
+  lateToolCallIds?: string[];
 };
 
 export type DataUIPart<DATA_TYPES extends UIDataTypes> = ValueOf<{
@@ -697,7 +701,7 @@ export function isToolOutputErrorUIPart<TOOLS extends UITools>(
 export function getStaticToolName<TOOLS extends UITools>(
   part: ToolUIPart<TOOLS>,
 ): keyof TOOLS {
-  return part.type.split('-').slice(1).join('-') as keyof TOOLS;
+  return part.type.split('-').slice(1).join('-');
 }
 
 /**
@@ -706,9 +710,7 @@ export function getStaticToolName<TOOLS extends UITools>(
  * This function will not restrict the name to the keys of the tool set.
  * If you need to restrict the name to the keys of the tool set, use `getStaticToolName` instead.
  */
-export function getToolName(
-  part: ToolUIPart<UITools> | DynamicToolUIPart,
-): string {
+export function getToolName(part: ToolUIPart | DynamicToolUIPart): string {
   return isDynamicToolUIPart(part) ? part.toolName : getStaticToolName(part);
 }
 

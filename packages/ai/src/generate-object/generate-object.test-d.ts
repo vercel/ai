@@ -22,7 +22,7 @@ describe('generateObject', () => {
       messages: [],
     });
 
-    expectTypeOf<typeof result.object>().toEqualTypeOf<'a' | 'b' | 'c'>;
+    expectTypeOf<typeof result.object>().toEqualTypeOf<'a' | 'b' | 'c'>();
   });
 
   it('should support schema types', async () => {
