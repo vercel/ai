@@ -31,6 +31,28 @@ describe('convertAsyncIteratorToReadableStream', () => {
     expect(finallyCalled).toBe(true);
   });
 
+  it('forwards the cancellation reason to iterator.return()', async () => {
+    const reasons: unknown[] = [];
+    const iterator: AsyncIterator<number> = {
+      async next() {
+        return { value: 1, done: false };
+      },
+      async return(reason?: unknown) {
+        reasons.push(reason);
+        return { done: true, value: undefined };
+      },
+    };
+    const stream = convertAsyncIteratorToReadableStream(iterator);
+    const reader = stream.getReader();
+    const reason = new Error('consumer stopped');
+
+    await reader.read();
+    await reader.cancel(reason);
+
+    expect(reasons).toHaveLength(1);
+    expect(reasons[0]).toBe(reason);
+  });
+
   it('does not enqueue further values after cancel', async () => {
     const it = makeGenerator(() => {});
     const stream = convertAsyncIteratorToReadableStream(it);
