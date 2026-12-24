@@ -5,20 +5,49 @@ import type {
 } from '@ai-sdk/open-responses';
 
 export type MetaResponsesProviderMetadata = {
-  meta: OpenResponsesProviderMetadata;
+  meta: Omit<OpenResponsesProviderMetadata, 'responseId'> & {
+    responseId?: string | null;
+  };
 };
 
 export type MetaResponsesReasoningProviderMetadata = {
-  meta: OpenResponsesReasoningProviderMetadata;
+  meta: {
+    itemId: string;
+    reasoningEncryptedContent?: string | null;
+    reasoningSummary?: OpenResponsesReasoningProviderMetadata['reasoningSummary'];
+    reasoningContent?: OpenResponsesReasoningProviderMetadata['reasoningContent'];
+  };
 };
 
 export type MetaResponsesTextProviderMetadata = {
-  meta: OpenResponsesTextProviderMetadata;
+  meta: Omit<OpenResponsesTextProviderMetadata, 'phase'> & {
+    phase?: 'commentary' | 'final_answer' | null;
+  };
 };
 
 /**
- * @deprecated Meta does not emit document source provider metadata.
+ * @deprecated Meta does not emit document source provider metadata. Retained
+ * for backwards compatibility until the next major release.
  */
 export type MetaResponsesSourceDocumentProviderMetadata = {
-  meta: Record<string, never>;
+  meta:
+    | {
+        type: 'file_search';
+        fileId: string;
+      }
+    | {
+        type: 'file_citation';
+        fileId: string;
+        index: number;
+      }
+    | {
+        type: 'container_file_citation';
+        fileId: string;
+        containerId: string;
+      }
+    | {
+        type: 'file_path';
+        fileId: string;
+        index: number;
+      };
 };

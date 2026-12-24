@@ -2,6 +2,7 @@ import type {
   Experimental_OpenResponsesBareExtension,
   Experimental_OpenResponsesExtensionContentPart,
   Experimental_OpenResponsesExtensionItem,
+  Experimental_OpenResponsesExtensionStreamPart,
 } from '@ai-sdk/open-responses';
 import type {
   JSONObject,
@@ -221,10 +222,43 @@ export const metaWebSearchExtension: Experimental_OpenResponsesBareExtension = {
     return parts;
   },
 
-  decodeEvent() {
-    // Intermediate status events do not emit AI SDK parts; the completed
-    // `web_search_call` item is decoded on `response.output_item.done`.
-    return [];
+  decodeEvent({
+    event,
+    state,
+    toolName,
+  }): Experimental_OpenResponsesExtensionStreamPart[] {
+    const itemId =
+      typeof event.item_id === 'string' ? event.item_id : undefined;
+    if (itemId == null) {
+      return [];
+    }
+
+    const startedKey = 'meta.web_search.startedItemIds';
+    let startedItemIds = state.get(startedKey) as Set<string> | undefined;
+    if (startedItemIds == null) {
+      startedItemIds = new Set<string>();
+      state.set(startedKey, startedItemIds);
+    }
+
+    if (startedItemIds.has(itemId)) {
+      return [];
+    }
+
+    startedItemIds.add(itemId);
+    const resolvedToolName = toolName ?? 'web_search';
+
+    return [
+      {
+        type: 'tool-input-start',
+        id: itemId,
+        toolName: resolvedToolName,
+        providerExecuted: true,
+      },
+      {
+        type: 'tool-input-end',
+        id: itemId,
+      },
+    ];
   },
 
   encodeInputItem({ part }) {

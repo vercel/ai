@@ -1302,6 +1302,172 @@ describe('MetaResponsesLanguageModel', () => {
         ],
       });
     });
+
+    it('emits tool-input-start and tool-input-end once per streamed web search call preserving caller alias', async () => {
+      server.urls['https://api.meta.ai/v1/responses'].response = {
+        type: 'stream-chunks',
+        chunks: [
+          `data: ${JSON.stringify({
+            type: 'response.created',
+            sequence_number: 0,
+            response: {
+              id: 'resp_ws_stream',
+              object: 'response',
+              created_at: 0,
+              model: 'muse-spark-1.3',
+              status: 'in_progress',
+              output: [],
+            },
+          })}\n\n`,
+          `data: ${JSON.stringify({
+            type: 'response.output_item.added',
+            sequence_number: 1,
+            output_index: 0,
+            item: {
+              id: 'ws_stream_1',
+              type: 'web_search_call',
+              status: 'in_progress',
+            },
+          })}\n\n`,
+          `data: ${JSON.stringify({
+            type: 'response.web_search_call.in_progress',
+            sequence_number: 2,
+            item_id: 'ws_stream_1',
+            output_index: 0,
+          })}\n\n`,
+          `data: ${JSON.stringify({
+            type: 'response.web_search_call.searching',
+            sequence_number: 3,
+            item_id: 'ws_stream_1',
+            output_index: 0,
+          })}\n\n`,
+          `data: ${JSON.stringify({
+            type: 'response.web_search_call.completed',
+            sequence_number: 4,
+            item_id: 'ws_stream_1',
+            output_index: 0,
+          })}\n\n`,
+          `data: ${JSON.stringify({
+            type: 'response.output_item.done',
+            sequence_number: 5,
+            output_index: 0,
+            item: {
+              id: 'ws_stream_1',
+              type: 'web_search_call',
+              status: 'completed',
+              action: {
+                type: 'search',
+                query: 'latest Node.js release',
+                sources: [{ type: 'url', url: 'https://nodejs.org/en' }],
+              },
+            },
+          })}\n\n`,
+          `data: ${JSON.stringify({
+            type: 'response.completed',
+            sequence_number: 6,
+            response: {
+              id: 'resp_ws_stream',
+              object: 'response',
+              created_at: 0,
+              model: 'muse-spark-1.3',
+              status: 'completed',
+              output: [],
+              usage: { input_tokens: 1, output_tokens: 2, total_tokens: 3 },
+            },
+          })}\n\n`,
+          'data: [DONE]\n\n',
+        ],
+      };
+
+      const { stream } = await model.doStream({
+        prompt: TEST_PROMPT,
+        tools: [
+          {
+            type: 'provider',
+            id: 'meta.web_search',
+            name: 'search',
+            args: { searchContextSize: 'low' },
+          },
+        ],
+      });
+
+      const parts = await convertReadableStreamToArray(stream);
+
+      expect(
+        parts.filter(
+          part =>
+            part.type === 'tool-input-start' ||
+            part.type === 'tool-input-end' ||
+            part.type === 'tool-call' ||
+            part.type === 'tool-result' ||
+            part.type === 'source',
+        ),
+      ).toEqual([
+        {
+          type: 'tool-input-start',
+          id: 'ws_stream_1',
+          toolName: 'search',
+          providerExecuted: true,
+        },
+        {
+          type: 'tool-input-end',
+          id: 'ws_stream_1',
+        },
+        {
+          type: 'tool-call',
+          toolCallId: 'ws_stream_1',
+          toolName: 'search',
+          input: '{}',
+          providerExecuted: true,
+          providerMetadata: {
+            meta: {
+              openResponsesExtension: {
+                id: 'meta.web_search',
+                itemId: 'ws_stream_1',
+              },
+            },
+          },
+        },
+        {
+          type: 'tool-result',
+          toolCallId: 'ws_stream_1',
+          toolName: 'search',
+          result: {
+            action: {
+              type: 'search',
+              query: 'latest Node.js release',
+            },
+            sources: [{ type: 'url', url: 'https://nodejs.org/en' }],
+          },
+          providerMetadata: {
+            meta: {
+              openResponsesExtension: {
+                id: 'meta.web_search',
+                itemId: 'ws_stream_1',
+              },
+            },
+          },
+        },
+        {
+          type: 'source',
+          sourceType: 'url',
+          id: expect.any(String),
+          url: 'https://nodejs.org/en',
+          providerMetadata: {
+            meta: {
+              openResponsesExtension: {
+                id: 'meta.web_search',
+                itemId: 'ws_stream_1',
+              },
+            },
+          },
+        },
+      ]);
+      expect(parts.at(-1)).toMatchObject({
+        type: 'finish',
+        finishReason: { unified: 'stop', raw: undefined },
+      });
+    });
   });
 
   describe('workflow serialization', () => {
