@@ -1258,6 +1258,7 @@ export class ClaudeCodeDrive {
       abortController: this.queryAbortController,
       includePartialMessages: true,
       settingSources: [],
+      settingsDelivery: 'initialize',
       strictMcpConfig: true,
       permissionMode: this.autoMode.enabled ? 'auto' : 'default',
       allowedTools: this.autoMode.enabled
