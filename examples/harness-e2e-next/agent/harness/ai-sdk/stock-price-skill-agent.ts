@@ -9,16 +9,13 @@ import { getOrCreateHarnessSandboxSession } from '@/util/harness-sandbox-session
 import { stockPriceLookupSkill } from '@/lib/stock-price-skill';
 import type { InferUITools, UIMessage } from 'ai';
 
-const harness = createAiSdk({ tools: createAiSdkBuiltinTools() });
+const harness = createAiSdk({
+  tools: createAiSdkBuiltinTools({ toolSearch: true }),
+});
 
 export const stockPriceSkillAiSdkHarnessAgent = new HarnessAgent({
   harness,
-  getSandboxSession: ({ sandboxId, abortSignal }) =>
-    getOrCreateHarnessSandboxSession({
-      harness,
-      sandboxId,
-      abortSignal,
-    }),
+  getSandboxSession: getOrCreateHarnessSandboxSession,
   skills: [stockPriceLookupSkill],
   telemetry: {
     integrations: [

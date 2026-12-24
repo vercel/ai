@@ -10,12 +10,7 @@ import type { InferUITools, UIMessage } from 'ai';
 
 export const builtinToolApprovalPiHarnessAgent = new HarnessAgent({
   harness: pi,
-  getSandboxSession: ({ sandboxId, abortSignal }) =>
-    getOrCreateHarnessSandboxSession({
-      harness: pi,
-      sandboxId,
-      abortSignal,
-    }),
+  getSandboxSession: getOrCreateHarnessSandboxSession,
   builtinToolApprovalPolicy,
   telemetry: {
     integrations: [

@@ -1,4 +1,8 @@
-import { HarnessCapabilityUnsupportedError } from '@ai-sdk/harness';
+import {
+  HarnessCapabilityUnsupportedError,
+  type HarnessV2,
+} from '@ai-sdk/harness';
+import { createHarnessSandboxTemplate } from '@ai-sdk/harness/agent';
 import { shellQuote } from '@ai-sdk/harness/utils';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -288,6 +292,117 @@ describe('new just-bash sandbox sessions', () => {
       ).rejects.toMatchObject({ name: 'AbortError' });
     } finally {
       create.mockRestore();
+    }
+  });
+
+  it('cold-bootstraps a harness template idempotently on a restricted session', async () => {
+    const harness: HarnessV2 = {
+      specificationVersion: 'harness-v2',
+      harnessId: 'demo',
+      builtinTools: {},
+      capabilities: {
+        vision: false,
+        steering: false,
+        structuredOutput: false,
+        manualCompaction: false,
+        browserRuntime: false,
+        builtinToolFiltering: false,
+        providerOptions: false,
+      },
+      bootstrap: {
+        harnessId: 'demo',
+        bootstrapDir: 'demo',
+        files: [
+          {
+            path: 'demo/nested/config.txt',
+            content: "it's $HOME `literal`",
+          },
+        ],
+        commands: [
+          { command: '' },
+          { command: '# comment only' },
+          {
+            command:
+              'false; rc=$?; if [ "$rc" -eq 1 ]; then echo ready >> result; fi',
+          },
+        ],
+      },
+      drive: async () => {},
+    };
+    const template = await createHarnessSandboxTemplate({
+      harnesses: [harness],
+    });
+    expect(template).toBeDefined();
+
+    const sandbox = await createJustBashNetworkSandboxSession();
+    const session = sandbox.restricted();
+
+    try {
+      await template!.prepare({ session });
+      await template!.prepare({ session });
+
+      await expect(
+        session.run({
+          command: 'cat "$HOME/.ai-sdk-harness/demo/result"',
+        }),
+      ).resolves.toMatchObject({
+        exitCode: 0,
+        stdout: 'ready\n',
+        stderr: '',
+      });
+      await expect(
+        session.run({
+          command: 'cat "$HOME/.ai-sdk-harness/demo/nested/config.txt"',
+        }),
+      ).resolves.toMatchObject({
+        exitCode: 0,
+        stdout: "it's $HOME `literal`",
+        stderr: '',
+      });
+    } finally {
+      await sandbox.destroy();
+    }
+  });
+
+  it('surfaces non-zero harness bootstrap command exits without writing the marker', async () => {
+    const harness: HarnessV2 = {
+      specificationVersion: 'harness-v2',
+      harnessId: 'demo',
+      builtinTools: {},
+      capabilities: {
+        vision: false,
+        steering: false,
+        structuredOutput: false,
+        manualCompaction: false,
+        browserRuntime: false,
+        builtinToolFiltering: false,
+        providerOptions: false,
+      },
+      bootstrap: {
+        harnessId: 'demo',
+        bootstrapDir: 'demo',
+        files: [],
+        commands: [{ command: 'echo boom >&2; exit 7' }],
+      },
+      drive: async () => {},
+    };
+    const template = await createHarnessSandboxTemplate({
+      harnesses: [harness],
+    });
+    expect(template).toBeDefined();
+
+    const sandbox = await createJustBashNetworkSandboxSession();
+    const session = sandbox.restricted();
+
+    try {
+      await expect(template!.prepare({ session })).rejects.toThrow(
+        /Bootstrap failed for harness 'demo' \(exit 7\):\nboom/,
+      );
+      await expect(template!.prepare({ session })).rejects.toThrow(
+        /Bootstrap failed for harness 'demo' \(exit 7\):\nboom/,
+      );
+    } finally {
+      await sandbox.destroy();
     }
   });
 });

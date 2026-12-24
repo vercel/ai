@@ -1,12 +1,10 @@
 import { HarnessAgent } from '@ai-sdk/harness/agent';
-import {
-  createVercelNetworkSandboxSession,
-  resumeVercelNetworkSandboxSession,
-} from '@ai-sdk/sandbox-vercel';
 import { Output } from 'ai';
 import { z } from 'zod';
 import { createAiSdk } from '@ai-sdk/harness-ai-sdk';
+import { createAiSdkBuiltinTools } from '@ai-sdk/harness-ai-sdk/builtin-tools';
 import { getHarnessAgentAuth } from '../_auth';
+import { createExampleSandbox } from '../_sandbox';
 import { run } from '../../lib/run';
 
 const output = Output.object({
@@ -26,7 +24,10 @@ const output = Output.object({
 });
 
 run(async () => {
-  const harness = createAiSdk();
+  const sandbox = createExampleSandbox();
+  const harness = createAiSdk({
+    tools: createAiSdkBuiltinTools({ toolSearch: true }),
+  });
   if (!harness.capabilities.structuredOutput) {
     console.log(
       `Harness '${harness.harnessId}' does not advertise structured output support; skipping.`,
@@ -38,16 +39,11 @@ run(async () => {
     auth: getHarnessAgentAuth(),
     harness,
     output,
-    getSandboxSession: ({ sandboxId }) =>
-      resumeVercelNetworkSandboxSession({ sandboxId }),
-  });
-  const sandboxSession = await createVercelNetworkSandboxSession({
-    runtime: 'node24',
-    timeout: 10 * 60 * 1000,
+    getSandboxSession: sandbox.getSandboxSession,
   });
   let session: Awaited<ReturnType<typeof agent.createSession>> | undefined;
   try {
-    session = await agent.createSession({ sandboxSession });
+    session = await agent.createSession({ sandboxId: sandbox.sandboxId });
     const result = await agent.stream({
       session,
       prompt: 'Generate a lasagna recipe.',
@@ -68,6 +64,6 @@ run(async () => {
     ) {
       await session.destroy();
     }
-    await sandboxSession.destroy();
+    await sandbox.destroy();
   }
 });

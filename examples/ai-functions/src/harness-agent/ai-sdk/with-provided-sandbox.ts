@@ -1,5 +1,6 @@
 import { HarnessAgent } from '@ai-sdk/harness/agent';
 import { createAiSdk } from '@ai-sdk/harness-ai-sdk';
+import { createAiSdkBuiltinTools } from '@ai-sdk/harness-ai-sdk/builtin-tools';
 import {
   createVercelNetworkSandboxSessionFromNativeSandbox,
   resumeVercelNetworkSandboxSession,
@@ -11,7 +12,6 @@ import { run } from '../../lib/run';
 
 run(async () => {
   const sandbox = await Sandbox.create({
-    runtime: 'node24',
     timeout: 10 * 60 * 1000,
   });
   const sandboxSession =
@@ -19,7 +19,9 @@ run(async () => {
 
   const agent = new HarnessAgent({
     auth: getHarnessAgentAuth(),
-    harness: createAiSdk(),
+    harness: createAiSdk({
+      tools: createAiSdkBuiltinTools({ toolSearch: true }),
+    }),
     getSandboxSession: ({ sandboxId }) =>
       resumeVercelNetworkSandboxSession({ sandboxId }),
   });

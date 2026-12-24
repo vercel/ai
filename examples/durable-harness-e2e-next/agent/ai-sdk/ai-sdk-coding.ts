@@ -9,10 +9,12 @@ import {
   bootstrapAiSdkRepo,
   refreshAiSdkRepo,
 } from '@/lib/ai-sdk-repo';
-import { createGetSandboxSession } from '@/lib/sandbox';
+import { getSandboxSession } from '@/lib/sandbox';
 import { getWorld } from '@/lib/world';
 
-const harness = createAiSdk({ tools: createAiSdkBuiltinTools() });
+const harness = createAiSdk({
+  tools: createAiSdkBuiltinTools({ toolSearch: true }),
+});
 
 const sandboxConfig = {
   workDir: aiSdkSandboxWorkDir,
@@ -29,7 +31,7 @@ export const agent = new HarnessAgent({
   id: 'ai-sdk-ai-sdk-coding',
   harness,
   world: getWorld(),
-  getSandboxSession: createGetSandboxSession({ harness, sandboxConfig }),
+  getSandboxSession,
   instructions: aiSdkInstructions,
   sandboxConfig,
 });

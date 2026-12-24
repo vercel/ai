@@ -99,7 +99,7 @@ export type AnthropicLanguageModelOptions = {
   thinking?:
     | {
         type: 'adaptive';
-        display?: 'omitted' | 'summarized' | 'updates' | undefined;
+        display?: 'omitted' | 'summarized' | 'updates' | 'titles' | undefined;
         blockBinding?:
           | { prefixMismatchBehavior: 'error' | 'drop_block' }
           | undefined;
@@ -1243,6 +1243,7 @@ export type OpenAIRealtimeModelLiveOptions = {
         content: [{ type: 'text' | 'output_text'; text: string }];
       }
   )[];
+  speechEagerness?: 'low' | 'medium' | 'high';
   store?: boolean;
   voice?: { id: string };
 };

@@ -1,5 +1,79 @@
 # @ai-sdk/harness-acp
 
+## 1.0.166
+
+### Patch Changes
+
+- Updated dependencies [60bb696]
+  - @ai-sdk/harness@2.0.14
+
+## 1.0.165
+
+### Patch Changes
+
+- 58718c8: chore: fix declaration types for TypeScript 7.1 compatibility
+- b6942d3: chore: annotate intentional direct JSON parsing for the new lint rule
+- Updated dependencies [b6942d3]
+- Updated dependencies [c8bde59]
+- Updated dependencies [8a7fb48]
+- Updated dependencies [3698fd5]
+- Updated dependencies [b6942d3]
+- Updated dependencies [41acb58]
+- Updated dependencies [314f47b]
+  - @ai-sdk/provider-utils@5.0.99
+  - @ai-sdk/harness@2.0.13
+
+## 1.0.164
+
+### Patch Changes
+
+- Updated dependencies [d2f44df]
+- Updated dependencies [c3e7b1f]
+  - @ai-sdk/harness@2.0.12
+
+## 1.0.163
+
+### Patch Changes
+
+- 7996f65: fix(harness): support `image-url` inputs in adapters where supported
+- 35592d9: chore(harness): update underlying harness SDKs to their latest versions
+- Updated dependencies [7996f65]
+  - @ai-sdk/harness@2.0.11
+
+## 1.0.162
+
+### Patch Changes
+
+- f66d127: feat(harness-acp): emit raw stream parts for unknown ACP adapter events
+- 66c5ff2: fix(harness-acp): avoid excessive agent identity verification check
+- Updated dependencies [03e8ce9]
+- Updated dependencies [0bf00e9]
+- Updated dependencies [e6fb597]
+- Updated dependencies [9bd9af3]
+- Updated dependencies [e933b34]
+- Updated dependencies [724e42c]
+- Updated dependencies [07cec96]
+  - @ai-sdk/harness@2.0.10
+  - @ai-sdk/provider-utils@5.0.98
+
+## 1.0.161
+
+### Patch Changes
+
+- Updated dependencies [645ac88]
+- Updated dependencies [714111f]
+- Updated dependencies [b3496db]
+- Updated dependencies [e281018]
+  - @ai-sdk/provider-utils@5.0.97
+  - @ai-sdk/harness@2.0.9
+
+## 1.0.160
+
+### Patch Changes
+
+- Updated dependencies [8dd6b7c]
+  - @ai-sdk/harness@2.0.8
+
 ## 1.0.159
 
 ### Patch Changes

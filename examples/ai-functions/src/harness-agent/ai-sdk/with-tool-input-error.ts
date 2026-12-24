@@ -1,15 +1,14 @@
 import { HarnessAgent } from '@ai-sdk/harness/agent';
 import { createAiSdk } from '@ai-sdk/harness-ai-sdk';
-import {
-  createVercelNetworkSandboxSession,
-  resumeVercelNetworkSandboxSession,
-} from '@ai-sdk/sandbox-vercel';
+import { createAiSdkBuiltinTools } from '@ai-sdk/harness-ai-sdk/builtin-tools';
 import { tool } from 'ai';
 import { z } from 'zod/v4';
 import { getHarnessAgentAuth } from '../_auth';
+import { createExampleSandbox } from '../_sandbox';
 import { run } from '../../lib/run';
 
 run(async () => {
+  const sandbox = createExampleSandbox();
   let executions = 0;
   const weather = tool({
     description: 'Get the weather for a city.',
@@ -22,19 +21,15 @@ run(async () => {
 
   const agent = new HarnessAgent({
     auth: getHarnessAgentAuth(),
-    harness: createAiSdk(),
-    getSandboxSession: ({ sandboxId }) =>
-      resumeVercelNetworkSandboxSession({ sandboxId }),
+    harness: createAiSdk({
+      tools: createAiSdkBuiltinTools({ toolSearch: true }),
+    }),
+    getSandboxSession: sandbox.getSandboxSession,
     tools: { weather },
   });
 
-  const sandboxSession = await createVercelNetworkSandboxSession({
-    runtime: 'node24',
-    timeout: 10 * 60 * 1000,
-    template: await agent.getSandboxTemplate(),
-  });
   try {
-    const session = await agent.createSession({ sandboxSession });
+    const session = await agent.createSession({ sandboxId: sandbox.sandboxId });
     const result = await agent.stream({
       session,
       prompt:
@@ -94,6 +89,6 @@ run(async () => {
 
     console.log('All weather tool calls were rejected without execution.');
   } finally {
-    await sandboxSession.destroy();
+    await sandbox.destroy();
   }
 });

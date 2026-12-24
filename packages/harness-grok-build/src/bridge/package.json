@@ -5,8 +5,8 @@
   "type": "module",
   "dependencies": {
     "@agentclientprotocol/sdk": "1.9.0",
-    "@modelcontextprotocol/sdk": "1.32.2",
-    "@xai-official/grok": "1.0.94",
+    "@modelcontextprotocol/sdk": "1.32.3",
+    "@xai-official/grok": "1.0.116",
     "ws": "8.21.0",
     "zod": "4.6.7"
   }

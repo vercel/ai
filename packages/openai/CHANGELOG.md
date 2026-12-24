@@ -1,5 +1,43 @@
 # @ai-sdk/openai
 
+## 4.0.144
+
+### Patch Changes
+
+- b6942d3: fix: parse API responses with the secure JSON helpers instead of `response.json()`
+- a4646a7: feat(provider/openai): support image results in `webSearch` tool (`searchContentTypes`, `imageSettings`, and `web_search_call.results`)
+- 8a979ba: fix(openai): preserve Code Interpreter calls and outputs in follow-up Responses requests when `store` is false
+- 8e8f022: Forward `keywords` and `prompt` to supported OpenAI realtime transcription models instead of dropping them and emitting unsupported option warnings.
+- Updated dependencies [b6942d3]
+  - @ai-sdk/provider-utils@5.0.99
+
+## 4.0.143
+
+### Patch Changes
+
+- 8e9ea21: feat(openai): add `gpt-live-1.1` and `gpt-live-1.2` as known Live model IDs and the `speechEagerness` Live session option
+
+  `openai.experimental_realtime('gpt-live-1.1')` and `('gpt-live-1.2')` now use the Live API without `{ api: 'live' }`. Previously `gpt-live-1.1` without an `api` option routed to the Realtime API; pass `{ api: 'realtime' }` to keep that.
+
+- Updated dependencies [9bd9af3]
+- Updated dependencies [07cec96]
+  - @ai-sdk/provider-utils@5.0.98
+
+## 4.0.142
+
+### Patch Changes
+
+- 0901a65: Return `tool-calls` from Responses when a client-side tool search needs execution, including when streaming. Hosted searches retain their existing finish reason.
+- Updated dependencies [645ac88]
+- Updated dependencies [e281018]
+  - @ai-sdk/provider-utils@5.0.97
+
+## 4.0.141
+
+### Patch Changes
+
+- 293c920: fix(azure): read `imageDetail` on image parts under both `providerOptions.azure` and `providerOptions.openai` for Azure OpenAI models
+
 ## 4.0.140
 
 ### Patch Changes

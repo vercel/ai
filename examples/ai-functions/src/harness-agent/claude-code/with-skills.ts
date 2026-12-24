@@ -1,10 +1,7 @@
 import { HarnessAgent } from '@ai-sdk/harness/agent';
 import { createClaudeCode } from '@ai-sdk/harness-claude-code';
-import {
-  createVercelNetworkSandboxSession,
-  resumeVercelNetworkSandboxSession,
-} from '@ai-sdk/sandbox-vercel';
 import { getHarnessAgentAuth } from '../_auth';
+import { createExampleSandbox } from '../_sandbox';
 import { printFullStream } from '../../lib/print-full-stream';
 import { run } from '../../lib/run';
 
@@ -21,11 +18,11 @@ import { run } from '../../lib/run';
  * in and reads the attached format reference file.
  */
 run(async () => {
+  const sandbox = createExampleSandbox();
   const agent = new HarnessAgent({
     auth: getHarnessAgentAuth(),
     harness: createClaudeCode(),
-    getSandboxSession: ({ sandboxId }) =>
-      resumeVercelNetworkSandboxSession({ sandboxId }),
+    getSandboxSession: sandbox.getSandboxSession,
     skills: [
       {
         name: 'release-notes-format',
@@ -60,13 +57,8 @@ End the document with the version tag on a line by itself, prefixed with \`v\`.`
     ],
   });
 
-  const sandboxSession = await createVercelNetworkSandboxSession({
-    runtime: 'node24',
-    timeout: 10 * 60 * 1000,
-    template: await agent.getSandboxTemplate(),
-  });
   try {
-    const session = await agent.createSession({ sandboxSession });
+    const session = await agent.createSession({ sandboxId: sandbox.sandboxId });
     const result = await agent.stream({
       session,
       prompt:
@@ -74,6 +66,6 @@ End the document with the version tag on a line by itself, prefixed with \`v\`.`
     });
     await printFullStream({ result });
   } finally {
-    await sandboxSession.destroy();
+    await sandbox.destroy();
   }
 });

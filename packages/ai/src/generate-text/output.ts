@@ -17,6 +17,7 @@ import type { FinishReason } from '../types/language-model';
 import type { LanguageModelResponseMetadata } from '../types/language-model-response-metadata';
 import type { LanguageModelUsage } from '../types/usage';
 import {
+  arrayRetryStarts,
   getArrayOutputSnapshot,
   createArrayOutputStreamParser,
   arrayStreamParserFactories,
@@ -450,6 +451,14 @@ export function array<ELEMENT>({
         ELEMENT
       >({
         transform(chunk, controller) {
+          if (
+            chunk.part.type === 'start-step' ||
+            chunk.part.type === 'reset-step' ||
+            arrayRetryStarts.has(chunk)
+          ) {
+            publishedElements = 0;
+          }
+
           const snapshot = getArrayOutputSnapshot(chunk);
           const elements = snapshot?.elements ?? chunk.partialOutput;
           if (elements == null) return;

@@ -8,7 +8,8 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { promisify } from 'node:util';
 import { build } from 'esbuild';
 import next from 'next';
-import ts from 'typescript';
+import { isExportDeclaration, isImportDeclaration } from 'typescript/ast/is';
+import { API } from 'typescript/sync';
 import webpack from 'webpack';
 
 // This file is copied into the isolated consumer so dependencies resolve there.
@@ -17,16 +18,24 @@ const schemas = { schemas: ['zod3', 'zod4'], messages: 1, rejected: true };
 
 test('the packed Gateway entry isolates the optional model catalog', async () => {
   const entry = new URL(import.meta.resolve('@ai-sdk/gateway'));
-  const source = ts.createSourceFile(
-    entry.pathname,
-    await readFile(entry, 'utf8'),
-    ts.ScriptTarget.Latest,
-  );
-  for (const statement of source.statements) {
-    assert(
-      ts.isImportDeclaration(statement) || ts.isExportDeclaration(statement),
-      'Keep runtime code out of the Gateway entry so Turbopack can follow individual re-exports.',
+  const api = new API();
+  try {
+    const retained = api.createSourceFile(
+      entry.pathname,
+      await readFile(entry, 'utf8'),
     );
+    try {
+      for (const statement of retained.sourceFile.statements) {
+        assert(
+          isImportDeclaration(statement) || isExportDeclaration(statement),
+          'Keep runtime code out of the Gateway entry so Turbopack can follow individual re-exports.',
+        );
+      }
+    } finally {
+      retained.dispose();
+    }
+  } finally {
+    api.close();
   }
   const { metafile } = await build({
     entryPoints: ['gateway-provider.js', 'gateway-realtime-auth.js'].map(file =>
@@ -48,22 +57,30 @@ test('the packed Gateway entry isolates the optional model catalog', async () =>
 
 test('the packed ai entry is a pure barrel and drops Zod for zero-Zod exports', async () => {
   const entry = new URL(import.meta.resolve('ai'));
-  const source = ts.createSourceFile(
-    entry.pathname,
-    await readFile(entry, 'utf8'),
-    ts.ScriptTarget.Latest,
-  );
-  for (const statement of source.statements) {
-    assert(
-      ts.isImportDeclaration(statement) || ts.isExportDeclaration(statement),
-      'Keep runtime code out of the ai root entry so Turbopack and other bundlers can tree-shake unused chunks.',
+  const api = new API();
+  try {
+    const retained = api.createSourceFile(
+      entry.pathname,
+      await readFile(entry, 'utf8'),
     );
-    if (ts.isImportDeclaration(statement)) {
-      assert(
-        statement.importClause != null,
-        'Avoid bare side-effect imports in the ai root entry.',
-      );
+    try {
+      for (const statement of retained.sourceFile.statements) {
+        assert(
+          isImportDeclaration(statement) || isExportDeclaration(statement),
+          'Keep runtime code out of the ai root entry so Turbopack and other bundlers can tree-shake unused chunks.',
+        );
+        if (isImportDeclaration(statement)) {
+          assert(
+            statement.importClause != null,
+            'Avoid bare side-effect imports in the ai root entry.',
+          );
+        }
+      }
+    } finally {
+      retained.dispose();
     }
+  } finally {
+    api.close();
   }
 
   for (const exportName of [

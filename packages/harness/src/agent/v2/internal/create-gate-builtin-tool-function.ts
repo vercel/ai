@@ -20,6 +20,7 @@ import type {
   HarnessV2EffectError,
   HarnessV2EffectOutput,
 } from '../../../v2/harness-v2-effect';
+import type { HarnessV2Metadata } from '../../../v2/harness-v2-stream-part';
 import {
   evaluateBuiltinToolApprovalPolicy,
   type NormalizedBuiltinToolApprovalPolicy,
@@ -335,8 +336,14 @@ export function createGateBuiltinToolFunction(options: {
      * Tool input, already parsed from the model's JSON.
      */
     input: JSONValue;
+
+    /**
+     * Optional harness metadata to attach as `providerMetadata` on emitted
+     * `tool-error` stream parts.
+     */
+    harnessMetadata?: HarnessV2Metadata;
   }): Promise<HarnessV2ToolGateOutput> {
-    const { toolCallId, toolName, input } = options;
+    const { toolCallId, toolName, input, harnessMetadata } = options;
     let ran = false;
     const output = await effect({
       key: `tool:${toolCallId}`,
@@ -355,6 +362,9 @@ export function createGateBuiltinToolFunction(options: {
             toolName,
             input,
             providerExecuted: true,
+            ...(harnessMetadata != null && {
+              providerMetadata: harnessMetadata,
+            }),
           };
           const message = getErrorMessage(error);
           context.emit(
@@ -407,8 +417,14 @@ export function createGateBuiltinToolFunction(options: {
      * The called built-in tool.
      */
     tool: HarnessV2BuiltinToolSet[string];
+
+    /**
+     * Optional harness metadata to attach as `providerMetadata` on emitted
+     * `tool-result` and `tool-error` stream parts.
+     */
+    harnessMetadata?: HarnessV2Metadata;
   }): Promise<HarnessV2ToolGateOutput> {
-    const { toolCallId, toolName, input, tool } = options;
+    const { toolCallId, toolName, input, tool, harnessMetadata } = options;
     /*
      * Built-in tools are executed by the harness runtime, so their calls are
      * reported as provider-executed on AI SDK stream parts.
@@ -425,6 +441,7 @@ export function createGateBuiltinToolFunction(options: {
       input,
       providerExecuted: true,
       ...(toolMetadata != null && { toolMetadata }),
+      ...(harnessMetadata != null && { providerMetadata: harnessMetadata }),
     };
     const reports: GateReport[] = [];
     let wake: (() => void) | undefined;
@@ -585,8 +602,15 @@ export function createGateBuiltinToolFunction(options: {
     toolName: string;
     input: JSONValue;
     canSuspend?: boolean;
+    harnessMetadata?: HarnessV2Metadata;
   }): Promise<HarnessV2ToolGateOutput> {
-    const { toolCallId, toolName, input, canSuspend = true } = call;
+    const {
+      toolCallId,
+      toolName,
+      input,
+      canSuspend = true,
+      harnessMetadata,
+    } = call;
 
     /*
      * `input` is typed `JSONValue`, but adapters often hold runtime payloads
@@ -602,7 +626,9 @@ export function createGateBuiltinToolFunction(options: {
     if (abortSignal.aborted) return { type: 'denied', reason: stoppedReason };
 
     const tool = getTool({ builtinTools, toolName });
-    if (tool == null) return denyUnknownTool({ toolCallId, toolName, input });
+    if (tool == null) {
+      return denyUnknownTool({ toolCallId, toolName, input, harnessMetadata });
+    }
 
     const key = `tool:${toolCallId}`;
     const existingEffect = log.getEffect({ key });
@@ -692,6 +718,12 @@ export function createGateBuiltinToolFunction(options: {
       }
     }
 
-    return startBuiltinTool({ toolCallId, toolName, input, tool });
+    return startBuiltinTool({
+      toolCallId,
+      toolName,
+      input,
+      tool,
+      harnessMetadata,
+    });
   };
 }

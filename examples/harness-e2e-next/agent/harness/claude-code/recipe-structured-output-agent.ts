@@ -10,12 +10,7 @@ import type { InferUITools, UIMessage } from 'ai';
 
 export const recipeStructuredOutputClaudeCodeHarnessAgent = new HarnessAgent({
   harness: claudeCode,
-  getSandboxSession: ({ sandboxId, abortSignal }) =>
-    getOrCreateHarnessSandboxSession({
-      harness: claudeCode,
-      sandboxId,
-      abortSignal,
-    }),
+  getSandboxSession: getOrCreateHarnessSandboxSession,
   output: recipeStructuredOutput,
   telemetry: {
     integrations: [

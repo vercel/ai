@@ -1753,9 +1753,11 @@ function buildRealtimeOptionsForProvider(
   if (provider === 'openai' && spec.openaiLive === true) {
     return {
       openai: {
-        client: true,
+        // WebRTC data-channel permissions; Gateway Live is WebSocket-only.
+        client: false,
         delegation: true,
         input: true,
+        speechEagerness: true,
         store: GATEWAY_CONDITIONS.storeForcedFalse,
         voice: true,
       },

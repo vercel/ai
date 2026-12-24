@@ -1,5 +1,69 @@
 # ai-sdk-playground
 
+## 0.0.16
+
+### Patch Changes
+
+- Updated dependencies [a49fdd1]
+  - ai@7.1.20
+  - @ai-sdk/react@4.0.216
+
+## 0.0.15
+
+### Patch Changes
+
+- Updated dependencies [b6942d3]
+- Updated dependencies [58718c8]
+  - ai@7.1.19
+  - @ai-sdk/gateway@4.0.180
+  - @ai-sdk/react@4.0.215
+
+## 0.0.14
+
+### Patch Changes
+
+- Updated dependencies [b76cfed]
+- Updated dependencies [f1338f1]
+- Updated dependencies [c3e7b1f]
+  - @ai-sdk/gateway@4.0.179
+  - ai@7.1.18
+  - @ai-sdk/react@4.0.214
+
+## 0.0.13
+
+### Patch Changes
+
+- Updated dependencies [8e9ea21]
+- Updated dependencies [5d67eaa]
+- Updated dependencies [14e5a14]
+- Updated dependencies [1e1b321]
+- Updated dependencies [dd0b991]
+- Updated dependencies [3297dfe]
+- Updated dependencies [fdcbe05]
+- Updated dependencies [9bd9af3]
+- Updated dependencies [18f20c1]
+  - @ai-sdk/gateway@4.0.178
+  - ai@7.1.17
+  - @ai-sdk/react@4.0.213
+
+## 0.0.12
+
+### Patch Changes
+
+- 5346838: Show a blurred, static example of a model comparison behind the playground sign-in card.
+- 37164b6: Show the selected team and the Switch Team button alongside the AI Gateway credit balance in the playground.
+- Updated dependencies [ea8c63b]
+- Updated dependencies [94bffe0]
+- Updated dependencies [ce6307f]
+- Updated dependencies [0d9be52]
+- Updated dependencies [56d8d1e]
+- Updated dependencies [61a6a13]
+- Updated dependencies [9224ff8]
+- Updated dependencies [4175d36]
+  - ai@7.1.16
+  - @ai-sdk/react@4.0.212
+  - @ai-sdk/gateway@4.0.177
+
 ## 0.0.11
 
 ### Patch Changes

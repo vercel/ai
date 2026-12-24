@@ -489,3 +489,169 @@ test('waits longer than 10 seconds for the host tools on the first prompt', asyn
     name: 'AI_HarnessBridgeCapabilityUnsupportedError',
   });
 });
+
+test('streams unknown extension session updates immediately while a prompt waits silently', async () => {
+  let releasePrompt: (() => void) | undefined;
+  let sendExtensionUpdate:
+    | ((update: Record<string, unknown>, sessionId?: string) => void)
+    | undefined;
+
+  state.onSpawn = () => {
+    const stdin = new PassThrough();
+    const stdout = new PassThrough();
+    const stderr = new PassThrough();
+    activeStreams.push(stdin, stdout, stderr);
+
+    const send = (message: Record<string, unknown>) => {
+      stdout.write(`${JSON.stringify({ jsonrpc: '2.0', ...message })}\n`);
+    };
+
+    sendExtensionUpdate = (update, sessionId = 'session-1') => {
+      send({
+        method: 'session/update',
+        params: {
+          sessionId,
+          update,
+        },
+      });
+    };
+
+    const rl = createInterface({ input: stdin });
+    rl.on('line', line => {
+      if (line.trim().length === 0) return;
+      const message = JSON.parse(line) as {
+        id?: string;
+        method?: string;
+        params?: Record<string, unknown>;
+      };
+      if (message.id == null || message.method == null) return;
+      switch (message.method) {
+        case 'initialize':
+          send({
+            id: message.id,
+            result: {
+              protocolVersion: message.params?.protocolVersion,
+              agentCapabilities: { loadSession: true },
+            },
+          });
+          return;
+        case 'session/new':
+          send({ id: message.id, result: { sessionId: 'session-1' } });
+          return;
+        case 'session/prompt': {
+          const promptId = message.id;
+          send({
+            method: 'session/update',
+            params: {
+              sessionId: 'session-1',
+              update: {
+                sessionUpdate: 'agent_message_chunk',
+                content: { type: 'text', text: 'Starting background task.' },
+              },
+            },
+          });
+          sendExtensionUpdate?.({
+            sessionUpdate: 'subagent_spawned',
+            agentId: 'sub-1',
+          });
+          releasePrompt = () => {
+            send({
+              method: 'session/update',
+              params: {
+                sessionId: 'session-1',
+                update: {
+                  sessionUpdate: 'agent_message_chunk',
+                  content: { type: 'text', text: ' Done.' },
+                },
+              },
+            });
+            send({ id: promptId, result: { stopReason: 'end_turn' } });
+          };
+          return;
+        }
+        default:
+          send({
+            id: message.id,
+            error: { code: -32601, message: `Unsupported ${message.method}` },
+          });
+      }
+    });
+
+    return {
+      stdin,
+      stdout,
+      stderr,
+      kill: () => {
+        rl.close();
+        stdin.end();
+        stdout.end();
+        stderr.end();
+        return true;
+      },
+    };
+  };
+
+  configureBridge();
+  const bridge = import('./index');
+
+  await vi.waitFor(() =>
+    expect(
+      state.emitted.some(
+        event =>
+          event.type === 'raw' &&
+          typeof event.rawValue === 'object' &&
+          event.rawValue != null &&
+          (event.rawValue as { sessionUpdate?: string }).sessionUpdate ===
+            'subagent_spawned',
+      ),
+    ).toBe(true),
+  );
+
+  const textIndex = state.emitted.findIndex(
+    event =>
+      event.type === 'text-delta' &&
+      event.delta === 'Starting background task.',
+  );
+  const spawnedIndex = state.emitted.findIndex(
+    event =>
+      event.type === 'raw' &&
+      (event.rawValue as { sessionUpdate?: string })?.sessionUpdate ===
+        'subagent_spawned',
+  );
+  expect(textIndex).toBeGreaterThanOrEqual(0);
+  expect(spawnedIndex).toBeGreaterThan(textIndex);
+
+  sendExtensionUpdate?.(
+    { sessionUpdate: 'subagent_state_update', agentId: 'other', state: 'done' },
+    'other-session',
+  );
+  sendExtensionUpdate?.({
+    sessionUpdate: 'subagent_state_update',
+    agentId: 'sub-1',
+    state: 'completed',
+  });
+
+  await vi.waitFor(() =>
+    expect(
+      state.emitted.some(
+        event =>
+          event.type === 'raw' &&
+          (event.rawValue as { sessionUpdate?: string })?.sessionUpdate ===
+            'subagent_state_update',
+      ),
+    ).toBe(true),
+  );
+  expect(
+    state.emitted.some(
+      event =>
+        event.type === 'raw' &&
+        (event.rawValue as { agentId?: string })?.agentId === 'other',
+    ),
+  ).toBe(false);
+  expect(state.emitted.some(event => event.type === 'finish')).toBe(false);
+
+  releasePrompt?.();
+  await bridge;
+  expect(state.turnError).toBeUndefined();
+  expect(state.emitted.at(-1)).toMatchObject({ type: 'finish' });
+});

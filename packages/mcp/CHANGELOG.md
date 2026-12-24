@@ -1,5 +1,35 @@
 # @ai-sdk/mcp
 
+## 2.0.122
+
+### Patch Changes
+
+- b6942d3: fix: parse API responses with the secure JSON helpers instead of `response.json()`
+- 05831f1: fix(mcp): require `cross-spawn` 7.1.1 or later in the 7.x series to include the Windows command and argument injection fixes.
+- Updated dependencies [b6942d3]
+  - @ai-sdk/provider-utils@5.0.99
+
+## 2.0.121
+
+### Patch Changes
+
+- Updated dependencies [9bd9af3]
+- Updated dependencies [07cec96]
+  - @ai-sdk/provider-utils@5.0.98
+
+## 2.0.120
+
+### Patch Changes
+
+- 2e0941a: fix(mcp): do not resend tool calls that may already have run when `maxRetries` is set
+
+  Transient HTTP and network failures are now retried only for tools annotated with `readOnlyHint: true` or `idempotentHint: true`. Other tools, and direct `callTool()` calls, are retried only when a top-level error code confirms the connection could not be opened.
+
+- e281018: Make trailing-dot hostname normalization linear time in `validateDownloadUrl`, MCP OAuth loopback detection, and web fetch domain filtering so hostnames with long runs of dots cannot block the event loop.
+- Updated dependencies [645ac88]
+- Updated dependencies [e281018]
+  - @ai-sdk/provider-utils@5.0.97
+
 ## 2.0.119
 
 ### Patch Changes

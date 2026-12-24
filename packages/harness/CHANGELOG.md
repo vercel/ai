@@ -1,5 +1,90 @@
 # @ai-sdk/harness
 
+## 2.0.14
+
+### Patch Changes
+
+- 60bb696: fix(harness): fix sandbox template DX so that the agent's templates can correctly be used in `getSandboxSession` callback
+- Updated dependencies [a49fdd1]
+  - ai@7.1.20
+
+## 2.0.13
+
+### Patch Changes
+
+- c8bde59: feat(harness): clean up `HarnessV2` spec to always use `harnessOptions` instead of `providerOptions` except for the case where it's actually referring to provider options
+- 8a7fb48: fix(harness): ensure `HarnessAgent` v2 captures performance telemetry durably
+- 3698fd5: feat(harness): improve performance by combining sandbox bootstrap in a single command
+- b6942d3: chore: annotate intentional direct JSON parsing for the new lint rule
+- 41acb58: feat(harness): consistently use `harnessMetadata: HarnessV2Metadata` in spec instead of inaccurate `providerMetadata`
+- 314f47b: feat(harness): improve performance by caching sandbox lookups during turn startup
+- Updated dependencies [b6942d3]
+- Updated dependencies [58718c8]
+  - @ai-sdk/provider-utils@5.0.99
+  - ai@7.1.19
+
+## 2.0.12
+
+### Patch Changes
+
+- d2f44df: feat(harness): pass `providerOptions` on host tools through to the harness adapter
+- c3e7b1f: fix(harness): fix clunky DX required in streaming API routes by fully supporting `reset-step` stream part
+- Updated dependencies [b76cfed]
+- Updated dependencies [f1338f1]
+- Updated dependencies [c3e7b1f]
+  - ai@7.1.18
+
+## 2.0.11
+
+### Patch Changes
+
+- 7996f65: fix(harness): support `image-url` inputs in adapters where supported
+
+## 2.0.10
+
+### Patch Changes
+
+- 03e8ce9: feat(harness): batch skill file writes into sandbox
+- 0bf00e9: fix(harness): resolve an async tool input schema before sending it
+- e6fb597: fix(harness): harden non-ASCII filesystem comparisons in the v2 layer
+- e933b34: fix(harness): stop requiring approval for writes to non-ASCII names that cannot match a protected path
+- 724e42c: feat(harness): support passing `providerOptions` to `HarnessAgent` to control AI SDK provider-specific behavior where supported by the underlying harness
+- Updated dependencies [14e5a14]
+- Updated dependencies [1e1b321]
+- Updated dependencies [dd0b991]
+- Updated dependencies [3297dfe]
+- Updated dependencies [fdcbe05]
+- Updated dependencies [9bd9af3]
+- Updated dependencies [18f20c1]
+- Updated dependencies [07cec96]
+  - ai@7.1.17
+  - @ai-sdk/provider-utils@5.0.98
+
+## 2.0.9
+
+### Patch Changes
+
+- 714111f: Declare session starts and unfenced log writes as out of band so single-orchestrator Worlds accept them.
+- b3496db: Resume interrupted World response streams after the last complete chunk so long-running turns continue without duplicate records.
+- Updated dependencies [ea8c63b]
+- Updated dependencies [94bffe0]
+- Updated dependencies [ce6307f]
+- Updated dependencies [0d9be52]
+- Updated dependencies [645ac88]
+- Updated dependencies [56d8d1e]
+- Updated dependencies [61a6a13]
+- Updated dependencies [e281018]
+- Updated dependencies [9224ff8]
+- Updated dependencies [4175d36]
+  - ai@7.1.16
+  - @ai-sdk/provider-utils@5.0.97
+
+## 2.0.8
+
+### Patch Changes
+
+- 8dd6b7c: Quote skill descriptions when writing YAML frontmatter and disable Claude Code skill shell expansion so skills cannot bypass built-in tool approval policies.
+
 ## 2.0.7
 
 ### Patch Changes

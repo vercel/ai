@@ -10,10 +10,13 @@ import type {
 } from './ai-sdk-load-skill-tool';
 import {
   createAiSdkBuiltinTools,
+  createAiSdkToolSearchTool,
   type BashToolInput,
   type BashToolOutput,
   type ReadFileToolInput,
   type ReadFileToolOutput,
+  type ToolSearchToolInput,
+  type ToolSearchToolOutput,
   type WriteFileToolInput,
   type WriteFileToolOutput,
 } from './builtin-tools';
@@ -54,6 +57,24 @@ describe('createAiSdk type inference', () => {
     expectTypeOf(agent.tools).toHaveProperty('readFile');
     expectTypeOf(agent.tools).toHaveProperty('writeFile');
     expectTypeOf(agent.tools).toHaveProperty('loadSkill');
+  });
+
+  it('infers optional toolSearch from createAiSdkBuiltinTools({ toolSearch: true }) and createAiSdkToolSearchTool()', () => {
+    const withFlag = createAiSdk({
+      tools: createAiSdkBuiltinTools({ toolSearch: true }),
+    });
+    expectTypeOf(withFlag.builtinTools.toolSearch).toMatchTypeOf<
+      HarnessV2BuiltinTool<ToolSearchToolInput, ToolSearchToolOutput>
+    >();
+
+    const standalone = createAiSdk({
+      tools: {
+        searchTools: createAiSdkToolSearchTool({ maxResults: 3 }),
+      },
+    });
+    expectTypeOf(standalone.builtinTools.searchTools).toMatchTypeOf<
+      HarnessV2BuiltinTool<ToolSearchToolInput, ToolSearchToolOutput>
+    >();
   });
 
   it('infers loadSkill when created from a ToolLoopAgent without tools', () => {

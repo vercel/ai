@@ -9,16 +9,13 @@ import { getOrCreateHarnessSandboxSession } from '@/util/harness-sandbox-session
 import { builtinToolApprovalPolicy } from '@/lib/builtin-tool-approval-policy';
 import type { InferUITools, UIMessage } from 'ai';
 
-const harness = createAiSdk({ tools: createAiSdkBuiltinTools() });
+const harness = createAiSdk({
+  tools: createAiSdkBuiltinTools({ toolSearch: true }),
+});
 
 export const builtinToolApprovalAiSdkHarnessAgent = new HarnessAgent({
   harness,
-  getSandboxSession: ({ sandboxId, abortSignal }) =>
-    getOrCreateHarnessSandboxSession({
-      harness,
-      sandboxId,
-      abortSignal,
-    }),
+  getSandboxSession: getOrCreateHarnessSandboxSession,
   builtinToolApprovalPolicy,
   telemetry: {
     integrations: [

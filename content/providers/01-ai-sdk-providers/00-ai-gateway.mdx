@@ -388,13 +388,10 @@ await completeBatchWebhookReservation(token, {
 
 The signing secret is returned only in the start response. Reserve the callback token before submitting the batch, then persist the secret and minimal `batch` reference before the process exits. The stable `providerOptions.gateway.idempotencyKey` makes retrying an ambiguous start safe. Reuse the reserved token when retrying; do not generate a new one. Delete the reservation after a definitive start failure. While the reservation is still pending, the receiver should return a retryable response so an early delivery is sent again after setup completes.
 
-The receiver must verify the `x-ai-gateway-signature` header against a bounded raw request body before trusting the event:
+Use `verifyGatewayWebhook` to verify the `x-ai-gateway-signature` header against a size-bounded raw request body and parse the typed webhook event before trusting it:
 
 ```ts filename="app/api/batch-webhook/route.ts"
-import { createHmac, timingSafeEqual } from 'node:crypto';
-
-const MAX_AGE_SECONDS = 5 * 60;
-const MAX_BODY_BYTES = 64 * 1024;
+import { GatewayWebhookVerificationError, verifyGatewayWebhook } from 'ai';
 
 export async function POST(request: Request) {
   const token = new URL(request.url).searchParams.get('token');
@@ -404,108 +401,28 @@ export async function POST(request: Request) {
   if (record == null) return new Response(null, { status: 401 });
   if (record.state !== 'ready') return new Response(null, { status: 503 });
 
-  const declaredLength = request.headers.get('content-length');
-  if (declaredLength != null && Number(declaredLength) > MAX_BODY_BYTES) {
-    return new Response(null, { status: 413 });
-  }
-
-  const rawBody = await readBodyWithLimit(request, MAX_BODY_BYTES);
-  if (rawBody == null) return new Response(null, { status: 413 });
-
-  const signature = request.headers.get('x-ai-gateway-signature');
-  if (
-    signature == null ||
-    !verifySignature({
-      header: signature,
-      rawBody,
-      secret: record.signingSecret,
-    })
-  ) {
-    return new Response(null, { status: 401 });
-  }
-
-  let event: { data?: { jobId?: string; status?: string } };
+  let event;
   try {
-    event = JSON.parse(rawBody);
-  } catch {
-    return new Response(null, { status: 400 });
+    event = await verifyGatewayWebhook({
+      request,
+      secret: record.signingSecret,
+    });
+  } catch (error) {
+    if (GatewayWebhookVerificationError.isInstance(error)) {
+      return new Response(null, { status: error.statusCode });
+    }
+    throw error;
   }
 
-  const jobId = event.data?.jobId;
-  const status = event.data?.status;
-  if (
-    jobId !== record.batch.id ||
-    (status !== 'cancelled' && status !== 'completed' && status !== 'failed')
-  ) {
-    return new Response(null, { status: 401 });
+  if (event.type === 'batch.completed') {
+    await enqueueBatchResultFetch({ batch: record.batch });
   }
-
-  // The header is not signed, so require it to match the signed event body.
-  const deliveryId = `${jobId}-${status}`;
-  if (request.headers.get('x-ai-gateway-idempotency-key') !== deliveryId) {
-    return new Response(null, { status: 401 });
-  }
-
-  await enqueueBatchResultFetch({
-    batch: record.batch,
-    deliveryId,
-  });
 
   return new Response(null, { status: 204 });
 }
-
-async function readBodyWithLimit(request: Request, maxBytes: number) {
-  if (request.body == null) return '';
-
-  const reader = request.body.getReader();
-  const decoder = new TextDecoder();
-  let body = '';
-  let size = 0;
-
-  try {
-    while (true) {
-      const { done, value } = await reader.read();
-      if (done) return body + decoder.decode();
-
-      size += value.byteLength;
-      if (size > maxBytes) {
-        await reader.cancel();
-        return undefined;
-      }
-
-      body += decoder.decode(value, { stream: true });
-    }
-  } finally {
-    reader.releaseLock();
-  }
-}
-
-function verifySignature({
-  header,
-  rawBody,
-  secret,
-}: {
-  header: string;
-  rawBody: string;
-  secret: string;
-}) {
-  const timestamp = header.match(/(?:^|,)t=(\d+)/)?.[1];
-  const digest = header.match(/(?:^|,)v1=([0-9a-f]{64})(?:,|$)/)?.[1];
-  if (timestamp == null || digest == null) return false;
-
-  const expected = createHmac('sha256', secret)
-    .update(`${timestamp}.${rawBody}`, 'utf8')
-    .digest('hex');
-  const provided = Buffer.from(digest, 'hex');
-  const computed = Buffer.from(expected, 'hex');
-  if (provided.length !== computed.length) return false;
-  if (!timingSafeEqual(provided, computed)) return false;
-
-  return Math.abs(Date.now() / 1000 - Number(timestamp)) <= MAX_AGE_SECONDS;
-}
 ```
 
-The signature header has the form `t=<unix seconds>,v1=<hex digest>`, where `v1` is the HMAC-SHA256 digest of `"<t>.<raw body>"`. Verify a size-limited raw request body rather than a re-serialized object, use a timing-safe comparison, reject stale timestamps, and reject events whose `data.jobId` does not match the persisted `batch.id`.
+`verifyGatewayWebhook` (exported from both `ai` and `@ai-sdk/gateway`) enforces a bounded raw-body read (default 64 KiB), verifies the `x-ai-gateway-signature` HMAC-SHA256 digest (`t=<unix seconds>,v1=<hex digest>` over `"<t>.<raw body>"`) with Web Crypto, rejects stale timestamps (default 5 minutes via `maxAgeSeconds`), and parses the JSON payload into a typed `GatewayWebhookEvent`. When verification fails, it throws `GatewayWebhookVerificationError` with an HTTP `statusCode` (`401` for signature/timestamp errors, `413` for oversized bodies, `400` for malformed payloads).
 
 AI Gateway expects a 2xx response within 10 seconds and retries failed deliveries. It does not follow redirects, so the callback endpoint itself must return the 2xx response. Retries carry the same `x-ai-gateway-idempotency-key` value (`<jobId>-<status>`), which receivers can use for deduplication. After verification, pass the persisted `batch` reference to `experimental_getBatchStatus` and `experimental_getBatchResults`. Delivery is best-effort, so periodically reconcile persisted batches by status as a fallback for a notification that exhausts its retries.
 
@@ -715,7 +632,7 @@ the short-lived setup response from `getToken()`.
 
 ### Live Models
 
-Live models such as `openai/gpt-live-1.1` hold one continuous conversation: a
+Live models such as `openai/gpt-live-1.2` hold one continuous conversation: a
 `session-start` event opens the session, PCM16 audio streams in both directions,
 and `session-close` ends it with final usage. `gateway.experimental_realtime()`
 returns a Live model for known Live model IDs. It connects to the Gateway Live
@@ -726,7 +643,7 @@ realtime route.
 ```ts
 import { gateway } from '@ai-sdk/gateway';
 
-const live = gateway.experimental_realtime('openai/gpt-live-1.1');
+const live = gateway.experimental_realtime('openai/gpt-live-1.2');
 const newerLive = gateway.experimental_realtime('openai/gpt-live-2', {
   api: 'live',
 });
@@ -740,7 +657,7 @@ import { gateway } from '@ai-sdk/gateway';
 
 export async function POST() {
   const token = await gateway.experimental_realtime.getToken({
-    model: 'openai/gpt-live-1.1',
+    model: 'openai/gpt-live-1.2',
   });
 
   return Response.json(token);
@@ -753,13 +670,16 @@ export async function POST() {
 import { gateway } from '@ai-sdk/gateway';
 import { experimental_useRealtime } from '@ai-sdk/react';
 
-const model = gateway.experimental_realtime('openai/gpt-live-1.1');
+const model = gateway.experimental_realtime('openai/gpt-live-1.2');
 
 export default function LivePage() {
   const live = experimental_useRealtime({
     model,
     api: { token: '/api/live/setup' },
-    sessionConfig: { instructions: 'Keep replies brief.' },
+    sessionConfig: {
+      instructions: 'Keep replies brief.',
+      providerOptions: { openai: { speechEagerness: 'high' } },
+    },
   });
 
   // live.connect(), live.close(), live.session?.usage, ...
@@ -768,8 +688,13 @@ export default function LivePage() {
 
 Live sessions accept `instructions`, `voice`, `inputAudioFormat`,
 `outputAudioFormat` and `providerOptions` (`gateway`, and `openai` with
-`delegation`, `input`, `store` and `voice`). Audio is `audio/pcm` at 16000 or
-24000 Hz, with the same format in both directions. Live uses client delegation:
+`delegation`, `input`, `speechEagerness`, `store` and `voice`).
+`speechEagerness` (`'low'`, `'medium'` or `'high'`) sets how readily the model
+starts a reply when the caller pauses; OpenAI defaults to `'medium'`. Audio is
+`audio/pcm` at 16000 or 24000 Hz, with the same format in both directions. The
+Gateway Live protocol also accepts `audio/pcma` and `audio/pcmu` at 8000 Hz for
+server clients that encode and decode G.711 themselves;
+`experimental_useRealtime` supports PCM16 only. Live uses client delegation:
 your application submits context with `context-append` instead of the
 turn-based tool loop, and `sendTextMessage()` and `addToolOutput()` are not
 available. Live model IDs must be fully qualified (`creator/model-name`).
@@ -2112,14 +2037,16 @@ The following gateway provider options are available:
 
   For full details, see [Provider Timeouts](https://vercel.com/docs/ai-gateway/models-and-providers/provider-timeouts).
 
-- **serviceTier** _'flex' | 'priority'_
+- **serviceTier** _'flex' | 'priority' | 'fast'_
 
-  Unified service tier intent. The gateway translates it into whichever
-  per-provider option each provider expects, and overrides any tier
-  also set in the per-provider options. Leave unset for provider
-  default. See the [OpenAI](/providers/ai-sdk-providers/openai),
+  Unified service tier intent. On supported provider paths, the gateway
+  translates it into whichever per-provider option each provider expects, and
+  overrides any tier also set in the per-provider options. `'fast'` is an alias
+  for `'priority'`. Leave unset for provider default. See the
+  [OpenAI](/providers/ai-sdk-providers/openai),
   [Google Generative AI](/providers/ai-sdk-providers/google),
-  and [Google Vertex AI](/providers/ai-sdk-providers/google-vertex)
+  [Google Vertex AI](/providers/ai-sdk-providers/google-vertex),
+  and [xAI](/providers/ai-sdk-providers/xai) (`'priority'` only)
   provider docs for tier semantics, model availability, and graceful
   downgrade behavior on each provider.
 
@@ -2137,6 +2064,33 @@ The following gateway provider options are available:
     },
   });
   ```
+
+  `serviceTier` doesn't accept `'ultrafast'`. To use Ultrafast on OpenAI
+  models that support it, set `providerOptions.openai.serviceTier: 'ultrafast'`
+  instead. Don't also set `gateway.serviceTier`, or `speed: 'fast'` on a model
+  with a fast version: either one sets a different tier and replaces Ultrafast.
+  With AI Gateway credentials, a tier that has no pricing for the model and
+  provider endpoint is dropped and the request runs on the default tier.
+  Requests that use your own provider keys (BYOK) skip this check. See
+  [Ultrafast](https://vercel.com/docs/ai-gateway/models-and-providers/service-tiers#ultrafast)
+  for supported models and pricing.
+
+- **speed** _'fast'_
+
+  Requests the faster serving path for models that offer one, which is the same
+  as using the model's `-fast` ID, and usually costs more per token. For
+  models without a fast version, the option has no effect. See [Fast
+  Mode](https://vercel.com/docs/ai-gateway/models-and-providers/fast-mode).
+
+  Example: `speed: 'fast'` with `anthropic/claude-opus-5.5` tries
+  `anthropic/claude-opus-5.5-fast` first.
+
+- **allowFallbackFromFast** _boolean_
+
+  When a fast request (through `speed: 'fast'` or a `-fast` model ID) can't be
+  served by any fast provider, AI Gateway falls back to the standard model.
+  Set to `false` to skip the automatic attempt at the standard model.
+  Explicit fallbacks in `models` still apply. Defaults to `true`.
 
 - **caching** _'auto'_
 

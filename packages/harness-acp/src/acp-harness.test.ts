@@ -216,6 +216,12 @@ const harnessUtilsMocks = vi.hoisted(() => {
   return {
     markBridgeStarting: vi.fn(),
     waitForBridgeReady: vi.fn(async () => ({ port: 4319 })),
+    writeSkills: vi.fn(async () => ({
+      changed: true,
+      written: [],
+      removed: [],
+      unchanged: [],
+    })),
     SandboxChannel: FakeSandboxChannel,
     channels,
     connectOnOpen: false,
@@ -230,6 +236,7 @@ vi.mock('@ai-sdk/harness/utils', async importOriginal => {
     ...actual,
     markBridgeStarting: harnessUtilsMocks.markBridgeStarting,
     waitForBridgeReady: harnessUtilsMocks.waitForBridgeReady,
+    writeSkills: harnessUtilsMocks.writeSkills,
     SandboxChannel: harnessUtilsMocks.SandboxChannel,
   };
 });
@@ -2723,26 +2730,13 @@ describe('createACP', () => {
       instructions: 'Use the supplied project context.',
       emit: () => {},
     });
-    const skillDefinition = writes.find(write =>
-      write.path.endsWith('/release-notes/SKILL.md'),
+    expect(harnessUtilsMocks.writeSkills).toHaveBeenCalledWith(
+      expect.objectContaining({
+        homePath: '/home/agent',
+        skillsDir: '.agents/skills',
+        skills,
+      }),
     );
-    expect(skillDefinition).toBeDefined();
-    expect(skillDefinition?.path).toBe(
-      '/home/agent/.agents/skills/release-notes/SKILL.md',
-    );
-    expect(skillDefinition?.path.startsWith('/workspace/user-project')).toBe(
-      false,
-    );
-    expect(skillDefinition?.content).toContain(
-      'Full private skill instructions.',
-    );
-    expect(writes).toContainEqual({
-      path: skillDefinition?.path.replace(
-        /\/SKILL\.md$/,
-        '/references/style.md',
-      ),
-      content: 'Use active voice.',
-    });
     expect(runs).toContain('printf "%s" "$HOME"');
     const firstStart = channel.sent[0] as {
       prompt: Array<{ type: 'text'; text: string }>;
@@ -2757,7 +2751,7 @@ describe('createACP', () => {
     );
     expect(JSON.stringify(firstStart.prompt)).not.toContain('release-notes');
     expect(JSON.stringify(firstStart.prompt)).not.toContain(
-      skillDefinition?.path ?? 'missing skill path',
+      '/home/agent/.agents/skills/release-notes/SKILL.md',
     );
     expect(JSON.stringify(firstStart.prompt)).not.toContain(
       'Full private skill instructions.',
@@ -2848,15 +2842,20 @@ describe('createACP', () => {
       emit: () => {},
     });
 
-    expect(writes).toContainEqual({
-      path: '/home/agent/.ai-sdk-harness/.harness-bootstrap/cursor-skills-acp/home/.agents/skills/release-notes/SKILL.md',
-      content:
-        '---\n' +
-        'name: release-notes\n' +
-        'description: "Prepare release notes."\n' +
-        '---\n\n' +
-        'Use active voice.',
-    });
+    expect(harnessUtilsMocks.writeSkills).toHaveBeenCalledWith(
+      expect.objectContaining({
+        homePath:
+          '/home/agent/.ai-sdk-harness/.harness-bootstrap/cursor-skills-acp/home',
+        skillsDir: '.agents/skills',
+        skills: [
+          {
+            name: 'release-notes',
+            description: 'Prepare release notes.',
+            content: 'Use active voice.',
+          },
+        ],
+      }),
+    );
     harnessUtilsMocks.channels[0].emit({
       type: 'finish',
       finishReason: { unified: 'stop', raw: 'end_turn' },
@@ -2912,15 +2911,19 @@ describe('createACP', () => {
       },
       prompt: [{ type: 'text', text: 'Draft release notes.' }],
     });
-    expect(writes).toContainEqual({
-      path: '/home/agent/.claude/skills/release-notes/SKILL.md',
-      content:
-        '---\n' +
-        'name: release-notes\n' +
-        'description: "Prepare concise release notes."\n' +
-        '---\n\n' +
-        'Use active voice.',
-    });
+    expect(harnessUtilsMocks.writeSkills).toHaveBeenCalledWith(
+      expect.objectContaining({
+        homePath: '/home/agent',
+        skillsDir: '.claude/skills',
+        skills: [
+          {
+            name: 'release-notes',
+            description: 'Prepare concise release notes.',
+            content: 'Use active voice.',
+          },
+        ],
+      }),
+    );
     expect(
       JSON.stringify(Reflect.get(channel.sent[0]!, 'prompt')),
     ).not.toContain('Answer every question in German.');
@@ -3100,12 +3103,19 @@ describe('createACP', () => {
       prompt: 'Prepare the release.',
       emit: () => {},
     });
-    expect(runs).toContain(
-      "rm -rf -- '/home/agent/.agents/skills/review-workflow'",
+    expect(harnessUtilsMocks.writeSkills).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        homePath: '/home/agent',
+        skillsDir: '.agents/skills',
+        skills: [
+          {
+            name: 'release-workflow',
+            description: 'Prepare releases.',
+            content: 'Draft the release notes.',
+          },
+        ],
+      }),
     );
-    expect(
-      writes.some(write => write.path.endsWith('/release-workflow/SKILL.md')),
-    ).toBe(true);
     expect(channel.sent[1]).toMatchObject({
       type: 'start',
       prompt: [{ type: 'text', text: 'Prepare the release.' }],
@@ -5295,15 +5305,60 @@ describe('createACP', () => {
     });
   });
 
-  it('validates lifecycle state structurally and rejects incompatible identities at start', async () => {
+  it('resumes lifecycle state across adapter configuration and version changes', async () => {
     const first = createACP({
       harnessId: 'identity-acp',
       ...agentSettings,
+      clientApp: { name: 'ai-sdk-harness-cursor', version: '1.0.113' },
+      clientCapabilities: { _meta: { parameterizedModelPicker: true } },
     });
     const second = createACP({
       harnessId: 'identity-acp',
       ...agentSettings,
       args: ['different'],
+      clientApp: { name: 'ai-sdk-harness-cursor', version: '1.0.114' },
+      clientCapabilities: {
+        subagents: true,
+        _meta: { parameterizedModelPicker: true, subagents: true },
+      },
+    });
+    const sandbox = fakeSandbox({
+      runs: [],
+      spawns: [],
+      stop: async () => {},
+    });
+    const firstSession = await first.doStart({
+      sessionId: 'session-1',
+      sandboxSession: sandbox,
+      sessionWorkDir: '/workspace/user-project',
+    });
+    const resumeFrom = await firstSession.doDetach();
+
+    const structurallyCompatible = await safeValidateTypes({
+      value: resumeFrom.data,
+      schema: second.lifecycleStateSchema!,
+    });
+    expect(structurallyCompatible.success).toBe(true);
+    const secondSession = await second.doStart({
+      sessionId: 'session-1',
+      sandboxSession: sandbox,
+      sessionWorkDir: '/workspace/user-project',
+      resumeFrom,
+    });
+    const secondLifecycleState = await secondSession.doDetach();
+    expect(
+      (secondLifecycleState.data as { agentIdentity?: string }).agentIdentity,
+    ).not.toBe((resumeFrom.data as { agentIdentity?: string }).agentIdentity);
+  });
+
+  it('rejects lifecycle state from a different harness at start', async () => {
+    const first = createACP({
+      harnessId: 'first-acp',
+      ...agentSettings,
+    });
+    const second = createACP({
+      harnessId: 'second-acp',
+      ...agentSettings,
     });
     const sandbox = fakeSandbox({
       runs: [],
@@ -5317,11 +5372,6 @@ describe('createACP', () => {
     });
     const resumeFrom = await firstSession.doStop();
 
-    const structurallyCompatible = await safeValidateTypes({
-      value: resumeFrom.data,
-      schema: second.lifecycleStateSchema!,
-    });
-    expect(structurallyCompatible.success).toBe(true);
     await expect(
       second.doStart({
         sessionId: 'session-1',
@@ -5330,7 +5380,7 @@ describe('createACP', () => {
         resumeFrom,
       }),
     ).rejects.toThrow(
-      'ACP lifecycle state is incompatible with the configured agent.',
+      'ACP lifecycle state was produced by harness "first-acp", but this harness is "second-acp".',
     );
   });
 

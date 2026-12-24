@@ -14,12 +14,16 @@ version=$(node --input-type=module -e '
 repo=$(git rev-parse --show-toplevel)
 
 # Reuse Turbo's build outputs and node_modules. Both Playwright configs start
-# their servers with pnpm, so mount the pnpm executable running this script too.
+# their servers with pnpm, so mount the pnpm executable and store too.
+store=$(pnpm store path)
+
 exec vercel-ci-docker-run --rm --init --ipc=host --user root \
   --volume "$repo:$repo" \
+  --volume "$store:$store:ro" \
   --volume "$npm_execpath:/usr/local/bin/pnpm:ro" \
   --workdir "$PWD" \
   --env CI \
   --env PORT \
+  --env "PNPM_CONFIG_STORE_DIR=$store" \
   "mcr.microsoft.com/playwright:v$version" \
   "$repo/node_modules/.bin/playwright" test "$@"

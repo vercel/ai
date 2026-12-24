@@ -20,21 +20,13 @@ will exceed sandbox memory. When asked to do this, use the corresponding
 \`pnpm exec turbo\` call directly with a lower \`--concurrency=4\` flag.
 `;
 
-const harness = createAiSdk({ tools: createAiSdkBuiltinTools() });
+const harness = createAiSdk({
+  tools: createAiSdkBuiltinTools({ toolSearch: true }),
+});
 
 export const aiSdkAiSdkCodingHarnessAgent = new HarnessAgent({
   harness,
-  getSandboxSession: ({ sandboxId, abortSignal }) =>
-    getOrCreateHarnessSandboxSession({
-      harness,
-      sandboxConfig: {
-        workDir: aiSdkSandboxWorkDir,
-        bootstrapHash: aiSdkSandboxBootstrapHash,
-        onBootstrap: bootstrapAiSdkRepo,
-      },
-      sandboxId,
-      abortSignal,
-    }),
+  getSandboxSession: getOrCreateHarnessSandboxSession,
   instructions,
   sandboxConfig: {
     workDir: aiSdkSandboxWorkDir,

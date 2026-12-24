@@ -11,7 +11,7 @@ function createMockSandbox(options?: {
     Object.entries(options?.initialFiles ?? {}),
   );
   const run = vi.fn(async ({ command }: { command: string }) => {
-    if (command === 'printf %s "$HOME"') {
+    if (command === 'printf %s "$HOME"' || command === 'printf "%s" "$HOME"') {
       return { exitCode: 0, stdout: options?.homeDir ?? '/home/u', stderr: '' };
     }
     if (command === 'pwd') {

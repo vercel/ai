@@ -1,12 +1,10 @@
 import { HarnessAgent } from '@ai-sdk/harness/agent';
 import { createAiSdk } from '@ai-sdk/harness-ai-sdk';
-import {
-  createVercelNetworkSandboxSession,
-  resumeVercelNetworkSandboxSession,
-} from '@ai-sdk/sandbox-vercel';
+import { createAiSdkBuiltinTools } from '@ai-sdk/harness-ai-sdk/builtin-tools';
 import { tool, type ToolApprovalRequestOutput } from 'ai';
 import { z } from 'zod/v4';
 import { getHarnessAgentAuth } from '../_auth';
+import { createExampleSandbox } from '../_sandbox';
 import { createToolApprovalResponseMessages } from '../../lib/harness-tool-approval';
 import { printFullStream } from '../../lib/print-full-stream';
 import { run } from '../../lib/run';
@@ -14,6 +12,7 @@ import { run } from '../../lib/run';
 const timeoutMs = 2 * 60 * 1000;
 
 run(async () => {
+  const sandbox = createExampleSandbox();
   const executedTools: string[] = [];
   const createWriteTool = ({ toolName }: { toolName: string }) =>
     tool({
@@ -29,9 +28,10 @@ run(async () => {
   const allowedWrite = createWriteTool({ toolName: 'allowed_write' });
   const agent = new HarnessAgent({
     auth: getHarnessAgentAuth(),
-    harness: createAiSdk(),
-    getSandboxSession: ({ sandboxId }) =>
-      resumeVercelNetworkSandboxSession({ sandboxId }),
+    harness: createAiSdk({
+      tools: createAiSdkBuiltinTools({ toolSearch: true }),
+    }),
+    getSandboxSession: sandbox.getSandboxSession,
     tools: {
       gated_write: gatedWrite,
       allowed_write: allowedWrite,
@@ -42,13 +42,8 @@ run(async () => {
     },
   });
 
-  const sandboxSession = await createVercelNetworkSandboxSession({
-    runtime: 'node24',
-    timeout: 10 * 60 * 1000,
-    template: await agent.getSandboxTemplate(),
-  });
   try {
-    const session = await agent.createSession({ sandboxSession });
+    const session = await agent.createSession({ sandboxId: sandbox.sandboxId });
     const toolCallNames: string[] = [];
     let approval: ToolApprovalRequestOutput<any> | undefined;
     const abortController = new AbortController();
@@ -132,6 +127,6 @@ run(async () => {
       );
     }
   } finally {
-    await sandboxSession.destroy();
+    await sandbox.destroy();
   }
 });

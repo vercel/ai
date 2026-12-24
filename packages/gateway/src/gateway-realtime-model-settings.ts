@@ -11,6 +11,7 @@ export type GatewayRealtimeModelId =
 export const gatewayLiveModelIds = [
   'openai/gpt-live-1',
   'openai/gpt-live-1.1',
+  'openai/gpt-live-1.2',
 ] as const satisfies readonly GatewayModelIds['realtime'][];
 
 export type GatewayKnownLiveModelId = (typeof gatewayLiveModelIds)[number];

@@ -424,6 +424,46 @@ describe('chat', () => {
       ]);
     });
 
+    it('should accept imageDetail under the azure key', async () => {
+      prepareJsonResponse();
+
+      await provider.chat('test-deployment').doGenerate({
+        prompt: [
+          {
+            role: 'user',
+            content: [
+              {
+                type: 'file',
+                mediaType: 'image/png',
+                data: {
+                  type: 'url',
+                  url: new URL('https://example.com/a.png'),
+                },
+                providerOptions: {
+                  azure: { imageDetail: 'low' },
+                },
+              },
+            ],
+          },
+        ],
+      });
+
+      expect((await server.calls[0].requestBodyJson).messages).toEqual([
+        {
+          role: 'user',
+          content: [
+            {
+              type: 'image_url',
+              image_url: {
+                url: 'https://example.com/a.png',
+                detail: 'low',
+              },
+            },
+          ],
+        },
+      ]);
+    });
+
     it('should merge openai and azure options, preferring azure', async () => {
       prepareJsonResponse();
 
@@ -1695,6 +1735,44 @@ describe('responses', () => {
           ],
         },
         { role: 'user', content: [{ type: 'input_text', text: 'Hello' }] },
+      ]);
+    });
+
+    it('should accept imageDetail under the openai key', async () => {
+      prepareJsonFixtureResponse('azure-text.1');
+
+      await provider.responses('test-deployment').doGenerate({
+        prompt: [
+          {
+            role: 'user',
+            content: [
+              {
+                type: 'file',
+                mediaType: 'image/png',
+                data: {
+                  type: 'url',
+                  url: new URL('https://example.com/a.png'),
+                },
+                providerOptions: {
+                  openai: { imageDetail: 'low' },
+                },
+              },
+            ],
+          },
+        ],
+      });
+
+      expect((await server.calls[0].requestBodyJson).input).toEqual([
+        {
+          role: 'user',
+          content: [
+            {
+              type: 'input_image',
+              image_url: 'https://example.com/a.png',
+              detail: 'low',
+            },
+          ],
+        },
       ]);
     });
 

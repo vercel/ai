@@ -330,6 +330,22 @@ type ApprovedGate = Extract<
 >;
 
 /**
+ * Dynamic host or MCP tool call emitted from `item/started`, held until
+ * `item/tool/call` executes it or `item/completed` closes it.
+ */
+type DynamicCall = {
+  /**
+   * Host or MCP tool name emitted in the `tool-call` stream part.
+   */
+  readonly toolName: string;
+
+  /**
+   * Normalized input emitted in the `tool-call` stream part.
+   */
+  readonly input: JSONValue;
+};
+
+/**
  * Built-in tool call that Codex runs after its gate approved it.
  */
 type GatedCall = {
@@ -537,6 +553,13 @@ type ActiveTurn = {
   builtinCalls: Map<string, BuiltinCall>;
 
   /**
+   * Dynamic tool calls emitted from `item/started`, by item ID. Set to `null`
+   * once consumed by `item/tool/call` or closed by `item/completed`, so an ID
+   * cannot be reused within the turn.
+   */
+  dynamicCalls: Map<string, DynamicCall | null>;
+
+  /**
    * Gates of the built-in tool calls that run, by item ID.
    */
   gates: Map<string, GatedCall>;
@@ -675,6 +698,7 @@ export class CodexDrive {
    * Codex home directory of the session, once the app-server started.
    */
   private codexHome: CodexHome | undefined;
+  private codexHomeJustReset = false;
 
   private loadedThread: CodexThread | undefined;
 
@@ -1163,6 +1187,7 @@ export class CodexDrive {
         activeToolNames: new Set(tools.map(tool => tool.name)),
         suspendedItemIds: new Set(),
         builtinCalls: new Map(),
+        dynamicCalls: new Map(),
         gates: new Map(),
         builtinSuspended: false,
         steered: false,
@@ -1234,22 +1259,28 @@ export class CodexDrive {
       sandbox: sandboxSession,
       abortSignal: this.context.stopAbortSignal,
     });
+    const codexHomePath = harnessSessionDataDirectoryPathV2({
+      homeDir: sandboxHomeDir,
+      sessionId: this.sessionId,
+      relativePath: 'codex-home',
+    });
     const codexHome = await resetCodexHome({
       sandboxSession,
-      path: harnessSessionDataDirectoryPathV2({
-        homeDir: sandboxHomeDir,
-        sessionId: this.sessionId,
-        relativePath: 'codex-home',
-      }),
+      path: codexHomePath,
       abortSignal: this.context.stopAbortSignal,
     });
     this.codexHome = codexHome;
-    await stopPreviousBridge({
-      sandbox: sandboxSession,
-      bridgeStateDir: codexHome.path,
-      bridgeType: APP_SERVER_TYPE,
-      abortSignal: this.context.stopAbortSignal,
-    });
+    if (codexHome.previousBridgeRunning) {
+      await stopPreviousBridge({
+        sandbox: sandboxSession,
+        bridgeStateDir: codexHome.path,
+        bridgeType: APP_SERVER_TYPE,
+        abortSignal: this.context.stopAbortSignal,
+      });
+      this.codexHomeJustReset = false;
+    } else {
+      this.codexHomeJustReset = true;
+    }
     const server = await CodexAppServer.start({
       sandboxSession,
       command: getAppServerCommand({
@@ -1349,6 +1380,8 @@ export class CodexDrive {
         });
         if (this.halted) return undefined;
       }
+      const alreadyReset = this.codexHomeJustReset;
+      this.codexHomeJustReset = false;
       await hydrateCodexSandboxSkills({
         server,
         sandboxSession,
@@ -1358,6 +1391,7 @@ export class CodexDrive {
           configured: settings.skills,
           workDir: workDirResources.skills,
         }),
+        alreadyReset,
         abortSignal: this.context.stopAbortSignal,
       });
       return this.halted ? undefined : thread;
@@ -1703,11 +1737,33 @@ export class CodexDrive {
     }
 
     await this.notifications;
+    const started = active.dynamicCalls.get(callId);
+    if (started != null) {
+      active.dynamicCalls.set(callId, null);
+    }
+    const normalizedInput = (input ?? {}) as JSONValue;
+    /*
+     * Require `item/tool/call` to match the `(toolName, input)` already
+     * emitted from `item/started` for this `callId`, and consume the match
+     * once. Otherwise a mismatched `callId` could attach an approval request
+     * to a different tool call displayed in the UI stream.
+     */
+    if (
+      started == null ||
+      started.toolName !== toolName ||
+      !isSameJSONValue({ left: started.input, right: normalizedInput })
+    ) {
+      return toCodexToolResponse({
+        type: 'denied',
+        reason: `Tool call '${callId}' does not match the started tool call.`,
+      });
+    }
+
     await this.recordToolCall({
       turnKey: active.turnKey,
       toolCallId: callId,
       toolName,
-      input: input as JSONValue,
+      input: started.input,
       builtin: false,
     });
     if (this.cancelled) {
@@ -1720,7 +1776,7 @@ export class CodexDrive {
           runtime: this.mcp.runtime,
           toolCallId: callId,
           toolName,
-          input: input as JSONValue,
+          input: started.input,
           mcpTool,
         }),
       );
@@ -1728,7 +1784,7 @@ export class CodexDrive {
     const output = await this.context.executeHostTool({
       toolCallId: callId,
       toolName,
-      input: input as JSONValue,
+      input: started.input,
     });
     if (output.type === 'suspended') {
       return this.waitForApproval({ active, server, toolCallId: callId });
@@ -2250,12 +2306,17 @@ export class CodexDrive {
               )
             : undefined;
         if (item.type === 'dynamicToolCall' && toolName != null) {
+          if (active.dynamicCalls.has(item.id)) {
+            return;
+          }
+          const input = (item.arguments ?? {}) as JSONValue;
+          active.dynamicCalls.set(item.id, { toolName, input });
           this.emit([
             {
               type: 'tool-call',
               toolCallId: item.id,
               toolName,
-              input: JSON.stringify(item.arguments ?? {}),
+              input: JSON.stringify(input),
             },
           ]);
         }
@@ -2264,6 +2325,7 @@ export class CodexDrive {
       this.emit(active.parts.itemCompleted(item));
       step.runningToolItemIds.delete(item.id);
       if (item.type === 'dynamicToolCall') {
+        active.dynamicCalls.set(item.id, null);
         await this.recordToolDone({ toolCallId: item.id });
       }
       if (item.type === 'commandExecution' || item.type === 'fileChange') {
@@ -3463,4 +3525,47 @@ function assertSupportedTrustPolicy(trustPolicy: HarnessV2TrustPolicy): void {
  */
 function cancelledFinishReason(): HarnessV2FinishReason {
   return { unified: 'cancelled', raw: undefined };
+}
+
+/**
+ * Returns whether two JSON values are structurally equal, regardless of object
+ * key order.
+ */
+function isSameJSONValue(options: { left: unknown; right: unknown }): boolean {
+  const { left, right } = options;
+  if (left === right) return true;
+  if (Array.isArray(left) || Array.isArray(right)) {
+    return (
+      Array.isArray(left) &&
+      Array.isArray(right) &&
+      left.length === right.length &&
+      left.every((value, index) =>
+        isSameJSONValue({ left: value, right: right[index] }),
+      )
+    );
+  }
+  if (
+    typeof left !== 'object' ||
+    typeof right !== 'object' ||
+    left == null ||
+    right == null
+  ) {
+    return false;
+  }
+  const leftObject = left as Readonly<Record<string, unknown>>;
+  const rightObject = right as Readonly<Record<string, unknown>>;
+  const leftKeys = Object.keys(leftObject).filter(
+    key => leftObject[key] !== undefined,
+  );
+  const rightKeys = Object.keys(rightObject).filter(
+    key => rightObject[key] !== undefined,
+  );
+  return (
+    leftKeys.length === rightKeys.length &&
+    leftKeys.every(
+      key =>
+        Object.hasOwn(rightObject, key) &&
+        isSameJSONValue({ left: leftObject[key], right: rightObject[key] }),
+    )
+  );
 }

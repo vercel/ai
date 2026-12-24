@@ -52,6 +52,7 @@ export function createFx(
       manualCompaction: false,
       browserRuntime: true,
       builtinToolFiltering: true,
+      providerOptions: true,
     },
     authentication: FX_AUTHENTICATION,
     async drive({ sessionId, context }) {

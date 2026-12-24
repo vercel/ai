@@ -1,38 +1,37 @@
 import { HarnessAgent } from '@ai-sdk/harness/agent';
 import { createAiSdk } from '@ai-sdk/harness-ai-sdk';
-import {
-  createVercelNetworkSandboxSession,
-  resumeVercelNetworkSandboxSession,
-} from '@ai-sdk/sandbox-vercel';
+import { createAiSdkBuiltinTools } from '@ai-sdk/harness-ai-sdk/builtin-tools';
 import { stepCountIs, tool } from 'ai';
 import { z } from 'zod/v4';
 import { getHarnessAgentAuth } from '../_auth';
+import { createExampleSandbox } from '../_sandbox';
 import { run } from '../../lib/run';
 
 run(async () => {
-  const sandbox = await createVercelNetworkSandboxSession();
-  try {
-    const agent = new HarnessAgent({
-      harness: createAiSdk(),
-      auth: getHarnessAgentAuth(),
-      getSandboxSession: ({ sandboxId }) =>
-        resumeVercelNetworkSandboxSession({ sandboxId }),
-      stopWhen: stepCountIs(1),
-      tools: {
-        getFirstCode: tool({
-          description: 'Returns the first verification code.',
-          inputSchema: z.object({}),
-          execute: async () => ({ code: 'STEP_ONE_11' }),
-        }),
-        getSecondCode: tool({
-          description: 'Returns the second verification code.',
-          inputSchema: z.object({}),
-          execute: async () => ({ code: 'STEP_TWO_22' }),
-        }),
-      },
-    });
+  const sandbox = createExampleSandbox();
+  const agent = new HarnessAgent({
+    harness: createAiSdk({
+      tools: createAiSdkBuiltinTools({ toolSearch: true }),
+    }),
+    auth: getHarnessAgentAuth(),
+    getSandboxSession: sandbox.getSandboxSession,
+    stopWhen: stepCountIs(1),
+    tools: {
+      getFirstCode: tool({
+        description: 'Returns the first verification code.',
+        inputSchema: z.object({}),
+        execute: async () => ({ code: 'STEP_ONE_11' }),
+      }),
+      getSecondCode: tool({
+        description: 'Returns the second verification code.',
+        inputSchema: z.object({}),
+        execute: async () => ({ code: 'STEP_TWO_22' }),
+      }),
+    },
+  });
 
-    const session = await agent.createSession({ sandboxSession: sandbox });
+  try {
+    const session = await agent.createSession({ sandboxId: sandbox.sandboxId });
 
     let slice = 1;
     let result = await agent.generate({
@@ -72,6 +71,6 @@ run(async () => {
       );
     }
   } finally {
-    await sandbox.stop();
+    await sandbox.destroy();
   }
 });

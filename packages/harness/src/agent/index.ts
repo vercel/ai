@@ -51,6 +51,7 @@ export type {
 export type HarnessAgentSession =
   | InternalV1HarnessAgentSession
   | InternalV2HarnessAgentSession;
+export type { HarnessAgentSandboxSessionResolver } from './v2/harness-agent-session';
 export type {
   HarnessAgentDriveOutcome,
   HarnessAgentNonDurableCheckpoint,

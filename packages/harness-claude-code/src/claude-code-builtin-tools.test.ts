@@ -2,16 +2,20 @@ import { BUILTIN_TOOL_NAMES } from '@anthropic-ai/claude-agent-sdk';
 import { describe, expect, test } from 'vitest';
 import {
   CLAUDE_CODE_BUILTIN_TOOLS,
+  CLAUDE_CODE_DISABLED_BUILTIN_TOOLS,
   isClaudeCodeBuiltinToolName,
 } from './claude-code-builtin-tools';
 
 describe('CLAUDE_CODE_BUILTIN_TOOLS', () => {
-  test('declares every built-in tool that the Claude Agent SDK lists', () => {
+  test('declares every built-in tool that the Claude Agent SDK lists except disabled tools', () => {
     expect(
       BUILTIN_TOOL_NAMES.map(name =>
         name === 'AskUserQuestion' ? 'askUserQuestions' : name,
       ).filter(name => !isClaudeCodeBuiltinToolName(name)),
-    ).toEqual([]);
+    ).toEqual([...CLAUDE_CODE_DISABLED_BUILTIN_TOOLS]);
+
+    expect(isClaudeCodeBuiltinToolName('PowerShell')).toBe(false);
+    expect(Object.hasOwn(CLAUDE_CODE_BUILTIN_TOOLS, 'PowerShell')).toBe(false);
   });
 
   test("declares the tools of Claude Code's default preset", () => {
@@ -68,8 +72,8 @@ describe('CLAUDE_CODE_BUILTIN_TOOLS', () => {
     ).toBe('ai sdk');
   });
 
-  test('describes Monitor, NotebookEdit, and PowerShell canonically', () => {
-    const { Monitor, NotebookEdit, PowerShell } = CLAUDE_CODE_BUILTIN_TOOLS;
+  test('describes Monitor and NotebookEdit canonically', () => {
+    const { Monitor, NotebookEdit } = CLAUDE_CODE_BUILTIN_TOOLS;
 
     expect(Monitor.canonicalTool?.kind).toBe('shell');
     expect(
@@ -95,11 +99,5 @@ describe('CLAUDE_CODE_BUILTIN_TOOLS', () => {
           new_source: 'print(1)',
         }),
     ).toBe('/workspace/demo.ipynb');
-
-    expect(PowerShell.canonicalTool?.kind).toBe('shell');
-    expect(
-      PowerShell.canonicalTool?.kind === 'shell' &&
-        PowerShell.canonicalTool.getCommand({ command: 'Get-ChildItem' }),
-    ).toBe('Get-ChildItem');
   });
 });

@@ -72,6 +72,9 @@ describe('ByteDanceVideoModel', () => {
             usage: {
               completion_tokens: 100,
             },
+            resolution: '720p',
+            ratio: '16:9',
+            duration: 5,
           },
         },
       },
@@ -452,7 +455,10 @@ describe('ByteDanceVideoModel', () => {
 
       const result = await model.doStart({ ...defaultOptions });
 
-      expect(result.operation).toStrictEqual({ taskId: 'test-task-id-123' });
+      expect(result.operation).toStrictEqual({
+        taskId: 'test-task-id-123',
+        resolvedInputs: { videoCount: 0 },
+      });
     });
 
     it('should return warnings array', async () => {
@@ -517,7 +523,8 @@ describe('ByteDanceVideoModel', () => {
   });
 
   describe('providerMetadata', () => {
-    it('should include task ID, usage, and last frame URL in completed status', async () => {
+    // The operation lacks `resolvedInputs`, as one started by an earlier version does.
+    it('should include task ID, usage, last frame URL and rendered output in completed status', async () => {
       const model = createBasicModel();
 
       const result = await model.doStatus({
@@ -535,8 +542,106 @@ describe('ByteDanceVideoModel', () => {
           },
           lastFrameUrl:
             'https://bytedance.cdn/files/video-output-last-frame.png',
+          resolution: '720p',
+          ratio: '16:9',
+          duration: 5,
         },
       });
+    });
+
+    describe('resolvedInputs', () => {
+      type StartOptions = Parameters<ByteDanceVideoModel['doStart']>[0];
+
+      async function resolvedInputs(overrides: Partial<StartOptions>) {
+        const start = await createBasicModel().doStart({
+          ...defaultOptions,
+          ...overrides,
+        });
+        const result = await createBasicModel().doStatus({
+          operation: JSON.parse(JSON.stringify(start.operation)),
+        });
+        return result.status === 'completed'
+          ? result.providerMetadata?.bytedance?.resolvedInputs
+          : undefined;
+      }
+
+      const referenceVideo = 'https://example.com/reference.mp4';
+
+      it.each<{
+        name: string;
+        overrides: Partial<StartOptions>;
+        videoCount: number;
+      }>([
+        { name: 'a text-only request', overrides: {}, videoCount: 0 },
+        {
+          name: 'a reference video',
+          overrides: {
+            providerOptions: {
+              bytedance: { referenceVideos: [referenceVideo] },
+            },
+          },
+          videoCount: 1,
+        },
+        {
+          name: 'frameImages dropping the reference video',
+          overrides: {
+            frameImages: [
+              {
+                image: { type: 'url', url: 'https://example.com/first.png' },
+                frameType: 'first_frame',
+              },
+            ],
+            providerOptions: {
+              bytedance: { referenceVideos: [referenceVideo] },
+            },
+          },
+          videoCount: 0,
+        },
+        {
+          name: 'an inputReference with a bare video media type',
+          overrides: {
+            inputReferences: [
+              { type: 'url', url: referenceVideo, mediaType: 'video' },
+            ],
+          },
+          videoCount: 1,
+        },
+        {
+          name: 'a raw content override with a video_url entry',
+          overrides: {
+            providerOptions: {
+              bytedance: {
+                content: [
+                  { type: 'text', text: prompt },
+                  {
+                    type: 'video_url',
+                    video_url: { url: referenceVideo },
+                    role: 'reference_video',
+                  },
+                ],
+              },
+            },
+          },
+          videoCount: 1,
+        },
+        {
+          name: 'a raw content override replacing the reference video',
+          overrides: {
+            providerOptions: {
+              bytedance: {
+                referenceVideos: [referenceVideo],
+                content: [{ type: 'text', text: prompt }],
+              },
+            },
+          },
+          videoCount: 0,
+        },
+      ])(
+        'should count the videos sent for $name',
+        async ({ overrides, videoCount }) => {
+          expect(await resolvedInputs(overrides)).toStrictEqual({ videoCount });
+        },
+      );
     });
   });
 
