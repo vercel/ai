@@ -339,6 +339,29 @@ describe('glob', () => {
       'Path not found: missing',
     );
   });
+
+  it('handles pathological adjacent extglob patterns without backtracking stalls', async () => {
+    const run = vi.fn(async () => ({
+      exitCode: 0,
+      stdout: `${WORK_DIR}/${'a'.repeat(34)}!\n${WORK_DIR}/src/index.ts\n`,
+      stderr: '',
+    }));
+    const { sandbox } = createFakeSandbox({ run });
+    const ops = createClineRemoteOps({ sandbox, workDir: WORK_DIR });
+
+    const start = performance.now();
+    expect(await ops.glob('+(a|aa)+(a|aa)+(a|aa)b')).toEqual([]);
+    expect(performance.now() - start).toBeLessThan(1_000);
+  });
+
+  it('rejects oversized glob patterns before running find in the sandbox', async () => {
+    const run = vi.fn(async () => ({ exitCode: 0, stdout: '', stderr: '' }));
+    const { sandbox } = createFakeSandbox({ run });
+    const ops = createClineRemoteOps({ sandbox, workDir: WORK_DIR });
+
+    await expect(ops.glob('a'.repeat(5_000))).rejects.toThrow();
+    expect(run).not.toHaveBeenCalled();
+  });
 });
 
 describe('ls', () => {
