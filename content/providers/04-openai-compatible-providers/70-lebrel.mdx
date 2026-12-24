@@ -1,0 +1,156 @@
+---
+title: Lebrel
+description: Use the Lebrel OpenAI compatible API with the AI SDK.
+---
+
+# Lebrel Provider
+
+[Lebrel](https://lebrel.ai) serves an uncensored variant of DeepSeek V4.1 Flash, and routes models from DeepSeek, Moonshot AI, Alibaba (Qwen) and Z.ai, through one OpenAI-compatible Chat Completions API billed from a prepaid balance. You can use it with the AI SDK through the `@ai-sdk/openai-compatible` module.
+
+<Note type="warning">
+  `lebrel/deepseek-v4.1-flash-uncensored` is an uncensored variant of its base
+  model. Review outputs before using them in an application, and follow the
+  model license and Lebrel's [terms of service](https://lebrel.ai/terms).
+</Note>
+
+## Setup
+
+The Lebrel provider is available via the `@ai-sdk/openai-compatible` module as it is compatible with the OpenAI API. You can install it with:
+
+<InstallPackages packages="@ai-sdk/openai-compatible" />
+
+Create an API key in the [Lebrel dashboard](https://lebrel.ai/dashboard#keys) and add prepaid credit, then set the key as a server-side environment variable:
+
+```bash
+export LEBREL_API_KEY=your-api-key
+```
+
+See the [Lebrel AI SDK guide](https://lebrel.ai/docs#ai-sdk) for the same setup in Lebrel's own documentation.
+
+## Provider Instance
+
+To use Lebrel, create a custom provider instance with the `createOpenAICompatible` function from `@ai-sdk/openai-compatible`:
+
+```ts
+import { createOpenAICompatible } from '@ai-sdk/openai-compatible';
+
+const lebrel = createOpenAICompatible({
+  name: 'lebrel',
+  apiKey: process.env.LEBREL_API_KEY,
+  baseURL: 'https://attested.lebrel.ai/v1',
+});
+```
+
+The `apiKey` setting sends your key as a Bearer token in the `Authorization` header.
+
+## Language Models
+
+You can create Lebrel models using the provider instance. The first argument is a model ID:
+
+```ts
+const model = lebrel('lebrel/deepseek-v4.1-flash-uncensored');
+```
+
+| Model ID                                | Model                                  | Max output tokens |
+| --------------------------------------- | -------------------------------------- | ----------------- |
+| `lebrel/deepseek-v4.1-flash-uncensored` | DeepSeek V4.1 Flash, Lebrel Uncensored | 393,216           |
+| `deepseek/deepseek-v4-pro`              | DeepSeek V4 Pro                        | 393,216           |
+| `deepseek/deepseek-v4.1-flash`          | DeepSeek V4.1 Flash                    | 393,216           |
+| `moonshotai/kimi-k3`                    | Kimi K3                                | 131,072           |
+| `moonshotai/kimi-k3.1-pro`              | Kimi K3.1 Pro                          | 131,072           |
+| `qwen/qwen3.8-flash`                    | Qwen3.8 Flash                          | 131,072           |
+| `qwen/qwen3.8-max`                      | Qwen3.8 Max                            | 131,072           |
+| `qwen/qwen4-max`                        | Qwen4 Max                              | 131,072           |
+| `z-ai/glm-5.3`                          | GLM-5.3                                | 131,072           |
+| `z-ai/glm-5.3-flash`                    | GLM-5.3 Flash                          | 131,072           |
+| `z-ai/glm-5.4`                          | GLM-5.4                                | 131,072           |
+
+The model catalog changes over time. See the [models table](https://lebrel.ai/docs#models) or `GET https://lebrel.ai/api/models` for current model IDs and limits, and [pricing](https://lebrel.ai/pricing) for current rates.
+
+### Example
+
+You can use Lebrel language models to generate text with the `generateText` function:
+
+```ts
+import { createOpenAICompatible } from '@ai-sdk/openai-compatible';
+import { generateText } from 'ai';
+
+const lebrel = createOpenAICompatible({
+  name: 'lebrel',
+  apiKey: process.env.LEBREL_API_KEY,
+  baseURL: 'https://attested.lebrel.ai/v1',
+});
+
+const { text } = await generateText({
+  model: lebrel('lebrel/deepseek-v4.1-flash-uncensored'),
+  prompt: 'Which git command undoes the last commit but keeps the changes?',
+  maxRetries: 0,
+});
+
+console.log(text);
+```
+
+Lebrel language models can also generate text in a streaming fashion with the `streamText` function:
+
+```ts
+import { createOpenAICompatible } from '@ai-sdk/openai-compatible';
+import { streamText } from 'ai';
+
+const lebrel = createOpenAICompatible({
+  name: 'lebrel',
+  apiKey: process.env.LEBREL_API_KEY,
+  baseURL: 'https://attested.lebrel.ai/v1',
+});
+
+const result = streamText({
+  model: lebrel('deepseek/deepseek-v4.1-flash'),
+  prompt:
+    'Write a bash one-liner that lists the five largest files in a directory.',
+  maxRetries: 0,
+});
+
+for await (const textPart of result.textStream) {
+  process.stdout.write(textPart);
+}
+```
+
+### Tool Calling
+
+Tool calling and multi-step tool use work with the standard AI SDK APIs on `lebrel/deepseek-v4.1-flash-uncensored`:
+
+```ts
+import { createOpenAICompatible } from '@ai-sdk/openai-compatible';
+import { generateText, isStepCount, tool } from 'ai';
+import { z } from 'zod';
+
+const lebrel = createOpenAICompatible({
+  name: 'lebrel',
+  apiKey: process.env.LEBREL_API_KEY,
+  baseURL: 'https://attested.lebrel.ai/v1',
+});
+
+const { text } = await generateText({
+  model: lebrel('lebrel/deepseek-v4.1-flash-uncensored'),
+  tools: {
+    readFile: tool({
+      description: 'Read a file from the project',
+      inputSchema: z.object({ path: z.string() }),
+      execute: async ({ path }) => `contents of ${path}`,
+    }),
+  },
+  stopWhen: isStepCount(5),
+  prompt: 'Read package.json and tell me which test runner the project uses.',
+  maxRetries: 0,
+});
+```
+
+## Retries
+
+The AI SDK retries a failed call automatically. Lebrel recommends turning that off with `maxRetries: 0`, as in the examples above, because each new call can start a new paid generation. After an uncertain failure, check your account usage before sending the request again.
+
+## Resources
+
+- [Lebrel AI SDK guide](https://lebrel.ai/docs#ai-sdk)
+- [Lebrel documentation](https://lebrel.ai/docs)
+- [Lebrel pricing](https://lebrel.ai/pricing)
+- [AI SDK OpenAI Compatible provider](/providers/openai-compatible-providers)
