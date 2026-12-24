@@ -1219,6 +1219,93 @@ describe('doStream', () => {
     ).toEqual(['You have 30 days', ' to request a refund.']);
   });
 
+  it('should skip uncited documents when mapping citation deltas', async () => {
+    setupMockEventStreamHandler({ validateSchema: true });
+    server.urls[streamUrl].response = {
+      type: 'stream-chunks',
+      chunks: [
+        JSON.stringify({
+          contentBlockDelta: {
+            contentBlockIndex: 0,
+            delta: {
+              citation: {
+                title: 'report',
+                sourceContent: [{ text: 'Revenue increased by 25%.' }],
+                location: {
+                  documentPage: { documentIndex: 0, start: 5, end: 6 },
+                },
+              },
+            },
+          },
+        }) + '\n',
+        JSON.stringify({
+          contentBlockDelta: {
+            contentBlockIndex: 0,
+            delta: { text: 'Revenue increased.' },
+          },
+        }) + '\n',
+        JSON.stringify({
+          contentBlockStop: { contentBlockIndex: 0 },
+        }) + '\n',
+        JSON.stringify({
+          messageStop: { stopReason: 'end_turn' },
+        }) + '\n',
+      ],
+    };
+
+    const { stream } = await model.doStream({
+      prompt: [
+        {
+          role: 'user',
+          content: [
+            {
+              type: 'file',
+              mediaType: 'text/plain',
+              filename: 'shipping.txt',
+              data: { type: 'text', text: 'Order 42 shipped on Monday.' },
+            },
+          ],
+        },
+        {
+          role: 'user',
+          content: [
+            {
+              type: 'file',
+              mediaType: 'application/pdf',
+              filename: 'report.pdf',
+              data: { type: 'data', data: 'AAECAw==' },
+              providerOptions: {
+                bedrock: { citations: { enabled: true } },
+              },
+            },
+            { type: 'text', text: 'Summarize the report. Cite the document.' },
+          ],
+        },
+      ],
+      includeRawChunks: false,
+    });
+
+    const parts = await convertReadableStreamToArray(stream);
+
+    expect(parts.filter(part => part.type === 'error')).toEqual([]);
+    expect(parts.filter(part => part.type === 'source')).toEqual([
+      {
+        type: 'source',
+        sourceType: 'document',
+        id: 'test-id',
+        mediaType: 'application/pdf',
+        title: 'report',
+        filename: 'report.pdf',
+        providerMetadata: documentCitationMetadata({
+          citedText: 'Revenue increased by 25%.',
+          documentIndex: 0,
+          startPageNumber: 5,
+          endPageNumber: 6,
+        }),
+      },
+    ]);
+  });
+
   it('should ignore malformed and partial citation deltas', async () => {
     setupMockEventStreamHandler({ validateSchema: true });
     server.urls[streamUrl].response = {
@@ -4798,6 +4885,205 @@ describe('doGenerate', () => {
           providerMetadata: documentCitationMetadata(chunkMetadata),
         },
       ]);
+    });
+
+    it('should skip uncited documents when mapping converse citations', async () => {
+      server.urls[generateUrl].response = {
+        type: 'json-value',
+        body: {
+          output: {
+            message: {
+              role: 'assistant',
+              content: [
+                {
+                  citationsContent: {
+                    content: [{ text: 'Revenue increased.' }],
+                    citations: [
+                      {
+                        title: 'report',
+                        sourceContent: [{ text: 'Revenue increased by 25%.' }],
+                        location: {
+                          documentPage: {
+                            documentIndex: 0,
+                            start: 5,
+                            end: 6,
+                          },
+                        },
+                      },
+                    ],
+                  },
+                },
+              ],
+            },
+          },
+          stopReason: 'end_turn',
+          usage: { inputTokens: 20, outputTokens: 4, totalTokens: 24 },
+        },
+      };
+
+      const result = await model.doGenerate({
+        prompt: [
+          {
+            role: 'user',
+            content: [
+              {
+                type: 'file',
+                mediaType: 'text/plain',
+                filename: 'shipping.txt',
+                data: { type: 'text', text: 'Order 42 shipped on Monday.' },
+              },
+            ],
+          },
+          {
+            role: 'user',
+            content: [
+              {
+                type: 'file',
+                mediaType: 'application/pdf',
+                filename: 'report.pdf',
+                data: { type: 'data', data: 'AAECAw==' },
+                providerOptions: {
+                  bedrock: { citations: { enabled: true } },
+                },
+              },
+              {
+                type: 'text',
+                text: 'Summarize the report. Cite the document.',
+              },
+            ],
+          },
+        ],
+      });
+
+      const metadata = {
+        citedText: 'Revenue increased by 25%.',
+        documentIndex: 0,
+        startPageNumber: 5,
+        endPageNumber: 6,
+      };
+      const source = {
+        type: 'source',
+        sourceType: 'document',
+        id: '0',
+        mediaType: 'application/pdf',
+        title: 'report',
+        filename: 'report.pdf',
+        providerMetadata: documentCitationMetadata(metadata),
+      };
+
+      expect(result.content).toEqual([
+        {
+          type: 'text',
+          text: 'Revenue increased.',
+          citations: [{ citedText: 'Revenue increased by 25%.', source }],
+        },
+        { ...source, id: 'test-id' },
+      ]);
+    });
+
+    it('should map tool result citations past uncited tool result documents', async () => {
+      server.urls[generateUrl].response = {
+        type: 'json-value',
+        body: {
+          output: {
+            message: {
+              role: 'assistant',
+              content: [
+                {
+                  citationsContent: {
+                    content: [{ text: 'The invoice total is 120.' }],
+                    citations: [
+                      {
+                        title: 'invoice',
+                        sourceContent: [{ text: 'Total: 120' }],
+                        location: {
+                          documentPage: {
+                            documentIndex: 0,
+                            start: 1,
+                            end: 2,
+                          },
+                        },
+                      },
+                    ],
+                  },
+                },
+              ],
+            },
+          },
+          stopReason: 'end_turn',
+          usage: { inputTokens: 20, outputTokens: 6, totalTokens: 26 },
+        },
+      };
+
+      const result = await model.doGenerate({
+        prompt: [
+          {
+            role: 'user',
+            content: [{ type: 'text', text: 'Read the files.' }],
+          },
+          {
+            role: 'assistant',
+            content: [
+              {
+                type: 'tool-call',
+                toolCallId: 'call-1',
+                toolName: 'read-file',
+                input: '{}',
+              },
+            ],
+          },
+          {
+            role: 'tool',
+            content: [
+              {
+                type: 'tool-result',
+                toolCallId: 'call-1',
+                toolName: 'read-file',
+                output: {
+                  type: 'content',
+                  value: [
+                    {
+                      type: 'file',
+                      mediaType: 'application/pdf',
+                      filename: 'draft.pdf',
+                      data: { type: 'data', data: 'AAECAw==' },
+                    },
+                    {
+                      type: 'file',
+                      mediaType: 'application/pdf',
+                      filename: 'invoice.pdf',
+                      data: { type: 'data', data: 'AAECAw==' },
+                      providerOptions: {
+                        amazonBedrock: { citations: { enabled: true } },
+                      },
+                    },
+                  ],
+                },
+              },
+            ],
+          },
+        ],
+      });
+
+      expect(
+        result.content.flatMap(part =>
+          part.type === 'source' && part.sourceType === 'document'
+            ? [part.filename]
+            : [],
+        ),
+      ).toEqual(['invoice.pdf']);
+      expect(result.content[0]).toMatchObject({
+        type: 'text',
+        citations: [
+          {
+            source: {
+              filename: 'invoice.pdf',
+              mediaType: 'application/pdf',
+              title: 'invoice',
+            },
+          },
+        ],
+      });
     });
 
     it('should map converse citations when the prompt has no document', async () => {

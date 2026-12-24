@@ -4,6 +4,7 @@ import type {
   LanguageModelV4FilePart,
   LanguageModelV4Prompt,
   LanguageModelV4Source,
+  SharedV4ProviderOptions,
 } from '@ai-sdk/provider';
 import {
   getTopLevelMediaType,
@@ -46,11 +47,13 @@ type FileLike = {
   mediaType: string;
   filename?: string;
   data: LanguageModelV4FilePart['data'];
+  providerOptions?: SharedV4ProviderOptions;
 };
 
 /**
  * Documents in the order Bedrock assigns `documentIndex`: user file parts
- * and tool-result files that are sent as documents, skipping images and video.
+ * and tool-result files that are sent as documents with citations enabled,
+ * skipping images, video, and documents without citations.
  */
 export function extractAmazonBedrockCitationDocuments(
   prompt: LanguageModelV4Prompt,
@@ -205,7 +208,7 @@ function collectDocument(
   documents: Array<AmazonBedrockCitationDocument>,
   part: FileLike,
 ) {
-  if (!isBedrockDocumentPart(part)) {
+  if (!isBedrockDocumentPart(part) || !hasCitationsEnabled(part)) {
     return;
   }
 
@@ -215,6 +218,14 @@ function collectDocument(
     mediaType,
     ...(part.filename != null ? { filename: part.filename } : {}),
   });
+}
+
+// Bedrock leaves documents without citations out of `documentIndex`.
+function hasCitationsEnabled({ providerOptions }: FileLike): boolean {
+  const { citations } = (providerOptions?.amazonBedrock ??
+    providerOptions?.bedrock ??
+    {}) as { citations?: { enabled?: boolean } };
+  return citations?.enabled === true;
 }
 
 function isBedrockDocumentPart(part: FileLike): boolean {
