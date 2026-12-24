@@ -537,8 +537,8 @@ importers:
         specifier: 1.1.0
         version: 1.1.0(typescript@7.1.2)
       ws:
-        specifier: ^8.21.0
-        version: 8.21.0
+        specifier: ^8.23.0
+        version: 8.23.0
       zod:
         specifier: 4.6.7
         version: 4.6.7
@@ -833,7 +833,7 @@ importers:
         version: 0.21.0
       '@langchain/core':
         specifier: ^1.1.46
-        version: 1.5.1(@opentelemetry/api@1.9.1)(@opentelemetry/exporter-trace-otlp-proto@0.219.0(@opentelemetry/api@1.9.1))(@opentelemetry/sdk-trace-base@2.7.1(@opentelemetry/api@1.9.1))(@types/ws@8.18.2)(openai@7.59.0(@aws-sdk/credential-provider-node@3.972.84)(@smithy/signature-v4@5.7.4)(@types/ws@8.18.2)(google-auth-library@9.15.1(supports-color@8.1.1))(undici@8.12.4)(ws@8.21.0)(zod@4.6.7))(ws@8.21.0)
+        version: 1.5.1(@opentelemetry/api@1.9.1)(@opentelemetry/exporter-trace-otlp-proto@0.219.0(@opentelemetry/api@1.9.1))(@opentelemetry/sdk-trace-base@2.7.1(@opentelemetry/api@1.9.1))(@types/ws@8.18.2)(openai@7.59.0(@aws-sdk/credential-provider-node@3.972.84)(@smithy/signature-v4@5.7.4)(@types/ws@8.18.2)(google-auth-library@9.15.1(supports-color@8.1.1))(undici@8.12.4)(ws@8.23.0)(zod@4.6.7))(ws@8.23.0)
       '@langfuse/otel':
         specifier: ^4.6.1
         version: 4.6.1(@opentelemetry/api@1.9.1)(@opentelemetry/core@2.11.0(@opentelemetry/api@1.9.1))(@opentelemetry/exporter-trace-otlp-http@0.219.0(@opentelemetry/api@1.9.1))(@opentelemetry/sdk-trace-base@2.7.1(@opentelemetry/api@1.9.1))
@@ -911,10 +911,10 @@ importers:
         version: 1.1.0(typescript@7.1.2)
       workflow:
         specifier: 5.1.0
-        version: 5.1.0(@nestjs/common@10.4.22(reflect-metadata@0.2.2)(rxjs@7.8.2)(supports-color@8.1.1))(@nestjs/core@11.1.18)(@opentelemetry/api@1.9.1)(@swc/cli@0.8.1(@swc/core@1.15.3(@swc/helpers@0.5.23))(chokidar@5.0.0)(supports-color@8.1.1))(@swc/core@1.15.3(@swc/helpers@0.5.23))(@swc/helpers@0.5.23)(@types/react@19.2.18)(@types/ws@8.18.2)(magicast@0.5.5)(next@16.5.3(@babel/core@7.29.7(@types/babel__core@7.20.5)(supports-color@8.1.1))(@opentelemetry/api@1.9.1)(@playwright/test@1.61.1)(@types/node@22.19.19)(@types/react-dom@19.2.3(@types/react@19.2.18))(@types/react@19.2.18)(react-dom@19.0.0-rc-cc1ec60d0d-20240607(@types/react@19.2.18)(react@19.0.0-rc-cc1ec60d0d-20240607))(react@19.0.0-rc-cc1ec60d0d-20240607)(sass@1.97.3))(react@19.0.0-rc-cc1ec60d0d-20240607)(supports-color@8.1.1)(typescript@7.1.2)(ws@8.21.0)
+        version: 5.1.0(@nestjs/common@10.4.22(reflect-metadata@0.2.2)(rxjs@7.8.2)(supports-color@8.1.1))(@nestjs/core@11.1.18)(@opentelemetry/api@1.9.1)(@swc/cli@0.8.1(@swc/core@1.15.3(@swc/helpers@0.5.23))(chokidar@5.0.0)(supports-color@8.1.1))(@swc/core@1.15.3(@swc/helpers@0.5.23))(@swc/helpers@0.5.23)(@types/react@19.2.18)(@types/ws@8.18.2)(magicast@0.5.5)(next@16.5.3(@babel/core@7.29.7(@types/babel__core@7.20.5)(supports-color@8.1.1))(@opentelemetry/api@1.9.1)(@playwright/test@1.61.1)(@types/node@22.19.19)(@types/react-dom@19.2.3(@types/react@19.2.18))(@types/react@19.2.18)(react-dom@19.0.0-rc-cc1ec60d0d-20240607(@types/react@19.2.18)(react@19.0.0-rc-cc1ec60d0d-20240607))(react@19.0.0-rc-cc1ec60d0d-20240607)(sass@1.97.3))(react@19.0.0-rc-cc1ec60d0d-20240607)(supports-color@8.1.1)(typescript@7.1.2)(ws@8.23.0)
       ws:
-        specifier: ^8.21.0
-        version: 8.21.0
+        specifier: ^8.23.0
+        version: 8.23.0
       zod:
         specifier: 4.6.7
         version: 4.6.7
@@ -3331,7 +3331,7 @@ importers:
         version: 6.0.4
       '@workflow/core':
         specifier: ^5.1.0
-        version: 5.1.0(@opentelemetry/api@1.9.1)(@types/ws@8.18.2)(supports-color@10.2.2)(ws@8.21.0)
+        version: 5.1.0(@opentelemetry/api@1.9.1)(@types/ws@8.18.2)(supports-color@10.2.2)(ws@8.23.0)
       '@workflow/utils':
         specifier: ^5.1.0
         version: 5.2.1
@@ -3373,8 +3373,8 @@ importers:
         specifier: 7.1.2
         version: 7.1.2
       ws:
-        specifier: ^8.21.0
-        version: 8.21.0
+        specifier: ^8.23.0
+        version: 8.23.0
       zod:
         specifier: 4.6.7
         version: 4.6.7
@@ -3388,8 +3388,8 @@ importers:
         specifier: workspace:*
         version: link:../provider-utils
       ws:
-        specifier: ^8.21.0
-        version: 8.21.0
+        specifier: ^8.23.0
+        version: 8.23.0
     devDependencies:
       '@agentclientprotocol/sdk':
         specifier: 1.9.0
@@ -3622,21 +3622,21 @@ importers:
         specifier: workspace:*
         version: link:../provider-utils
       ws:
-        specifier: 8.21.0
-        version: 8.21.0
+        specifier: 8.23.0
+        version: 8.23.0
     devDependencies:
       '@langchain/anthropic':
         specifier: ^1.6.10
-        version: 1.6.10(@langchain/core@1.5.6(@modelcontextprotocol/sdk@1.32.3(@cfworker/json-schema@4.1.6)(@types/express@5.0.6)(supports-color@10.2.2)(zod@4.6.7))(@opentelemetry/api@1.9.1)(@opentelemetry/exporter-trace-otlp-proto@0.219.0(@opentelemetry/api@1.9.1))(@opentelemetry/sdk-trace-base@2.11.0(@opentelemetry/api@1.9.1))(@types/ws@8.18.2)(openai@7.59.0(@aws-sdk/credential-provider-node@3.972.84)(@smithy/signature-v4@5.7.4)(@types/ws@8.18.2)(google-auth-library@11.3.1(supports-color@10.2.2))(undici@8.12.3)(ws@8.21.0)(zod@4.6.7))(ws@8.21.0))
+        version: 1.6.10(@langchain/core@1.5.6(@modelcontextprotocol/sdk@1.32.3(@cfworker/json-schema@4.1.6)(@types/express@5.0.6)(supports-color@10.2.2)(zod@4.6.7))(@opentelemetry/api@1.9.1)(@opentelemetry/exporter-trace-otlp-proto@0.219.0(@opentelemetry/api@1.9.1))(@opentelemetry/sdk-trace-base@2.11.0(@opentelemetry/api@1.9.1))(@types/ws@8.18.2)(openai@7.59.0(@aws-sdk/credential-provider-node@3.972.84)(@smithy/signature-v4@5.7.4)(@types/ws@8.18.2)(google-auth-library@11.3.1(supports-color@10.2.2))(undici@8.12.3)(ws@8.23.0)(zod@4.6.7))(ws@8.23.0))
       '@langchain/core':
         specifier: ^1.5.6
-        version: 1.5.6(@modelcontextprotocol/sdk@1.32.3(@cfworker/json-schema@4.1.6)(@types/express@5.0.6)(supports-color@10.2.2)(zod@4.6.7))(@opentelemetry/api@1.9.1)(@opentelemetry/exporter-trace-otlp-proto@0.219.0(@opentelemetry/api@1.9.1))(@opentelemetry/sdk-trace-base@2.11.0(@opentelemetry/api@1.9.1))(@types/ws@8.18.2)(openai@7.59.0(@aws-sdk/credential-provider-node@3.972.84)(@smithy/signature-v4@5.7.4)(@types/ws@8.18.2)(google-auth-library@11.3.1(supports-color@10.2.2))(undici@8.12.3)(ws@8.21.0)(zod@4.6.7))(ws@8.21.0)
+        version: 1.5.6(@modelcontextprotocol/sdk@1.32.3(@cfworker/json-schema@4.1.6)(@types/express@5.0.6)(supports-color@10.2.2)(zod@4.6.7))(@opentelemetry/api@1.9.1)(@opentelemetry/exporter-trace-otlp-proto@0.219.0(@opentelemetry/api@1.9.1))(@opentelemetry/sdk-trace-base@2.11.0(@opentelemetry/api@1.9.1))(@types/ws@8.18.2)(openai@7.59.0(@aws-sdk/credential-provider-node@3.972.84)(@smithy/signature-v4@5.7.4)(@types/ws@8.18.2)(google-auth-library@11.3.1(supports-color@10.2.2))(undici@8.12.3)(ws@8.23.0)(zod@4.6.7))(ws@8.23.0)
       '@langchain/langgraph':
         specifier: ^1.8.1
-        version: 1.8.1(@langchain/core@1.5.6(@modelcontextprotocol/sdk@1.32.3(@cfworker/json-schema@4.1.6)(@types/express@5.0.6)(supports-color@10.2.2)(zod@4.6.7))(@opentelemetry/api@1.9.1)(@opentelemetry/exporter-trace-otlp-proto@0.219.0(@opentelemetry/api@1.9.1))(@opentelemetry/sdk-trace-base@2.11.0(@opentelemetry/api@1.9.1))(@types/ws@8.18.2)(openai@7.59.0(@aws-sdk/credential-provider-node@3.972.84)(@smithy/signature-v4@5.7.4)(@types/ws@8.18.2)(google-auth-library@11.3.1(supports-color@10.2.2))(undici@8.12.3)(ws@8.21.0)(zod@4.6.7))(ws@8.21.0))(@types/react-dom@19.2.3(@types/react@19.2.18))(@types/react@19.2.18)(react-dom@19.2.6(@types/react@19.2.18)(react@19.2.6))(react@19.2.6)(zod@4.6.7)
+        version: 1.8.1(@langchain/core@1.5.6(@modelcontextprotocol/sdk@1.32.3(@cfworker/json-schema@4.1.6)(@types/express@5.0.6)(supports-color@10.2.2)(zod@4.6.7))(@opentelemetry/api@1.9.1)(@opentelemetry/exporter-trace-otlp-proto@0.219.0(@opentelemetry/api@1.9.1))(@opentelemetry/sdk-trace-base@2.11.0(@opentelemetry/api@1.9.1))(@types/ws@8.18.2)(openai@7.59.0(@aws-sdk/credential-provider-node@3.972.84)(@smithy/signature-v4@5.7.4)(@types/ws@8.18.2)(google-auth-library@11.3.1(supports-color@10.2.2))(undici@8.12.3)(ws@8.23.0)(zod@4.6.7))(ws@8.23.0))(@types/react-dom@19.2.3(@types/react@19.2.18))(@types/react@19.2.18)(react-dom@19.2.6(@types/react@19.2.18)(react@19.2.6))(react@19.2.6)(zod@4.6.7)
       '@langchain/mcp-adapters':
         specifier: 1.1.3
-        version: 1.1.3(1277825154c7c8cd7b87fe56ef4e1d3f)
+        version: 1.1.3(fd353e0ab4c8afa2c30c41021aae9382)
       '@types/node':
         specifier: 22.19.19
         version: 22.19.19
@@ -3654,13 +3654,13 @@ importers:
         version: 1.18.0
       deepagents:
         specifier: 1.17.3
-        version: 1.17.3(2966569b40f3db386aac6dcd38ddf44e)
+        version: 1.17.3(f795379c2df5f246aba3f1480cd0b21a)
       langchain:
         specifier: ^1.6.13
-        version: 1.6.13(d3b6fcd3fcc6447b7ccedada4262db50)
+        version: 1.6.13(00ab7813f24645b4346cb885e1f5021c)
       langsmith:
         specifier: ^0.16.1
-        version: 0.16.1(@modelcontextprotocol/sdk@1.32.3(@cfworker/json-schema@4.1.6)(@types/express@5.0.6)(supports-color@10.2.2)(zod@4.6.7))(@opentelemetry/api@1.9.1)(@opentelemetry/exporter-trace-otlp-proto@0.219.0(@opentelemetry/api@1.9.1))(@opentelemetry/sdk-trace-base@2.11.0(@opentelemetry/api@1.9.1))(@types/ws@8.18.2)(openai@7.59.0(@aws-sdk/credential-provider-node@3.972.84)(@smithy/signature-v4@5.7.4)(@types/ws@8.18.2)(google-auth-library@11.3.1(supports-color@10.2.2))(undici@8.12.3)(ws@8.21.0)(zod@4.6.7))(ws@8.21.0)
+        version: 0.16.1(@modelcontextprotocol/sdk@1.32.3(@cfworker/json-schema@4.1.6)(@types/express@5.0.6)(supports-color@10.2.2)(zod@4.6.7))(@opentelemetry/api@1.9.1)(@opentelemetry/exporter-trace-otlp-proto@0.219.0(@opentelemetry/api@1.9.1))(@opentelemetry/sdk-trace-base@2.11.0(@opentelemetry/api@1.9.1))(@types/ws@8.18.2)(openai@7.59.0(@aws-sdk/credential-provider-node@3.972.84)(@smithy/signature-v4@5.7.4)(@types/ws@8.18.2)(google-auth-library@11.3.1(supports-color@10.2.2))(undici@8.12.3)(ws@8.23.0)(zod@4.6.7))(ws@8.23.0)
       tsdown:
         specifier: ^0.23.10
         version: 0.23.10(publint@0.3.21)(tsx@4.23.12)(typescript@7.1.2)
@@ -3810,7 +3810,7 @@ importers:
         version: 2.6.6(effect@4.1.0)
       '@opencode/core':
         specifier: 2.6.6
-        version: 2.6.6(@ai-sdk/provider-utils@packages+provider-utils)(@aws-sdk/credential-provider-node@3.973.2)(@opentelemetry/api@1.9.1)(@opentui/core@0.9.18(typescript@7.1.2)(web-tree-sitter@0.25.10))(@smithy/signature-v4@5.7.6)(@types/pg@8.15.6)(@types/ws@8.18.2)(@upstash/redis@1.38.0)(arktype@2.1.28)(graphql@16.14.0)(redis@6.4.0(@opentelemetry/api@1.9.1))(sql.js@1.14.1)(supports-color@10.2.2)(typebox@1.3.27)(valibot@1.4.0(typescript@7.1.2))(ws@8.23.4)
+        version: 2.6.6(@ai-sdk/provider-utils@packages+provider-utils)(@aws-sdk/credential-provider-node@3.973.2)(@opentelemetry/api@1.9.1)(@opentui/core@0.9.18(typescript@7.1.2)(web-tree-sitter@0.25.10))(@smithy/signature-v4@5.7.6)(@types/pg@8.15.6)(@types/ws@8.18.2)(@upstash/redis@1.38.0)(arktype@2.1.28)(graphql@16.14.0)(redis@6.4.0(@opentelemetry/api@1.9.1))(sql.js@1.14.1)(supports-color@10.2.2)(typebox@1.3.27)(valibot@1.4.0(typescript@7.1.2))(ws@8.23.0)
       '@opencode/plugin':
         specifier: 2.6.6
         version: 2.6.6(@opentui/core@0.9.18(typescript@7.1.2)(web-tree-sitter@0.25.10))(redis@6.4.0(@opentelemetry/api@1.9.1))(supports-color@10.2.2)
@@ -3819,7 +3819,7 @@ importers:
         version: 2.6.6
       '@opencode/server':
         specifier: 2.6.6
-        version: 2.6.6(@ai-sdk/provider-utils@packages+provider-utils)(@aws-sdk/credential-provider-node@3.973.2)(@opentelemetry/api@1.9.1)(@opentui/core@0.9.18(typescript@7.1.2)(web-tree-sitter@0.25.10))(@smithy/signature-v4@5.7.6)(@types/pg@8.15.6)(@types/ws@8.18.2)(@upstash/redis@1.38.0)(arktype@2.1.28)(graphql@16.14.0)(redis@6.4.0(@opentelemetry/api@1.9.1))(sql.js@1.14.1)(supports-color@10.2.2)(typebox@1.3.27)(typescript@7.1.2)(valibot@1.4.0(typescript@7.1.2))(web-tree-sitter@0.25.10)(ws@8.23.4)
+        version: 2.6.6(@ai-sdk/provider-utils@packages+provider-utils)(@aws-sdk/credential-provider-node@3.973.2)(@opentelemetry/api@1.9.1)(@opentui/core@0.9.18(typescript@7.1.2)(web-tree-sitter@0.25.10))(@smithy/signature-v4@5.7.6)(@types/pg@8.15.6)(@types/ws@8.18.2)(@upstash/redis@1.38.0)(arktype@2.1.28)(graphql@16.14.0)(redis@6.4.0(@opentelemetry/api@1.9.1))(sql.js@1.14.1)(supports-color@10.2.2)(typebox@1.3.27)(typescript@7.1.2)(valibot@1.4.0(typescript@7.1.2))(web-tree-sitter@0.25.10)(ws@8.23.0)
       '@opencode/util':
         specifier: 2.6.6
         version: 2.6.6(redis@6.4.0(@opentelemetry/api@1.9.1))(supports-color@10.2.2)
@@ -29818,24 +29818,6 @@ packages:
       utf-8-validate:
         optional: true
 
-  ws@8.23.4:
-    resolution: {integrity: sha512-fCvBW950sCPQdxt9hnxMvBNfEuoVX+yoX47AfFV1lrNkH2UVa51ek9M44MbNYqJ8yL6akB3JNdzSYGjeDv3DMw==}
-    engines: {node: '>=10.0.0'}
-    peerDependencies:
-      '@types/bufferutil': '*'
-      '@types/utf-8-validate': '*'
-      bufferutil: ^4.0.1
-      utf-8-validate: '>=5.0.2'
-    peerDependenciesMeta:
-      '@types/bufferutil':
-        optional: true
-      '@types/utf-8-validate':
-        optional: true
-      bufferutil:
-        optional: true
-      utf-8-validate:
-        optional: true
-
   wsl-utils@0.1.0:
     resolution: {integrity: sha512-h3Fbisa2nKGPxCpm89Hk33lBLsnaGBvctQopaBSOW/uIs6FTe1ATyAnKFJrzVs9vpGdsTe73WF3V4lIsk4Gacw==}
     engines: {node: '>=18'}
@@ -32658,7 +32640,7 @@ snapshots:
       ollama: 0.6.4
       proxy-from-env: 2.1.0
       simple-git: 3.36.0(supports-color@10.2.2)
-      ws: 8.21.0
+      ws: 8.23.0
       yaml: 2.9.1
       zod: 4.6.7
     transitivePeerDependencies:
@@ -33031,7 +33013,7 @@ snapshots:
     dependencies:
       '@types/ws': 8.18.2
       effect: 4.1.0
-      ws: 8.23.4
+      ws: 8.23.0
     transitivePeerDependencies:
       - '@types/bufferutil'
       - '@types/utf-8-validate'
@@ -33550,7 +33532,7 @@ snapshots:
       google-auth-library: 10.9.1(supports-color@10.2.2)
       p-retry: 4.6.2
       protobufjs: 7.6.6
-      ws: 8.23.4
+      ws: 8.23.0
     optionalDependencies:
       '@modelcontextprotocol/sdk': 1.32.2(@cfworker/json-schema@4.1.6)(@types/express@5.0.6)(supports-color@10.2.2)(zod@4.6.7)
     transitivePeerDependencies:
@@ -33597,7 +33579,7 @@ snapshots:
     dependencies:
       '@hono/node-server': 1.19.15(hono@4.13.16)
       hono: 4.13.16
-      ws: 8.21.0
+      ws: 8.23.0
     transitivePeerDependencies:
       - '@types/bufferutil'
       - '@types/utf-8-validate'
@@ -34922,10 +34904,10 @@ snapshots:
 
   '@kwsites/promise-deferred@1.1.1': {}
 
-  '@langchain/anthropic@1.6.10(@langchain/core@1.5.6(@modelcontextprotocol/sdk@1.32.3(@cfworker/json-schema@4.1.6)(@types/express@5.0.6)(supports-color@10.2.2)(zod@4.6.7))(@opentelemetry/api@1.9.1)(@opentelemetry/exporter-trace-otlp-proto@0.219.0(@opentelemetry/api@1.9.1))(@opentelemetry/sdk-trace-base@2.11.0(@opentelemetry/api@1.9.1))(@types/ws@8.18.2)(openai@7.59.0(@aws-sdk/credential-provider-node@3.972.84)(@smithy/signature-v4@5.7.4)(@types/ws@8.18.2)(google-auth-library@11.3.1(supports-color@10.2.2))(undici@8.12.3)(ws@8.21.0)(zod@4.6.7))(ws@8.21.0))':
+  '@langchain/anthropic@1.6.10(@langchain/core@1.5.6(@modelcontextprotocol/sdk@1.32.3(@cfworker/json-schema@4.1.6)(@types/express@5.0.6)(supports-color@10.2.2)(zod@4.6.7))(@opentelemetry/api@1.9.1)(@opentelemetry/exporter-trace-otlp-proto@0.219.0(@opentelemetry/api@1.9.1))(@opentelemetry/sdk-trace-base@2.11.0(@opentelemetry/api@1.9.1))(@types/ws@8.18.2)(openai@7.59.0(@aws-sdk/credential-provider-node@3.972.84)(@smithy/signature-v4@5.7.4)(@types/ws@8.18.2)(google-auth-library@11.3.1(supports-color@10.2.2))(undici@8.12.3)(ws@8.23.0)(zod@4.6.7))(ws@8.23.0))':
     dependencies:
       '@anthropic-ai/sdk': 1.14.0(zod@4.6.7)
-      '@langchain/core': 1.5.6(@modelcontextprotocol/sdk@1.32.3(@cfworker/json-schema@4.1.6)(@types/express@5.0.6)(supports-color@10.2.2)(zod@4.6.7))(@opentelemetry/api@1.9.1)(@opentelemetry/exporter-trace-otlp-proto@0.219.0(@opentelemetry/api@1.9.1))(@opentelemetry/sdk-trace-base@2.11.0(@opentelemetry/api@1.9.1))(@types/ws@8.18.2)(openai@7.59.0(@aws-sdk/credential-provider-node@3.972.84)(@smithy/signature-v4@5.7.4)(@types/ws@8.18.2)(google-auth-library@11.3.1(supports-color@10.2.2))(undici@8.12.3)(ws@8.21.0)(zod@4.6.7))(ws@8.21.0)
+      '@langchain/core': 1.5.6(@modelcontextprotocol/sdk@1.32.3(@cfworker/json-schema@4.1.6)(@types/express@5.0.6)(supports-color@10.2.2)(zod@4.6.7))(@opentelemetry/api@1.9.1)(@opentelemetry/exporter-trace-otlp-proto@0.219.0(@opentelemetry/api@1.9.1))(@opentelemetry/sdk-trace-base@2.11.0(@opentelemetry/api@1.9.1))(@types/ws@8.18.2)(openai@7.59.0(@aws-sdk/credential-provider-node@3.972.84)(@smithy/signature-v4@5.7.4)(@types/ws@8.18.2)(google-auth-library@11.3.1(supports-color@10.2.2))(undici@8.12.3)(ws@8.23.0)(zod@4.6.7))(ws@8.23.0)
       zod: 4.6.7
     transitivePeerDependencies:
       - '@types/zod'
@@ -34951,12 +34933,12 @@ snapshots:
       - openai
       - ws
 
-  '@langchain/core@1.5.1(@opentelemetry/api@1.9.1)(@opentelemetry/exporter-trace-otlp-proto@0.219.0(@opentelemetry/api@1.9.1))(@opentelemetry/sdk-trace-base@2.7.1(@opentelemetry/api@1.9.1))(@types/ws@8.18.2)(openai@7.59.0(@aws-sdk/credential-provider-node@3.972.84)(@smithy/signature-v4@5.7.4)(@types/ws@8.18.2)(google-auth-library@9.15.1(supports-color@8.1.1))(undici@8.12.4)(ws@8.21.0)(zod@4.6.7))(ws@8.21.0)':
+  '@langchain/core@1.5.1(@opentelemetry/api@1.9.1)(@opentelemetry/exporter-trace-otlp-proto@0.219.0(@opentelemetry/api@1.9.1))(@opentelemetry/sdk-trace-base@2.7.1(@opentelemetry/api@1.9.1))(@types/ws@8.18.2)(openai@7.59.0(@aws-sdk/credential-provider-node@3.972.84)(@smithy/signature-v4@5.7.4)(@types/ws@8.18.2)(google-auth-library@9.15.1(supports-color@8.1.1))(undici@8.12.4)(ws@8.23.0)(zod@4.6.7))(ws@8.23.0)':
     dependencies:
       '@cfworker/json-schema': 4.1.6
       '@standard-schema/spec': 1.1.0
       js-tiktoken: 1.0.21
-      langsmith: 0.14.0(@opentelemetry/api@1.9.1)(@opentelemetry/exporter-trace-otlp-proto@0.219.0(@opentelemetry/api@1.9.1))(@opentelemetry/sdk-trace-base@2.7.1(@opentelemetry/api@1.9.1))(@types/ws@8.18.2)(openai@7.59.0(@aws-sdk/credential-provider-node@3.972.84)(@smithy/signature-v4@5.7.4)(@types/ws@8.18.2)(google-auth-library@9.15.1(supports-color@8.1.1))(undici@8.12.4)(ws@8.21.0)(zod@4.6.7))(ws@8.21.0)
+      langsmith: 0.14.0(@opentelemetry/api@1.9.1)(@opentelemetry/exporter-trace-otlp-proto@0.219.0(@opentelemetry/api@1.9.1))(@opentelemetry/sdk-trace-base@2.7.1(@opentelemetry/api@1.9.1))(@types/ws@8.18.2)(openai@7.59.0(@aws-sdk/credential-provider-node@3.972.84)(@smithy/signature-v4@5.7.4)(@types/ws@8.18.2)(google-auth-library@9.15.1(supports-color@8.1.1))(undici@8.12.4)(ws@8.23.0)(zod@4.6.7))(ws@8.23.0)
       mustache: 4.2.0
       p-queue: 6.6.2
       zod: 4.6.7
@@ -34972,12 +34954,12 @@ snapshots:
       - openai
       - ws
 
-  '@langchain/core@1.5.6(@modelcontextprotocol/sdk@1.32.3(@cfworker/json-schema@4.1.6)(@types/express@5.0.6)(supports-color@10.2.2)(zod@4.6.7))(@opentelemetry/api@1.9.1)(@opentelemetry/exporter-trace-otlp-proto@0.219.0(@opentelemetry/api@1.9.1))(@opentelemetry/sdk-trace-base@2.11.0(@opentelemetry/api@1.9.1))(@types/ws@8.18.2)(openai@7.59.0(@aws-sdk/credential-provider-node@3.972.84)(@smithy/signature-v4@5.7.4)(@types/ws@8.18.2)(google-auth-library@11.3.1(supports-color@10.2.2))(undici@8.12.3)(ws@8.21.0)(zod@4.6.7))(ws@8.21.0)':
+  '@langchain/core@1.5.6(@modelcontextprotocol/sdk@1.32.3(@cfworker/json-schema@4.1.6)(@types/express@5.0.6)(supports-color@10.2.2)(zod@4.6.7))(@opentelemetry/api@1.9.1)(@opentelemetry/exporter-trace-otlp-proto@0.219.0(@opentelemetry/api@1.9.1))(@opentelemetry/sdk-trace-base@2.11.0(@opentelemetry/api@1.9.1))(@types/ws@8.18.2)(openai@7.59.0(@aws-sdk/credential-provider-node@3.972.84)(@smithy/signature-v4@5.7.4)(@types/ws@8.18.2)(google-auth-library@11.3.1(supports-color@10.2.2))(undici@8.12.3)(ws@8.23.0)(zod@4.6.7))(ws@8.23.0)':
     dependencies:
       '@cfworker/json-schema': 4.1.6
       '@standard-schema/spec': 1.1.0
       js-tiktoken: 1.0.21
-      langsmith: 0.16.1(@modelcontextprotocol/sdk@1.32.3(@cfworker/json-schema@4.1.6)(@types/express@5.0.6)(supports-color@10.2.2)(zod@4.6.7))(@opentelemetry/api@1.9.1)(@opentelemetry/exporter-trace-otlp-proto@0.219.0(@opentelemetry/api@1.9.1))(@opentelemetry/sdk-trace-base@2.11.0(@opentelemetry/api@1.9.1))(@types/ws@8.18.2)(openai@7.59.0(@aws-sdk/credential-provider-node@3.972.84)(@smithy/signature-v4@5.7.4)(@types/ws@8.18.2)(google-auth-library@11.3.1(supports-color@10.2.2))(undici@8.12.3)(ws@8.21.0)(zod@4.6.7))(ws@8.21.0)
+      langsmith: 0.16.1(@modelcontextprotocol/sdk@1.32.3(@cfworker/json-schema@4.1.6)(@types/express@5.0.6)(supports-color@10.2.2)(zod@4.6.7))(@opentelemetry/api@1.9.1)(@opentelemetry/exporter-trace-otlp-proto@0.219.0(@opentelemetry/api@1.9.1))(@opentelemetry/sdk-trace-base@2.11.0(@opentelemetry/api@1.9.1))(@types/ws@8.18.2)(openai@7.59.0(@aws-sdk/credential-provider-node@3.972.84)(@smithy/signature-v4@5.7.4)(@types/ws@8.18.2)(google-auth-library@11.3.1(supports-color@10.2.2))(undici@8.12.3)(ws@8.23.0)(zod@4.6.7))(ws@8.23.0)
       mustache: 4.2.0
       p-queue: 6.6.2
       zod: 4.6.7
@@ -35059,9 +35041,9 @@ snapshots:
     dependencies:
       '@langchain/core': 1.5.1(@opentelemetry/api@1.9.1)(@opentelemetry/exporter-trace-otlp-proto@0.219.0(@opentelemetry/api@1.9.1))(@opentelemetry/sdk-trace-base@2.11.0(@opentelemetry/api@1.9.1))(@types/ws@8.18.2)(openai@7.59.0(@aws-sdk/credential-provider-node@3.972.84)(@smithy/signature-v4@5.7.4)(@types/ws@8.18.2)(google-auth-library@11.3.1(supports-color@10.2.2))(undici@8.12.3)(ws@8.23.0)(zod@4.6.7))(ws@8.23.0)
 
-  '@langchain/langgraph-checkpoint@1.2.3(@langchain/core@1.5.6(@modelcontextprotocol/sdk@1.32.3(@cfworker/json-schema@4.1.6)(@types/express@5.0.6)(supports-color@10.2.2)(zod@4.6.7))(@opentelemetry/api@1.9.1)(@opentelemetry/exporter-trace-otlp-proto@0.219.0(@opentelemetry/api@1.9.1))(@opentelemetry/sdk-trace-base@2.11.0(@opentelemetry/api@1.9.1))(@types/ws@8.18.2)(openai@7.59.0(@aws-sdk/credential-provider-node@3.972.84)(@smithy/signature-v4@5.7.4)(@types/ws@8.18.2)(google-auth-library@11.3.1(supports-color@10.2.2))(undici@8.12.3)(ws@8.21.0)(zod@4.6.7))(ws@8.21.0))':
+  '@langchain/langgraph-checkpoint@1.2.3(@langchain/core@1.5.6(@modelcontextprotocol/sdk@1.32.3(@cfworker/json-schema@4.1.6)(@types/express@5.0.6)(supports-color@10.2.2)(zod@4.6.7))(@opentelemetry/api@1.9.1)(@opentelemetry/exporter-trace-otlp-proto@0.219.0(@opentelemetry/api@1.9.1))(@opentelemetry/sdk-trace-base@2.11.0(@opentelemetry/api@1.9.1))(@types/ws@8.18.2)(openai@7.59.0(@aws-sdk/credential-provider-node@3.972.84)(@smithy/signature-v4@5.7.4)(@types/ws@8.18.2)(google-auth-library@11.3.1(supports-color@10.2.2))(undici@8.12.3)(ws@8.23.0)(zod@4.6.7))(ws@8.23.0))':
     dependencies:
-      '@langchain/core': 1.5.6(@modelcontextprotocol/sdk@1.32.3(@cfworker/json-schema@4.1.6)(@types/express@5.0.6)(supports-color@10.2.2)(zod@4.6.7))(@opentelemetry/api@1.9.1)(@opentelemetry/exporter-trace-otlp-proto@0.219.0(@opentelemetry/api@1.9.1))(@opentelemetry/sdk-trace-base@2.11.0(@opentelemetry/api@1.9.1))(@types/ws@8.18.2)(openai@7.59.0(@aws-sdk/credential-provider-node@3.972.84)(@smithy/signature-v4@5.7.4)(@types/ws@8.18.2)(google-auth-library@11.3.1(supports-color@10.2.2))(undici@8.12.3)(ws@8.21.0)(zod@4.6.7))(ws@8.21.0)
+      '@langchain/core': 1.5.6(@modelcontextprotocol/sdk@1.32.3(@cfworker/json-schema@4.1.6)(@types/express@5.0.6)(supports-color@10.2.2)(zod@4.6.7))(@opentelemetry/api@1.9.1)(@opentelemetry/exporter-trace-otlp-proto@0.219.0(@opentelemetry/api@1.9.1))(@opentelemetry/sdk-trace-base@2.11.0(@opentelemetry/api@1.9.1))(@types/ws@8.18.2)(openai@7.59.0(@aws-sdk/credential-provider-node@3.972.84)(@smithy/signature-v4@5.7.4)(@types/ws@8.18.2)(google-auth-library@11.3.1(supports-color@10.2.2))(undici@8.12.3)(ws@8.23.0)(zod@4.6.7))(ws@8.23.0)
 
   '@langchain/langgraph-cli@1.2.1(eb1bcb912b0a19131fbe09669e4b0459)':
     dependencies:
@@ -35146,9 +35128,9 @@ snapshots:
       react: 19.0.0-rc-cc1ec60d0d-20240607
       react-dom: 19.0.0-rc-cc1ec60d0d-20240607(@types/react@19.2.18)(react@19.0.0-rc-cc1ec60d0d-20240607)
 
-  '@langchain/langgraph-sdk@1.18.3(@langchain/core@1.5.6(@modelcontextprotocol/sdk@1.32.3(@cfworker/json-schema@4.1.6)(@types/express@5.0.6)(supports-color@10.2.2)(zod@4.6.7))(@opentelemetry/api@1.9.1)(@opentelemetry/exporter-trace-otlp-proto@0.219.0(@opentelemetry/api@1.9.1))(@opentelemetry/sdk-trace-base@2.11.0(@opentelemetry/api@1.9.1))(@types/ws@8.18.2)(openai@7.59.0(@aws-sdk/credential-provider-node@3.972.84)(@smithy/signature-v4@5.7.4)(@types/ws@8.18.2)(google-auth-library@11.3.1(supports-color@10.2.2))(undici@8.12.3)(ws@8.21.0)(zod@4.6.7))(ws@8.21.0))(@types/react-dom@19.2.3(@types/react@19.2.18))(@types/react@19.2.18)(react-dom@19.2.6(@types/react@19.2.18)(react@19.2.6))(react@19.2.6)':
+  '@langchain/langgraph-sdk@1.18.3(@langchain/core@1.5.6(@modelcontextprotocol/sdk@1.32.3(@cfworker/json-schema@4.1.6)(@types/express@5.0.6)(supports-color@10.2.2)(zod@4.6.7))(@opentelemetry/api@1.9.1)(@opentelemetry/exporter-trace-otlp-proto@0.219.0(@opentelemetry/api@1.9.1))(@opentelemetry/sdk-trace-base@2.11.0(@opentelemetry/api@1.9.1))(@types/ws@8.18.2)(openai@7.59.0(@aws-sdk/credential-provider-node@3.972.84)(@smithy/signature-v4@5.7.4)(@types/ws@8.18.2)(google-auth-library@11.3.1(supports-color@10.2.2))(undici@8.12.3)(ws@8.23.0)(zod@4.6.7))(ws@8.23.0))(@types/react-dom@19.2.3(@types/react@19.2.18))(@types/react@19.2.18)(react-dom@19.2.6(@types/react@19.2.18)(react@19.2.6))(react@19.2.6)':
     dependencies:
-      '@langchain/core': 1.5.6(@modelcontextprotocol/sdk@1.32.3(@cfworker/json-schema@4.1.6)(@types/express@5.0.6)(supports-color@10.2.2)(zod@4.6.7))(@opentelemetry/api@1.9.1)(@opentelemetry/exporter-trace-otlp-proto@0.219.0(@opentelemetry/api@1.9.1))(@opentelemetry/sdk-trace-base@2.11.0(@opentelemetry/api@1.9.1))(@types/ws@8.18.2)(openai@7.59.0(@aws-sdk/credential-provider-node@3.972.84)(@smithy/signature-v4@5.7.4)(@types/ws@8.18.2)(google-auth-library@11.3.1(supports-color@10.2.2))(undici@8.12.3)(ws@8.21.0)(zod@4.6.7))(ws@8.21.0)
+      '@langchain/core': 1.5.6(@modelcontextprotocol/sdk@1.32.3(@cfworker/json-schema@4.1.6)(@types/express@5.0.6)(supports-color@10.2.2)(zod@4.6.7))(@opentelemetry/api@1.9.1)(@opentelemetry/exporter-trace-otlp-proto@0.219.0(@opentelemetry/api@1.9.1))(@opentelemetry/sdk-trace-base@2.11.0(@opentelemetry/api@1.9.1))(@types/ws@8.18.2)(openai@7.59.0(@aws-sdk/credential-provider-node@3.972.84)(@smithy/signature-v4@5.7.4)(@types/ws@8.18.2)(google-auth-library@11.3.1(supports-color@10.2.2))(undici@8.12.3)(ws@8.23.0)(zod@4.6.7))(ws@8.23.0)
       '@langchain/protocol': 0.0.21
       '@types/json-schema': 7.0.15
       p-queue: 9.3.1
@@ -35199,11 +35181,11 @@ snapshots:
       - react
       - react-dom
 
-  '@langchain/langgraph@1.8.1(@langchain/core@1.5.6(@modelcontextprotocol/sdk@1.32.3(@cfworker/json-schema@4.1.6)(@types/express@5.0.6)(supports-color@10.2.2)(zod@4.6.7))(@opentelemetry/api@1.9.1)(@opentelemetry/exporter-trace-otlp-proto@0.219.0(@opentelemetry/api@1.9.1))(@opentelemetry/sdk-trace-base@2.11.0(@opentelemetry/api@1.9.1))(@types/ws@8.18.2)(openai@7.59.0(@aws-sdk/credential-provider-node@3.972.84)(@smithy/signature-v4@5.7.4)(@types/ws@8.18.2)(google-auth-library@11.3.1(supports-color@10.2.2))(undici@8.12.3)(ws@8.21.0)(zod@4.6.7))(ws@8.21.0))(@types/react-dom@19.2.3(@types/react@19.2.18))(@types/react@19.2.18)(react-dom@19.2.6(@types/react@19.2.18)(react@19.2.6))(react@19.2.6)(zod@4.6.7)':
+  '@langchain/langgraph@1.8.1(@langchain/core@1.5.6(@modelcontextprotocol/sdk@1.32.3(@cfworker/json-schema@4.1.6)(@types/express@5.0.6)(supports-color@10.2.2)(zod@4.6.7))(@opentelemetry/api@1.9.1)(@opentelemetry/exporter-trace-otlp-proto@0.219.0(@opentelemetry/api@1.9.1))(@opentelemetry/sdk-trace-base@2.11.0(@opentelemetry/api@1.9.1))(@types/ws@8.18.2)(openai@7.59.0(@aws-sdk/credential-provider-node@3.972.84)(@smithy/signature-v4@5.7.4)(@types/ws@8.18.2)(google-auth-library@11.3.1(supports-color@10.2.2))(undici@8.12.3)(ws@8.23.0)(zod@4.6.7))(ws@8.23.0))(@types/react-dom@19.2.3(@types/react@19.2.18))(@types/react@19.2.18)(react-dom@19.2.6(@types/react@19.2.18)(react@19.2.6))(react@19.2.6)(zod@4.6.7)':
     dependencies:
-      '@langchain/core': 1.5.6(@modelcontextprotocol/sdk@1.32.3(@cfworker/json-schema@4.1.6)(@types/express@5.0.6)(supports-color@10.2.2)(zod@4.6.7))(@opentelemetry/api@1.9.1)(@opentelemetry/exporter-trace-otlp-proto@0.219.0(@opentelemetry/api@1.9.1))(@opentelemetry/sdk-trace-base@2.11.0(@opentelemetry/api@1.9.1))(@types/ws@8.18.2)(openai@7.59.0(@aws-sdk/credential-provider-node@3.972.84)(@smithy/signature-v4@5.7.4)(@types/ws@8.18.2)(google-auth-library@11.3.1(supports-color@10.2.2))(undici@8.12.3)(ws@8.21.0)(zod@4.6.7))(ws@8.21.0)
-      '@langchain/langgraph-checkpoint': 1.2.3(@langchain/core@1.5.6(@modelcontextprotocol/sdk@1.32.3(@cfworker/json-schema@4.1.6)(@types/express@5.0.6)(supports-color@10.2.2)(zod@4.6.7))(@opentelemetry/api@1.9.1)(@opentelemetry/exporter-trace-otlp-proto@0.219.0(@opentelemetry/api@1.9.1))(@opentelemetry/sdk-trace-base@2.11.0(@opentelemetry/api@1.9.1))(@types/ws@8.18.2)(openai@7.59.0(@aws-sdk/credential-provider-node@3.972.84)(@smithy/signature-v4@5.7.4)(@types/ws@8.18.2)(google-auth-library@11.3.1(supports-color@10.2.2))(undici@8.12.3)(ws@8.21.0)(zod@4.6.7))(ws@8.21.0))
-      '@langchain/langgraph-sdk': 1.18.3(@langchain/core@1.5.6(@modelcontextprotocol/sdk@1.32.3(@cfworker/json-schema@4.1.6)(@types/express@5.0.6)(supports-color@10.2.2)(zod@4.6.7))(@opentelemetry/api@1.9.1)(@opentelemetry/exporter-trace-otlp-proto@0.219.0(@opentelemetry/api@1.9.1))(@opentelemetry/sdk-trace-base@2.11.0(@opentelemetry/api@1.9.1))(@types/ws@8.18.2)(openai@7.59.0(@aws-sdk/credential-provider-node@3.972.84)(@smithy/signature-v4@5.7.4)(@types/ws@8.18.2)(google-auth-library@11.3.1(supports-color@10.2.2))(undici@8.12.3)(ws@8.21.0)(zod@4.6.7))(ws@8.21.0))(@types/react-dom@19.2.3(@types/react@19.2.18))(@types/react@19.2.18)(react-dom@19.2.6(@types/react@19.2.18)(react@19.2.6))(react@19.2.6)
+      '@langchain/core': 1.5.6(@modelcontextprotocol/sdk@1.32.3(@cfworker/json-schema@4.1.6)(@types/express@5.0.6)(supports-color@10.2.2)(zod@4.6.7))(@opentelemetry/api@1.9.1)(@opentelemetry/exporter-trace-otlp-proto@0.219.0(@opentelemetry/api@1.9.1))(@opentelemetry/sdk-trace-base@2.11.0(@opentelemetry/api@1.9.1))(@types/ws@8.18.2)(openai@7.59.0(@aws-sdk/credential-provider-node@3.972.84)(@smithy/signature-v4@5.7.4)(@types/ws@8.18.2)(google-auth-library@11.3.1(supports-color@10.2.2))(undici@8.12.3)(ws@8.23.0)(zod@4.6.7))(ws@8.23.0)
+      '@langchain/langgraph-checkpoint': 1.2.3(@langchain/core@1.5.6(@modelcontextprotocol/sdk@1.32.3(@cfworker/json-schema@4.1.6)(@types/express@5.0.6)(supports-color@10.2.2)(zod@4.6.7))(@opentelemetry/api@1.9.1)(@opentelemetry/exporter-trace-otlp-proto@0.219.0(@opentelemetry/api@1.9.1))(@opentelemetry/sdk-trace-base@2.11.0(@opentelemetry/api@1.9.1))(@types/ws@8.18.2)(openai@7.59.0(@aws-sdk/credential-provider-node@3.972.84)(@smithy/signature-v4@5.7.4)(@types/ws@8.18.2)(google-auth-library@11.3.1(supports-color@10.2.2))(undici@8.12.3)(ws@8.23.0)(zod@4.6.7))(ws@8.23.0))
+      '@langchain/langgraph-sdk': 1.18.3(@langchain/core@1.5.6(@modelcontextprotocol/sdk@1.32.3(@cfworker/json-schema@4.1.6)(@types/express@5.0.6)(supports-color@10.2.2)(zod@4.6.7))(@opentelemetry/api@1.9.1)(@opentelemetry/exporter-trace-otlp-proto@0.219.0(@opentelemetry/api@1.9.1))(@opentelemetry/sdk-trace-base@2.11.0(@opentelemetry/api@1.9.1))(@types/ws@8.18.2)(openai@7.59.0(@aws-sdk/credential-provider-node@3.972.84)(@smithy/signature-v4@5.7.4)(@types/ws@8.18.2)(google-auth-library@11.3.1(supports-color@10.2.2))(undici@8.12.3)(ws@8.23.0)(zod@4.6.7))(ws@8.23.0))(@types/react-dom@19.2.3(@types/react@19.2.18))(@types/react@19.2.18)(react-dom@19.2.6(@types/react@19.2.18)(react@19.2.6))(react@19.2.6)
       '@langchain/protocol': 0.0.21
       '@standard-schema/spec': 1.1.0
       zod: 4.6.7
@@ -35213,10 +35195,10 @@ snapshots:
       - react
       - react-dom
 
-  '@langchain/mcp-adapters@1.1.3(1277825154c7c8cd7b87fe56ef4e1d3f)':
+  '@langchain/mcp-adapters@1.1.3(fd353e0ab4c8afa2c30c41021aae9382)':
     dependencies:
-      '@langchain/core': 1.5.6(@modelcontextprotocol/sdk@1.32.3(@cfworker/json-schema@4.1.6)(@types/express@5.0.6)(supports-color@10.2.2)(zod@4.6.7))(@opentelemetry/api@1.9.1)(@opentelemetry/exporter-trace-otlp-proto@0.219.0(@opentelemetry/api@1.9.1))(@opentelemetry/sdk-trace-base@2.11.0(@opentelemetry/api@1.9.1))(@types/ws@8.18.2)(openai@7.59.0(@aws-sdk/credential-provider-node@3.972.84)(@smithy/signature-v4@5.7.4)(@types/ws@8.18.2)(google-auth-library@11.3.1(supports-color@10.2.2))(undici@8.12.3)(ws@8.21.0)(zod@4.6.7))(ws@8.21.0)
-      '@langchain/langgraph': 1.8.1(@langchain/core@1.5.6(@modelcontextprotocol/sdk@1.32.3(@cfworker/json-schema@4.1.6)(@types/express@5.0.6)(supports-color@10.2.2)(zod@4.6.7))(@opentelemetry/api@1.9.1)(@opentelemetry/exporter-trace-otlp-proto@0.219.0(@opentelemetry/api@1.9.1))(@opentelemetry/sdk-trace-base@2.11.0(@opentelemetry/api@1.9.1))(@types/ws@8.18.2)(openai@7.59.0(@aws-sdk/credential-provider-node@3.972.84)(@smithy/signature-v4@5.7.4)(@types/ws@8.18.2)(google-auth-library@11.3.1(supports-color@10.2.2))(undici@8.12.3)(ws@8.21.0)(zod@4.6.7))(ws@8.21.0))(@types/react-dom@19.2.3(@types/react@19.2.18))(@types/react@19.2.18)(react-dom@19.2.6(@types/react@19.2.18)(react@19.2.6))(react@19.2.6)(zod@4.6.7)
+      '@langchain/core': 1.5.6(@modelcontextprotocol/sdk@1.32.3(@cfworker/json-schema@4.1.6)(@types/express@5.0.6)(supports-color@10.2.2)(zod@4.6.7))(@opentelemetry/api@1.9.1)(@opentelemetry/exporter-trace-otlp-proto@0.219.0(@opentelemetry/api@1.9.1))(@opentelemetry/sdk-trace-base@2.11.0(@opentelemetry/api@1.9.1))(@types/ws@8.18.2)(openai@7.59.0(@aws-sdk/credential-provider-node@3.972.84)(@smithy/signature-v4@5.7.4)(@types/ws@8.18.2)(google-auth-library@11.3.1(supports-color@10.2.2))(undici@8.12.3)(ws@8.23.0)(zod@4.6.7))(ws@8.23.0)
+      '@langchain/langgraph': 1.8.1(@langchain/core@1.5.6(@modelcontextprotocol/sdk@1.32.3(@cfworker/json-schema@4.1.6)(@types/express@5.0.6)(supports-color@10.2.2)(zod@4.6.7))(@opentelemetry/api@1.9.1)(@opentelemetry/exporter-trace-otlp-proto@0.219.0(@opentelemetry/api@1.9.1))(@opentelemetry/sdk-trace-base@2.11.0(@opentelemetry/api@1.9.1))(@types/ws@8.18.2)(openai@7.59.0(@aws-sdk/credential-provider-node@3.972.84)(@smithy/signature-v4@5.7.4)(@types/ws@8.18.2)(google-auth-library@11.3.1(supports-color@10.2.2))(undici@8.12.3)(ws@8.23.0)(zod@4.6.7))(ws@8.23.0))(@types/react-dom@19.2.3(@types/react@19.2.18))(@types/react@19.2.18)(react-dom@19.2.6(@types/react@19.2.18)(react@19.2.6))(react@19.2.6)(zod@4.6.7)
       '@modelcontextprotocol/sdk': 1.32.2(@cfworker/json-schema@4.1.6)(@types/express@5.0.6)(supports-color@10.2.2)(zod@4.6.7)
       debug: 4.4.3(supports-color@10.2.2)
       zod: 4.6.7
@@ -36360,7 +36342,7 @@ snapshots:
       vite-plugin-inspect: 11.4.1(@nuxt/kit@4.6.4(@nuxt/schema@4.6.4)(confbox@0.3.2)(dotenv@17.4.2)(giget@3.3.1)(jiti@2.7.0)(magic-string@1.4.5)(mlly@1.8.2)(rolldown@1.2.19))(vite@8.3.8(@types/node@22.19.19)(esbuild@0.28.2)(jiti@2.7.0)(less@4.9.0(supports-color@10.2.2))(sass@1.97.3)(terser@5.50.0)(tsx@4.23.12)(yaml@2.9.1))
       vite-plugin-vue-tracer: 1.5.0(vite@8.3.8(@types/node@22.19.19)(esbuild@0.28.2)(jiti@2.7.0)(less@4.9.0(supports-color@10.2.2))(sass@1.97.3)(terser@5.50.0)(tsx@4.23.12)(yaml@2.9.1))(vue@3.5.46(typescript@7.1.2))
       which: 6.0.1
-      ws: 8.21.0
+      ws: 8.23.0
     transitivePeerDependencies:
       - '@azure/app-configuration'
       - '@azure/cosmos'
@@ -37748,7 +37730,7 @@ snapshots:
       - valibot
       - ws
 
-  '@opencode/core@2.6.6(@ai-sdk/provider-utils@packages+provider-utils)(@aws-sdk/credential-provider-node@3.973.2)(@opentelemetry/api@1.9.1)(@opentui/core@0.9.18(typescript@7.1.2)(web-tree-sitter@0.25.10))(@smithy/signature-v4@5.7.6)(@types/pg@8.15.6)(@types/ws@8.18.2)(@upstash/redis@1.38.0)(arktype@2.1.28)(graphql@16.14.0)(redis@6.4.0(@opentelemetry/api@1.9.1))(sql.js@1.14.1)(supports-color@10.2.2)(typebox@1.3.27)(valibot@1.4.0(typescript@7.1.2))(ws@8.23.4)':
+  '@opencode/core@2.6.6(@ai-sdk/provider-utils@packages+provider-utils)(@aws-sdk/credential-provider-node@3.973.2)(@opentelemetry/api@1.9.1)(@opentui/core@0.9.18(typescript@7.1.2)(web-tree-sitter@0.25.10))(@smithy/signature-v4@5.7.6)(@types/pg@8.15.6)(@types/ws@8.18.2)(@upstash/redis@1.38.0)(arktype@2.1.28)(graphql@16.14.0)(redis@6.4.0(@opentelemetry/api@1.9.1))(sql.js@1.14.1)(supports-color@10.2.2)(typebox@1.3.27)(valibot@1.4.0(typescript@7.1.2))(ws@8.23.0)':
     dependencies:
       '@ai-sdk/provider': 3.0.19
       '@effect/platform-node': 4.1.0(effect@4.1.0)(redis@6.4.0(@opentelemetry/api@1.9.1))
@@ -37776,7 +37758,7 @@ snapshots:
       drizzle-orm: 1.0.0-rc.5-169397b(@effect/sql-sqlite-bun@4.1.0(effect@4.1.0))(@effect/sql-sqlite-node@4.1.0(effect@4.1.0))(@opentelemetry/api@1.9.1)(@types/pg@8.15.6)(@upstash/redis@1.38.0)(arktype@2.1.28)(effect@4.1.0)(sql.js@1.14.1)(typebox@1.3.27)(valibot@1.4.0(typescript@7.1.2))(zod@4.6.7)
       effect: 4.1.0
       fuzzysort: 3.1.0
-      gitlab-ai-provider: 6.25.1(@ai-sdk/provider-utils@packages+provider-utils)(@ai-sdk/provider@3.0.19)(@aws-sdk/credential-provider-node@3.973.2)(@smithy/signature-v4@5.7.6)(@types/ws@8.18.2)(graphql@16.14.0)(supports-color@10.2.2)(ws@8.23.4)
+      gitlab-ai-provider: 6.25.1(@ai-sdk/provider-utils@packages+provider-utils)(@ai-sdk/provider@3.0.19)(@aws-sdk/credential-provider-node@3.973.2)(@smithy/signature-v4@5.7.6)(@types/ws@8.18.2)(graphql@16.14.0)(supports-color@10.2.2)(ws@8.23.0)
       gray-matter: 4.0.3
       htmlparser2: 8.0.2
       http-proxy-agent: 7.0.2(supports-color@10.2.2)
@@ -37999,11 +37981,11 @@ snapshots:
       '@standard-schema/spec': 1.1.0
       effect: 4.1.0
 
-  '@opencode/server@2.6.6(@ai-sdk/provider-utils@packages+provider-utils)(@aws-sdk/credential-provider-node@3.973.2)(@opentelemetry/api@1.9.1)(@opentui/core@0.9.18(typescript@7.1.2)(web-tree-sitter@0.25.10))(@smithy/signature-v4@5.7.6)(@types/pg@8.15.6)(@types/ws@8.18.2)(@upstash/redis@1.38.0)(arktype@2.1.28)(graphql@16.14.0)(redis@6.4.0(@opentelemetry/api@1.9.1))(sql.js@1.14.1)(supports-color@10.2.2)(typebox@1.3.27)(typescript@7.1.2)(valibot@1.4.0(typescript@7.1.2))(web-tree-sitter@0.25.10)(ws@8.23.4)':
+  '@opencode/server@2.6.6(@ai-sdk/provider-utils@packages+provider-utils)(@aws-sdk/credential-provider-node@3.973.2)(@opentelemetry/api@1.9.1)(@opentui/core@0.9.18(typescript@7.1.2)(web-tree-sitter@0.25.10))(@smithy/signature-v4@5.7.6)(@types/pg@8.15.6)(@types/ws@8.18.2)(@upstash/redis@1.38.0)(arktype@2.1.28)(graphql@16.14.0)(redis@6.4.0(@opentelemetry/api@1.9.1))(sql.js@1.14.1)(supports-color@10.2.2)(typebox@1.3.27)(typescript@7.1.2)(valibot@1.4.0(typescript@7.1.2))(web-tree-sitter@0.25.10)(ws@8.23.0)':
     dependencies:
       '@effect/platform-node': 4.1.0(effect@4.1.0)(redis@6.4.0(@opentelemetry/api@1.9.1))
       '@effect/platform-node-shared': 4.1.0(effect@4.1.0)
-      '@opencode/core': 2.6.6(@ai-sdk/provider-utils@packages+provider-utils)(@aws-sdk/credential-provider-node@3.973.2)(@opentelemetry/api@1.9.1)(@opentui/core@0.9.18(typescript@7.1.2)(web-tree-sitter@0.25.10))(@smithy/signature-v4@5.7.6)(@types/pg@8.15.6)(@types/ws@8.18.2)(@upstash/redis@1.38.0)(arktype@2.1.28)(graphql@16.14.0)(redis@6.4.0(@opentelemetry/api@1.9.1))(sql.js@1.14.1)(supports-color@10.2.2)(typebox@1.3.27)(valibot@1.4.0(typescript@7.1.2))(ws@8.23.4)
+      '@opencode/core': 2.6.6(@ai-sdk/provider-utils@packages+provider-utils)(@aws-sdk/credential-provider-node@3.973.2)(@opentelemetry/api@1.9.1)(@opentui/core@0.9.18(typescript@7.1.2)(web-tree-sitter@0.25.10))(@smithy/signature-v4@5.7.6)(@types/pg@8.15.6)(@types/ws@8.18.2)(@upstash/redis@1.38.0)(arktype@2.1.28)(graphql@16.14.0)(redis@6.4.0(@opentelemetry/api@1.9.1))(sql.js@1.14.1)(supports-color@10.2.2)(typebox@1.3.27)(valibot@1.4.0(typescript@7.1.2))(ws@8.23.0)
       '@opencode/protocol': 2.6.6
       '@opencode/schema': 2.6.6
       '@opencode/simulation': 2.6.6(@ai-sdk/provider-utils@packages+provider-utils)(@aws-sdk/credential-provider-node@3.973.2)(@opentelemetry/api@1.9.1)(@smithy/signature-v4@5.7.6)(@types/pg@8.15.6)(@types/ws@8.18.2)(@upstash/redis@1.38.0)(arktype@2.1.28)(graphql@16.14.0)(redis@6.4.0(@opentelemetry/api@1.9.1))(sql.js@1.14.1)(supports-color@10.2.2)(typebox@1.3.27)(typescript@7.1.2)(valibot@1.4.0(typescript@7.1.2))(web-tree-sitter@0.25.10)
@@ -43149,14 +43131,6 @@ snapshots:
 
   '@vercel/firewall@1.2.6': {}
 
-  '@vercel/functions@3.13.0(@aws-sdk/credential-provider-web-identity@3.972.49)(@types/ws@8.18.2)(ws@8.21.0)':
-    dependencies:
-      '@vercel/oidc': 5.1.0
-    optionalDependencies:
-      '@aws-sdk/credential-provider-web-identity': 3.972.49
-      '@types/ws': 8.18.2
-      ws: 8.21.0
-
   '@vercel/functions@3.13.0(@aws-sdk/credential-provider-web-identity@3.972.49)(@types/ws@8.18.2)(ws@8.23.0)':
     dependencies:
       '@vercel/oidc': 5.1.0
@@ -43782,13 +43756,13 @@ snapshots:
       - utf-8-validate
       - ws
 
-  '@workflow/astro@5.0.2(@opentelemetry/api@1.9.1)(@swc/helpers@0.5.23)(@types/ws@8.18.2)(supports-color@8.1.1)(ws@8.21.0)':
+  '@workflow/astro@5.0.2(@opentelemetry/api@1.9.1)(@swc/helpers@0.5.23)(@types/ws@8.18.2)(supports-color@8.1.1)(ws@8.23.0)':
     dependencies:
       '@swc/core': 1.15.3(@swc/helpers@0.5.23)
-      '@workflow/builders': 5.0.2(@opentelemetry/api@1.9.1)(@swc/helpers@0.5.23)(@types/ws@8.18.2)(supports-color@8.1.1)(ws@8.21.0)
-      '@workflow/rollup': 5.0.2(@opentelemetry/api@1.9.1)(@swc/helpers@0.5.23)(@types/ws@8.18.2)(supports-color@8.1.1)(ws@8.21.0)
+      '@workflow/builders': 5.0.2(@opentelemetry/api@1.9.1)(@swc/helpers@0.5.23)(@types/ws@8.18.2)(supports-color@8.1.1)(ws@8.23.0)
+      '@workflow/rollup': 5.0.2(@opentelemetry/api@1.9.1)(@swc/helpers@0.5.23)(@types/ws@8.18.2)(supports-color@8.1.1)(ws@8.23.0)
       '@workflow/swc-plugin': 5.0.0(@swc/core@1.15.3(@swc/helpers@0.5.23))
-      '@workflow/vite': 5.0.2(@opentelemetry/api@1.9.1)(@swc/helpers@0.5.23)(@types/ws@8.18.2)(supports-color@8.1.1)(ws@8.21.0)
+      '@workflow/vite': 5.0.2(@opentelemetry/api@1.9.1)(@swc/helpers@0.5.23)(@types/ws@8.18.2)(supports-color@8.1.1)(ws@8.23.0)
       exsolve: 1.2.0
       pathe: 2.0.3
     transitivePeerDependencies:
@@ -43838,10 +43812,10 @@ snapshots:
       - utf-8-validate
       - ws
 
-  '@workflow/builders@5.0.2(@opentelemetry/api@1.9.1)(@swc/helpers@0.5.23)(@types/ws@8.18.2)(supports-color@8.1.1)(ws@8.21.0)':
+  '@workflow/builders@5.0.2(@opentelemetry/api@1.9.1)(@swc/helpers@0.5.23)(@types/ws@8.18.2)(supports-color@8.1.1)(ws@8.23.0)':
     dependencies:
       '@swc/core': 1.15.3(@swc/helpers@0.5.23)
-      '@workflow/core': 5.1.0(@opentelemetry/api@1.9.1)(@types/ws@8.18.2)(supports-color@8.1.1)(ws@8.21.0)
+      '@workflow/core': 5.1.0(@opentelemetry/api@1.9.1)(@types/ws@8.18.2)(supports-color@8.1.1)(ws@8.23.0)
       '@workflow/errors': 5.0.2
       '@workflow/swc-plugin': 5.0.0(@swc/core@1.15.3(@swc/helpers@0.5.23))
       '@workflow/utils': 5.0.1
@@ -43883,7 +43857,7 @@ snapshots:
       '@workflow/web': 5.0.2(@opentelemetry/api@1.9.1)(@types/react@18.3.28)(react@18.3.1)
       '@workflow/world': 5.0.2
       '@workflow/world-local': 5.0.2(@opentelemetry/api@1.9.1)
-      '@workflow/world-vercel': 5.1.0(@aws-sdk/credential-provider-web-identity@3.972.49)(@opentelemetry/api@1.9.1)(@types/ws@8.18.2)
+      '@workflow/world-vercel': 5.1.0(@opentelemetry/api@1.9.1)(@types/ws@8.18.2)
       boxen: 8.0.1
       builtin-modules: 5.0.0
       chalk: 5.6.2
@@ -43934,7 +43908,7 @@ snapshots:
       '@workflow/web': 5.0.2(@opentelemetry/api@1.9.1)(@types/react@19.2.18)(react@19.0.0-rc-cc1ec60d0d-20240607)
       '@workflow/world': 5.0.2
       '@workflow/world-local': 5.0.2(@opentelemetry/api@1.9.1)
-      '@workflow/world-vercel': 5.1.0(@aws-sdk/credential-provider-web-identity@3.972.49)(@opentelemetry/api@1.9.1)(@types/ws@8.18.2)
+      '@workflow/world-vercel': 5.1.0(@opentelemetry/api@1.9.1)(@types/ws@8.18.2)
       boxen: 8.0.1
       builtin-modules: 5.0.0
       chalk: 5.6.2
@@ -43971,21 +43945,21 @@ snapshots:
       - utf-8-validate
       - ws
 
-  '@workflow/cli@5.0.2(@opentelemetry/api@1.9.1)(@swc/helpers@0.5.23)(@types/react@19.2.18)(@types/ws@8.18.2)(react@19.0.0-rc-cc1ec60d0d-20240607)(supports-color@8.1.1)(ws@8.21.0)':
+  '@workflow/cli@5.0.2(@opentelemetry/api@1.9.1)(@swc/helpers@0.5.23)(@types/react@19.2.18)(@types/ws@8.18.2)(react@19.0.0-rc-cc1ec60d0d-20240607)(supports-color@8.1.1)(ws@8.23.0)':
     dependencies:
       '@oclif/core': 4.11.4
       '@oclif/plugin-help': 6.2.37
       '@swc/core': 1.15.3(@swc/helpers@0.5.23)
       '@vercel/cli-auth': 0.0.1
-      '@workflow/builders': 5.0.2(@opentelemetry/api@1.9.1)(@swc/helpers@0.5.23)(@types/ws@8.18.2)(supports-color@8.1.1)(ws@8.21.0)
-      '@workflow/core': 5.1.0(@opentelemetry/api@1.9.1)(@types/ws@8.18.2)(supports-color@8.1.1)(ws@8.21.0)
+      '@workflow/builders': 5.0.2(@opentelemetry/api@1.9.1)(@swc/helpers@0.5.23)(@types/ws@8.18.2)(supports-color@8.1.1)(ws@8.23.0)
+      '@workflow/core': 5.1.0(@opentelemetry/api@1.9.1)(@types/ws@8.18.2)(supports-color@8.1.1)(ws@8.23.0)
       '@workflow/errors': 5.0.2
       '@workflow/swc-plugin': 5.0.0(@swc/core@1.15.3(@swc/helpers@0.5.23))
       '@workflow/utils': 5.0.1
       '@workflow/web': 5.0.2(@opentelemetry/api@1.9.1)(@types/react@19.2.18)(react@19.0.0-rc-cc1ec60d0d-20240607)
       '@workflow/world': 5.0.2
       '@workflow/world-local': 5.0.2(@opentelemetry/api@1.9.1)
-      '@workflow/world-vercel': 5.1.0(@aws-sdk/credential-provider-web-identity@3.972.49)(@opentelemetry/api@1.9.1)(@types/ws@8.18.2)
+      '@workflow/world-vercel': 5.1.0(@opentelemetry/api@1.9.1)(@types/ws@8.18.2)
       boxen: 8.0.1
       builtin-modules: 5.0.0
       chalk: 5.6.2
@@ -44018,41 +43992,6 @@ snapshots:
       - '@types/ws'
       - bufferutil
       - react
-      - supports-color
-      - utf-8-validate
-      - ws
-
-  '@workflow/core@5.1.0(@opentelemetry/api@1.9.1)(@types/ws@8.18.2)(supports-color@10.2.2)(ws@8.21.0)':
-    dependencies:
-      '@aws-sdk/credential-provider-web-identity': 3.972.49
-      '@jridgewell/trace-mapping': 0.3.31
-      '@standard-schema/spec': 1.0.0
-      '@types/ms': 2.1.0
-      '@vercel/functions': 3.13.0(@aws-sdk/credential-provider-web-identity@3.972.49)(@types/ws@8.18.2)(ws@8.21.0)
-      '@workflow/errors': 5.0.2
-      '@workflow/serde': 5.0.0
-      '@workflow/utils': 5.0.1
-      '@workflow/world': 5.0.2
-      '@workflow/world-local': 5.0.2(@opentelemetry/api@1.9.1)
-      '@workflow/world-vercel': 5.1.0(@aws-sdk/credential-provider-web-identity@3.972.49)(@opentelemetry/api@1.9.1)(@types/ws@8.18.2)
-      acorn: 8.15.0
-      debug: 4.4.3(supports-color@10.2.2)
-      devalue: 5.9.2
-      ms: 2.1.3
-      nanoid: 5.1.6
-      quickjs-wasi: 3.4.0
-      seedrandom: 3.0.5
-      semver: 7.7.4
-      ulid: 3.0.2
-      zod: 4.6.7
-    optionalDependencies:
-      '@opentelemetry/api': 1.9.1
-    transitivePeerDependencies:
-      - '@types/aws-sdk__credential-provider-web-identity'
-      - '@types/bufferutil'
-      - '@types/utf-8-validate'
-      - '@types/ws'
-      - bufferutil
       - supports-color
       - utf-8-validate
       - ws
@@ -44092,13 +44031,13 @@ snapshots:
       - utf-8-validate
       - ws
 
-  '@workflow/core@5.1.0(@opentelemetry/api@1.9.1)(@types/ws@8.18.2)(supports-color@8.1.1)(ws@8.21.0)':
+  '@workflow/core@5.1.0(@opentelemetry/api@1.9.1)(@types/ws@8.18.2)(supports-color@8.1.1)(ws@8.23.0)':
     dependencies:
       '@aws-sdk/credential-provider-web-identity': 3.972.49
       '@jridgewell/trace-mapping': 0.3.31
       '@standard-schema/spec': 1.0.0
       '@types/ms': 2.1.0
-      '@vercel/functions': 3.13.0(@aws-sdk/credential-provider-web-identity@3.972.49)(@types/ws@8.18.2)(ws@8.21.0)
+      '@vercel/functions': 3.13.0(@aws-sdk/credential-provider-web-identity@3.972.49)(@types/ws@8.18.2)(ws@8.23.0)
       '@workflow/errors': 5.0.2
       '@workflow/serde': 5.0.0
       '@workflow/utils': 5.0.1
@@ -44165,13 +44104,13 @@ snapshots:
       - utf-8-validate
       - ws
 
-  '@workflow/nest@5.1.0(@nestjs/common@10.4.22(reflect-metadata@0.2.2)(rxjs@7.8.2)(supports-color@8.1.1))(@nestjs/core@11.1.18)(@opentelemetry/api@1.9.1)(@swc/cli@0.8.1(@swc/core@1.15.3(@swc/helpers@0.5.23))(chokidar@5.0.0)(supports-color@8.1.1))(@swc/core@1.15.3(@swc/helpers@0.5.23))(@swc/helpers@0.5.23)(@types/ws@8.18.2)(supports-color@8.1.1)(ws@8.21.0)':
+  '@workflow/nest@5.1.0(@nestjs/common@10.4.22(reflect-metadata@0.2.2)(rxjs@7.8.2)(supports-color@8.1.1))(@nestjs/core@11.1.18)(@opentelemetry/api@1.9.1)(@swc/cli@0.8.1(@swc/core@1.15.3(@swc/helpers@0.5.23))(chokidar@5.0.0)(supports-color@8.1.1))(@swc/core@1.15.3(@swc/helpers@0.5.23))(@swc/helpers@0.5.23)(@types/ws@8.18.2)(supports-color@8.1.1)(ws@8.23.0)':
     dependencies:
       '@nestjs/common': 10.4.22(reflect-metadata@0.2.2)(rxjs@7.8.2)(supports-color@8.1.1)
       '@nestjs/core': 11.1.18(@nestjs/common@10.4.22(reflect-metadata@0.2.2)(rxjs@7.8.2)(supports-color@8.1.1))(reflect-metadata@0.2.2)(rxjs@7.8.2)
       '@swc/cli': 0.8.1(@swc/core@1.15.3(@swc/helpers@0.5.23))(chokidar@5.0.0)(supports-color@8.1.1)
       '@swc/core': 1.15.3(@swc/helpers@0.5.23)
-      '@workflow/builders': 5.0.2(@opentelemetry/api@1.9.1)(@swc/helpers@0.5.23)(@types/ws@8.18.2)(supports-color@8.1.1)(ws@8.21.0)
+      '@workflow/builders': 5.0.2(@opentelemetry/api@1.9.1)(@swc/helpers@0.5.23)(@types/ws@8.18.2)(supports-color@8.1.1)(ws@8.23.0)
       '@workflow/swc-plugin': 5.0.0(@swc/core@1.15.3(@swc/helpers@0.5.23))
       '@workflow/utils': 5.0.1
       esbuild: 0.28.2
@@ -44218,11 +44157,11 @@ snapshots:
       - utf-8-validate
       - ws
 
-  '@workflow/next@5.0.2(@opentelemetry/api@1.9.1)(@swc/helpers@0.5.23)(@types/ws@8.18.2)(next@16.5.3(@babel/core@7.29.7(@types/babel__core@7.20.5)(supports-color@8.1.1))(@opentelemetry/api@1.9.1)(@playwright/test@1.61.1)(@types/node@22.19.19)(@types/react-dom@19.2.3(@types/react@19.2.18))(@types/react@19.2.18)(react-dom@19.0.0-rc-cc1ec60d0d-20240607(@types/react@19.2.18)(react@19.0.0-rc-cc1ec60d0d-20240607))(react@19.0.0-rc-cc1ec60d0d-20240607)(sass@1.97.3))(supports-color@8.1.1)(ws@8.21.0)':
+  '@workflow/next@5.0.2(@opentelemetry/api@1.9.1)(@swc/helpers@0.5.23)(@types/ws@8.18.2)(next@16.5.3(@babel/core@7.29.7(@types/babel__core@7.20.5)(supports-color@8.1.1))(@opentelemetry/api@1.9.1)(@playwright/test@1.61.1)(@types/node@22.19.19)(@types/react-dom@19.2.3(@types/react@19.2.18))(@types/react@19.2.18)(react-dom@19.0.0-rc-cc1ec60d0d-20240607(@types/react@19.2.18)(react@19.0.0-rc-cc1ec60d0d-20240607))(react@19.0.0-rc-cc1ec60d0d-20240607)(sass@1.97.3))(supports-color@8.1.1)(ws@8.23.0)':
     dependencies:
       '@swc/core': 1.15.3(@swc/helpers@0.5.23)
-      '@workflow/builders': 5.0.2(@opentelemetry/api@1.9.1)(@swc/helpers@0.5.23)(@types/ws@8.18.2)(supports-color@8.1.1)(ws@8.21.0)
-      '@workflow/core': 5.1.0(@opentelemetry/api@1.9.1)(@types/ws@8.18.2)(supports-color@8.1.1)(ws@8.21.0)
+      '@workflow/builders': 5.0.2(@opentelemetry/api@1.9.1)(@swc/helpers@0.5.23)(@types/ws@8.18.2)(supports-color@8.1.1)(ws@8.23.0)
+      '@workflow/core': 5.1.0(@opentelemetry/api@1.9.1)(@types/ws@8.18.2)(supports-color@8.1.1)(ws@8.23.0)
       '@workflow/swc-plugin': 5.0.0(@swc/core@1.15.3(@swc/helpers@0.5.23))
       ignore: 7.0.5
       semver: 7.7.4
@@ -44330,14 +44269,14 @@ snapshots:
       - utf-8-validate
       - ws
 
-  '@workflow/nitro@5.0.2(@opentelemetry/api@1.9.1)(@swc/helpers@0.5.23)(@types/react@19.2.18)(@types/ws@8.18.2)(react@19.0.0-rc-cc1ec60d0d-20240607)(supports-color@8.1.1)(ws@8.21.0)':
+  '@workflow/nitro@5.0.2(@opentelemetry/api@1.9.1)(@swc/helpers@0.5.23)(@types/react@19.2.18)(@types/ws@8.18.2)(react@19.0.0-rc-cc1ec60d0d-20240607)(supports-color@8.1.1)(ws@8.23.0)':
     dependencies:
       '@swc/core': 1.15.3(@swc/helpers@0.5.23)
-      '@workflow/builders': 5.0.2(@opentelemetry/api@1.9.1)(@swc/helpers@0.5.23)(@types/ws@8.18.2)(supports-color@8.1.1)(ws@8.21.0)
-      '@workflow/core': 5.1.0(@opentelemetry/api@1.9.1)(@types/ws@8.18.2)(supports-color@8.1.1)(ws@8.21.0)
-      '@workflow/rollup': 5.0.2(@opentelemetry/api@1.9.1)(@swc/helpers@0.5.23)(@types/ws@8.18.2)(supports-color@8.1.1)(ws@8.21.0)
+      '@workflow/builders': 5.0.2(@opentelemetry/api@1.9.1)(@swc/helpers@0.5.23)(@types/ws@8.18.2)(supports-color@8.1.1)(ws@8.23.0)
+      '@workflow/core': 5.1.0(@opentelemetry/api@1.9.1)(@types/ws@8.18.2)(supports-color@8.1.1)(ws@8.23.0)
+      '@workflow/rollup': 5.0.2(@opentelemetry/api@1.9.1)(@swc/helpers@0.5.23)(@types/ws@8.18.2)(supports-color@8.1.1)(ws@8.23.0)
       '@workflow/swc-plugin': 5.0.0(@swc/core@1.15.3(@swc/helpers@0.5.23))
-      '@workflow/vite': 5.0.2(@opentelemetry/api@1.9.1)(@swc/helpers@0.5.23)(@types/ws@8.18.2)(supports-color@8.1.1)(ws@8.21.0)
+      '@workflow/vite': 5.0.2(@opentelemetry/api@1.9.1)(@swc/helpers@0.5.23)(@types/ws@8.18.2)(supports-color@8.1.1)(ws@8.23.0)
       '@workflow/web': 5.0.2(@opentelemetry/api@1.9.1)(@types/react@19.2.18)(react@19.0.0-rc-cc1ec60d0d-20240607)
       exsolve: 1.0.8
       pathe: 2.0.3
@@ -44407,10 +44346,10 @@ snapshots:
       - utf-8-validate
       - ws
 
-  '@workflow/nuxt@5.0.2(@opentelemetry/api@1.9.1)(@swc/helpers@0.5.23)(@types/react@19.2.18)(@types/ws@8.18.2)(magicast@0.5.5)(react@19.0.0-rc-cc1ec60d0d-20240607)(supports-color@8.1.1)(ws@8.21.0)':
+  '@workflow/nuxt@5.0.2(@opentelemetry/api@1.9.1)(@swc/helpers@0.5.23)(@types/react@19.2.18)(@types/ws@8.18.2)(magicast@0.5.5)(react@19.0.0-rc-cc1ec60d0d-20240607)(supports-color@8.1.1)(ws@8.23.0)':
     dependencies:
       '@nuxt/kit': 4.4.8(magicast@0.5.5)
-      '@workflow/nitro': 5.0.2(@opentelemetry/api@1.9.1)(@swc/helpers@0.5.23)(@types/react@19.2.18)(@types/ws@8.18.2)(react@19.0.0-rc-cc1ec60d0d-20240607)(supports-color@8.1.1)(ws@8.21.0)
+      '@workflow/nitro': 5.0.2(@opentelemetry/api@1.9.1)(@swc/helpers@0.5.23)(@types/react@19.2.18)(@types/ws@8.18.2)(react@19.0.0-rc-cc1ec60d0d-20240607)(supports-color@8.1.1)(ws@8.23.0)
     transitivePeerDependencies:
       - '@opentelemetry/api'
       - '@swc/helpers'
@@ -44453,10 +44392,10 @@ snapshots:
       - utf-8-validate
       - ws
 
-  '@workflow/rollup@5.0.2(@opentelemetry/api@1.9.1)(@swc/helpers@0.5.23)(@types/ws@8.18.2)(supports-color@8.1.1)(ws@8.21.0)':
+  '@workflow/rollup@5.0.2(@opentelemetry/api@1.9.1)(@swc/helpers@0.5.23)(@types/ws@8.18.2)(supports-color@8.1.1)(ws@8.23.0)':
     dependencies:
       '@swc/core': 1.15.3(@swc/helpers@0.5.23)
-      '@workflow/builders': 5.0.2(@opentelemetry/api@1.9.1)(@swc/helpers@0.5.23)(@types/ws@8.18.2)(supports-color@8.1.1)(ws@8.21.0)
+      '@workflow/builders': 5.0.2(@opentelemetry/api@1.9.1)(@swc/helpers@0.5.23)(@types/ws@8.18.2)(supports-color@8.1.1)(ws@8.23.0)
       '@workflow/swc-plugin': 5.0.0(@swc/core@1.15.3(@swc/helpers@0.5.23))
       exsolve: 1.0.7
     transitivePeerDependencies:
@@ -44508,14 +44447,14 @@ snapshots:
       - utf-8-validate
       - ws
 
-  '@workflow/sveltekit@5.0.2(@opentelemetry/api@1.9.1)(@swc/helpers@0.5.23)(@types/ws@8.18.2)(supports-color@8.1.1)(ws@8.21.0)':
+  '@workflow/sveltekit@5.0.2(@opentelemetry/api@1.9.1)(@swc/helpers@0.5.23)(@types/ws@8.18.2)(supports-color@8.1.1)(ws@8.23.0)':
     dependencies:
       '@sveltejs/load-config': 0.2.3
       '@swc/core': 1.15.3(@swc/helpers@0.5.23)
-      '@workflow/builders': 5.0.2(@opentelemetry/api@1.9.1)(@swc/helpers@0.5.23)(@types/ws@8.18.2)(supports-color@8.1.1)(ws@8.21.0)
-      '@workflow/rollup': 5.0.2(@opentelemetry/api@1.9.1)(@swc/helpers@0.5.23)(@types/ws@8.18.2)(supports-color@8.1.1)(ws@8.21.0)
+      '@workflow/builders': 5.0.2(@opentelemetry/api@1.9.1)(@swc/helpers@0.5.23)(@types/ws@8.18.2)(supports-color@8.1.1)(ws@8.23.0)
+      '@workflow/rollup': 5.0.2(@opentelemetry/api@1.9.1)(@swc/helpers@0.5.23)(@types/ws@8.18.2)(supports-color@8.1.1)(ws@8.23.0)
       '@workflow/swc-plugin': 5.0.0(@swc/core@1.15.3(@swc/helpers@0.5.23))
-      '@workflow/vite': 5.0.2(@opentelemetry/api@1.9.1)(@swc/helpers@0.5.23)(@types/ws@8.18.2)(supports-color@8.1.1)(ws@8.21.0)
+      '@workflow/vite': 5.0.2(@opentelemetry/api@1.9.1)(@swc/helpers@0.5.23)(@types/ws@8.18.2)(supports-color@8.1.1)(ws@8.23.0)
       exsolve: 1.2.0
       fs-extra: 11.3.6
       pathe: 2.0.3
@@ -44574,9 +44513,9 @@ snapshots:
       - utf-8-validate
       - ws
 
-  '@workflow/vite@5.0.2(@opentelemetry/api@1.9.1)(@swc/helpers@0.5.23)(@types/ws@8.18.2)(supports-color@8.1.1)(ws@8.21.0)':
+  '@workflow/vite@5.0.2(@opentelemetry/api@1.9.1)(@swc/helpers@0.5.23)(@types/ws@8.18.2)(supports-color@8.1.1)(ws@8.23.0)':
     dependencies:
-      '@workflow/builders': 5.0.2(@opentelemetry/api@1.9.1)(@swc/helpers@0.5.23)(@types/ws@8.18.2)(supports-color@8.1.1)(ws@8.21.0)
+      '@workflow/builders': 5.0.2(@opentelemetry/api@1.9.1)(@swc/helpers@0.5.23)(@types/ws@8.18.2)(supports-color@8.1.1)(ws@8.23.0)
     transitivePeerDependencies:
       - '@opentelemetry/api'
       - '@swc/helpers'
@@ -44671,7 +44610,7 @@ snapshots:
 
   '@workflow/world-vercel@5.1.0(@aws-sdk/credential-provider-web-identity@3.972.49)(@opentelemetry/api@1.9.1)(@types/ws@8.18.2)':
     dependencies:
-      '@vercel/functions': 3.13.0(@aws-sdk/credential-provider-web-identity@3.972.49)(@types/ws@8.18.2)(ws@8.21.0)
+      '@vercel/functions': 3.13.0(@aws-sdk/credential-provider-web-identity@3.972.49)(@types/ws@8.18.2)(ws@8.23.0)
       '@vercel/oidc': 3.2.0
       '@vercel/queue': 0.8.0(@opentelemetry/api@1.9.1)
       '@workflow/errors': 5.0.2
@@ -44680,7 +44619,31 @@ snapshots:
       cbor-x: 1.6.0
       ulid: 3.0.2
       undici: 7.30.0
-      ws: 8.21.0
+      ws: 8.23.0
+      zod: 4.6.7
+    optionalDependencies:
+      '@opentelemetry/api': 1.9.1
+    transitivePeerDependencies:
+      - '@aws-sdk/credential-provider-web-identity'
+      - '@types/aws-sdk__credential-provider-web-identity'
+      - '@types/bufferutil'
+      - '@types/utf-8-validate'
+      - '@types/ws'
+      - bufferutil
+      - utf-8-validate
+
+  '@workflow/world-vercel@5.1.0(@opentelemetry/api@1.9.1)(@types/ws@8.18.2)':
+    dependencies:
+      '@vercel/functions': 3.13.0(@aws-sdk/credential-provider-web-identity@3.972.78)(@types/ws@8.18.2)(ws@8.23.0)
+      '@vercel/oidc': 3.2.0
+      '@vercel/queue': 0.8.0(@opentelemetry/api@1.9.1)
+      '@workflow/errors': 5.0.2
+      '@workflow/utils': 5.0.1
+      '@workflow/world': 5.0.2
+      cbor-x: 1.6.0
+      ulid: 3.0.2
+      undici: 7.30.0
+      ws: 8.23.0
       zod: 4.6.7
     optionalDependencies:
       '@opentelemetry/api': 1.9.1
@@ -46839,20 +46802,20 @@ snapshots:
   deep-extend@0.6.0:
     optional: true
 
-  deepagents@1.17.3(2966569b40f3db386aac6dcd38ddf44e):
+  deepagents@1.17.3(f795379c2df5f246aba3f1480cd0b21a):
     dependencies:
-      '@langchain/core': 1.5.6(@modelcontextprotocol/sdk@1.32.3(@cfworker/json-schema@4.1.6)(@types/express@5.0.6)(supports-color@10.2.2)(zod@4.6.7))(@opentelemetry/api@1.9.1)(@opentelemetry/exporter-trace-otlp-proto@0.219.0(@opentelemetry/api@1.9.1))(@opentelemetry/sdk-trace-base@2.11.0(@opentelemetry/api@1.9.1))(@types/ws@8.18.2)(openai@7.59.0(@aws-sdk/credential-provider-node@3.972.84)(@smithy/signature-v4@5.7.4)(@types/ws@8.18.2)(google-auth-library@11.3.1(supports-color@10.2.2))(undici@8.12.3)(ws@8.21.0)(zod@4.6.7))(ws@8.21.0)
-      '@langchain/langgraph': 1.8.1(@langchain/core@1.5.6(@modelcontextprotocol/sdk@1.32.3(@cfworker/json-schema@4.1.6)(@types/express@5.0.6)(supports-color@10.2.2)(zod@4.6.7))(@opentelemetry/api@1.9.1)(@opentelemetry/exporter-trace-otlp-proto@0.219.0(@opentelemetry/api@1.9.1))(@opentelemetry/sdk-trace-base@2.11.0(@opentelemetry/api@1.9.1))(@types/ws@8.18.2)(openai@7.59.0(@aws-sdk/credential-provider-node@3.972.84)(@smithy/signature-v4@5.7.4)(@types/ws@8.18.2)(google-auth-library@11.3.1(supports-color@10.2.2))(undici@8.12.3)(ws@8.21.0)(zod@4.6.7))(ws@8.21.0))(@types/react-dom@19.2.3(@types/react@19.2.18))(@types/react@19.2.18)(react-dom@19.2.6(@types/react@19.2.18)(react@19.2.6))(react@19.2.6)(zod@4.6.7)
-      '@langchain/langgraph-checkpoint': 1.2.3(@langchain/core@1.5.6(@modelcontextprotocol/sdk@1.32.3(@cfworker/json-schema@4.1.6)(@types/express@5.0.6)(supports-color@10.2.2)(zod@4.6.7))(@opentelemetry/api@1.9.1)(@opentelemetry/exporter-trace-otlp-proto@0.219.0(@opentelemetry/api@1.9.1))(@opentelemetry/sdk-trace-base@2.11.0(@opentelemetry/api@1.9.1))(@types/ws@8.18.2)(openai@7.59.0(@aws-sdk/credential-provider-node@3.972.84)(@smithy/signature-v4@5.7.4)(@types/ws@8.18.2)(google-auth-library@11.3.1(supports-color@10.2.2))(undici@8.12.3)(ws@8.21.0)(zod@4.6.7))(ws@8.21.0))
-      '@langchain/langgraph-sdk': 1.18.3(@langchain/core@1.5.6(@modelcontextprotocol/sdk@1.32.3(@cfworker/json-schema@4.1.6)(@types/express@5.0.6)(supports-color@10.2.2)(zod@4.6.7))(@opentelemetry/api@1.9.1)(@opentelemetry/exporter-trace-otlp-proto@0.219.0(@opentelemetry/api@1.9.1))(@opentelemetry/sdk-trace-base@2.11.0(@opentelemetry/api@1.9.1))(@types/ws@8.18.2)(openai@7.59.0(@aws-sdk/credential-provider-node@3.972.84)(@smithy/signature-v4@5.7.4)(@types/ws@8.18.2)(google-auth-library@11.3.1(supports-color@10.2.2))(undici@8.12.3)(ws@8.21.0)(zod@4.6.7))(ws@8.21.0))(@types/react-dom@19.2.3(@types/react@19.2.18))(@types/react@19.2.18)(react-dom@19.2.6(@types/react@19.2.18)(react@19.2.6))(react@19.2.6)
+      '@langchain/core': 1.5.6(@modelcontextprotocol/sdk@1.32.3(@cfworker/json-schema@4.1.6)(@types/express@5.0.6)(supports-color@10.2.2)(zod@4.6.7))(@opentelemetry/api@1.9.1)(@opentelemetry/exporter-trace-otlp-proto@0.219.0(@opentelemetry/api@1.9.1))(@opentelemetry/sdk-trace-base@2.11.0(@opentelemetry/api@1.9.1))(@types/ws@8.18.2)(openai@7.59.0(@aws-sdk/credential-provider-node@3.972.84)(@smithy/signature-v4@5.7.4)(@types/ws@8.18.2)(google-auth-library@11.3.1(supports-color@10.2.2))(undici@8.12.3)(ws@8.23.0)(zod@4.6.7))(ws@8.23.0)
+      '@langchain/langgraph': 1.8.1(@langchain/core@1.5.6(@modelcontextprotocol/sdk@1.32.3(@cfworker/json-schema@4.1.6)(@types/express@5.0.6)(supports-color@10.2.2)(zod@4.6.7))(@opentelemetry/api@1.9.1)(@opentelemetry/exporter-trace-otlp-proto@0.219.0(@opentelemetry/api@1.9.1))(@opentelemetry/sdk-trace-base@2.11.0(@opentelemetry/api@1.9.1))(@types/ws@8.18.2)(openai@7.59.0(@aws-sdk/credential-provider-node@3.972.84)(@smithy/signature-v4@5.7.4)(@types/ws@8.18.2)(google-auth-library@11.3.1(supports-color@10.2.2))(undici@8.12.3)(ws@8.23.0)(zod@4.6.7))(ws@8.23.0))(@types/react-dom@19.2.3(@types/react@19.2.18))(@types/react@19.2.18)(react-dom@19.2.6(@types/react@19.2.18)(react@19.2.6))(react@19.2.6)(zod@4.6.7)
+      '@langchain/langgraph-checkpoint': 1.2.3(@langchain/core@1.5.6(@modelcontextprotocol/sdk@1.32.3(@cfworker/json-schema@4.1.6)(@types/express@5.0.6)(supports-color@10.2.2)(zod@4.6.7))(@opentelemetry/api@1.9.1)(@opentelemetry/exporter-trace-otlp-proto@0.219.0(@opentelemetry/api@1.9.1))(@opentelemetry/sdk-trace-base@2.11.0(@opentelemetry/api@1.9.1))(@types/ws@8.18.2)(openai@7.59.0(@aws-sdk/credential-provider-node@3.972.84)(@smithy/signature-v4@5.7.4)(@types/ws@8.18.2)(google-auth-library@11.3.1(supports-color@10.2.2))(undici@8.12.3)(ws@8.23.0)(zod@4.6.7))(ws@8.23.0))
+      '@langchain/langgraph-sdk': 1.18.3(@langchain/core@1.5.6(@modelcontextprotocol/sdk@1.32.3(@cfworker/json-schema@4.1.6)(@types/express@5.0.6)(supports-color@10.2.2)(zod@4.6.7))(@opentelemetry/api@1.9.1)(@opentelemetry/exporter-trace-otlp-proto@0.219.0(@opentelemetry/api@1.9.1))(@opentelemetry/sdk-trace-base@2.11.0(@opentelemetry/api@1.9.1))(@types/ws@8.18.2)(openai@7.59.0(@aws-sdk/credential-provider-node@3.972.84)(@smithy/signature-v4@5.7.4)(@types/ws@8.18.2)(google-auth-library@11.3.1(supports-color@10.2.2))(undici@8.12.3)(ws@8.23.0)(zod@4.6.7))(ws@8.23.0))(@types/react-dom@19.2.3(@types/react@19.2.18))(@types/react@19.2.18)(react-dom@19.2.6(@types/react@19.2.18)(react@19.2.6))(react@19.2.6)
       fast-glob: 3.3.3
-      langchain: 1.6.13(d3b6fcd3fcc6447b7ccedada4262db50)
-      langsmith: 0.16.1(@modelcontextprotocol/sdk@1.32.3(@cfworker/json-schema@4.1.6)(@types/express@5.0.6)(supports-color@10.2.2)(zod@4.6.7))(@opentelemetry/api@1.9.1)(@opentelemetry/exporter-trace-otlp-proto@0.219.0(@opentelemetry/api@1.9.1))(@opentelemetry/sdk-trace-base@2.11.0(@opentelemetry/api@1.9.1))(@types/ws@8.18.2)(openai@7.59.0(@aws-sdk/credential-provider-node@3.972.84)(@smithy/signature-v4@5.7.4)(@types/ws@8.18.2)(google-auth-library@11.3.1(supports-color@10.2.2))(undici@8.12.3)(ws@8.21.0)(zod@4.6.7))(ws@8.21.0)
+      langchain: 1.6.13(00ab7813f24645b4346cb885e1f5021c)
+      langsmith: 0.16.1(@modelcontextprotocol/sdk@1.32.3(@cfworker/json-schema@4.1.6)(@types/express@5.0.6)(supports-color@10.2.2)(zod@4.6.7))(@opentelemetry/api@1.9.1)(@opentelemetry/exporter-trace-otlp-proto@0.219.0(@opentelemetry/api@1.9.1))(@opentelemetry/sdk-trace-base@2.11.0(@opentelemetry/api@1.9.1))(@types/ws@8.18.2)(openai@7.59.0(@aws-sdk/credential-provider-node@3.972.84)(@smithy/signature-v4@5.7.4)(@types/ws@8.18.2)(google-auth-library@11.3.1(supports-color@10.2.2))(undici@8.12.3)(ws@8.23.0)(zod@4.6.7))(ws@8.23.0)
       micromatch: 4.0.8
       yaml: 2.9.1
       zod: 4.6.7
     optionalDependencies:
-      '@langchain/anthropic': 1.6.10(@langchain/core@1.5.6(@modelcontextprotocol/sdk@1.32.3(@cfworker/json-schema@4.1.6)(@types/express@5.0.6)(supports-color@10.2.2)(zod@4.6.7))(@opentelemetry/api@1.9.1)(@opentelemetry/exporter-trace-otlp-proto@0.219.0(@opentelemetry/api@1.9.1))(@opentelemetry/sdk-trace-base@2.11.0(@opentelemetry/api@1.9.1))(@types/ws@8.18.2)(openai@7.59.0(@aws-sdk/credential-provider-node@3.972.84)(@smithy/signature-v4@5.7.4)(@types/ws@8.18.2)(google-auth-library@11.3.1(supports-color@10.2.2))(undici@8.12.3)(ws@8.21.0)(zod@4.6.7))(ws@8.21.0))
+      '@langchain/anthropic': 1.6.10(@langchain/core@1.5.6(@modelcontextprotocol/sdk@1.32.3(@cfworker/json-schema@4.1.6)(@types/express@5.0.6)(supports-color@10.2.2)(zod@4.6.7))(@opentelemetry/api@1.9.1)(@opentelemetry/exporter-trace-otlp-proto@0.219.0(@opentelemetry/api@1.9.1))(@opentelemetry/sdk-trace-base@2.11.0(@opentelemetry/api@1.9.1))(@types/ws@8.18.2)(openai@7.59.0(@aws-sdk/credential-provider-node@3.972.84)(@smithy/signature-v4@5.7.4)(@types/ws@8.18.2)(google-auth-library@11.3.1(supports-color@10.2.2))(undici@8.12.3)(ws@8.23.0)(zod@4.6.7))(ws@8.23.0))
 
   deepmerge@4.3.1: {}
 
@@ -47127,7 +47090,7 @@ snapshots:
       '@socket.io/component-emitter': 3.1.2
       debug: 4.4.3(supports-color@10.2.2)
       engine.io-parser: 5.2.3
-      ws: 8.23.4
+      ws: 8.23.0
       xmlhttprequest-ssl: 2.1.3
     transitivePeerDependencies:
       - '@types/bufferutil'
@@ -48507,15 +48470,15 @@ snapshots:
       - utf-8-validate
       - ws
 
-  gitlab-ai-provider@6.25.1(@ai-sdk/provider-utils@packages+provider-utils)(@ai-sdk/provider@3.0.19)(@aws-sdk/credential-provider-node@3.973.2)(@smithy/signature-v4@5.7.6)(@types/ws@8.18.2)(graphql@16.14.0)(supports-color@10.2.2)(ws@8.23.4):
+  gitlab-ai-provider@6.25.1(@ai-sdk/provider-utils@packages+provider-utils)(@ai-sdk/provider@3.0.19)(@aws-sdk/credential-provider-node@3.973.2)(@smithy/signature-v4@5.7.6)(@types/ws@8.18.2)(graphql@16.14.0)(supports-color@10.2.2)(ws@8.23.0):
     dependencies:
       '@ai-sdk/provider': 3.0.19
       '@ai-sdk/provider-utils': link:packages/provider-utils
       '@anthropic-ai/sdk': 0.71.2(zod@3.25.76)
       '@anycable/core': 0.9.2
       graphql-request: 6.1.0(graphql@16.14.0)
-      isomorphic-ws: 5.0.0(@types/ws@8.18.2)(ws@8.23.4)
-      openai: 6.49.0(@aws-sdk/credential-provider-node@3.973.2)(@smithy/signature-v4@5.7.6)(@types/ws@8.18.2)(ws@8.23.4)(zod@3.25.76)
+      isomorphic-ws: 5.0.0(@types/ws@8.18.2)(ws@8.23.0)
+      openai: 6.49.0(@aws-sdk/credential-provider-node@3.973.2)(@smithy/signature-v4@5.7.6)(@types/ws@8.18.2)(ws@8.23.0)(zod@3.25.76)
       proper-lockfile: 4.1.2
       socket.io-client: 4.8.4(supports-color@10.2.2)
       vscode-jsonrpc: 8.2.1
@@ -49631,9 +49594,9 @@ snapshots:
     optionalDependencies:
       '@types/ws': 8.18.2
 
-  isomorphic-ws@5.0.0(@types/ws@8.18.2)(ws@8.23.4):
+  isomorphic-ws@5.0.0(@types/ws@8.18.2)(ws@8.23.0):
     dependencies:
-      ws: 8.23.4
+      ws: 8.23.0
     optionalDependencies:
       '@types/ws': 8.18.2
 
@@ -50190,7 +50153,7 @@ snapshots:
       whatwg-encoding: 3.1.1
       whatwg-mimetype: 4.0.0
       whatwg-url: 14.2.0
-      ws: 8.21.0
+      ws: 8.23.0
       xml-name-validator: 5.0.0
     transitivePeerDependencies:
       - '@types/bufferutil'
@@ -50221,7 +50184,7 @@ snapshots:
       whatwg-encoding: 3.1.1
       whatwg-mimetype: 4.0.0
       whatwg-url: 14.2.0
-      ws: 8.21.0
+      ws: 8.23.0
       xml-name-validator: 5.0.0
     transitivePeerDependencies:
       - '@types/bufferutil'
@@ -50462,12 +50425,12 @@ snapshots:
 
   kuler@2.0.0: {}
 
-  langchain@1.6.13(d3b6fcd3fcc6447b7ccedada4262db50):
+  langchain@1.6.13(00ab7813f24645b4346cb885e1f5021c):
     dependencies:
-      '@langchain/core': 1.5.6(@modelcontextprotocol/sdk@1.32.3(@cfworker/json-schema@4.1.6)(@types/express@5.0.6)(supports-color@10.2.2)(zod@4.6.7))(@opentelemetry/api@1.9.1)(@opentelemetry/exporter-trace-otlp-proto@0.219.0(@opentelemetry/api@1.9.1))(@opentelemetry/sdk-trace-base@2.11.0(@opentelemetry/api@1.9.1))(@types/ws@8.18.2)(openai@7.59.0(@aws-sdk/credential-provider-node@3.972.84)(@smithy/signature-v4@5.7.4)(@types/ws@8.18.2)(google-auth-library@11.3.1(supports-color@10.2.2))(undici@8.12.3)(ws@8.21.0)(zod@4.6.7))(ws@8.21.0)
-      '@langchain/langgraph': 1.8.1(@langchain/core@1.5.6(@modelcontextprotocol/sdk@1.32.3(@cfworker/json-schema@4.1.6)(@types/express@5.0.6)(supports-color@10.2.2)(zod@4.6.7))(@opentelemetry/api@1.9.1)(@opentelemetry/exporter-trace-otlp-proto@0.219.0(@opentelemetry/api@1.9.1))(@opentelemetry/sdk-trace-base@2.11.0(@opentelemetry/api@1.9.1))(@types/ws@8.18.2)(openai@7.59.0(@aws-sdk/credential-provider-node@3.972.84)(@smithy/signature-v4@5.7.4)(@types/ws@8.18.2)(google-auth-library@11.3.1(supports-color@10.2.2))(undici@8.12.3)(ws@8.21.0)(zod@4.6.7))(ws@8.21.0))(@types/react-dom@19.2.3(@types/react@19.2.18))(@types/react@19.2.18)(react-dom@19.2.6(@types/react@19.2.18)(react@19.2.6))(react@19.2.6)(zod@4.6.7)
-      '@langchain/langgraph-checkpoint': 1.2.3(@langchain/core@1.5.6(@modelcontextprotocol/sdk@1.32.3(@cfworker/json-schema@4.1.6)(@types/express@5.0.6)(supports-color@10.2.2)(zod@4.6.7))(@opentelemetry/api@1.9.1)(@opentelemetry/exporter-trace-otlp-proto@0.219.0(@opentelemetry/api@1.9.1))(@opentelemetry/sdk-trace-base@2.11.0(@opentelemetry/api@1.9.1))(@types/ws@8.18.2)(openai@7.59.0(@aws-sdk/credential-provider-node@3.972.84)(@smithy/signature-v4@5.7.4)(@types/ws@8.18.2)(google-auth-library@11.3.1(supports-color@10.2.2))(undici@8.12.3)(ws@8.21.0)(zod@4.6.7))(ws@8.21.0))
-      langsmith: 0.16.1(@modelcontextprotocol/sdk@1.32.3(@cfworker/json-schema@4.1.6)(@types/express@5.0.6)(supports-color@10.2.2)(zod@4.6.7))(@opentelemetry/api@1.9.1)(@opentelemetry/exporter-trace-otlp-proto@0.219.0(@opentelemetry/api@1.9.1))(@opentelemetry/sdk-trace-base@2.11.0(@opentelemetry/api@1.9.1))(@types/ws@8.18.2)(openai@7.59.0(@aws-sdk/credential-provider-node@3.972.84)(@smithy/signature-v4@5.7.4)(@types/ws@8.18.2)(google-auth-library@11.3.1(supports-color@10.2.2))(undici@8.12.3)(ws@8.21.0)(zod@4.6.7))(ws@8.21.0)
+      '@langchain/core': 1.5.6(@modelcontextprotocol/sdk@1.32.3(@cfworker/json-schema@4.1.6)(@types/express@5.0.6)(supports-color@10.2.2)(zod@4.6.7))(@opentelemetry/api@1.9.1)(@opentelemetry/exporter-trace-otlp-proto@0.219.0(@opentelemetry/api@1.9.1))(@opentelemetry/sdk-trace-base@2.11.0(@opentelemetry/api@1.9.1))(@types/ws@8.18.2)(openai@7.59.0(@aws-sdk/credential-provider-node@3.972.84)(@smithy/signature-v4@5.7.4)(@types/ws@8.18.2)(google-auth-library@11.3.1(supports-color@10.2.2))(undici@8.12.3)(ws@8.23.0)(zod@4.6.7))(ws@8.23.0)
+      '@langchain/langgraph': 1.8.1(@langchain/core@1.5.6(@modelcontextprotocol/sdk@1.32.3(@cfworker/json-schema@4.1.6)(@types/express@5.0.6)(supports-color@10.2.2)(zod@4.6.7))(@opentelemetry/api@1.9.1)(@opentelemetry/exporter-trace-otlp-proto@0.219.0(@opentelemetry/api@1.9.1))(@opentelemetry/sdk-trace-base@2.11.0(@opentelemetry/api@1.9.1))(@types/ws@8.18.2)(openai@7.59.0(@aws-sdk/credential-provider-node@3.972.84)(@smithy/signature-v4@5.7.4)(@types/ws@8.18.2)(google-auth-library@11.3.1(supports-color@10.2.2))(undici@8.12.3)(ws@8.23.0)(zod@4.6.7))(ws@8.23.0))(@types/react-dom@19.2.3(@types/react@19.2.18))(@types/react@19.2.18)(react-dom@19.2.6(@types/react@19.2.18)(react@19.2.6))(react@19.2.6)(zod@4.6.7)
+      '@langchain/langgraph-checkpoint': 1.2.3(@langchain/core@1.5.6(@modelcontextprotocol/sdk@1.32.3(@cfworker/json-schema@4.1.6)(@types/express@5.0.6)(supports-color@10.2.2)(zod@4.6.7))(@opentelemetry/api@1.9.1)(@opentelemetry/exporter-trace-otlp-proto@0.219.0(@opentelemetry/api@1.9.1))(@opentelemetry/sdk-trace-base@2.11.0(@opentelemetry/api@1.9.1))(@types/ws@8.18.2)(openai@7.59.0(@aws-sdk/credential-provider-node@3.972.84)(@smithy/signature-v4@5.7.4)(@types/ws@8.18.2)(google-auth-library@11.3.1(supports-color@10.2.2))(undici@8.12.3)(ws@8.23.0)(zod@4.6.7))(ws@8.23.0))
+      langsmith: 0.16.1(@modelcontextprotocol/sdk@1.32.3(@cfworker/json-schema@4.1.6)(@types/express@5.0.6)(supports-color@10.2.2)(zod@4.6.7))(@opentelemetry/api@1.9.1)(@opentelemetry/exporter-trace-otlp-proto@0.219.0(@opentelemetry/api@1.9.1))(@opentelemetry/sdk-trace-base@2.11.0(@opentelemetry/api@1.9.1))(@types/ws@8.18.2)(openai@7.59.0(@aws-sdk/credential-provider-node@3.972.84)(@smithy/signature-v4@5.7.4)(@types/ws@8.18.2)(google-auth-library@11.3.1(supports-color@10.2.2))(undici@8.12.3)(ws@8.23.0)(zod@4.6.7))(ws@8.23.0)
       zod: 4.6.7
     transitivePeerDependencies:
       - '@modelcontextprotocol/sdk'
@@ -50523,7 +50486,7 @@ snapshots:
       openai: 7.59.0(@aws-sdk/credential-provider-node@3.972.84)(@smithy/signature-v4@5.7.4)(@types/ws@8.18.2)(google-auth-library@11.3.1(supports-color@10.2.2))(undici@8.12.3)(ws@8.23.0)(zod@4.6.7)
       ws: 8.23.0
 
-  langsmith@0.14.0(@opentelemetry/api@1.9.1)(@opentelemetry/exporter-trace-otlp-proto@0.219.0(@opentelemetry/api@1.9.1))(@opentelemetry/sdk-trace-base@2.7.1(@opentelemetry/api@1.9.1))(@types/ws@8.18.2)(openai@7.59.0(@aws-sdk/credential-provider-node@3.972.84)(@smithy/signature-v4@5.7.4)(@types/ws@8.18.2)(google-auth-library@9.15.1(supports-color@8.1.1))(undici@8.12.4)(ws@8.21.0)(zod@4.6.7))(ws@8.21.0):
+  langsmith@0.14.0(@opentelemetry/api@1.9.1)(@opentelemetry/exporter-trace-otlp-proto@0.219.0(@opentelemetry/api@1.9.1))(@opentelemetry/sdk-trace-base@2.7.1(@opentelemetry/api@1.9.1))(@types/ws@8.18.2)(openai@7.59.0(@aws-sdk/credential-provider-node@3.972.84)(@smithy/signature-v4@5.7.4)(@types/ws@8.18.2)(google-auth-library@9.15.1(supports-color@8.1.1))(undici@8.12.4)(ws@8.23.0)(zod@4.6.7))(ws@8.23.0):
     dependencies:
       p-queue: 6.6.2
     optionalDependencies:
@@ -50531,10 +50494,10 @@ snapshots:
       '@opentelemetry/exporter-trace-otlp-proto': 0.219.0(@opentelemetry/api@1.9.1)
       '@opentelemetry/sdk-trace-base': 2.7.1(@opentelemetry/api@1.9.1)
       '@types/ws': 8.18.2
-      openai: 7.59.0(@aws-sdk/credential-provider-node@3.972.84)(@smithy/signature-v4@5.7.4)(@types/ws@8.18.2)(google-auth-library@9.15.1(supports-color@8.1.1))(undici@8.12.4)(ws@8.21.0)(zod@4.6.7)
-      ws: 8.21.0
+      openai: 7.59.0(@aws-sdk/credential-provider-node@3.972.84)(@smithy/signature-v4@5.7.4)(@types/ws@8.18.2)(google-auth-library@9.15.1(supports-color@8.1.1))(undici@8.12.4)(ws@8.23.0)(zod@4.6.7)
+      ws: 8.23.0
 
-  langsmith@0.16.1(@modelcontextprotocol/sdk@1.32.3(@cfworker/json-schema@4.1.6)(@types/express@5.0.6)(supports-color@10.2.2)(zod@4.6.7))(@opentelemetry/api@1.9.1)(@opentelemetry/exporter-trace-otlp-proto@0.219.0(@opentelemetry/api@1.9.1))(@opentelemetry/sdk-trace-base@2.11.0(@opentelemetry/api@1.9.1))(@types/ws@8.18.2)(openai@7.59.0(@aws-sdk/credential-provider-node@3.972.84)(@smithy/signature-v4@5.7.4)(@types/ws@8.18.2)(google-auth-library@11.3.1(supports-color@10.2.2))(undici@8.12.3)(ws@8.21.0)(zod@4.6.7))(ws@8.21.0):
+  langsmith@0.16.1(@modelcontextprotocol/sdk@1.32.3(@cfworker/json-schema@4.1.6)(@types/express@5.0.6)(supports-color@10.2.2)(zod@4.6.7))(@opentelemetry/api@1.9.1)(@opentelemetry/exporter-trace-otlp-proto@0.219.0(@opentelemetry/api@1.9.1))(@opentelemetry/sdk-trace-base@2.11.0(@opentelemetry/api@1.9.1))(@types/ws@8.18.2)(openai@7.59.0(@aws-sdk/credential-provider-node@3.972.84)(@smithy/signature-v4@5.7.4)(@types/ws@8.18.2)(google-auth-library@11.3.1(supports-color@10.2.2))(undici@8.12.3)(ws@8.23.0)(zod@4.6.7))(ws@8.23.0):
     dependencies:
       p-queue: 6.6.2
     optionalDependencies:
@@ -50543,8 +50506,8 @@ snapshots:
       '@opentelemetry/exporter-trace-otlp-proto': 0.219.0(@opentelemetry/api@1.9.1)
       '@opentelemetry/sdk-trace-base': 2.11.0(@opentelemetry/api@1.9.1)
       '@types/ws': 8.18.2
-      openai: 7.59.0(@aws-sdk/credential-provider-node@3.972.84)(@smithy/signature-v4@5.7.4)(@types/ws@8.18.2)(google-auth-library@11.3.1(supports-color@10.2.2))(undici@8.12.3)(ws@8.21.0)(zod@4.6.7)
-      ws: 8.21.0
+      openai: 7.59.0(@aws-sdk/credential-provider-node@3.972.84)(@smithy/signature-v4@5.7.4)(@types/ws@8.18.2)(google-auth-library@11.3.1(supports-color@10.2.2))(undici@8.12.3)(ws@8.23.0)(zod@4.6.7)
+      ws: 8.23.0
 
   langsmith@0.6.3(@opentelemetry/api@1.9.1)(@opentelemetry/exporter-trace-otlp-proto@0.219.0(@opentelemetry/api@1.9.1))(@opentelemetry/sdk-trace-base@2.11.0(@opentelemetry/api@1.9.1))(@types/ws@8.18.2)(openai@7.59.0(@aws-sdk/credential-provider-node@3.972.84)(@smithy/signature-v4@5.7.4)(@types/ws@8.18.2)(google-auth-library@11.3.1(supports-color@10.2.2))(undici@8.12.3)(ws@8.23.0)(zod@4.6.7))(ws@8.23.0):
     dependencies:
@@ -53498,12 +53461,12 @@ snapshots:
       ws: 8.21.0
       zod: 3.25.76
 
-  openai@6.49.0(@aws-sdk/credential-provider-node@3.973.2)(@smithy/signature-v4@5.7.6)(@types/ws@8.18.2)(ws@8.23.4)(zod@3.25.76):
+  openai@6.49.0(@aws-sdk/credential-provider-node@3.973.2)(@smithy/signature-v4@5.7.6)(@types/ws@8.18.2)(ws@8.23.0)(zod@3.25.76):
     optionalDependencies:
       '@aws-sdk/credential-provider-node': 3.973.2
       '@smithy/signature-v4': 5.7.6
       '@types/ws': 8.18.2
-      ws: 8.23.4
+      ws: 8.23.0
       zod: 3.25.76
 
   openai@7.59.0(@aws-sdk/credential-provider-node@3.972.82)(@smithy/signature-v4@5.7.4)(@types/ws@8.18.2)(google-auth-library@11.3.1(supports-color@10.2.2))(undici@8.12.4)(ws@8.23.0)(zod@4.6.7):
@@ -53516,17 +53479,6 @@ snapshots:
       ws: 8.23.0
       zod: 4.6.7
 
-  openai@7.59.0(@aws-sdk/credential-provider-node@3.972.84)(@smithy/signature-v4@5.7.4)(@types/ws@8.18.2)(google-auth-library@11.3.1(supports-color@10.2.2))(undici@8.12.3)(ws@8.21.0)(zod@4.6.7):
-    optionalDependencies:
-      '@aws-sdk/credential-provider-node': 3.972.84
-      '@smithy/signature-v4': 5.7.4
-      '@types/ws': 8.18.2
-      google-auth-library: 11.3.1(supports-color@10.2.2)
-      undici: 8.12.3
-      ws: 8.21.0
-      zod: 4.6.7
-    optional: true
-
   openai@7.59.0(@aws-sdk/credential-provider-node@3.972.84)(@smithy/signature-v4@5.7.4)(@types/ws@8.18.2)(google-auth-library@11.3.1(supports-color@10.2.2))(undici@8.12.3)(ws@8.23.0)(zod@4.6.7):
     optionalDependencies:
       '@aws-sdk/credential-provider-node': 3.972.84
@@ -53538,14 +53490,14 @@ snapshots:
       zod: 4.6.7
     optional: true
 
-  openai@7.59.0(@aws-sdk/credential-provider-node@3.972.84)(@smithy/signature-v4@5.7.4)(@types/ws@8.18.2)(google-auth-library@9.15.1(supports-color@8.1.1))(undici@8.12.4)(ws@8.21.0)(zod@4.6.7):
+  openai@7.59.0(@aws-sdk/credential-provider-node@3.972.84)(@smithy/signature-v4@5.7.4)(@types/ws@8.18.2)(google-auth-library@9.15.1(supports-color@8.1.1))(undici@8.12.4)(ws@8.23.0)(zod@4.6.7):
     optionalDependencies:
       '@aws-sdk/credential-provider-node': 3.972.84
       '@smithy/signature-v4': 5.7.4
       '@types/ws': 8.18.2
       google-auth-library: 9.15.1(supports-color@8.1.1)
       undici: 8.12.4
-      ws: 8.21.0
+      ws: 8.23.0
       zod: 4.6.7
     optional: true
 
@@ -58285,7 +58237,7 @@ snapshots:
       sockjs: 0.3.24
       spdy: 4.0.2(supports-color@10.2.2)
       webpack-dev-middleware: 7.4.5(tslib@2.8.1)(webpack@5.105.2(@swc/core@1.15.3(@swc/helpers@0.5.23))(esbuild@0.28.1)(lightningcss@1.32.0)(postcss@8.5.23)(uglify-js@3.19.3))
-      ws: 8.21.0
+      ws: 8.23.0
     optionalDependencies:
       webpack: 5.105.2(@swc/core@1.15.3(@swc/helpers@0.5.23))(esbuild@0.28.1)(lightningcss@1.32.0)(postcss@8.5.23)(uglify-js@3.19.3)
     transitivePeerDependencies:
@@ -58656,18 +58608,18 @@ snapshots:
       - utf-8-validate
       - ws
 
-  workflow@5.1.0(@nestjs/common@10.4.22(reflect-metadata@0.2.2)(rxjs@7.8.2)(supports-color@8.1.1))(@nestjs/core@11.1.18)(@opentelemetry/api@1.9.1)(@swc/cli@0.8.1(@swc/core@1.15.3(@swc/helpers@0.5.23))(chokidar@5.0.0)(supports-color@8.1.1))(@swc/core@1.15.3(@swc/helpers@0.5.23))(@swc/helpers@0.5.23)(@types/react@19.2.18)(@types/ws@8.18.2)(magicast@0.5.5)(next@16.5.3(@babel/core@7.29.7(@types/babel__core@7.20.5)(supports-color@8.1.1))(@opentelemetry/api@1.9.1)(@playwright/test@1.61.1)(@types/node@22.19.19)(@types/react-dom@19.2.3(@types/react@19.2.18))(@types/react@19.2.18)(react-dom@19.0.0-rc-cc1ec60d0d-20240607(@types/react@19.2.18)(react@19.0.0-rc-cc1ec60d0d-20240607))(react@19.0.0-rc-cc1ec60d0d-20240607)(sass@1.97.3))(react@19.0.0-rc-cc1ec60d0d-20240607)(supports-color@8.1.1)(typescript@7.1.2)(ws@8.21.0):
+  workflow@5.1.0(@nestjs/common@10.4.22(reflect-metadata@0.2.2)(rxjs@7.8.2)(supports-color@8.1.1))(@nestjs/core@11.1.18)(@opentelemetry/api@1.9.1)(@swc/cli@0.8.1(@swc/core@1.15.3(@swc/helpers@0.5.23))(chokidar@5.0.0)(supports-color@8.1.1))(@swc/core@1.15.3(@swc/helpers@0.5.23))(@swc/helpers@0.5.23)(@types/react@19.2.18)(@types/ws@8.18.2)(magicast@0.5.5)(next@16.5.3(@babel/core@7.29.7(@types/babel__core@7.20.5)(supports-color@8.1.1))(@opentelemetry/api@1.9.1)(@playwright/test@1.61.1)(@types/node@22.19.19)(@types/react-dom@19.2.3(@types/react@19.2.18))(@types/react@19.2.18)(react-dom@19.0.0-rc-cc1ec60d0d-20240607(@types/react@19.2.18)(react@19.0.0-rc-cc1ec60d0d-20240607))(react@19.0.0-rc-cc1ec60d0d-20240607)(sass@1.97.3))(react@19.0.0-rc-cc1ec60d0d-20240607)(supports-color@8.1.1)(typescript@7.1.2)(ws@8.23.0):
     dependencies:
-      '@workflow/astro': 5.0.2(@opentelemetry/api@1.9.1)(@swc/helpers@0.5.23)(@types/ws@8.18.2)(supports-color@8.1.1)(ws@8.21.0)
-      '@workflow/cli': 5.0.2(@opentelemetry/api@1.9.1)(@swc/helpers@0.5.23)(@types/react@19.2.18)(@types/ws@8.18.2)(react@19.0.0-rc-cc1ec60d0d-20240607)(supports-color@8.1.1)(ws@8.21.0)
-      '@workflow/core': 5.1.0(@opentelemetry/api@1.9.1)(@types/ws@8.18.2)(supports-color@8.1.1)(ws@8.21.0)
+      '@workflow/astro': 5.0.2(@opentelemetry/api@1.9.1)(@swc/helpers@0.5.23)(@types/ws@8.18.2)(supports-color@8.1.1)(ws@8.23.0)
+      '@workflow/cli': 5.0.2(@opentelemetry/api@1.9.1)(@swc/helpers@0.5.23)(@types/react@19.2.18)(@types/ws@8.18.2)(react@19.0.0-rc-cc1ec60d0d-20240607)(supports-color@8.1.1)(ws@8.23.0)
+      '@workflow/core': 5.1.0(@opentelemetry/api@1.9.1)(@types/ws@8.18.2)(supports-color@8.1.1)(ws@8.23.0)
       '@workflow/errors': 5.0.2
-      '@workflow/nest': 5.1.0(@nestjs/common@10.4.22(reflect-metadata@0.2.2)(rxjs@7.8.2)(supports-color@8.1.1))(@nestjs/core@11.1.18)(@opentelemetry/api@1.9.1)(@swc/cli@0.8.1(@swc/core@1.15.3(@swc/helpers@0.5.23))(chokidar@5.0.0)(supports-color@8.1.1))(@swc/core@1.15.3(@swc/helpers@0.5.23))(@swc/helpers@0.5.23)(@types/ws@8.18.2)(supports-color@8.1.1)(ws@8.21.0)
-      '@workflow/next': 5.0.2(@opentelemetry/api@1.9.1)(@swc/helpers@0.5.23)(@types/ws@8.18.2)(next@16.5.3(@babel/core@7.29.7(@types/babel__core@7.20.5)(supports-color@8.1.1))(@opentelemetry/api@1.9.1)(@playwright/test@1.61.1)(@types/node@22.19.19)(@types/react-dom@19.2.3(@types/react@19.2.18))(@types/react@19.2.18)(react-dom@19.0.0-rc-cc1ec60d0d-20240607(@types/react@19.2.18)(react@19.0.0-rc-cc1ec60d0d-20240607))(react@19.0.0-rc-cc1ec60d0d-20240607)(sass@1.97.3))(supports-color@8.1.1)(ws@8.21.0)
-      '@workflow/nitro': 5.0.2(@opentelemetry/api@1.9.1)(@swc/helpers@0.5.23)(@types/react@19.2.18)(@types/ws@8.18.2)(react@19.0.0-rc-cc1ec60d0d-20240607)(supports-color@8.1.1)(ws@8.21.0)
-      '@workflow/nuxt': 5.0.2(@opentelemetry/api@1.9.1)(@swc/helpers@0.5.23)(@types/react@19.2.18)(@types/ws@8.18.2)(magicast@0.5.5)(react@19.0.0-rc-cc1ec60d0d-20240607)(supports-color@8.1.1)(ws@8.21.0)
-      '@workflow/rollup': 5.0.2(@opentelemetry/api@1.9.1)(@swc/helpers@0.5.23)(@types/ws@8.18.2)(supports-color@8.1.1)(ws@8.21.0)
-      '@workflow/sveltekit': 5.0.2(@opentelemetry/api@1.9.1)(@swc/helpers@0.5.23)(@types/ws@8.18.2)(supports-color@8.1.1)(ws@8.21.0)
+      '@workflow/nest': 5.1.0(@nestjs/common@10.4.22(reflect-metadata@0.2.2)(rxjs@7.8.2)(supports-color@8.1.1))(@nestjs/core@11.1.18)(@opentelemetry/api@1.9.1)(@swc/cli@0.8.1(@swc/core@1.15.3(@swc/helpers@0.5.23))(chokidar@5.0.0)(supports-color@8.1.1))(@swc/core@1.15.3(@swc/helpers@0.5.23))(@swc/helpers@0.5.23)(@types/ws@8.18.2)(supports-color@8.1.1)(ws@8.23.0)
+      '@workflow/next': 5.0.2(@opentelemetry/api@1.9.1)(@swc/helpers@0.5.23)(@types/ws@8.18.2)(next@16.5.3(@babel/core@7.29.7(@types/babel__core@7.20.5)(supports-color@8.1.1))(@opentelemetry/api@1.9.1)(@playwright/test@1.61.1)(@types/node@22.19.19)(@types/react-dom@19.2.3(@types/react@19.2.18))(@types/react@19.2.18)(react-dom@19.0.0-rc-cc1ec60d0d-20240607(@types/react@19.2.18)(react@19.0.0-rc-cc1ec60d0d-20240607))(react@19.0.0-rc-cc1ec60d0d-20240607)(sass@1.97.3))(supports-color@8.1.1)(ws@8.23.0)
+      '@workflow/nitro': 5.0.2(@opentelemetry/api@1.9.1)(@swc/helpers@0.5.23)(@types/react@19.2.18)(@types/ws@8.18.2)(react@19.0.0-rc-cc1ec60d0d-20240607)(supports-color@8.1.1)(ws@8.23.0)
+      '@workflow/nuxt': 5.0.2(@opentelemetry/api@1.9.1)(@swc/helpers@0.5.23)(@types/react@19.2.18)(@types/ws@8.18.2)(magicast@0.5.5)(react@19.0.0-rc-cc1ec60d0d-20240607)(supports-color@8.1.1)(ws@8.23.0)
+      '@workflow/rollup': 5.0.2(@opentelemetry/api@1.9.1)(@swc/helpers@0.5.23)(@types/ws@8.18.2)(supports-color@8.1.1)(ws@8.23.0)
+      '@workflow/sveltekit': 5.0.2(@opentelemetry/api@1.9.1)(@swc/helpers@0.5.23)(@types/ws@8.18.2)(supports-color@8.1.1)(ws@8.23.0)
       '@workflow/typescript-plugin': 5.0.0(typescript@7.1.2)
       '@workflow/utils': 5.0.1
       ms: 2.1.3
@@ -58746,8 +58698,6 @@ snapshots:
   ws@8.21.0: {}
 
   ws@8.23.0: {}
-
-  ws@8.23.4: {}
 
   wsl-utils@0.1.0:
     dependencies:
