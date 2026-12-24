@@ -478,6 +478,7 @@ export function toUIMessageStream<TState = unknown>(
     emittedToolOutputCallIds: new Set<string>(),
     emittedToolOutputsInCurrentStepByNamespace: new Map(),
     unfinishedToolCallsByNamespace: new Map(),
+    openToolInputsByNamespace: new Map(),
     emittedImages: new Set<string>(),
     streamedMessageIds: new Set<string>(),
     reasoningEmittedIds: new Set<string>(),
