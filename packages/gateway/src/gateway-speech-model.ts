@@ -12,9 +12,7 @@ import {
   zodSchema,
   combineHeaders,
   connectToWebSocket,
-  createJsonErrorResponseHandler,
   createJsonResponseHandler,
-  getErrorMessage,
   experimental_parseSpeechStreamPart as parseSpeechStreamPart,
   postJsonToApi,
   resolve,
@@ -33,6 +31,7 @@ import { z } from './zod';
 import { asGatewayError } from './errors';
 import { parseAuthMethod } from './errors/parse-auth-method';
 import type { GatewayConfig } from './gateway-config';
+import { gatewayFailedResponseHandler } from './gateway-failed-response-handler';
 import {
   GATEWAY_SPEECH_SUBPROTOCOL,
   getGatewaySpeechProtocols,
@@ -106,10 +105,7 @@ export class GatewaySpeechModel
         successfulResponseHandler: createJsonResponseHandler(
           gatewaySpeechResponseSchema,
         ),
-        failedResponseHandler: createJsonErrorResponseHandler({
-          errorSchema: z.any(),
-          errorToMessage: data => getErrorMessage(data) ?? 'unknown error',
-        }),
+        failedResponseHandler: gatewayFailedResponseHandler,
         ...(abortSignal && { abortSignal }),
         fetch: this.config.fetch,
       });

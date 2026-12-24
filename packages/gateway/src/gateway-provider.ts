@@ -1,9 +1,7 @@
 import {
   lazySchema,
   zodSchema,
-  createJsonErrorResponseHandler,
   createJsonResponseHandler,
-  getErrorMessage,
   loadOptionalSetting,
   resolve,
   postJsonToApi,
@@ -96,6 +94,7 @@ import {
 import type { GatewayModelOptions } from './gateway-model-options';
 import type { GatewayModelType } from './gateway-model-catalog';
 import { VERSION } from './version';
+import { gatewayFailedResponseHandler } from './gateway-failed-response-handler';
 
 type GatewayTypedModel<
   MODEL,
@@ -593,10 +592,7 @@ export function createGateway(
         successfulResponseHandler: createJsonResponseHandler(
           gatewayClientSecretResponseSchema,
         ),
-        failedResponseHandler: createJsonErrorResponseHandler({
-          errorSchema: z.any(),
-          errorToMessage: data => getErrorMessage(data) ?? 'unknown error',
-        }),
+        failedResponseHandler: gatewayFailedResponseHandler,
         fetch: options.fetch,
       });
       return {

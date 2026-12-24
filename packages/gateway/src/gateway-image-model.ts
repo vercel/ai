@@ -9,9 +9,7 @@ import {
   combineHeaders,
   convertBase64ToUint8Array,
   convertUint8ArrayToBase64,
-  createJsonErrorResponseHandler,
   createJsonResponseHandler,
-  getErrorMessage,
   postJsonToApi,
   resolve,
   serializeModelOptions,
@@ -21,6 +19,7 @@ import {
 } from '@ai-sdk/provider-utils';
 import { z } from './zod';
 import type { GatewayConfig } from './gateway-config';
+import { gatewayFailedResponseHandler } from './gateway-failed-response-handler';
 import { asGatewayError } from './errors';
 import { parseAuthMethod } from './errors/parse-auth-method';
 import { gatewayWarningSchema } from './gateway-warning-schema';
@@ -126,10 +125,7 @@ export class GatewayImageModel implements ImageModelV4 {
             ? { experimental_binaryFields: ['images[*]'] }
             : undefined,
         ),
-        failedResponseHandler: createJsonErrorResponseHandler({
-          errorSchema: z.any(),
-          errorToMessage: data => getErrorMessage(data) ?? 'unknown error',
-        }),
+        failedResponseHandler: gatewayFailedResponseHandler,
         ...(abortSignal && { abortSignal }),
         fetch: this.config.fetch,
       });
