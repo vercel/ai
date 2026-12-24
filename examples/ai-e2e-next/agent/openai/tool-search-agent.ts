@@ -70,9 +70,6 @@ export const openaiToolSearchAgent = new ToolLoopAgent({
     search_files: searchFilesTool,
     send_email: sendEmailTool,
   },
-  onStepFinish: ({ request }) => {
-    console.dir(request.body, { depth: Infinity });
-  },
   providerOptions: {
     openai: {
       store: false,
