@@ -5,10 +5,9 @@ description: Use the TopxAI OpenAI compatible API with the AI SDK.
 
 # TopxAI Provider
 
-[TopxAI](https://ai.topxea.com/) is an API gateway that provides access to
-models from multiple AI providers through an OpenAI-compatible API. You can use
-its Chat Completions endpoint with the AI SDK through the
-`@ai-sdk/openai-compatible` module.
+[TopxAI](https://api.topxai.xyz/) provides the TopxAI models through an
+OpenAI-compatible API. You can use its Chat Completions endpoint with the AI
+SDK through the `@ai-sdk/openai-compatible` module.
 
 ## Setup
 
@@ -16,15 +15,15 @@ Install the OpenAI Compatible provider:
 
 <InstallPackages packages="@ai-sdk/openai-compatible" />
 
-Create a [TopxAI API key](https://ai.topxea.com/keys), choose a route that
-includes the models you want to use, and set the key as a server-side
+Create a [TopxAI API key](https://api.topxai.xyz/keys) with the Auto route,
+which reaches every TopxAI model, and set the key as a server-side
 environment variable:
 
 ```bash
 export TOPXAI_API_KEY=your-api-key
 ```
 
-See the [TopxAI API key guide](https://ai.topxea.com/docs/create-an-api-key-and-choose-a-route)
+See the [TopxAI API key guide](https://api.topxai.xyz/docs/create-an-api-key-and-choose-a-route)
 for details.
 
 ## Provider Instance
@@ -37,7 +36,7 @@ import { createOpenAICompatible } from '@ai-sdk/openai-compatible';
 const topxai = createOpenAICompatible({
   name: 'topxai',
   apiKey: process.env.TOPXAI_API_KEY,
-  baseURL: 'https://ai.topxea.com/v1',
+  baseURL: 'https://api.topxai.xyz/v1',
   includeUsage: true,
 });
 ```
@@ -50,12 +49,10 @@ header. `includeUsage: true` requests usage information in streaming responses.
 Create a language model by passing a TopxAI model ID to the provider instance:
 
 ```ts
-const model = topxai('kimi-k3');
+const model = topxai('topx-arc');
 ```
 
 ### Example
-
-Use `generateText` to generate text with the model:
 
 ```ts
 import { createOpenAICompatible } from '@ai-sdk/openai-compatible';
@@ -64,13 +61,13 @@ import { generateText } from 'ai';
 const topxai = createOpenAICompatible({
   name: 'topxai',
   apiKey: process.env.TOPXAI_API_KEY,
-  baseURL: 'https://ai.topxea.com/v1',
+  baseURL: 'https://api.topxai.xyz/v1',
   includeUsage: true,
 });
 
 const { text } = await generateText({
-  model: topxai('kimi-k3'),
-  prompt: 'Explain what an API gateway does in one sentence.',
+  model: topxai('topx-arc'),
+  prompt: 'Explain what a rate limit is in one sentence.',
 });
 
 console.log(text);
@@ -83,29 +80,29 @@ You can also use TopxAI language models with `streamText`.
 TopxAI exposes the following text model IDs through its OpenAI-compatible Chat
 Completions endpoint:
 
-| Provider  | Model IDs                                                  |
-| --------- | ---------------------------------------------------------- |
-| Anthropic | `claude-fable-5-1`, `claude-opus-5-5`, `claude-sonnet-5-5` |
-| OpenAI    | `gpt-6-astra`, `gpt-6.1-sol`                               |
-| xAI       | `grok-4.7`                                                 |
-| Zhipu AI  | `GLM-5.3-Abliterated`                                      |
-| Moonshot  | `kimi-k3`                                                  |
-| DeepSeek  | `deepseek-flash`, `deepseek-v4-pro`                        |
+| Model ID                                             | Use                                                                       |
+| ---------------------------------------------------- | ------------------------------------------------------------------------- |
+| `topx-arc`                                           | Balanced model for coding, analysis and agents                            |
+| `topx-orb`                                           | Most capable model for the hardest tasks                                  |
+| `topx-pip`                                           | Fast, low-cost model for everyday tasks                                   |
+| `topx-preview`                                       | For trying a new model early; stability and cache hits are not guaranteed |
+| `topx-pip-cyber`, `topx-arc-cyber`, `topx-orb-cyber` | Cyber models for security research; need Cyber access on the account      |
 
-The available models and the routes enabled for a key can change. Use the
-authenticated [`GET /v1/models`](https://ai.topxea.com/v1/models) endpoint or
-the [TopxAI model and pricing catalog](https://ai.topxea.com/pricing) for the
-current model IDs.
+The available models can change. Use the authenticated
+[`GET /v1/models`](https://api.topxai.xyz/v1/models) endpoint or the
+[TopxAI price list](https://api.topxai.xyz/pricing) for the current IDs.
 
-The `jev-1.14.0` model in the TopxAI catalog uses a separate System One
-endpoint and is not available through this Chat Completions integration.
+`topx-decision` uses a separate endpoint (`POST /v1/systemone`), and
+`topx-image-fast`, `topx-image` and `topx-video` use the image and video
+endpoints; they are not available through this Chat Completions integration.
 
 Supported capabilities depend on the selected model and include:
 
 - text generation and streaming;
-- tool calling, including multi-step tool use with `stopWhen`;
-- reasoning content and reasoning token usage for reasoning models such as
-  `deepseek-flash`; and
+- tool calling, including multi-step tool use with `stopWhen`
+  (`topx-arc`, `topx-orb` and `topx-pip` do not honour a `toolChoice` that
+  forces a call; use `auto`);
+- reasoning content for models that return it, such as `topx-pip-cyber`; and
 - structured output for models that support JSON Schema.
 
 To send JSON Schema structured-output requests, enable
@@ -115,7 +112,7 @@ To send JSON Schema structured-output requests, enable
 const topxai = createOpenAICompatible({
   name: 'topxai',
   apiKey: process.env.TOPXAI_API_KEY,
-  baseURL: 'https://ai.topxea.com/v1',
+  baseURL: 'https://api.topxai.xyz/v1',
   supportsStructuredOutputs: true,
 });
 ```
@@ -126,8 +123,5 @@ Responses and Messages APIs.
 
 ## Resources
 
-- [TopxAI AI SDK guide](https://ai.topxea.com/docs/use-topxai-with-vercel-ai-sdk)
-- [TopxAI API reference](https://ai.topxea.com/docs/api-reference)
-- [TopxAI API key guide](https://ai.topxea.com/docs/create-an-api-key-and-choose-a-route)
-- [TopxAI model and pricing catalog](https://ai.topxea.com/pricing)
-- [AI SDK OpenAI Compatible provider](/providers/openai-compatible-providers)
+- [TopxAI AI SDK guide](https://api.topxai.xyz/docs/use-topxai-with-vercel-ai-sdk)
+- [TopxAI API reference](https://api.topxai.xyz/docs/api-reference)
