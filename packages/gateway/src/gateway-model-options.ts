@@ -355,11 +355,22 @@ type OptionsForRow<TYPE extends GatewayModelType, Row> = [Row] extends [never]
 export type GatewayModelOptions<
   TYPE extends GatewayModelType,
   MODEL_ID extends string,
+> = GatewayModelOptionsForRows<
+  TYPE,
+  (typeof gatewayModelDefinitions)[TYPE],
+  MODEL_ID
+>;
+
+/**
+ * `GatewayModelOptions` resolved against the given catalog rows. Not part of
+ * the package entry point; the type tests use it with pinned rows.
+ */
+export type GatewayModelOptionsForRows<
+  TYPE extends GatewayModelType,
+  ROWS extends Record<string, unknown>,
+  MODEL_ID extends string,
 > = string extends MODEL_ID
   ? { gateway?: GatewayProviderOptions }
   : MODEL_ID extends unknown
-    ? OptionsForRow<
-        TYPE,
-        ResolveCatalogModelRow<(typeof gatewayModelDefinitions)[TYPE], MODEL_ID>
-      >
+    ? OptionsForRow<TYPE, ResolveCatalogModelRow<ROWS, MODEL_ID>>
     : never;
