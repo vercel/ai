@@ -328,7 +328,7 @@ describe('glob', () => {
     expect(run).toHaveBeenCalledWith(
       expect.objectContaining({
         command: expect.stringContaining(
-          '\\( -name .git -o -name node_modules \\) -prune -o -type f -print',
+          `! -path '${WORK_DIR}' \\( -name .git -o -name node_modules \\) -prune -o -type f -print`,
         ),
       }),
     );
