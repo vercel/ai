@@ -1,0 +1,142 @@
+---
+title: Wireseal
+description: Learn how to use the Wireseal provider for the AI SDK.
+---
+
+# Wireseal Provider
+
+**[Wireseal](https://wireseal.dev)** is an open-source, zero-card verified AI gateway that unifies recurring free tiers across multiple providers with automatic `402`/`429` failover (`wireseal/never-stop`), RAM-only secret redaction (`:redact`), fail-closed Zero-Data-Retention (`:zdr`), Anti-StealC streaming tool-call verification, and per-response Ed25519 cryptographic receipts anchored to an RFC 6962 C2SP Merkle transparency log.
+
+## Setup
+
+The Wireseal community provider is available in the `@wireseal/ai-sdk-provider` package. You can install it with:
+
+<InstallPackages packages="@wireseal/ai-sdk-provider" />
+
+Create a free scoped API key at [wireseal.dev/keys](https://wireseal.dev/keys) and set it as an environment variable:
+
+```bash
+WIRESEAL_API_KEY=wsl_live_...
+```
+
+## Provider Instance
+
+You can import the default `wireseal` provider instance from `@wireseal/ai-sdk-provider`:
+
+```ts
+import { wireseal } from '@wireseal/ai-sdk-provider';
+```
+
+For custom defaults (modifiers, session-sticky caching, provider routing preferences, or a self-hosted gateway URL), use `createWiresealProvider`:
+
+```ts
+import { createWiresealProvider } from '@wireseal/ai-sdk-provider';
+
+const customWireseal = createWiresealProvider({
+  apiKey: process.env.WIRESEAL_API_KEY,
+  baseURL: 'https://api.wireseal.dev/v1',
+  defaultModifiers: {
+    neverStop: true,
+    redact: true,
+    cache: true,
+  },
+  sessionId: 'agent_session_01',
+});
+```
+
+### Options
+
+- **apiKey** _string_
+
+  Wireseal API key sent via `Authorization: Bearer`. Defaults to `process.env.WIRESEAL_API_KEY`.
+
+- **baseURL** _string_
+
+  Gateway base URL. Defaults to `https://api.wireseal.dev/v1`.
+
+- **defaultModifiers** _object_
+
+  Composable Wireseal routing modifiers (`neverStop`, `zdr`, `redact`, `compact`, `cache`, `online`, `fast`, `fallback`) applied automatically to model calls.
+
+- **sessionId** _string_
+
+  Optional sticky session identifier (`X-Wireseal-Session-Id`) to pin multi-turn prompts to a warm upstream provider.
+
+- **headers** _Record&lt;string, string&gt;_
+
+  Extra HTTP headers forwarded with every request.
+
+- **fetch** _(input: RequestInfo | URL, init?: RequestInit) => Promise&lt;Response&gt;_
+
+  Custom `fetch` implementation for testing or middleware.
+
+## Language Models
+
+Call any model from the live catalog (`GET https://api.wireseal.dev/v1/models`) or a semantic routing alias (`wireseal/never-stop`, `wireseal/auto`, `wireseal/auto-code`, `wireseal/flagship`, `wireseal/fast`):
+
+```ts
+import { wireseal } from '@wireseal/ai-sdk-provider';
+import { generateText } from 'ai';
+
+const { text, providerMetadata } = await generateText({
+  model: wireseal('wireseal/never-stop', {
+    modifiers: { zdr: true, redact: true },
+  }),
+  prompt: 'Explain RFC 6962 Merkle inclusion proofs in two sentences.',
+});
+
+console.log(text);
+console.log(providerMetadata?.wireseal);
+// { receiptId, modelServed, upstreamProvider, proofTier, signature, zdrEnforced, ... }
+```
+
+### Streaming with Receipt Extraction
+
+`streamText` parses Wireseal's terminal `: wireseal-receipt {...}` SSE trailer and exposes the verified per-call receipt metadata without cross-request race conditions:
+
+```ts
+import { wireseal } from '@wireseal/ai-sdk-provider';
+import { streamText } from 'ai';
+
+const result = streamText({
+  model: wireseal('wireseal/auto-code', {
+    modifiers: { redact: true, compact: true },
+  }),
+  prompt: 'Write a type-safe retry helper in TypeScript.',
+});
+
+for await (const delta of result.textStream) {
+  process.stdout.write(delta);
+}
+
+const meta = await result.providerMetadata;
+console.log(meta?.wireseal);
+```
+
+### Provider Routing Preferences & Composable Modifiers
+
+You can constrain or order upstream providers per model instance via `providerRouting`:
+
+```ts
+import { wireseal } from '@wireseal/ai-sdk-provider';
+import { generateText } from 'ai';
+
+const { text } = await generateText({
+  model: wireseal('deepseek/deepseek-v4.1-flash-1214', {
+    modifiers: { fast: true, cache: true },
+    providerRouting: {
+      order: ['groq', 'openrouter'],
+      sort: 'latency',
+      allow_fallbacks: true,
+    },
+  }),
+  prompt: 'Summarize the key benefits of Ed25519 signatures.',
+});
+```
+
+## Additional Resources
+
+- [Wireseal Repository](https://github.com/arshiaxbt/wireseal)
+- [NPM Package (`@wireseal/ai-sdk-provider`)](https://www.npmjs.com/package/@wireseal/ai-sdk-provider)
+- [Wireseal Developer Documentation](https://wireseal.dev/developers)
+- [Live Provider Observatory](https://wireseal.dev/observatory)
