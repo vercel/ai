@@ -31,6 +31,8 @@ const model = gatewayModelCapabilities('openai/gpt-6-astra');
 console.log(model?.endpoints.language);
 ```
 
+Router models such as `vercel/auto` choose the model that serves each request, so their entry lists no providers and no per-model options. You can still pass `gateway` provider options to them.
+
 ## Basic Usage
 
 For most use cases, you can use the AI Gateway directly with a model string:

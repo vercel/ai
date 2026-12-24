@@ -3,13 +3,15 @@ import { expect, it } from 'vitest';
 import {
   gatewayModelDefinitions,
   getGatewayModelEntry,
+  type GatewayModelRowSpec,
 } from './gateway-model-catalog';
 
 const isEdgeRuntime =
   (globalThis as { EdgeRuntime?: unknown }).EdgeRuntime !== undefined;
 
 // GatewayModelOptions mirrors the catalog rules in types. Resolve it for every
-// model and compare the result with the catalog.
+// model and compare the result with the catalog. Routers advertise no options in
+// the catalog but keep the open `gateway` options in types, like unlisted IDs.
 it.skipIf(isEdgeRuntime)(
   'matches the namespaces and gateway options of every catalog model',
   { timeout: 30_000 },
@@ -29,8 +31,14 @@ it.skipIf(isEdgeRuntime)(
       import('typescript/fs'),
       import('typescript/sync'),
     ]);
-    const models = Object.entries(gatewayModelDefinitions).flatMap(
-      ([type, rows]) => Object.keys(rows).map(id => ({ type, id })),
+    const models = (
+      Object.entries(gatewayModelDefinitions) as Array<
+        [string, Readonly<Record<string, GatewayModelRowSpec>>]
+      >
+    ).flatMap(([type, rows]) =>
+      Object.keys(rows)
+        .filter(id => rows[id].router !== true)
+        .map(id => ({ type, id })),
     );
     const fileName = resolve(import.meta.dirname, 'resolved-model-options.ts');
     const source = [

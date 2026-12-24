@@ -1,7 +1,12 @@
 import {
   createGateway,
   gateway,
+  type GatewayEmbeddingModelId,
+  type GatewayImageModelId,
+  type GatewayModelId,
   type GatewayProviderOptions,
+  type GatewaySpeechModelId,
+  type GatewayTranscriptionModelId,
 } from '@ai-sdk/gateway';
 import type { ProviderOptions } from '@ai-sdk/provider-utils';
 import {
@@ -20,11 +25,70 @@ import {
 import { it } from 'vitest';
 
 const prompt = 'Hello';
-const model = gateway('openai/gpt-6-astra');
+
+// Catalog models are retired over time. While the catalog lists a model named
+// here, the tests use it as named. Once it is removed, a stand-in typed with the
+// options pinned here takes its place, so the assertions survive a retirement.
+type StandIn<MODEL, OPTIONS> = Omit<MODEL, '~providerOptions'> & {
+  readonly '~providerOptions'?: OPTIONS;
+};
+type Pinned<ID extends string, KNOWN, MODEL, OPTIONS> =
+  ID extends Extract<KNOWN, `${string}/${string}`>
+    ? MODEL
+    : StandIn<MODEL, OPTIONS>;
+type PinnedId<ID extends string, OPTIONS> =
+  ID extends Extract<GatewayModelId, `${string}/${string}`>
+    ? ID
+    : StandIn<ReturnType<typeof gateway<ID>>, OPTIONS>;
+const pin = <T>(value: unknown) => value as T;
+
+type AstraOptions = {
+  gateway?: { serviceTier?: 'flex' | 'priority' | 'fast'; order?: string[] };
+  openai?: {
+    reasoningEffort?: 'low' | 'medium' | 'high';
+    store?: boolean;
+    reasoningMode?: 'standard' | 'pro';
+    promptCacheOptions?: { ttl?: string };
+  };
+  azure?: {
+    store?: boolean;
+    reasoningEffortUpdate?: 'low' | 'medium' | 'high';
+  };
+};
+type OpusOptions = { anthropic?: { speed?: 'fast' | 'standard' } };
+
+const gptOss = pin<
+  PinnedId<
+    'openai/gpt-oss-120b',
+    {
+      gateway?: { sort?: 'cost' | 'ttft' | 'tps'; order?: string[] };
+      groq?: {
+        reasoningEffort?: 'low' | 'medium' | 'high';
+        parallelToolCalls?: boolean;
+      };
+    }
+  >
+>('openai/gpt-oss-120b');
+const opus = pin<PinnedId<'anthropic/claude-opus-5.5', OpusOptions>>(
+  'anthropic/claude-opus-5.5',
+);
+const astra =
+  pin<PinnedId<'openai/gpt-6-astra', AstraOptions>>('openai/gpt-6-astra');
+const astraModel = gateway('openai/gpt-6-astra');
+const model =
+  pin<
+    Pinned<
+      'openai/gpt-6-astra',
+      GatewayModelId,
+      typeof astraModel,
+      AstraOptions
+    >
+  >(astraModel);
+const opusModel = gateway('anthropic/claude-opus-5.5');
 
 it('infers routing and upstream options from bare Gateway model IDs', () => {
   generateText({
-    model: 'openai/gpt-oss-120b',
+    model: gptOss,
     prompt,
     providerOptions: {
       gateway: { sort: 'ttft', order: ['groq', 'cerebras'] },
@@ -32,32 +96,32 @@ it('infers routing and upstream options from bare Gateway model IDs', () => {
     },
   });
   generateText({
-    model: 'openai/gpt-oss-120b',
+    model: gptOss,
     prompt,
     // @ts-expect-error sort requires a known routing metric
     providerOptions: { gateway: { sort: 'invalid' } },
   });
   streamText({
-    model: 'openai/gpt-oss-120b',
+    model: gptOss,
     prompt,
     // @ts-expect-error Groq expects a boolean
     providerOptions: { groq: { parallelToolCalls: 'yes' } },
   });
   experimental_streamTextLowMemory({
-    model: 'anthropic/claude-opus-5.5',
+    model: opus,
     prompt,
     // @ts-expect-error speed only accepts known literals
     providerOptions: { anthropic: { speed: 'slow' } },
   });
   generateObject({
-    model: 'openai/gpt-oss-120b',
+    model: gptOss,
     output: 'no-schema',
     prompt,
     // @ts-expect-error invalid Gateway sort metric
     providerOptions: { gateway: { sort: 'invalid' } },
   });
   streamObject({
-    model: 'openai/gpt-oss-120b',
+    model: gptOss,
     output: 'no-schema',
     prompt,
     // @ts-expect-error invalid Gateway sort metric
@@ -65,7 +129,7 @@ it('infers routing and upstream options from bare Gateway model IDs', () => {
   });
   const widened = { gateway: { sort: 'ttft' }, custom: { enabled: true } };
   generateText({
-    model: 'openai/gpt-oss-120b',
+    model: gptOss,
     prompt,
     providerOptions: widened,
   });
@@ -93,26 +157,61 @@ it('checks supported routing and upstream options together', () => {
     // @ts-expect-error invalid routing tier
     providerOptions: { gateway: { serviceTier: 'invalid' } },
   });
+  const gpt54 = gateway.chat('openai/gpt-5.4');
   generateText({
-    model: gateway.chat('openai/gpt-5.4'),
+    model:
+      pin<
+        Pinned<
+          'openai/gpt-5.4',
+          GatewayModelId,
+          typeof gpt54,
+          { openai?: { reasoningMode?: 'standard' | 'pro' } }
+        >
+      >(gpt54),
     prompt,
     // @ts-expect-error a supported option still rejects invalid enum values
     providerOptions: { openai: { reasoningMode: 'invalid' } },
   });
+  const created = createGateway().languageModel('openai/gpt-6-astra');
   experimental_streamTextLowMemory({
-    model: createGateway().languageModel('openai/gpt-6-astra'),
+    model:
+      pin<
+        Pinned<
+          'openai/gpt-6-astra',
+          GatewayModelId,
+          typeof created,
+          AstraOptions
+        >
+      >(created),
     prompt,
     // @ts-expect-error store expects a boolean
     providerOptions: { azure: { store: 'yes' } },
   });
   streamText({
-    model: gateway('anthropic/claude-opus-5.5'),
+    model:
+      pin<
+        Pinned<
+          'anthropic/claude-opus-5.5',
+          GatewayModelId,
+          typeof opusModel,
+          OpusOptions
+        >
+      >(opusModel),
     prompt,
     // @ts-expect-error speed only accepts known literals
     providerOptions: { anthropic: { speed: 'slow' } },
   });
+  const gemini = gateway('google/gemini-2.5-flash');
   generateText({
-    model: gateway('google/gemini-2.5-flash'),
+    model:
+      pin<
+        Pinned<
+          'google/gemini-2.5-flash',
+          GatewayModelId,
+          typeof gemini,
+          { vertex?: { thinkingConfig?: { thinkingBudget?: number } } }
+        >
+      >(gemini),
     prompt,
     // @ts-expect-error nested thinkingBudget expects a number
     providerOptions: { vertex: { thinkingConfig: { thinkingBudget: 'high' } } },
@@ -152,9 +251,7 @@ it('keeps widened, broad, custom and model-unsupported options compatible', () =
       gateway: { serviceTier: 'flex', zeroDataRetention: true },
     },
   });
-  const union = (true as boolean)
-    ? model
-    : gateway('anthropic/claude-opus-5.5');
+  const union = (true as boolean) ? model : opusModel;
   const options = {
     gateway: { order: ['openai', 'anthropic'] },
     openai: { store: false },
@@ -202,26 +299,62 @@ it('checks options on non-language models', () => {
       typesafe: { longContext: true },
     },
   });
+  const embedding = gateway.embedding('openai/text-embedding-3-small');
   embed({
-    model: gateway.embedding('openai/text-embedding-3-small'),
+    model:
+      pin<
+        Pinned<
+          'openai/text-embedding-3-small',
+          GatewayEmbeddingModelId,
+          typeof embedding,
+          { openai?: { dimensions?: number } }
+        >
+      >(embedding),
     value: prompt,
     // @ts-expect-error dimensions expects a number
     providerOptions: { openai: { dimensions: '512' } },
   });
+  const image = gateway.image('openai/gpt-image-2');
   generateImage({
-    model: gateway.image('openai/gpt-image-2'),
+    model:
+      pin<
+        Pinned<
+          'openai/gpt-image-2',
+          GatewayImageModelId,
+          typeof image,
+          { openai?: { outputFormat?: 'png' | 'jpeg' | 'webp' | 'gif' } }
+        >
+      >(image),
     prompt,
     // @ts-expect-error invalid image format
     providerOptions: { openai: { outputFormat: 'bmp' } },
   });
+  const speech = gateway.speech('openai/tts-1');
   generateSpeech({
-    model: gateway.speech('openai/tts-1'),
+    model:
+      pin<
+        Pinned<
+          'openai/tts-1',
+          GatewaySpeechModelId,
+          typeof speech,
+          { openai?: { speed?: number } }
+        >
+      >(speech),
     text: prompt,
     // @ts-expect-error speech speed expects a number
     providerOptions: { openai: { speed: 'fast' } },
   });
+  const transcription = gateway.transcription('openai/whisper-1');
   transcribe({
-    model: gateway.transcription('openai/whisper-1'),
+    model:
+      pin<
+        Pinned<
+          'openai/whisper-1',
+          GatewayTranscriptionModelId,
+          typeof transcription,
+          { openai?: { temperature?: number } }
+        >
+      >(transcription),
     audio: new Uint8Array(),
     // @ts-expect-error temperature expects a number
     providerOptions: { openai: { temperature: 'warm' } },
@@ -230,14 +363,14 @@ it('checks options on non-language models', () => {
 
 it('checks options on ToolLoopAgent', () => {
   new ToolLoopAgent({
-    model: 'openai/gpt-6-astra',
+    model: astra,
     providerOptions: {
       gateway: { serviceTier: 'priority' },
       openai: { reasoningEffort: 'high', store: false },
     },
   });
   new ToolLoopAgent({
-    model: 'openai/gpt-6-astra',
+    model: astra,
     // @ts-expect-error invalid routing tier
     providerOptions: { gateway: { serviceTier: 'invalid' } },
   });
