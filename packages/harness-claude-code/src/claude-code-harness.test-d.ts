@@ -5,6 +5,7 @@ import {
   createClaudeCode,
   type ClaudeCodeAgentDefinition,
   type ClaudeCodeAutoModeConfig,
+  type ClaudeCodeBackgroundTasksConfig,
   type ClaudeCodeHarnessSettings,
   type ClaudeCodeManagedSettings,
 } from './index';
@@ -51,8 +52,11 @@ describe('createClaudeCode types', () => {
     };
     expectTypeOf(createClaudeCode(settings)).toExtend<HarnessV2>();
     expectTypeOf<ClaudeCodeHarnessSettings['backgroundTasks']>().toEqualTypeOf<
-      boolean | undefined
+      ClaudeCodeBackgroundTasksConfig | undefined
     >();
+    createClaudeCode({ backgroundTasks: false });
+    createClaudeCode({ backgroundTasks: { enabled: true } });
+    createClaudeCode({ backgroundTasks: { enabled: true, waitMs: 30_000 } });
     expectTypeOf<ClaudeCodeHarnessSettings['managedSettings']>().toEqualTypeOf<
       ClaudeCodeManagedSettings | undefined
     >();
@@ -63,8 +67,10 @@ describe('createClaudeCode types', () => {
     // @ts-expect-error - fallbackModel must be a string
     createClaudeCode({ fallbackModel: ['claude-sonnet-4-6'] });
 
-    // @ts-expect-error - backgroundTasks must be a boolean
+    // @ts-expect-error - backgroundTasks must be a boolean or config object
     createClaudeCode({ backgroundTasks: 'true' });
+    // @ts-expect-error - backgroundTasks object requires enabled
+    createClaudeCode({ backgroundTasks: { waitMs: 30_000 } });
     // @ts-expect-error - settingSources is intentionally not supported
     createClaudeCode({ settingSources: ['project'] });
     // @ts-expect-error - settings is intentionally not supported
