@@ -126,11 +126,13 @@ Settings:
 - `forwardSubagentText`: forwards subagent text and reasoning messages as `raw`
   stream parts, in addition to the tool activity forwarded by default.
 - `backgroundTasks`: enables Claude Code background tasks (`Bash` with
-  `run_in_background` and background `Agent` subagents). Defaults to `false`,
-  which sets `CLAUDE_CODE_DISABLE_BACKGROUND_TASKS=1` because background tasks
-  do not survive drive boundaries durably. When `true`, the drive stays open
-  while non-ambient background tasks are running so they complete within the
-  same turn.
+  `run_in_background` and background `Agent` subagents). Accepts a boolean or
+  `{ enabled, waitMs }`. Defaults to `false`, which sets
+  `CLAUDE_CODE_DISABLE_BACKGROUND_TASKS=1` because background tasks do not
+  survive drive boundaries durably. When enabled, the drive stays open while
+  non-ambient background tasks are running (up to `waitMs`, defaulting to
+  `600_000` ms / 10 minutes; pass `Infinity` to disable the ceiling) so they
+  complete within the same turn.
 - `env`: additional environment variables for the Claude Code process in the
   sandbox. Adapter-managed authentication and proxy variables still take
   precedence.
