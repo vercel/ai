@@ -1583,5 +1583,90 @@ describe('extractReasoningMiddleware', () => {
       expect(reasoningEndIndex).toBeGreaterThanOrEqual(0);
       expect(reasoningEndIndex).toBeGreaterThan(reasoningStartIndex);
     });
+
+    it.each([
+      {
+        name: 'single delta after a non-empty reasoning block',
+        startWithReasoning: false,
+        deltas: ['<think>Reason.</think>Before.<think></think>After.'],
+        expectedReasoning: 'Reason.',
+        expectedText: 'Before.\nAfter.',
+        expectedIds: ['reasoning-0', 'reasoning-1'],
+      },
+      {
+        name: 'character-by-character deltas with startWithReasoning=true',
+        startWithReasoning: true,
+        deltas: Array.from('Reason.</think>Before.<think></think>After.'),
+        expectedReasoning: 'Reason.',
+        expectedText: 'Before.\nAfter.',
+        expectedIds: ['reasoning-0', 'reasoning-1'],
+      },
+      {
+        name: 'an empty reasoning block between two non-empty reasoning blocks',
+        startWithReasoning: false,
+        deltas: [
+          '<think>First</think><think></think><think>Second</think>Answer',
+        ],
+        expectedReasoning: 'First\nSecond',
+        expectedText: 'Answer',
+        expectedIds: ['reasoning-0', 'reasoning-1', 'reasoning-2'],
+      },
+    ])(
+      'should emit reasoning-start for subsequent empty reasoning blocks ($name)',
+      async ({
+        startWithReasoning,
+        deltas,
+        expectedReasoning,
+        expectedText,
+        expectedIds,
+      }) => {
+        const mockModel = new MockLanguageModelV4({
+          async doStream() {
+            return {
+              stream: convertArrayToReadableStream([
+                { type: 'text-start', id: '1' },
+                ...deltas.map(delta => ({
+                  type: 'text-delta' as const,
+                  id: '1',
+                  delta,
+                })),
+                { type: 'text-end', id: '1' },
+                {
+                  type: 'finish',
+                  finishReason: { unified: 'stop', raw: 'stop' },
+                  usage: testUsage,
+                },
+              ]),
+            };
+          },
+        });
+
+        const result = streamText({
+          model: wrapLanguageModel({
+            model: mockModel,
+            middleware: extractReasoningMiddleware({
+              tagName: 'think',
+              startWithReasoning,
+            }),
+          }),
+          prompt: 'Test prompt',
+        });
+
+        const parts = await convertAsyncIterableToArray(result.fullStream);
+        expect(parts.filter(part => part.type === 'error')).toEqual([]);
+
+        const startIds = parts
+          .filter(part => part.type === 'reasoning-start')
+          .map(part => part.id);
+        const endIds = parts
+          .filter(part => part.type === 'reasoning-end')
+          .map(part => part.id);
+
+        expect(startIds).toEqual(expectedIds);
+        expect(endIds).toEqual(expectedIds);
+        expect(await result.reasoningText).toBe(expectedReasoning);
+        expect(await result.text).toBe(expectedText);
+      },
+    );
   });
 });
