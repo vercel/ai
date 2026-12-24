@@ -102,10 +102,16 @@ describe('createMeta', () => {
 
   it('exposes the provider specification version and tools', () => {
     expect(meta.specificationVersion).toBe('v4');
-    expect(meta.tools.webSearch({ searchContextSize: 'low' })).toMatchObject({
+    expect(
+      meta.tools.webSearch({
+        searchContextSize: 'low',
+        onInputStart() {},
+      }),
+    ).toMatchObject({
       type: 'provider',
-      id: 'openai.web_search',
+      id: 'meta.web_search',
       args: { searchContextSize: 'low' },
+      onInputStart: expect.any(Function),
     });
   });
 
