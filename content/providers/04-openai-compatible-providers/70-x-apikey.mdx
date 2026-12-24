@@ -1,0 +1,123 @@
+---
+title: X-APIKEY
+description: Use the X-APIKEY OpenAI compatible API with the AI SDK.
+---
+
+# X-APIKEY Provider
+
+[X-APIKEY](https://x-apikey.com/) is an API gateway that provides access to models from multiple AI labs through an OpenAI-compatible API (`https://api.x-apikey.com/v1`). You can use its Chat Completions and Embeddings endpoints with the AI SDK through the `@ai-sdk/openai-compatible` module.
+
+## Setup
+
+Install the OpenAI Compatible provider:
+
+<InstallPackages packages="@ai-sdk/openai-compatible" />
+
+Create an X-APIKEY API key in the [X-APIKEY Token Console](https://x-apikey.com/console/token) and set it as a server-side environment variable:
+
+```bash
+export XAPIKEY_API_KEY=your-api-key
+```
+
+## Provider Instance
+
+Create an X-APIKEY provider instance with `createOpenAICompatible`:
+
+```ts
+import { createOpenAICompatible } from '@ai-sdk/openai-compatible';
+
+const xApiKey = createOpenAICompatible({
+  name: 'x-apikey',
+  apiKey: process.env.XAPIKEY_API_KEY,
+  baseURL: 'https://api.x-apikey.com/v1',
+});
+```
+
+The `apiKey` setting sends your key as a Bearer token in the `Authorization` header.
+
+## Language Models
+
+Create a language model by passing an X-APIKEY model ID to the provider instance:
+
+```ts
+const model = xApiKey('gpt-6.2-sol');
+```
+
+### Generate Text
+
+Use `generateText` to generate text with the model:
+
+```ts
+import { createOpenAICompatible } from '@ai-sdk/openai-compatible';
+import { generateText } from 'ai';
+
+const xApiKey = createOpenAICompatible({
+  name: 'x-apikey',
+  apiKey: process.env.XAPIKEY_API_KEY,
+  baseURL: 'https://api.x-apikey.com/v1',
+});
+
+const { text } = await generateText({
+  model: xApiKey('deepseek-v4.1-flash-1017'),
+  prompt: 'Explain what an API gateway does in one sentence.',
+});
+
+console.log(text);
+```
+
+### Stream Text
+
+Use `streamText` to stream text as it is generated:
+
+```ts
+import { createOpenAICompatible } from '@ai-sdk/openai-compatible';
+import { streamText } from 'ai';
+
+const xApiKey = createOpenAICompatible({
+  name: 'x-apikey',
+  apiKey: process.env.XAPIKEY_API_KEY,
+  baseURL: 'https://api.x-apikey.com/v1',
+});
+
+const result = streamText({
+  model: xApiKey('gpt-6.2-sol'),
+  prompt: 'Count from 1 to 5, separated by spaces.',
+});
+
+for await (const textPart of result.textStream) {
+  process.stdout.write(textPart);
+}
+```
+
+## Embedding Models
+
+Create an embedding model using `textEmbeddingModel`:
+
+```ts
+import { createOpenAICompatible } from '@ai-sdk/openai-compatible';
+import { embed } from 'ai';
+
+const xApiKey = createOpenAICompatible({
+  name: 'x-apikey',
+  apiKey: process.env.XAPIKEY_API_KEY,
+  baseURL: 'https://api.x-apikey.com/v1',
+});
+
+const { embedding } = await embed({
+  model: xApiKey.textEmbeddingModel('text-embedding-3-small'),
+  value: 'Semantic search query',
+});
+```
+
+## Supported Models and Capabilities
+
+X-APIKEY exposes unified OpenAI-compatible endpoints (`/v1/chat/completions`, `/v1/responses`, `/v1/messages`, `/v1/embeddings`, and `/v1/images/generations`) with pay-as-you-go billing.
+
+The active catalog changes over time. Query the public [`GET https://x-apikey.com/api/pricing`](https://x-apikey.com/api/pricing) endpoint or the authenticated [`GET https://api.x-apikey.com/v1/models`](https://api.x-apikey.com/v1/models) endpoint for current model IDs, capabilities, and pricing.
+
+## Resources
+
+- [X-APIKEY Documentation](https://x-apikey.com/docs)
+- [X-APIKEY Pricing](https://x-apikey.com/pricing)
+- [X-APIKEY Token Console](https://x-apikey.com/console/token)
+- [AI SDK OpenAI Compatible provider](/providers/openai-compatible-providers)
