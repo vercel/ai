@@ -2,7 +2,6 @@ import type { Experimental_SandboxSession as SandboxSession } from '@ai-sdk/prov
 import { describe, expect, it, vi } from 'vitest';
 import type { HarnessV1, HarnessV1Bootstrap } from '../v1';
 import { createHarnessSandboxTemplate } from './create-harness-sandbox-template';
-import { prepareSandboxForHarness } from './prepare-sandbox-for-harness';
 
 function harness(harnessId: string, command?: string): HarnessV1 {
   const recipe: HarnessV1Bootstrap = {
@@ -24,20 +23,34 @@ function harness(harnessId: string, command?: string): HarnessV1 {
 
 function sandbox() {
   const files = new Map<string, string>();
-  const run = vi.fn(async ({ command }: { command: string }) => ({
-    exitCode: 0,
-    stdout:
-      command === 'printf "%s" "$HOME"'
-        ? '/home/agent'
-        : command === 'pwd'
-          ? '/work\n'
-          : '',
-    stderr: '',
-  }));
+  const run = vi.fn(
+    async (args: { command: string; env?: Record<string, string> }) => {
+      if (args.command === 'test -e "$SANDBOX_PATH"') {
+        return {
+          exitCode: files.has(args.env?.SANDBOX_PATH ?? '') ? 0 : 1,
+          stdout: '',
+          stderr: '',
+        };
+      }
+      return {
+        exitCode: 0,
+        stdout:
+          args.command === 'printf "%s" "$HOME"'
+            ? '/home/agent'
+            : args.command === 'pwd'
+              ? '/work\n'
+              : '',
+        stderr: '',
+      };
+    },
+  );
   const session = {
     run,
     readTextFile: vi.fn(
       async ({ path }: { path: string }) => files.get(path) ?? null,
+    ),
+    stat: vi.fn(async ({ path }: { path: string }) =>
+      files.has(path) ? { type: 'file', size: files.get(path)!.length } : null,
     ),
     writeTextFile: vi.fn(
       async ({ path, content }: { path: string; content: string }) => {
@@ -49,7 +62,7 @@ function sandbox() {
 }
 
 describe('createHarnessSandboxTemplate', () => {
-  it('shares manual aggregate identity, sorts harnesses, and captures recipes', async () => {
+  it('sorts harnesses deterministically and captures recipes', async () => {
     const alpha = harness('alpha', 'echo alpha');
     const beta = harness('beta', 'echo beta');
     const settings = {
@@ -65,12 +78,7 @@ describe('createHarnessSandboxTemplate', () => {
       harnesses: [alpha, beta],
       sandboxConfig: settings,
     });
-    const manual = await prepareSandboxForHarness({
-      session: sandbox().session,
-      harnesses: [alpha, beta],
-      sandboxConfig: settings,
-    });
-    expect(template?.identity).toBe(manual.identity);
+    expect(template?.identity).toBeDefined();
     expect(reversed?.identity).toBe(template?.identity);
 
     const { session, run } = sandbox();
@@ -79,9 +87,14 @@ describe('createHarnessSandboxTemplate', () => {
     expect(
       run.mock.calls
         .map(([args]) => args.command)
-        .filter(command => command.startsWith('echo')),
-    ).toEqual(['echo alpha', 'echo beta']);
-    expect(settings.onBootstrap).toHaveBeenCalledTimes(2);
+        .filter(command => command.includes('echo ')),
+    ).toEqual([
+      expect.stringContaining('echo alpha'),
+      expect.stringContaining('echo beta'),
+      expect.stringContaining('echo alpha'),
+      expect.stringContaining('echo beta'),
+    ]);
+    expect(settings.onBootstrap).toHaveBeenCalledTimes(1);
   });
 
   it('uses the last adapter for a repeated ID and resolves recipes only during creation', async () => {
@@ -94,7 +107,9 @@ describe('createHarnessSandboxTemplate', () => {
     await template?.prepare({ session });
     expect(first.getBootstrap).not.toHaveBeenCalled();
     expect(last.getBootstrap).toHaveBeenCalledOnce();
-    expect(run.mock.calls.map(([args]) => args.command)).toContain('last');
+    expect(
+      run.mock.calls.some(([args]) => args.command.includes('(\n:\nlast\n)')),
+    ).toBe(true);
   });
 
   it('uses the sandbox default working directory for dot and includes it in the template identity', async () => {

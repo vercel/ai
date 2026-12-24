@@ -1,37 +1,63 @@
 import {
   NoSuchModelError,
+  type ExtensibleProviderOptions,
   type LanguageModelV4,
   type ProviderV4,
   type TranscriptionModelV4,
+  type WithProviderOptions,
 } from '@ai-sdk/provider';
 import {
+  type Resolvable,
+  resolveWith,
   loadApiKey,
   withoutTrailingSlash,
   withUserAgentSuffix,
   type FetchFunction,
 } from '@ai-sdk/provider-utils';
 import { GroqChatLanguageModel } from './groq-chat-language-model';
-import type { GroqChatModelId } from './groq-chat-language-model-options';
-import type { GroqTranscriptionModelId } from './groq-transcription-model-options';
+import type {
+  GroqChatModelId,
+  GroqLanguageModelChatOptions,
+} from './groq-chat-language-model-options';
+import type { GroqModelProviderOptions } from './groq-provider-options';
+import type {
+  GroqTranscriptionModelId,
+  GroqTranscriptionModelOptions,
+} from './groq-transcription-model-options';
 import { GroqTranscriptionModel } from './groq-transcription-model';
 
 import { groqTools } from './groq-tools';
 import { VERSION } from './version';
+type GroqTypedLanguageModel<MODEL_ID extends string = string> =
+  WithProviderOptions<
+    LanguageModelV4,
+    { groq?: GroqModelProviderOptions<GroqLanguageModelChatOptions, MODEL_ID> }
+  >;
+
 export interface GroqProvider extends ProviderV4 {
   /**
    * Creates a model for text generation.
    */
-  (modelId: GroqChatModelId): LanguageModelV4;
+  <MODEL_ID extends GroqChatModelId>(
+    modelId: MODEL_ID,
+  ): GroqTypedLanguageModel<MODEL_ID>;
 
   /**
    * Creates an Groq chat model for text generation.
    */
-  languageModel(modelId: GroqChatModelId): LanguageModelV4;
+  languageModel<MODEL_ID extends GroqChatModelId>(
+    modelId: MODEL_ID,
+  ): GroqTypedLanguageModel<MODEL_ID>;
 
   /**
    * Creates a model for transcription.
    */
-  transcription(modelId: GroqTranscriptionModelId): TranscriptionModelV4;
+  transcription(
+    modelId: GroqTranscriptionModelId,
+  ): WithProviderOptions<
+    TranscriptionModelV4,
+    { groq?: ExtensibleProviderOptions<GroqTranscriptionModelOptions> }
+  >;
 
   /**
    * Tools provided by Groq.
@@ -52,8 +78,9 @@ export interface GroqProviderSettings {
 
   /**
    * API key for authenticating requests.
+   * A function is called before each request and may return a promise.
    */
-  apiKey?: string;
+  apiKey?: Resolvable<string>;
 
   /**
    * Custom headers to include in the requests.
@@ -75,16 +102,18 @@ export function createGroq(options: GroqProviderSettings = {}): GroqProvider {
     withoutTrailingSlash(options.baseURL) ?? 'https://api.groq.com/openai/v1';
 
   const getHeaders = () =>
-    withUserAgentSuffix(
-      {
-        Authorization: `Bearer ${loadApiKey({
-          apiKey: options.apiKey,
-          environmentVariableName: 'GROQ_API_KEY',
-          description: 'Groq',
-        })}`,
-        ...options.headers,
-      },
-      `ai-sdk-groq/${VERSION}`,
+    resolveWith(options.apiKey, apiKey =>
+      withUserAgentSuffix(
+        {
+          Authorization: `Bearer ${loadApiKey({
+            apiKey,
+            environmentVariableName: 'GROQ_API_KEY',
+            description: 'Groq',
+          })}`,
+          ...options.headers,
+        },
+        `ai-sdk-groq/${VERSION}`,
+      ),
     );
 
   const createChatModel = (modelId: GroqChatModelId) =>

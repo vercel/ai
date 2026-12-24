@@ -6,153 +6,297 @@ import {
   type InferSchema,
 } from '@ai-sdk/provider-utils';
 import { z } from 'zod/v4';
+import type { OpenAIResponsesToolResultOptions } from './openai-responses-language-model-options';
+import type { OpenAIResponsesTextFormat } from './openai-responses-text-format';
 
-const jsonValueSchema: z.ZodType<JSONValue> = z.lazy(() =>
-  z.union([
-    z.string(),
-    z.number(),
-    z.boolean(),
-    z.null(),
-    z.array(jsonValueSchema),
-    z.record(z.string(), jsonValueSchema.optional()),
-  ]),
-);
+let cachedJsonValueSchema: z.ZodType<JSONValue> | undefined;
+const jsonValueSchema = (): z.ZodType<JSONValue> =>
+  (cachedJsonValueSchema ??= z.lazy(() =>
+    z.union([
+      z.string(),
+      z.number(),
+      z.boolean(),
+      z.null(),
+      z.array(jsonValueSchema()),
+      z.record(z.string(), jsonValueSchema().optional()),
+    ]),
+  ));
 
-const jsonObjectSchema = z.record(z.string(), jsonValueSchema.optional());
+const jsonObjectSchema = () =>
+  z.record(z.string(), jsonValueSchema().optional());
 
-const openaiResponsesUsageSchema = z.intersection(
-  jsonObjectSchema,
+const openaiResponsesInputTransformationSchema = () =>
   z.object({
-    input_tokens: z.number(),
-    input_tokens_details: z
-      .intersection(
-        jsonObjectSchema,
-        z.object({
-          cached_tokens: z.number().nullish(),
-          cache_write_tokens: z.number().nullish(),
-          orchestration_input_tokens: z.number().nullish(),
-          orchestration_input_cached_tokens: z.number().nullish(),
-        }),
-      )
+    id: z.string().nullish(),
+    type: z.string(),
+    action: z.string(),
+    reason: z.string(),
+  });
+
+export type OpenAIResponsesInputTransformation = z.infer<
+  ReturnType<typeof openaiResponsesInputTransformationSchema>
+>;
+
+const openaiResponsesPromptCacheDiagnosticsSchema = () =>
+  z.object({
+    type: z.string(),
+    reason: z.string().nullish(),
+    cache_missed_tokens: z.number().nullish(),
+    comparison_reusable_tokens: z.number().nullish(),
+  });
+
+export type OpenAIResponsesPromptCacheDiagnostics = z.infer<
+  ReturnType<typeof openaiResponsesPromptCacheDiagnosticsSchema>
+>;
+
+const openaiResponsesUsageSchema = () =>
+  z.intersection(
+    jsonObjectSchema(),
+    z.object({
+      input_tokens: z.number(),
+      input_tokens_details: z
+        .intersection(
+          jsonObjectSchema(),
+          z.object({
+            cached_tokens: z.number().nullish(),
+            cache_write_tokens: z.number().nullish(),
+            cache_write_tokens_details: z
+              .intersection(
+                jsonObjectSchema(),
+                z.object({
+                  ttl_30m_tokens: z.number().nullish(),
+                  ttl_12h_tokens: z.number().nullish(),
+                }),
+              )
+              .nullish(),
+            orchestration_input_tokens: z.number().nullish(),
+            orchestration_input_cached_tokens: z.number().nullish(),
+          }),
+        )
+        .nullish(),
+      output_tokens: z.number(),
+      output_tokens_details: z
+        .intersection(
+          jsonObjectSchema(),
+          z.object({
+            reasoning_tokens: z.number().nullish(),
+            orchestration_output_tokens: z.number().nullish(),
+          }),
+        )
+        .nullish(),
+      total_tokens: z.number().optional(),
+    }),
+  );
+
+const openaiResponsesComputerSafetyCheckSchema = () =>
+  z.object({
+    id: z.string(),
+    code: z.string().nullish(),
+    message: z.string().nullish(),
+  });
+
+const openaiResponsesComputerActionSchema = () =>
+  z.discriminatedUnion('type', [
+    z.object({
+      type: z.literal('click'),
+      button: z.enum(['left', 'right', 'wheel', 'back', 'forward']),
+      x: z.number(),
+      y: z.number(),
+      keys: z.array(z.string()).nullish(),
+    }),
+    z.object({
+      type: z.literal('double_click'),
+      x: z.number(),
+      y: z.number(),
+      keys: z.array(z.string()).nullish(),
+    }),
+    z.object({
+      type: z.literal('drag'),
+      path: z.array(z.object({ x: z.number(), y: z.number() })),
+      keys: z.array(z.string()).nullish(),
+    }),
+    z.object({
+      type: z.literal('keypress'),
+      keys: z.array(z.string()),
+    }),
+    z.object({
+      type: z.literal('move'),
+      x: z.number(),
+      y: z.number(),
+      keys: z.array(z.string()).nullish(),
+    }),
+    z.object({
+      type: z.literal('screenshot'),
+    }),
+    z.object({
+      type: z.literal('scroll'),
+      x: z.number(),
+      y: z.number(),
+      scroll_x: z.number(),
+      scroll_y: z.number(),
+      keys: z.array(z.string()).nullish(),
+    }),
+    z.object({
+      type: z.literal('type'),
+      text: z.string(),
+    }),
+    z.object({
+      type: z.literal('wait'),
+    }),
+  ]);
+
+const openaiResponsesComputerCallSchema = () =>
+  z.object({
+    type: z.literal('computer_call'),
+    id: z.string(),
+    call_id: z.string().nullish(),
+    status: z.enum(['in_progress', 'completed', 'incomplete']),
+    action: openaiResponsesComputerActionSchema().nullish(),
+    actions: z.array(openaiResponsesComputerActionSchema()).nullish(),
+    pending_safety_checks: z
+      .array(openaiResponsesComputerSafetyCheckSchema())
       .nullish(),
-    output_tokens: z.number(),
-    output_tokens_details: z
-      .intersection(
-        jsonObjectSchema,
-        z.object({
-          reasoning_tokens: z.number().nullish(),
-          orchestration_output_tokens: z.number().nullish(),
-        }),
-      )
-      .nullish(),
-    total_tokens: z.number().optional(),
-  }),
-);
+  });
 
-const openaiResponsesComputerSafetyCheckSchema = z.object({
-  id: z.string(),
-  code: z.string().nullish(),
-  message: z.string().nullish(),
-});
+const openaiResponsesToolCallerSchema = () =>
+  z.discriminatedUnion('type', [
+    z.object({ type: z.literal('direct') }),
+    z.object({
+      type: z.literal('program'),
+      caller_id: z.string(),
+    }),
+  ]);
 
-const openaiResponsesComputerActionSchema = z.discriminatedUnion('type', [
-  z.object({
-    type: z.literal('click'),
-    button: z.enum(['left', 'right', 'wheel', 'back', 'forward']),
-    x: z.number(),
-    y: z.number(),
-    keys: z.array(z.string()).nullish(),
-  }),
-  z.object({
-    type: z.literal('double_click'),
-    x: z.number(),
-    y: z.number(),
-    keys: z.array(z.string()).nullish(),
-  }),
-  z.object({
-    type: z.literal('drag'),
-    path: z.array(z.object({ x: z.number(), y: z.number() })),
-    keys: z.array(z.string()).nullish(),
-  }),
-  z.object({
-    type: z.literal('keypress'),
-    keys: z.array(z.string()),
-  }),
-  z.object({
-    type: z.literal('move'),
-    x: z.number(),
-    y: z.number(),
-    keys: z.array(z.string()).nullish(),
-  }),
-  z.object({
-    type: z.literal('screenshot'),
-  }),
-  z.object({
-    type: z.literal('scroll'),
-    x: z.number(),
-    y: z.number(),
-    scroll_x: z.number(),
-    scroll_y: z.number(),
-    keys: z.array(z.string()).nullish(),
-  }),
-  z.object({
-    type: z.literal('type'),
-    text: z.string(),
-  }),
-  z.object({
-    type: z.literal('wait'),
-  }),
-]);
-
-const openaiResponsesComputerCallSchema = z.object({
-  type: z.literal('computer_call'),
-  id: z.string(),
-  call_id: z.string().nullish(),
-  status: z.enum(['in_progress', 'completed', 'incomplete']),
-  action: openaiResponsesComputerActionSchema.nullish(),
-  actions: z.array(openaiResponsesComputerActionSchema).nullish(),
-  pending_safety_checks: z
-    .array(openaiResponsesComputerSafetyCheckSchema)
-    .nullish(),
-});
-
-const openaiResponsesToolCallerSchema = z.discriminatedUnion('type', [
-  z.object({ type: z.literal('direct') }),
+const openaiResponsesProgramSchema = () =>
   z.object({
     type: z.literal('program'),
-    caller_id: z.string(),
-  }),
-]);
+    id: z.string(),
+    call_id: z.string(),
+    code: z.string(),
+    fingerprint: z.string(),
+  });
 
-const openaiResponsesProgramSchema = z.object({
-  type: z.literal('program'),
-  id: z.string(),
-  call_id: z.string(),
-  code: z.string(),
-  fingerprint: z.string(),
-});
+const openaiResponsesProgramOutputSchema = () =>
+  z.object({
+    type: z.literal('program_output'),
+    id: z.string(),
+    call_id: z.string(),
+    result: z.string(),
+    status: z.enum(['completed', 'incomplete']),
+  });
 
-const openaiResponsesProgramOutputSchema = z.object({
-  type: z.literal('program_output'),
-  id: z.string(),
-  call_id: z.string(),
-  result: z.string(),
-  status: z.enum(['completed', 'incomplete']),
-});
+const openaiResponsesVideoFrameCropSchema = () =>
+  z.object({
+    x: z.number(),
+    y: z.number(),
+    width: z.number(),
+    height: z.number(),
+  });
 
-const openaiResponsesLocalShellCallSchema = z.object({
-  type: z.literal('local_shell_call'),
-  id: z.string(),
-  call_id: z.string(),
-  action: z.object({
-    type: z.literal('exec'),
-    command: z.array(z.string()),
-    timeout_ms: z.number().optional(),
-    user: z.string().optional(),
-    working_directory: z.string().optional(),
-    env: z.record(z.string(), z.string()).optional(),
-  }),
-});
+const openaiResponsesVideoFrameSizeSchema = () =>
+  z.object({
+    width: z.number(),
+    height: z.number(),
+  });
+
+const openaiResponsesVideoMetadataCallSchema = () =>
+  z.object({
+    type: z.literal('video_metadata_call'),
+    id: z.string(),
+    call_id: z.string(),
+    execution: z.enum(['client', 'server']),
+    file_id: z.string().nullish(),
+    video_id: z.string().nullish(),
+  });
+
+const openaiResponsesVideoMetadataOutputSchema = () =>
+  z.union([
+    z.string(),
+    z.object({
+      duration_seconds: z.number(),
+      has_audio: z.boolean(),
+      height: z.number(),
+      width: z.number(),
+      source_fps: z.number().nullish(),
+    }),
+  ]);
+
+const openaiResponsesVideoMetadataCallOutputSchema = () =>
+  z.object({
+    type: z.literal('video_metadata_call_output'),
+    id: z.string(),
+    call_id: z.string(),
+    execution: z.enum(['client', 'server']),
+    output: openaiResponsesVideoMetadataOutputSchema().nullish(),
+  });
+
+const openaiResponsesVideoReadCallSchema = () =>
+  z.object({
+    type: z.literal('video_read_call'),
+    id: z.string(),
+    call_id: z.string(),
+    status: z.enum(['in_progress', 'completed', 'incomplete']),
+    execution: z.enum(['client', 'server']).nullish(),
+    file_id: z.string().nullish(),
+    video_id: z.string().nullish(),
+    start_seconds: z.number().nullish(),
+    end_seconds: z.number().nullish(),
+    modalities: z.array(z.enum(['frames', 'audio'])).nullish(),
+    frames: z
+      .object({
+        fps: z.number(),
+        crop: openaiResponsesVideoFrameCropSchema().nullish(),
+        size: openaiResponsesVideoFrameSizeSchema().nullish(),
+      })
+      .nullish(),
+    compression: z.number().nullish(),
+  });
+
+const openaiResponsesVideoReadOutputSchema = () =>
+  z.union([
+    z.string(),
+    z.object({
+      frames: z
+        .array(
+          z.object({
+            timestamp_seconds: z.number(),
+            image_url: z.string().nullish(),
+          }),
+        )
+        .nullish(),
+      audio: z
+        .object({
+          start_seconds: z.number(),
+          audio_url: z.string().nullish(),
+        })
+        .nullish(),
+    }),
+  ]);
+
+const openaiResponsesVideoReadCallOutputSchema = () =>
+  z.object({
+    type: z.literal('video_read_call_output'),
+    id: z.string(),
+    call_id: z.string(),
+    execution: z.enum(['client', 'server']),
+    status: z.enum(['in_progress', 'completed', 'incomplete']),
+    output: openaiResponsesVideoReadOutputSchema().nullish(),
+  });
+
+const openaiResponsesLocalShellCallSchema = () =>
+  z.object({
+    type: z.literal('local_shell_call'),
+    id: z.string(),
+    call_id: z.string(),
+    action: z.object({
+      type: z.literal('exec'),
+      command: z.array(z.string()),
+      timeout_ms: z.number().optional(),
+      user: z.string().optional(),
+      working_directory: z.string().optional(),
+      env: z.record(z.string(), z.string()).optional(),
+    }),
+  });
 
 export type OpenAIResponsesInput = Array<OpenAIResponsesInputItem>;
 
@@ -162,6 +306,11 @@ export type OpenAIResponsesInputItem =
   | OpenAIResponsesAssistantMessage
   | OpenAIResponsesFunctionCall
   | OpenAIResponsesFunctionCallOutput
+  | {
+      type: 'additional_tools';
+      role: 'developer';
+      tools: NonNullable<OpenAIResponsesToolResultOptions['additionalTools']>;
+    }
   | OpenAIResponsesProgram
   | OpenAIResponsesProgramOutput
   | OpenAIResponsesCustomToolCall
@@ -177,6 +326,12 @@ export type OpenAIResponsesInputItem =
   | OpenAIResponsesApplyPatchCallOutput
   | OpenAIResponsesToolSearchCall
   | OpenAIResponsesToolSearchOutput
+  | OpenAIResponsesVideoMetadataCall
+  | OpenAIResponsesVideoMetadataCallOutput
+  | OpenAIResponsesVideoReadCall
+  | OpenAIResponsesVideoReadCallOutput
+  | OpenAIResponsesCodeInterpreterCall
+  | OpenAIResponsesWebSearchCall
   | OpenAIResponsesReasoning
   | OpenAIResponsesItemReference
   | OpenAIResponsesCompactionItem
@@ -213,6 +368,11 @@ export type OpenAIResponsesApplyPatchOperationDiffDoneChunk = {
   diff: string;
 };
 
+export type OpenAIResponsesPromptCacheBreakpoint = {
+  mode: 'explicit';
+  ttl?: '30m' | '12h';
+};
+
 export type OpenAIResponsesSystemMessage = {
   type?: 'message';
   role: 'system' | 'developer';
@@ -221,9 +381,23 @@ export type OpenAIResponsesSystemMessage = {
     | Array<{
         type: 'input_text';
         text: string;
-        prompt_cache_breakpoint?: { mode: 'explicit' };
+        prompt_cache_breakpoint?: OpenAIResponsesPromptCacheBreakpoint;
       }>;
 };
+
+export type OpenAIResponsesInputAudioFormat =
+  | {
+      type:
+        | 'audio/wav'
+        | 'audio/mpeg'
+        | 'audio/mp4'
+        | 'audio/webm'
+        | 'audio/ogg';
+    }
+  | {
+      type: 'audio/pcm';
+      sample_rate: number;
+    };
 
 export type OpenAIResponsesUserMessage = {
   type?: 'message';
@@ -232,33 +406,55 @@ export type OpenAIResponsesUserMessage = {
     | {
         type: 'input_text';
         text: string;
-        prompt_cache_breakpoint?: { mode: 'explicit' };
+        prompt_cache_breakpoint?: OpenAIResponsesPromptCacheBreakpoint;
       }
     | {
         type: 'input_image';
         image_url: string;
-        prompt_cache_breakpoint?: { mode: 'explicit' };
+        prompt_cache_breakpoint?: OpenAIResponsesPromptCacheBreakpoint;
       }
     | {
         type: 'input_image';
         file_id: string;
-        prompt_cache_breakpoint?: { mode: 'explicit' };
+        prompt_cache_breakpoint?: OpenAIResponsesPromptCacheBreakpoint;
       }
     | {
         type: 'input_file';
         file_url: string;
-        prompt_cache_breakpoint?: { mode: 'explicit' };
+        prompt_cache_breakpoint?: OpenAIResponsesPromptCacheBreakpoint;
       }
     | {
         type: 'input_file';
         filename: string;
         file_data: string;
-        prompt_cache_breakpoint?: { mode: 'explicit' };
+        prompt_cache_breakpoint?: OpenAIResponsesPromptCacheBreakpoint;
       }
     | {
         type: 'input_file';
         file_id: string;
-        prompt_cache_breakpoint?: { mode: 'explicit' };
+        prompt_cache_breakpoint?: OpenAIResponsesPromptCacheBreakpoint;
+      }
+    | {
+        type: 'input_audio';
+        audio_url: string;
+        format?: OpenAIResponsesInputAudioFormat;
+        prompt_cache_breakpoint?: OpenAIResponsesPromptCacheBreakpoint;
+      }
+    | {
+        type: 'input_audio';
+        file_id: string;
+        format?: OpenAIResponsesInputAudioFormat;
+        prompt_cache_breakpoint?: OpenAIResponsesPromptCacheBreakpoint;
+      }
+    | {
+        type: 'input_video_reference';
+        execution: 'server';
+        file_id: string;
+      }
+    | {
+        type: 'input_video_reference';
+        execution: 'client';
+        video_id: string;
       }
   >;
 };
@@ -290,33 +486,33 @@ export type OpenAIResponsesFunctionCallOutput = {
         | {
             type: 'input_text';
             text: string;
-            prompt_cache_breakpoint?: { mode: 'explicit' };
+            prompt_cache_breakpoint?: OpenAIResponsesPromptCacheBreakpoint;
           }
         | {
             type: 'input_image';
             image_url: string;
-            prompt_cache_breakpoint?: { mode: 'explicit' };
+            prompt_cache_breakpoint?: OpenAIResponsesPromptCacheBreakpoint;
           }
         | {
             type: 'input_image';
             file_id: string;
-            prompt_cache_breakpoint?: { mode: 'explicit' };
+            prompt_cache_breakpoint?: OpenAIResponsesPromptCacheBreakpoint;
           }
         | {
             type: 'input_file';
             filename: string;
             file_data: string;
-            prompt_cache_breakpoint?: { mode: 'explicit' };
+            prompt_cache_breakpoint?: OpenAIResponsesPromptCacheBreakpoint;
           }
         | {
             type: 'input_file';
             file_url: string;
-            prompt_cache_breakpoint?: { mode: 'explicit' };
+            prompt_cache_breakpoint?: OpenAIResponsesPromptCacheBreakpoint;
           }
         | {
             type: 'input_file';
             file_id: string;
-            prompt_cache_breakpoint?: { mode: 'explicit' };
+            prompt_cache_breakpoint?: OpenAIResponsesPromptCacheBreakpoint;
           }
       >;
   caller?: OpenAIResponsesToolCaller;
@@ -342,6 +538,25 @@ export type OpenAIResponsesProgramOutput = {
   status: 'completed' | 'incomplete';
 };
 
+export type OpenAIResponsesCodeInterpreterCall = {
+  type: 'code_interpreter_call';
+  id: string;
+  status: 'completed';
+  code: string | null;
+  container_id: string;
+  outputs: Array<
+    { type: 'logs'; logs: string } | { type: 'image'; url: string }
+  > | null;
+};
+
+export type OpenAIResponsesWebSearchCall = {
+  type: 'web_search_call';
+  id: string;
+  status: 'completed';
+  action?: OpenAIResponsesWebSearchAction;
+  results?: Array<OpenAIResponsesWebSearchResult>;
+};
+
 export type OpenAIResponsesCustomToolCall = {
   type: 'custom_tool_call';
   id?: string;
@@ -364,11 +579,11 @@ export type OpenAIResponsesMcpApprovalResponse = {
 };
 
 export type OpenAIResponsesComputerAction = InferSchema<
-  typeof openaiResponsesComputerActionSchema
+  ReturnType<typeof openaiResponsesComputerActionSchema>
 >;
 
 export type OpenAIResponsesComputerCall = InferSchema<
-  typeof openaiResponsesComputerCallSchema
+  ReturnType<typeof openaiResponsesComputerCallSchema>
 >;
 
 export type OpenAIResponsesComputerCallOutput = {
@@ -388,7 +603,7 @@ export type OpenAIResponsesComputerCallOutput = {
 };
 
 export type OpenAIResponsesLocalShellCall = InferSchema<
-  typeof openaiResponsesLocalShellCallSchema
+  ReturnType<typeof openaiResponsesLocalShellCallSchema>
 >;
 
 export type OpenAIResponsesLocalShellCallOutput = {
@@ -472,6 +687,70 @@ export type OpenAIResponsesToolSearchOutput = {
   tools: Array<JSONObject>;
 };
 
+export type OpenAIResponsesVideoMetadataCall = {
+  type: 'video_metadata_call';
+  id: string;
+  call_id: string;
+  execution: 'client' | 'server';
+  file_id?: string | null;
+  video_id?: string | null;
+};
+
+export type OpenAIResponsesVideoMetadataCallOutput = {
+  type: 'video_metadata_call_output';
+  id?: string | null;
+  call_id: string;
+  execution?: 'client' | 'server';
+  output:
+    | string
+    | {
+        duration_seconds: number;
+        has_audio: boolean;
+        height: number;
+        width: number;
+        source_fps?: number | null;
+      };
+};
+
+export type OpenAIResponsesVideoReadCall = {
+  type: 'video_read_call';
+  id: string;
+  call_id: string;
+  execution: 'client' | 'server';
+  status: 'completed';
+  start_seconds: number;
+  end_seconds: number;
+  modalities: Array<'frames' | 'audio'>;
+  file_id?: string | null;
+  video_id?: string | null;
+  frames?: {
+    fps: number;
+    crop?: { x: number; y: number; width: number; height: number } | null;
+    size?: { width: number; height: number } | null;
+  } | null;
+  compression?: number | null;
+};
+
+export type OpenAIResponsesVideoReadCallOutput = {
+  type: 'video_read_call_output';
+  id?: string | null;
+  call_id: string;
+  execution: 'client' | 'server';
+  status: 'completed';
+  output:
+    | string
+    | {
+        frames?: Array<{
+          timestamp_seconds: number;
+          image_url: string;
+        }> | null;
+        audio?: {
+          start_seconds: number;
+          audio_url: string;
+        } | null;
+      };
+};
+
 export type OpenAIResponsesItemReference = {
   type: 'item_reference';
   id: string;
@@ -485,9 +764,10 @@ export type OpenAIResponsesCompactionItem = {
 
 export type OpenAIResponsesConfigurationUpdate = {
   type: 'configuration_update';
-  reasoning: {
+  reasoning?: {
     effort: 'none' | 'low' | 'medium' | 'high' | 'xhigh' | 'max';
   };
+  text?: { format: OpenAIResponsesTextFormat };
 };
 
 export type OpenAIResponsesCompactionTrigger = {
@@ -555,7 +835,12 @@ export type OpenAIResponsesAllowedTool =
   | {
       type: Exclude<
         OpenAIResponsesTool['type'],
-        'function' | 'custom' | 'mcp' | 'namespace' | 'tool_search'
+        | 'function'
+        | 'custom'
+        | 'mcp'
+        | 'namespace'
+        | 'tool_search'
+        | 'video_read'
       >;
     };
 
@@ -582,6 +867,13 @@ export type OpenAIResponsesTool =
             blocked_domains: string[] | undefined;
           }
         | undefined;
+      image_settings:
+        | {
+            caption: boolean | undefined;
+            max_results: number | undefined;
+          }
+        | undefined;
+      search_content_types: Array<'text' | 'image'> | undefined;
       search_context_size: 'low' | 'medium' | 'high' | undefined;
       user_location:
         | {
@@ -608,7 +900,24 @@ export type OpenAIResponsesTool =
     }
   | {
       type: 'code_interpreter';
-      container: string | { type: 'auto'; file_ids: string[] | undefined };
+      container:
+        | string
+        | {
+            type: 'auto';
+            file_ids: string[] | undefined;
+            memory_limit?: '1g' | '4g' | '16g' | '64g';
+            network_policy?:
+              | { type: 'disabled' }
+              | {
+                  type: 'allowlist';
+                  allowed_domains: string[];
+                  domain_secrets?: Array<{
+                    domain: string;
+                    name: string;
+                    value: string;
+                  }>;
+                };
+          };
     }
   | {
       type: 'file_search';
@@ -673,6 +982,7 @@ export type OpenAIResponsesTool =
         | undefined;
       server_description: string | undefined;
       server_url: string | undefined;
+      tunnel_id: string | undefined;
     }
   | {
       type: 'custom';
@@ -749,6 +1059,10 @@ export type OpenAIResponsesTool =
     }
   | {
       type: 'programmatic_tool_calling';
+    }
+  | {
+      type: 'video_read';
+      execution: 'server' | 'client';
     };
 
 export type OpenAIResponsesReasoning = {
@@ -764,27 +1078,50 @@ export type OpenAIResponsesReasoning = {
 // Captured from the Responses API when OpenAI returned an early
 // insufficient_quota stream error after HTTP 200. This shape differs from the
 // currently documented ResponseErrorEvent below.
-const openaiResponsesNestedErrorChunkSchema = z.object({
-  type: z.literal('error'),
-  sequence_number: z.number(),
-  error: z.object({
-    type: z.string(),
-    code: z.string().nullish(),
-    message: z.string(),
-    param: z.string().nullish(),
-  }),
-});
+const openaiResponsesNestedErrorChunkSchema = () =>
+  z.object({
+    type: z.literal('error'),
+    sequence_number: z.number(),
+    error: z.object({
+      type: z.string(),
+      code: z.string().nullish(),
+      message: z.string(),
+      param: z.string().nullish(),
+    }),
+  });
+
+const openaiResponsesWebSearchResultSchema = () =>
+  z.discriminatedUnion('type', [
+    z.object({
+      type: z.literal('image_result'),
+      image_url: z.string(),
+      source_website_url: z.string(),
+      thumbnail_url: z.string().nullish(),
+      caption: z.string().nullish(),
+      image_width: z.number().nullish(),
+      image_height: z.number().nullish(),
+      thumbnail_width: z.number().nullish(),
+      thumbnail_height: z.number().nullish(),
+    }),
+    z.object({
+      type: z.literal('text_result'),
+      url: z.string().nullish(),
+      title: z.string().nullish(),
+      snippet: z.string().nullish(),
+    }),
+  ]);
 
 // Current OpenAI OpenAPI docs define ResponseErrorEvent with top-level
 // code/message/param fields:
 // https://developers.openai.com/api/reference/resources/responses/streaming-events
-const openaiResponsesErrorChunkSchema = z.object({
-  type: z.literal('error'),
-  sequence_number: z.number(),
-  code: z.string().nullish(),
-  message: z.string(),
-  param: z.string().nullish(),
-});
+const openaiResponsesErrorChunkSchema = () =>
+  z.object({
+    type: z.literal('error'),
+    sequence_number: z.number(),
+    code: z.string().nullish(),
+    message: z.string(),
+    param: z.string().nullish(),
+  });
 
 /**
  * Chunk types explicitly modeled by openaiResponsesChunkSchema. Keep this set
@@ -810,6 +1147,8 @@ const openaiResponsesModeledChunkTypes = new Set([
   'response.output_item.done',
   'response.output_text.annotation.added',
   'response.output_text.delta',
+  'response.refusal.delta',
+  'response.refusal.done',
   'response.reasoning_summary_part.added',
   'response.reasoning_summary_part.done',
   'response.reasoning_summary_text.delta',
@@ -841,6 +1180,10 @@ const openaiResponsesModeledOutputItemTypes = new Set([
   'shell_call_output',
   'tool_search_call',
   'tool_search_output',
+  'video_metadata_call',
+  'video_metadata_call_output',
+  'video_read_call',
+  'video_read_call_output',
   'web_search_call',
 ]);
 
@@ -890,10 +1233,29 @@ export const openaiResponsesChunkSchema = lazySchema(() =>
           .nullish(),
       }),
       z.object({
+        type: z.literal('response.refusal.delta'),
+        item_id: z.string(),
+        output_index: z.number().nullish(),
+        content_index: z.number().nullish(),
+        delta: z.string(),
+      }),
+      z.object({
+        type: z.literal('response.refusal.done'),
+        item_id: z.string(),
+        output_index: z.number().nullish(),
+        content_index: z.number().nullish(),
+        refusal: z.string(),
+      }),
+      z.object({
         type: z.enum(['response.completed', 'response.incomplete']),
         response: z.object({
+          prompt_cache_diagnostics:
+            openaiResponsesPromptCacheDiagnosticsSchema().nullish(),
+          input_transformations: z
+            .array(openaiResponsesInputTransformationSchema())
+            .nullish(),
           incomplete_details: z.object({ reason: z.string() }).nullish(),
-          usage: openaiResponsesUsageSchema.nullish(),
+          usage: openaiResponsesUsageSchema().nullish(),
           reasoning: z
             .object({
               context: z.string().nullish(),
@@ -906,6 +1268,11 @@ export const openaiResponsesChunkSchema = lazySchema(() =>
         type: z.literal('response.failed'),
         sequence_number: z.number(),
         response: z.object({
+          prompt_cache_diagnostics:
+            openaiResponsesPromptCacheDiagnosticsSchema().nullish(),
+          input_transformations: z
+            .array(openaiResponsesInputTransformationSchema())
+            .nullish(),
           error: z
             .object({
               code: z.string().nullish(),
@@ -913,7 +1280,7 @@ export const openaiResponsesChunkSchema = lazySchema(() =>
             })
             .nullish(),
           incomplete_details: z.object({ reason: z.string() }).nullish(),
-          usage: openaiResponsesUsageSchema.nullish(),
+          usage: openaiResponsesUsageSchema().nullish(),
           reasoning: z
             .object({
               context: z.string().nullish(),
@@ -962,21 +1329,21 @@ export const openaiResponsesChunkSchema = lazySchema(() =>
             arguments: z.string(),
             async: z.boolean().nullish(),
             namespace: z.string().nullish(),
-            caller: openaiResponsesToolCallerSchema.nullish(),
+            caller: openaiResponsesToolCallerSchema().nullish(),
           }),
-          openaiResponsesProgramSchema,
-          openaiResponsesProgramOutputSchema,
+          openaiResponsesProgramSchema(),
+          openaiResponsesProgramOutputSchema(),
           z.object({
             type: z.literal('web_search_call'),
             id: z.string(),
             status: z.string(),
           }),
-          openaiResponsesComputerCallSchema,
+          openaiResponsesComputerCallSchema(),
           z.object({
             type: z.literal('file_search_call'),
             id: z.string(),
           }),
-          openaiResponsesLocalShellCallSchema,
+          openaiResponsesLocalShellCallSchema(),
           z.object({
             type: z.literal('image_generation_call'),
             id: z.string(),
@@ -1047,6 +1414,8 @@ export const openaiResponsesChunkSchema = lazySchema(() =>
             status: z.enum(['in_progress', 'completed', 'incomplete']),
             action: z.object({
               commands: z.array(z.string()),
+              timeout_ms: z.number().nullish(),
+              max_output_length: z.number().nullish(),
             }),
           }),
           z.object({
@@ -1059,6 +1428,7 @@ export const openaiResponsesChunkSchema = lazySchema(() =>
             id: z.string(),
             call_id: z.string(),
             status: z.enum(['in_progress', 'completed', 'incomplete']),
+            max_output_length: z.number().nullish(),
             output: z.array(
               z.object({
                 stdout: z.string(),
@@ -1087,8 +1457,12 @@ export const openaiResponsesChunkSchema = lazySchema(() =>
             execution: z.enum(['server', 'client']),
             call_id: z.string().nullable(),
             status: z.enum(['in_progress', 'completed', 'incomplete']),
-            tools: z.array(z.record(z.string(), jsonValueSchema.optional())),
+            tools: z.array(z.record(z.string(), jsonValueSchema().optional())),
           }),
+          openaiResponsesVideoMetadataCallSchema(),
+          openaiResponsesVideoMetadataCallOutputSchema(),
+          openaiResponsesVideoReadCallSchema(),
+          openaiResponsesVideoReadCallOutputSchema(),
         ]),
       }),
       z.object({
@@ -1114,10 +1488,10 @@ export const openaiResponsesChunkSchema = lazySchema(() =>
             async: z.boolean().nullish(),
             status: z.enum(['in_progress', 'completed', 'incomplete']),
             namespace: z.string().nullish(),
-            caller: openaiResponsesToolCallerSchema.nullish(),
+            caller: openaiResponsesToolCallerSchema().nullish(),
           }),
-          openaiResponsesProgramSchema,
-          openaiResponsesProgramOutputSchema,
+          openaiResponsesProgramSchema(),
+          openaiResponsesProgramOutputSchema(),
           z.object({
             type: z.literal('custom_tool_call'),
             id: z.string(),
@@ -1176,6 +1550,7 @@ export const openaiResponsesChunkSchema = lazySchema(() =>
                 }),
               ])
               .nullish(),
+            results: z.array(openaiResponsesWebSearchResultSchema()).nullish(),
           }),
           z.object({
             type: z.literal('file_search_call'),
@@ -1196,8 +1571,8 @@ export const openaiResponsesChunkSchema = lazySchema(() =>
               )
               .nullish(),
           }),
-          openaiResponsesLocalShellCallSchema,
-          openaiResponsesComputerCallSchema,
+          openaiResponsesLocalShellCallSchema(),
+          openaiResponsesComputerCallSchema(),
           z.object({
             type: z.literal('mcp_call'),
             id: z.string(),
@@ -1282,6 +1657,8 @@ export const openaiResponsesChunkSchema = lazySchema(() =>
             status: z.enum(['in_progress', 'completed', 'incomplete']),
             action: z.object({
               commands: z.array(z.string()),
+              timeout_ms: z.number().nullish(),
+              max_output_length: z.number().nullish(),
             }),
           }),
           z.object({
@@ -1294,6 +1671,7 @@ export const openaiResponsesChunkSchema = lazySchema(() =>
             id: z.string(),
             call_id: z.string(),
             status: z.enum(['in_progress', 'completed', 'incomplete']),
+            max_output_length: z.number().nullish(),
             output: z.array(
               z.object({
                 stdout: z.string(),
@@ -1322,8 +1700,12 @@ export const openaiResponsesChunkSchema = lazySchema(() =>
             execution: z.enum(['server', 'client']),
             call_id: z.string().nullable(),
             status: z.enum(['in_progress', 'completed', 'incomplete']),
-            tools: z.array(z.record(z.string(), jsonValueSchema.optional())),
+            tools: z.array(z.record(z.string(), jsonValueSchema().optional())),
           }),
+          openaiResponsesVideoMetadataCallSchema(),
+          openaiResponsesVideoMetadataCallOutputSchema(),
+          openaiResponsesVideoReadCallSchema(),
+          openaiResponsesVideoReadCallOutputSchema(),
         ]),
       }),
       z.object({
@@ -1427,8 +1809,8 @@ export const openaiResponsesChunkSchema = lazySchema(() =>
         output_index: z.number(),
         diff: z.string(),
       }),
-      openaiResponsesNestedErrorChunkSchema,
-      openaiResponsesErrorChunkSchema,
+      openaiResponsesNestedErrorChunkSchema(),
+      openaiResponsesErrorChunkSchema(),
       z
         .object({ type: z.string() })
         .loose()
@@ -1461,6 +1843,14 @@ export type OpenAIResponsesWebSearchAction = NonNullable<
   })['action']
 >;
 
+export type OpenAIResponsesWebSearchResult = NonNullable<
+  ((OpenAIResponsesChunk & {
+    type: 'response.output_item.done';
+  })['item'] & {
+    type: 'web_search_call';
+  })['results']
+>[number];
+
 export const openaiResponsesResponseSchema = lazySchema(() =>
   zodSchema(
     z.object({
@@ -1483,55 +1873,62 @@ export const openaiResponsesResponseSchema = lazySchema(() =>
               role: z.literal('assistant'),
               id: z.string(),
               phase: z.enum(['commentary', 'final_answer']).nullish(),
+              // the API returns either text or a refusal as content parts:
               content: z.array(
-                z.object({
-                  type: z.literal('output_text'),
-                  text: z.string(),
-                  logprobs: z
-                    .array(
-                      z.object({
-                        token: z.string(),
-                        logprob: z.number(),
-                        top_logprobs: z.array(
-                          z.object({
-                            token: z.string(),
-                            logprob: z.number(),
-                          }),
-                        ),
-                      }),
-                    )
-                    .nullish(),
-                  annotations: z.array(
-                    z.discriminatedUnion('type', [
-                      z.object({
-                        type: z.literal('url_citation'),
-                        start_index: z.number(),
-                        end_index: z.number(),
-                        url: z.string(),
-                        title: z.string(),
-                      }),
-                      z.object({
-                        type: z.literal('file_citation'),
-                        file_id: z.string(),
-                        filename: z.string(),
-                        index: z.number(),
-                      }),
-                      z.object({
-                        type: z.literal('container_file_citation'),
-                        container_id: z.string(),
-                        file_id: z.string(),
-                        filename: z.string(),
-                        start_index: z.number(),
-                        end_index: z.number(),
-                      }),
-                      z.object({
-                        type: z.literal('file_path'),
-                        file_id: z.string(),
-                        index: z.number(),
-                      }),
-                    ]),
-                  ),
-                }),
+                z.discriminatedUnion('type', [
+                  z.object({
+                    type: z.literal('output_text'),
+                    text: z.string(),
+                    logprobs: z
+                      .array(
+                        z.object({
+                          token: z.string(),
+                          logprob: z.number(),
+                          top_logprobs: z.array(
+                            z.object({
+                              token: z.string(),
+                              logprob: z.number(),
+                            }),
+                          ),
+                        }),
+                      )
+                      .nullish(),
+                    annotations: z.array(
+                      z.discriminatedUnion('type', [
+                        z.object({
+                          type: z.literal('url_citation'),
+                          start_index: z.number(),
+                          end_index: z.number(),
+                          url: z.string(),
+                          title: z.string(),
+                        }),
+                        z.object({
+                          type: z.literal('file_citation'),
+                          file_id: z.string(),
+                          filename: z.string(),
+                          index: z.number(),
+                        }),
+                        z.object({
+                          type: z.literal('container_file_citation'),
+                          container_id: z.string(),
+                          file_id: z.string(),
+                          filename: z.string(),
+                          start_index: z.number(),
+                          end_index: z.number(),
+                        }),
+                        z.object({
+                          type: z.literal('file_path'),
+                          file_id: z.string(),
+                          index: z.number(),
+                        }),
+                      ]),
+                    ),
+                  }),
+                  z.object({
+                    type: z.literal('refusal'),
+                    refusal: z.string(),
+                  }),
+                ]),
               ),
             }),
             z.object({
@@ -1566,6 +1963,9 @@ export const openaiResponsesResponseSchema = lazySchema(() =>
                     pattern: z.string().nullish(),
                   }),
                 ])
+                .nullish(),
+              results: z
+                .array(openaiResponsesWebSearchResultSchema())
                 .nullish(),
             }),
             z.object({
@@ -1606,7 +2006,7 @@ export const openaiResponsesResponseSchema = lazySchema(() =>
               id: z.string(),
               result: z.string(),
             }),
-            openaiResponsesLocalShellCallSchema,
+            openaiResponsesLocalShellCallSchema(),
             z.object({
               type: z.literal('function_call'),
               call_id: z.string(),
@@ -1615,10 +2015,10 @@ export const openaiResponsesResponseSchema = lazySchema(() =>
               id: z.string(),
               async: z.boolean().nullish(),
               namespace: z.string().nullish(),
-              caller: openaiResponsesToolCallerSchema.nullish(),
+              caller: openaiResponsesToolCallerSchema().nullish(),
             }),
-            openaiResponsesProgramSchema,
-            openaiResponsesProgramOutputSchema,
+            openaiResponsesProgramSchema(),
+            openaiResponsesProgramOutputSchema(),
             z.object({
               type: z.literal('custom_tool_call'),
               call_id: z.string(),
@@ -1627,7 +2027,7 @@ export const openaiResponsesResponseSchema = lazySchema(() =>
               id: z.string(),
               async: z.boolean().nullish(),
             }),
-            openaiResponsesComputerCallSchema,
+            openaiResponsesComputerCallSchema(),
             z.object({
               type: z.literal('reasoning'),
               id: z.string(),
@@ -1723,6 +2123,8 @@ export const openaiResponsesResponseSchema = lazySchema(() =>
               status: z.enum(['in_progress', 'completed', 'incomplete']),
               action: z.object({
                 commands: z.array(z.string()),
+                timeout_ms: z.number().nullish(),
+                max_output_length: z.number().nullish(),
               }),
             }),
             z.object({
@@ -1735,6 +2137,7 @@ export const openaiResponsesResponseSchema = lazySchema(() =>
               id: z.string(),
               call_id: z.string(),
               status: z.enum(['in_progress', 'completed', 'incomplete']),
+              max_output_length: z.number().nullish(),
               output: z.array(
                 z.object({
                   stdout: z.string(),
@@ -1763,19 +2166,30 @@ export const openaiResponsesResponseSchema = lazySchema(() =>
               execution: z.enum(['server', 'client']),
               call_id: z.string().nullable(),
               status: z.enum(['in_progress', 'completed', 'incomplete']),
-              tools: z.array(z.record(z.string(), jsonValueSchema.optional())),
+              tools: z.array(
+                z.record(z.string(), jsonValueSchema().optional()),
+              ),
             }),
+            openaiResponsesVideoMetadataCallSchema(),
+            openaiResponsesVideoMetadataCallOutputSchema(),
+            openaiResponsesVideoReadCallSchema(),
+            openaiResponsesVideoReadCallOutputSchema(),
           ]),
         )
         .optional(),
       service_tier: z.string().nullish(),
+      prompt_cache_diagnostics:
+        openaiResponsesPromptCacheDiagnosticsSchema().nullish(),
+      input_transformations: z
+        .array(openaiResponsesInputTransformationSchema())
+        .nullish(),
       reasoning: z
         .object({
           context: z.string().nullish(),
         })
         .nullish(),
       incomplete_details: z.object({ reason: z.string() }).nullish(),
-      usage: openaiResponsesUsageSchema.nullish(),
+      usage: openaiResponsesUsageSchema().nullish(),
     }),
   ),
 );

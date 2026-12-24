@@ -1,4 +1,4 @@
-import { z } from 'zod/v4';
+import { z, type ZodInfer } from '../zod';
 
 export type OpenAICompatibleChatModelId = string;
 
@@ -11,8 +11,11 @@ export const openaiCompatibleLanguageModelChatOptions = z.object({
 
   /**
    * Reasoning effort for reasoning models. Defaults to `medium`.
+   *
+   * Set to `null` to send `"reasoning_effort": null`, for providers that treat
+   * an explicit `null` differently from an omitted field.
    */
-  reasoningEffort: z.string().optional(),
+  reasoningEffort: z.string().nullish(),
 
   /**
    * Controls the verbosity of the generated text. Defaults to `medium`.
@@ -29,6 +32,6 @@ export const openaiCompatibleLanguageModelChatOptions = z.object({
   strictJsonSchema: z.boolean().optional(),
 });
 
-export type OpenAICompatibleLanguageModelChatOptions = z.infer<
+export type OpenAICompatibleLanguageModelChatOptions = ZodInfer<
   typeof openaiCompatibleLanguageModelChatOptions
 >;

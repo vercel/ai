@@ -7,16 +7,28 @@ import type {
   Experimental_RealtimeModelV4SessionConfig as RealtimeModelV4SessionConfig,
 } from '@ai-sdk/provider';
 import {
+  resolve,
+  type Resolvable,
   convertBase64ToUint8Array,
+  createJsonResponseHandler,
+  lazySchema,
+  postJsonToApi,
   type FetchFunction,
+  zodSchema,
 } from '@ai-sdk/provider-utils';
+import { z } from 'zod/v4';
+import { cartesiaFailedResponseHandler } from './cartesia-error';
 import type { CartesiaRealtimeModelId } from './cartesia-realtime-model-options';
+
+const cartesiaAccessTokenResponseSchema = lazySchema(() =>
+  zodSchema(z.object({ token: z.string().nullish() })),
+);
 
 export type CartesiaRealtimeModelConfig = {
   provider: string;
   baseURL: string;
   version: string;
-  headers: () => Record<string, string | undefined>;
+  headers: Resolvable<Record<string, string | undefined>>;
   fetch?: FetchFunction;
   _internal?: {
     currentDate?: () => Date;
@@ -85,28 +97,21 @@ export class CartesiaRealtimeModel implements RealtimeModelV4 {
       throw new Error('Cartesia Ink 2 currently supports English only.');
     }
 
-    const fetchFn = this.config.fetch ?? fetch;
-    const response = await fetchFn(`${this.config.baseURL}/access-token`, {
-      method: 'POST',
-      headers: {
-        ...this.config.headers(),
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify({
+    const { value: data } = await postJsonToApi({
+      url: `${this.config.baseURL}/access-token`,
+      headers: await resolve(this.config.headers),
+      body: {
         grants: { stt: true },
         ...(expiresIn != null ? { expires_in: expiresIn } : {}),
-      }),
+      },
+      failedResponseHandler: cartesiaFailedResponseHandler,
+      successfulResponseHandler: createJsonResponseHandler(
+        cartesiaAccessTokenResponseSchema,
+      ),
+      fetch: this.config.fetch,
     });
 
-    if (!response.ok) {
-      const text = await response.text();
-      throw new Error(
-        `Cartesia realtime client secret request failed: ${response.status} ${text}`,
-      );
-    }
-
-    const data = (await response.json()) as { token?: unknown };
-    if (typeof data.token !== 'string' || data.token.length === 0) {
+    if (!data.token) {
       throw new Error(
         'Cartesia realtime client secret response did not include a token.',
       );

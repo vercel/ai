@@ -1,10 +1,14 @@
 import {
   type APICallError,
+  type ExtensibleProviderOptions,
   NoSuchModelError,
   type LanguageModelV4,
   type ProviderV4,
+  type WithProviderOptions,
 } from '@ai-sdk/provider';
 import {
+  type Resolvable,
+  resolveWith,
   generateId,
   withUserAgentSuffix,
   type FetchFunction,
@@ -16,16 +20,31 @@ import {
 } from './open-responses-extension';
 import { createOpenResponsesTools } from './open-responses-tools';
 import { OpenResponsesLanguageModel } from './responses/open-responses-language-model';
+import type { OpenResponsesLanguageModelOptions } from './responses/open-responses-language-model-options';
 import { VERSION } from './version';
 import type { OpenResponsesConfig } from './responses/open-responses-config';
 
-export interface OpenResponsesProvider extends ProviderV4 {
-  (modelId: string): LanguageModelV4;
+type OpenResponsesTypedLanguageModel<NAME extends string = string> =
+  string extends NAME
+    ? LanguageModelV4
+    : WithProviderOptions<
+        LanguageModelV4,
+        {
+          [K in NAME]?: ExtensibleProviderOptions<OpenResponsesLanguageModelOptions>;
+        }
+      >;
+
+export interface OpenResponsesProvider<
+  NAME extends string = string,
+> extends ProviderV4 {
+  (modelId: string): OpenResponsesTypedLanguageModel<NAME>;
+
+  languageModel(modelId: string): OpenResponsesTypedLanguageModel<NAME>;
 
   tools: ReturnType<typeof createOpenResponsesTools>;
 }
 
-export interface OpenResponsesProviderSettings {
+export interface OpenResponsesProviderSettings<NAME extends string = string> {
   /**
    * URL for the Open Responses API POST endpoint.
    */
@@ -34,17 +53,18 @@ export interface OpenResponsesProviderSettings {
   /**
    * Provider name. Used as key for provider options and metadata.
    */
-  name: string;
+  name: NAME;
 
   /**
    * API key for authenticating requests.
+   * A function is called before each request and may return a promise.
    */
-  apiKey?: string;
+  apiKey?: Resolvable<string>;
 
   /**
    * Custom headers to include in the requests.
    */
-  headers?: Record<string, string> | (() => Record<string, string>);
+  headers?: Resolvable<Record<string, string>>;
 
   /**
    * Custom fetch implementation. You can use it as a middleware to intercept requests,
@@ -102,9 +122,9 @@ export interface OpenResponsesProviderSettings {
   experimental_extensions?: readonly OpenResponsesExtensionRegistration[];
 }
 
-export function createOpenResponses(
-  options: OpenResponsesProviderSettings,
-): OpenResponsesProvider {
+export function createOpenResponses<NAME extends string = string>(
+  options: OpenResponsesProviderSettings<NAME>,
+): OpenResponsesProvider<NAME> {
   const providerName = options.name;
   const customToolId = options.customToolId ?? 'open-responses.custom';
   const extensionRegistry = createOpenResponsesExtensionRegistry(
@@ -112,18 +132,20 @@ export function createOpenResponses(
   );
 
   const getHeaders = () =>
-    withUserAgentSuffix(
-      {
-        ...(options.apiKey
-          ? {
-              Authorization: `Bearer ${options.apiKey}`,
-            }
-          : {}),
-        ...(typeof options.headers === 'function'
-          ? options.headers()
-          : options.headers),
-      },
-      options.userAgentSuffix ?? `ai-sdk-open-responses/${VERSION}`,
+    resolveWith(options.apiKey, apiKey =>
+      resolveWith(options.headers, headers =>
+        withUserAgentSuffix(
+          {
+            ...(apiKey
+              ? {
+                  Authorization: `Bearer ${apiKey}`,
+                }
+              : {}),
+            ...headers,
+          },
+          options.userAgentSuffix ?? `ai-sdk-open-responses/${VERSION}`,
+        ),
+      ),
     );
 
   const createResponsesModel = (modelId: string) => {
@@ -168,5 +190,5 @@ export function createOpenResponses(
     throw new NoSuchModelError({ modelId, modelType: 'imageModel' });
   };
 
-  return provider as OpenResponsesProvider;
+  return provider;
 }

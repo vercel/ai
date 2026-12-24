@@ -1,9 +1,14 @@
+import type { OpenAICompatibleLanguageModelChatOptions } from '@ai-sdk/openai-compatible';
 import {
   NoSuchModelError,
+  type ExtensibleProviderOptions,
   type LanguageModelV4,
   type ProviderV4,
+  type WithProviderOptions,
 } from '@ai-sdk/provider';
 import {
+  resolveWith,
+  type Resolvable,
   loadApiKey,
   withoutTrailingSlash,
   withUserAgentSuffix,
@@ -19,7 +24,7 @@ export interface GmicloudProviderSettings {
    * GMI Cloud API key. Defaults to the `GMI_CLOUD_APIKEY` environment
    * variable (matching GMI's own SDK package).
    */
-  apiKey?: string;
+  apiKey?: Resolvable<string>;
   /**
    * Base URL for the API calls. Defaults to
    * `https://api.gmi-serving.com/v1`.
@@ -36,21 +41,28 @@ export interface GmicloudProviderSettings {
   fetch?: FetchFunction;
 }
 
+type GmicloudTypedLanguageModel = WithProviderOptions<
+  LanguageModelV4,
+  {
+    gmicloud?: ExtensibleProviderOptions<OpenAICompatibleLanguageModelChatOptions>;
+  }
+>;
+
 export interface GmicloudProvider extends ProviderV4 {
   /**
    * Creates a GMI Cloud model for text generation.
    */
-  (modelId: GmicloudChatModelId): LanguageModelV4;
+  (modelId: GmicloudChatModelId): GmicloudTypedLanguageModel;
 
   /**
    * Creates a GMI Cloud model for text generation.
    */
-  languageModel(modelId: GmicloudChatModelId): LanguageModelV4;
+  languageModel(modelId: GmicloudChatModelId): GmicloudTypedLanguageModel;
 
   /**
    * Creates a GMI Cloud chat model for text generation.
    */
-  chat(modelId: GmicloudChatModelId): LanguageModelV4;
+  chat(modelId: GmicloudChatModelId): GmicloudTypedLanguageModel;
 
   /**
    * @deprecated Use `embeddingModel` instead.
@@ -65,16 +77,18 @@ export function createGmicloud(
     options.baseURL ?? 'https://api.gmi-serving.com/v1',
   );
   const getHeaders = () =>
-    withUserAgentSuffix(
-      {
-        Authorization: `Bearer ${loadApiKey({
-          apiKey: options.apiKey,
-          environmentVariableName: 'GMI_CLOUD_APIKEY',
-          description: 'GMI Cloud API key',
-        })}`,
-        ...options.headers,
-      },
-      `ai-sdk-gmicloud/${VERSION}`,
+    resolveWith(options.apiKey, apiKey =>
+      withUserAgentSuffix(
+        {
+          Authorization: `Bearer ${loadApiKey({
+            apiKey,
+            environmentVariableName: 'GMI_CLOUD_APIKEY',
+            description: 'GMI Cloud API key',
+          })}`,
+          ...options.headers,
+        },
+        `ai-sdk-gmicloud/${VERSION}`,
+      ),
     );
 
   const createLanguageModel = (modelId: GmicloudChatModelId) => {

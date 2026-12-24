@@ -15,8 +15,13 @@ import type { GenerateTextResult } from '../generate-text/generate-text-result';
 import type { Output } from '../generate-text/output';
 import { streamText } from '../generate-text/stream-text';
 import type { StreamTextResult } from '../generate-text/stream-text-result';
+import type { Steering } from '../generate-text/steering';
 import type { Prompt } from '../prompt';
+import type { LanguageModel } from '../types/language-model';
+import type { LanguageModelProviderOptionsInput } from '../types/language-model-provider-options';
+import { isCausedByAbort } from '../util/is-caused-by-abort';
 import { mergeCallbacks } from '../util/merge-callbacks';
+import { notify } from '../util/notify';
 import type {
   Agent,
   AgentCallParameters,
@@ -26,17 +31,17 @@ import type { ToolLoopAgentSettings } from './tool-loop-agent-settings';
 import { createDefaultStopCondition } from './default-stop-condition';
 
 /**
- * A tool loop agent is an agent that runs tools in a loop. In each step,
- * it calls the LLM, and if there are tool calls, it executes the tools
- * and calls the LLM again in a new step with the tool results.
- *
- * The loop continues until:
- * - A finish reasoning other than tool-calls is returned, or
- * - A tool that is invoked does not have an execute function, or
- * - A tool call needs approval via `toolApproval` or tool-level `needsApproval`, or
- * - A stop condition is met (default stop condition is isStepCount(20))
+ * Call parameters that only `ToolLoopAgent` supports.
  */
-export class ToolLoopAgent<
+export interface ToolLoopAgentCallExtensions {
+  /**
+   * A steering object created with `experimental_createSteering()`.
+   * Messages sent with it are added to the run at the next step boundary.
+   */
+  experimental_steering?: Steering;
+}
+
+class ToolLoopAgent<
   CALL_OPTIONS = never,
   TOOLS extends ToolSet = {},
   RUNTIME_CONTEXT extends Context = Context,
@@ -44,7 +49,7 @@ export class ToolLoopAgent<
 > implements Agent<CALL_OPTIONS, TOOLS, RUNTIME_CONTEXT, OUTPUT> {
   readonly version = 'agent-v1';
 
-  private readonly settings: ToolLoopAgentSettings<
+  private readonly _settings: ToolLoopAgentSettings<
     CALL_OPTIONS,
     TOOLS,
     RUNTIME_CONTEXT,
@@ -59,8 +64,16 @@ export class ToolLoopAgent<
       OUTPUT
     >,
   ) {
-    const { onFinish, onEnd = onFinish } = settings;
-    this.settings = { ...settings, onEnd };
+    this._settings = { ...settings };
+  }
+
+  /**
+   * The settings that the agent was created with. Read-only.
+   */
+  get settings(): Readonly<
+    ToolLoopAgentSettings<CALL_OPTIONS, TOOLS, RUNTIME_CONTEXT, OUTPUT>
+  > {
+    return this._settings;
   }
 
   /**
@@ -96,6 +109,8 @@ export class ToolLoopAgent<
       | 'onToolExecutionEnd'
       | 'onStepEnd'
       | 'onStepFinish'
+      | 'onError'
+      | 'onAbort'
       | 'onEnd'
       | 'onFinish'
     > &
@@ -122,6 +137,8 @@ export class ToolLoopAgent<
       onToolExecutionEnd: _settingsOnToolExecutionEnd,
       onStepEnd: _settingsOnStepEnd,
       onStepFinish: _settingsOnStepFinish,
+      onError: _settingsOnError,
+      onAbort: _settingsOnAbort,
       onFinish: _settingsOnFinish,
       onEnd: _settingsOnEnd,
       ...settingsWithoutCallbacks
@@ -129,7 +146,9 @@ export class ToolLoopAgent<
 
     const baseCallArgs = {
       ...settingsWithoutCallbacks,
-      stopWhen: this.settings.stopWhen ?? createDefaultStopCondition(20),
+      stopWhen:
+        this.settings.stopWhen ??
+        createDefaultStopCondition(20, this.settings.onWarning),
       ...options,
     };
 
@@ -198,6 +217,7 @@ export class ToolLoopAgent<
     abortSignal,
     timeout,
     experimental_sandbox: sandbox,
+    experimental_steering: steering,
     onStart,
     experimental_onStart,
     onStepStart,
@@ -209,7 +229,8 @@ export class ToolLoopAgent<
     onFinish,
     onEnd = onFinish,
     ...options
-  }: AgentCallParameters<CALL_OPTIONS, TOOLS, RUNTIME_CONTEXT>): Promise<
+  }: AgentCallParameters<CALL_OPTIONS, TOOLS, RUNTIME_CONTEXT> &
+    ToolLoopAgentCallExtensions): Promise<
     GenerateTextResult<TOOLS, RUNTIME_CONTEXT, OUTPUT>
   > {
     const generate = generateText<TOOLS, RUNTIME_CONTEXT, OUTPUT>;
@@ -221,6 +242,7 @@ export class ToolLoopAgent<
       abortSignal,
       timeout: timeout ?? preparedCall.timeout,
       experimental_sandbox: sandbox,
+      experimental_steering: steering,
       onStart: mergeCallbacks(
         this.settings.onStart ?? this.settings.experimental_onStart,
         (onStart ?? experimental_onStart) as
@@ -245,14 +267,27 @@ export class ToolLoopAgent<
         this.settings.onStepEnd ?? this.settings.onStepFinish,
         onStepEnd ?? onStepFinish,
       ),
-      onEnd: mergeCallbacks(this.settings.onEnd, onEnd),
+      onEnd: mergeCallbacks(
+        this.settings.onEnd ?? this.settings.onFinish,
+        onEnd,
+      ),
     };
 
-    return await generate({
-      ...preparedCall,
-      ...callbackArgs,
-      headers: this.agentHeaders(preparedCall),
-    } as unknown as Parameters<typeof generate>[0]);
+    try {
+      return await generate({
+        ...preparedCall,
+        ...callbackArgs,
+        headers: this.agentHeaders(preparedCall),
+      });
+    } catch (error) {
+      // generateText has no onError option, so report the error before it is
+      // thrown. Aborts (with any reason) and timeouts are not reported, like in
+      // streamText:
+      if (!isCausedByAbort(error) && !abortSignal?.aborted) {
+        await notify({ event: { error }, callbacks: this.settings.onError });
+      }
+      throw error;
+    }
   }
 
   /**
@@ -262,6 +297,7 @@ export class ToolLoopAgent<
     abortSignal,
     timeout,
     experimental_sandbox: sandbox,
+    experimental_steering: steering,
     experimental_transform,
     onStart,
     experimental_onStart,
@@ -274,7 +310,8 @@ export class ToolLoopAgent<
     onFinish,
     onEnd = onFinish,
     ...options
-  }: AgentStreamParameters<CALL_OPTIONS, TOOLS, RUNTIME_CONTEXT>): Promise<
+  }: AgentStreamParameters<CALL_OPTIONS, TOOLS, RUNTIME_CONTEXT> &
+    ToolLoopAgentCallExtensions): Promise<
     StreamTextResult<TOOLS, RUNTIME_CONTEXT, OUTPUT>
   > {
     const stream = streamText<TOOLS, RUNTIME_CONTEXT, OUTPUT>;
@@ -286,6 +323,7 @@ export class ToolLoopAgent<
       abortSignal,
       timeout: timeout ?? preparedCall.timeout,
       experimental_sandbox: sandbox,
+      experimental_steering: steering,
       experimental_transform,
       onStart: mergeCallbacks(
         this.settings.onStart ?? this.settings.experimental_onStart,
@@ -311,13 +349,64 @@ export class ToolLoopAgent<
         this.settings.onStepEnd ?? this.settings.onStepFinish,
         onStepEnd ?? onStepFinish,
       ),
-      onEnd: mergeCallbacks(this.settings.onEnd, onEnd),
+      onEnd: mergeCallbacks(
+        this.settings.onEnd ?? this.settings.onFinish,
+        onEnd,
+      ),
+      onError: this.settings.onError,
+      onAbort: this.settings.onAbort,
     };
 
     return await stream({
-      ...preparedCall,
-      ...callbackArgs,
-      headers: this.agentHeaders(preparedCall),
-    } as unknown as Parameters<typeof stream>[0]);
+      ...({
+        ...preparedCall,
+        ...callbackArgs,
+        headers: this.agentHeaders(preparedCall),
+      } as unknown as Parameters<typeof stream>[0]),
+    });
   }
 }
+
+/**
+ * A tool loop agent is an agent that runs tools in a loop. In each step,
+ * it calls the LLM, and if there are tool calls, it executes the tools
+ * and calls the LLM again in a new step with the tool results.
+ *
+ * The loop continues until:
+ * - A finish reasoning other than tool-calls is returned, or
+ * - A tool that is invoked does not have an execute function, or
+ * - A tool call needs approval via `toolApproval` or tool-level `needsApproval`, or
+ * - A stop condition is met (default stop condition is isStepCount(20))
+ */
+interface ModelAwareToolLoopAgent<
+  CALL_OPTIONS = never,
+  TOOLS extends ToolSet = {},
+  RUNTIME_CONTEXT extends Context = Context,
+  OUTPUT extends Output = never,
+> extends ToolLoopAgent<CALL_OPTIONS, TOOLS, RUNTIME_CONTEXT, OUTPUT> {}
+
+// The constructor checks `providerOptions` against the model. The model is a
+// type parameter of the constructor and not of the class, so that it does not
+// become part of every agent's type.
+const ModelAwareToolLoopAgent = ToolLoopAgent as {
+  new <
+    CALL_OPTIONS = never,
+    TOOLS extends ToolSet = {},
+    RUNTIME_CONTEXT extends Context = Context,
+    OUTPUT extends Output = never,
+    MODEL extends LanguageModel = LanguageModel,
+    const OPTIONS extends LanguageModelProviderOptionsInput<MODEL, OPTIONS> =
+      LanguageModelProviderOptionsInput<MODEL, never>,
+  >(
+    settings: ToolLoopAgentSettings<
+      CALL_OPTIONS,
+      TOOLS,
+      RUNTIME_CONTEXT,
+      OUTPUT,
+      MODEL,
+      OPTIONS
+    >,
+  ): ModelAwareToolLoopAgent<CALL_OPTIONS, TOOLS, RUNTIME_CONTEXT, OUTPUT>;
+};
+
+export { ModelAwareToolLoopAgent as ToolLoopAgent };

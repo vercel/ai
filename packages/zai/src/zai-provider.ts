@@ -1,9 +1,13 @@
 import {
   NoSuchModelError,
+  type ExtensibleProviderOptions,
   type LanguageModelV4,
   type ProviderV4,
+  type WithProviderOptions,
 } from '@ai-sdk/provider';
 import {
+  type Resolvable,
+  resolveWith,
   loadApiKey,
   withoutTrailingSlash,
   withUserAgentSuffix,
@@ -11,13 +15,15 @@ import {
 } from '@ai-sdk/provider-utils';
 import { VERSION } from './version';
 import { ZaiChatLanguageModel } from './zai-chat-language-model';
+import type { ZaiLanguageModelChatOptions } from './zai-chat-language-model-options';
 import type { ZaiChatModelId } from './zai-chat-options';
 
 export interface ZaiProviderSettings {
   /**
    * Z.AI API key. Defaults to the `ZAI_API_KEY` environment variable.
+   * A function is called before each request and may return a promise.
    */
-  apiKey?: string;
+  apiKey?: Resolvable<string>;
 
   /**
    * Base URL for API calls. Defaults to
@@ -36,21 +42,26 @@ export interface ZaiProviderSettings {
   fetch?: FetchFunction;
 }
 
+type ZaiTypedLanguageModel = WithProviderOptions<
+  LanguageModelV4,
+  { zai?: ExtensibleProviderOptions<ZaiLanguageModelChatOptions> }
+>;
+
 export interface ZaiProvider extends ProviderV4 {
   /**
    * Creates a Z.AI chat model for text generation.
    */
-  (modelId: ZaiChatModelId): LanguageModelV4;
+  (modelId: ZaiChatModelId): ZaiTypedLanguageModel;
 
   /**
    * Creates a Z.AI language model.
    */
-  languageModel(modelId: ZaiChatModelId): LanguageModelV4;
+  languageModel(modelId: ZaiChatModelId): ZaiTypedLanguageModel;
 
   /**
    * Creates a Z.AI chat model.
    */
-  chat(modelId: ZaiChatModelId): LanguageModelV4;
+  chat(modelId: ZaiChatModelId): ZaiTypedLanguageModel;
 
   /**
    * @deprecated Use `embeddingModel` instead.
@@ -63,16 +74,18 @@ export function createZai(options: ZaiProviderSettings = {}): ZaiProvider {
     withoutTrailingSlash(options.baseURL) ?? 'https://api.z.ai/api/paas/v4';
 
   const getHeaders = () =>
-    withUserAgentSuffix(
-      {
-        Authorization: `Bearer ${loadApiKey({
-          apiKey: options.apiKey,
-          environmentVariableName: 'ZAI_API_KEY',
-          description: 'Z.AI API key',
-        })}`,
-        ...options.headers,
-      },
-      `ai-sdk-zai/${VERSION}`,
+    resolveWith(options.apiKey, apiKey =>
+      withUserAgentSuffix(
+        {
+          Authorization: `Bearer ${loadApiKey({
+            apiKey,
+            environmentVariableName: 'ZAI_API_KEY',
+            description: 'Z.AI API key',
+          })}`,
+          ...options.headers,
+        },
+        `ai-sdk-zai/${VERSION}`,
+      ),
     );
 
   const createLanguageModel = (modelId: ZaiChatModelId) =>

@@ -1,28 +1,44 @@
+import type { AnthropicLanguageModelOptions } from '@ai-sdk/anthropic/internal';
 import {
   NoSuchModelError,
   type Experimental_VideoModelV4,
+  type ExtensibleProviderOptions,
+  type ImageModelV4,
   type LanguageModelV4,
   type ProviderV4,
+  type WithProviderOptions,
 } from '@ai-sdk/provider';
 import {
+  type Resolvable,
+  resolveWith,
   generateId,
   loadApiKey,
   withoutTrailingSlash,
   withUserAgentSuffix,
   type FetchFunction,
 } from '@ai-sdk/provider-utils';
-import { AnthropicLanguageModel } from '@ai-sdk/anthropic/internal';
-import type { MiniMaxChatModelId } from './minimax-chat-options';
+import { MiniMaxChatLanguageModel } from './minimax-chat-language-model';
+import type {
+  MiniMaxChatModelId,
+  MiniMaxLanguageModelOptions,
+} from './minimax-chat-language-model-options';
 import { MiniMaxVideoModel } from './minimax-video-model';
+import type { MiniMaxVideoModelOptions } from './minimax-video-model-options';
 import type { MiniMaxVideoModelId } from './minimax-video-settings';
+import { MiniMaxImageModel } from './minimax-image-model';
+import type {
+  MiniMaxImageModelId,
+  MiniMaxImageModelOptions,
+} from './minimax-image-model-options';
 import { VERSION } from './version';
 
 export interface MiniMaxProviderSettings {
   /**
    * MiniMax API key. Default value is taken from the `MINIMAX_API_KEY`
    * environment variable.
+   * A function is called before each request and may return a promise.
    */
-  apiKey?: string;
+  apiKey?: Resolvable<string>;
   /**
    * Base URL for the API calls. Defaults to MiniMax's Anthropic-compatible
    * endpoint (`https://api.minimax.io/anthropic/v1`).
@@ -34,6 +50,10 @@ export interface MiniMaxProviderSettings {
    */
   videoBaseURL?: string;
   /**
+   * Image generation endpoint. Defaults to `https://api.minimax.io/v1`.
+   */
+  imageBaseURL?: string;
+  /**
    * Custom headers to include in the requests.
    */
   headers?: Record<string, string>;
@@ -44,31 +64,60 @@ export interface MiniMaxProviderSettings {
   fetch?: FetchFunction;
 }
 
+type MiniMaxChatOptions = Omit<AnthropicLanguageModelOptions, 'serviceTier'> & {
+  serviceTier?: MiniMaxLanguageModelOptions['serviceTier'];
+};
+
+type MiniMaxTypedLanguageModel = WithProviderOptions<
+  LanguageModelV4,
+  {
+    minimax?: ExtensibleProviderOptions<MiniMaxChatOptions>;
+    anthropic?: ExtensibleProviderOptions<AnthropicLanguageModelOptions>;
+  }
+>;
+
+type MiniMaxTypedModel<MODEL, OPTIONS> = WithProviderOptions<
+  MODEL,
+  { minimax?: ExtensibleProviderOptions<OPTIONS> }
+>;
+
 export interface MiniMaxProvider extends ProviderV4 {
+  /** Creates a MiniMax image generation or editing model. */
+  image(
+    modelId: MiniMaxImageModelId,
+  ): MiniMaxTypedModel<ImageModelV4, MiniMaxImageModelOptions>;
+  /** Creates a MiniMax image generation or editing model. */
+  imageModel(
+    modelId: MiniMaxImageModelId,
+  ): MiniMaxTypedModel<ImageModelV4, MiniMaxImageModelOptions>;
   /**
    * Creates a MiniMax model for text generation.
    */
-  (modelId: MiniMaxChatModelId): LanguageModelV4;
+  (modelId: MiniMaxChatModelId): MiniMaxTypedLanguageModel;
 
   /**
    * Creates a MiniMax language model for text generation.
    */
-  languageModel(modelId: MiniMaxChatModelId): LanguageModelV4;
+  languageModel(modelId: MiniMaxChatModelId): MiniMaxTypedLanguageModel;
 
   /**
    * Creates a MiniMax chat model for text generation.
    */
-  chat(modelId: MiniMaxChatModelId): LanguageModelV4;
+  chat(modelId: MiniMaxChatModelId): MiniMaxTypedLanguageModel;
 
   /**
    * Creates a MiniMax video model for video generation.
    */
-  video(modelId: MiniMaxVideoModelId): Experimental_VideoModelV4;
+  video(
+    modelId: MiniMaxVideoModelId,
+  ): MiniMaxTypedModel<Experimental_VideoModelV4, MiniMaxVideoModelOptions>;
 
   /**
    * Creates a MiniMax video model for video generation.
    */
-  videoModel(modelId: MiniMaxVideoModelId): Experimental_VideoModelV4;
+  videoModel(
+    modelId: MiniMaxVideoModelId,
+  ): MiniMaxTypedModel<Experimental_VideoModelV4, MiniMaxVideoModelOptions>;
 
   /**
    * @deprecated Use `embeddingModel` instead.
@@ -90,21 +139,23 @@ export function createMiniMax(
     defaultVideoBaseURL;
 
   const getHeaders = () =>
-    withUserAgentSuffix(
-      {
-        'anthropic-version': '2023-06-01',
-        'x-api-key': loadApiKey({
-          apiKey: options.apiKey,
-          environmentVariableName: 'MINIMAX_API_KEY',
-          description: 'MiniMax API key',
-        }),
-        ...options.headers,
-      },
-      `ai-sdk-minimax/${VERSION}`,
+    resolveWith(options.apiKey, apiKey =>
+      withUserAgentSuffix(
+        {
+          'anthropic-version': '2023-06-01',
+          'x-api-key': loadApiKey({
+            apiKey,
+            environmentVariableName: 'MINIMAX_API_KEY',
+            description: 'MiniMax API key',
+          }),
+          ...options.headers,
+        },
+        `ai-sdk-minimax/${VERSION}`,
+      ),
     );
 
   const createChatModel = (modelId: MiniMaxChatModelId) =>
-    new AnthropicLanguageModel(modelId, {
+    new MiniMaxChatLanguageModel(modelId, {
       provider: 'minimax.messages',
       baseURL,
       headers: getHeaders,
@@ -113,24 +164,36 @@ export function createMiniMax(
       supportedUrls: () => ({}),
     });
 
-  const getVideoHeaders = () =>
-    withUserAgentSuffix(
-      {
-        Authorization: `Bearer ${loadApiKey({
-          apiKey: options.apiKey,
-          environmentVariableName: 'MINIMAX_API_KEY',
-          description: 'MiniMax API key',
-        })}`,
-        ...options.headers,
-      },
-      `ai-sdk-minimax/${VERSION}`,
+  const getMediaHeaders = () =>
+    resolveWith(options.apiKey, apiKey =>
+      withUserAgentSuffix(
+        {
+          Authorization: `Bearer ${loadApiKey({
+            apiKey,
+            environmentVariableName: 'MINIMAX_API_KEY',
+            description: 'MiniMax API key',
+          })}`,
+          ...options.headers,
+        },
+        `ai-sdk-minimax/${VERSION}`,
+      ),
     );
 
   const createVideoModel = (modelId: MiniMaxVideoModelId) =>
     new MiniMaxVideoModel(modelId, {
       provider: 'minimax.video',
       baseURL: videoBaseURL,
-      headers: getVideoHeaders,
+      headers: getMediaHeaders,
+      fetch: options.fetch,
+    });
+
+  const createImageModel = (modelId: MiniMaxImageModelId) =>
+    new MiniMaxImageModel(modelId, {
+      provider: 'minimax.image',
+      baseURL:
+        withoutTrailingSlash(options.imageBaseURL) ??
+        'https://api.minimax.io/v1',
+      headers: getMediaHeaders,
       fetch: options.fetch,
     });
 
@@ -146,9 +209,8 @@ export function createMiniMax(
     throw new NoSuchModelError({ modelId, modelType: 'embeddingModel' });
   };
   provider.textEmbeddingModel = provider.embeddingModel;
-  provider.imageModel = (modelId: string) => {
-    throw new NoSuchModelError({ modelId, modelType: 'imageModel' });
-  };
+  provider.image = createImageModel;
+  provider.imageModel = createImageModel;
 
   return provider;
 }

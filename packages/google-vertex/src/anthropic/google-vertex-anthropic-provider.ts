@@ -1,21 +1,31 @@
 import {
   InvalidArgumentError,
   NoSuchModelError,
+  type ExtensibleProviderOptions,
   type LanguageModelV4,
   type ProviderV4,
+  type WithProviderOptions,
 } from '@ai-sdk/provider';
 import {
+  convertUint8ArrayToBase64,
   isValidHostnamePart,
   loadOptionalSetting,
+  parseProviderOptions,
   withoutTrailingSlash,
   type FetchFunction,
+  type InferSchema,
   type Resolvable,
 } from '@ai-sdk/provider-utils';
 import {
   anthropicTools,
   AnthropicLanguageModel,
+  type AnthropicLanguageModelOptions,
+  type AnthropicModelProviderOptions,
 } from '@ai-sdk/anthropic/internal';
-import type { GoogleVertexAnthropicModelId } from './google-vertex-anthropic-options';
+import {
+  googleVertexAnthropicProviderOptions,
+  type GoogleVertexAnthropicModelId,
+} from './google-vertex-anthropic-options';
 
 type GoogleVertexAnthropicTools = Pick<
   typeof anthropicTools,
@@ -117,16 +127,40 @@ export const googleVertexAnthropicTools: GoogleVertexAnthropicTools = {
    */
   toolSearchBm25_20251119: anthropicTools.toolSearchBm25_20251119,
 };
+type GoogleVertexAnthropicTypedLanguageModel<MODEL_ID extends string = string> =
+  WithProviderOptions<
+    LanguageModelV4,
+    {
+      anthropic?: AnthropicModelProviderOptions<
+        AnthropicLanguageModelOptions,
+        MODEL_ID
+      >;
+      vertex?: ExtensibleProviderOptions<
+        InferSchema<typeof googleVertexAnthropicProviderOptions>
+      >;
+    }
+  >;
+
 export interface GoogleVertexAnthropicProvider extends ProviderV4 {
   /**
    * Creates a model for text generation.
    */
-  (modelId: GoogleVertexAnthropicModelId): LanguageModelV4;
+  <MODEL_ID extends GoogleVertexAnthropicModelId>(
+    modelId: MODEL_ID,
+  ): GoogleVertexAnthropicTypedLanguageModel<MODEL_ID>;
+  (
+    modelId: GoogleVertexAnthropicModelId,
+  ): GoogleVertexAnthropicTypedLanguageModel;
 
   /**
    * Creates a model for text generation.
    */
-  languageModel(modelId: GoogleVertexAnthropicModelId): LanguageModelV4;
+  languageModel<MODEL_ID extends GoogleVertexAnthropicModelId>(
+    modelId: MODEL_ID,
+  ): GoogleVertexAnthropicTypedLanguageModel<MODEL_ID>;
+  languageModel(
+    modelId: GoogleVertexAnthropicModelId,
+  ): GoogleVertexAnthropicTypedLanguageModel;
 
   /**
    * Anthropic tools supported by Google Vertex.
@@ -154,6 +188,14 @@ export interface GoogleVertexAnthropicProviderSettings {
    * Google Cloud region. Defaults to the value of the `GOOGLE_VERTEX_LOCATION` environment variable.
    */
   location?: string;
+
+  /**
+   * Enable native structured output in `structuredOutputMode: 'auto'` for Claude
+   * 4.5 and newer. Defaults to false. Requires the Google Cloud organization
+   * policy to allow the `structured_outputs` feature for each model used.
+   * This does not enable strict tool input schemas.
+   */
+  supportsNativeStructuredOutput?: boolean;
 
   /**
    * Use a different URL prefix for API calls, e.g. to use proxy servers.
@@ -232,11 +274,39 @@ export function createGoogleVertexAnthropic(
           anthropic_version: 'vertex-2023-10-16',
         };
       },
+      transformRequestHeaders: async (headers, providerOptions) => {
+        const vertexOptions = await parseProviderOptions({
+          provider: 'vertex',
+          providerOptions,
+          schema: googleVertexAnthropicProviderOptions,
+        });
+
+        // Explicit headers take precedence, regardless of their casing.
+        if (
+          vertexOptions?.labels == null ||
+          Object.keys(headers).some(
+            name =>
+              name.toLowerCase() === 'x-vertex-ai-labels' &&
+              headers[name] != null,
+          )
+        ) {
+          return headers;
+        }
+
+        return {
+          ...headers,
+          'x-vertex-ai-labels': convertUint8ArrayToBase64(
+            new TextEncoder().encode(JSON.stringify(vertexOptions.labels)),
+          ),
+        };
+      },
       // Google Vertex Anthropic doesn't support URL sources, force download and base64 conversion
       supportedUrls: () => ({}),
-      // force the use of JSON tool fallback for structured outputs since beta header isn't supported
-      supportsNativeStructuredOutput: false,
-      // Vertex Anthropic doesn't support strict mode on tool definitions.
+      // Native output is default-denied by GCP policy and requires Claude 4.5+.
+      supportsNativeStructuredOutput:
+        options.supportsNativeStructuredOutput === true &&
+        supportsNativeStructuredOutput(modelId),
+      // Native final output does not opt in to strict tool input schemas.
       supportsStrictTools: false,
     });
 
@@ -266,4 +336,13 @@ export function createGoogleVertexAnthropic(
   provider.tools = googleVertexAnthropicTools;
 
   return provider;
+}
+
+function supportsNativeStructuredOutput(modelId: string): boolean {
+  const version = /^claude-[a-z]+-(\d+)(?:-(\d+))?(?:@|$)/.exec(modelId);
+  return (
+    version != null &&
+    (Number(version[1]) > 4 ||
+      (Number(version[1]) === 4 && Number(version[2]) >= 5))
+  );
 }

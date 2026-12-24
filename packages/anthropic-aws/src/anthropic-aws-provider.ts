@@ -5,6 +5,7 @@ import {
   type LanguageModelV4,
   type ProviderV4,
   type SkillsV4,
+  type WithProviderOptions,
 } from '@ai-sdk/provider';
 import {
   isValidHostnamePart,
@@ -12,13 +13,16 @@ import {
   loadSetting,
   withoutTrailingSlash,
   type FetchFunction,
+  type Resolvable,
 } from '@ai-sdk/provider-utils';
 import {
   AnthropicFiles,
   AnthropicLanguageModel,
   AnthropicSkills,
   anthropicTools,
+  type AnthropicLanguageModelOptions,
   type AnthropicModelId,
+  type AnthropicModelProviderOptions,
 } from '@ai-sdk/anthropic/internal';
 import {
   createApiKeyFetchFunction,
@@ -26,16 +30,31 @@ import {
   type AnthropicAwsCredentials,
 } from './anthropic-aws-fetch';
 
+type AnthropicAwsTypedLanguageModel<MODEL_ID extends string = string> =
+  WithProviderOptions<
+    LanguageModelV4,
+    {
+      anthropic?: AnthropicModelProviderOptions<
+        AnthropicLanguageModelOptions,
+        MODEL_ID
+      >;
+    }
+  >;
+
 export interface AnthropicAwsProvider extends ProviderV4 {
   /**
    * Creates a model for text generation.
    */
-  (modelId: AnthropicModelId): LanguageModelV4;
+  <MODEL_ID extends AnthropicModelId>(
+    modelId: MODEL_ID,
+  ): AnthropicAwsTypedLanguageModel<MODEL_ID>;
 
   /**
    * Creates a model for text generation.
    */
-  languageModel(modelId: AnthropicModelId): LanguageModelV4;
+  languageModel<MODEL_ID extends AnthropicModelId>(
+    modelId: MODEL_ID,
+  ): AnthropicAwsTypedLanguageModel<MODEL_ID>;
 
   /**
    * @deprecated Use `embeddingModel` instead.
@@ -70,8 +89,9 @@ export interface AnthropicAwsProviderSettings {
    * API key for authenticating requests via the `x-api-key` header.
    * When provided, this will be used instead of AWS SigV4 authentication.
    * Defaults to the value of the `ANTHROPIC_AWS_API_KEY` environment variable.
+   * A callback is resolved before each request and must return a non-empty key.
    */
-  apiKey?: string;
+  apiKey?: Resolvable<string>;
 
   /**
    * The AWS access key ID to use for SigV4 authentication. Defaults to the value of the
@@ -127,10 +147,13 @@ export interface AnthropicAwsProviderSettings {
 export function createAnthropicAws(
   options: AnthropicAwsProviderSettings = {},
 ): AnthropicAwsProvider {
-  const apiKey = loadOptionalSetting({
-    settingValue: options.apiKey,
-    environmentVariableName: 'ANTHROPIC_AWS_API_KEY',
-  });
+  const apiKey =
+    typeof options.apiKey === 'string' || options.apiKey == null
+      ? loadOptionalSetting({
+          settingValue: options.apiKey,
+          environmentVariableName: 'ANTHROPIC_AWS_API_KEY',
+        })
+      : options.apiKey;
 
   const fetchFunction = apiKey
     ? createApiKeyFetchFunction(apiKey, options.fetch)
@@ -244,6 +267,7 @@ export function createAnthropicAws(
   const createChatModel = (modelId: AnthropicModelId) =>
     new AnthropicLanguageModel(modelId, {
       provider: 'anthropic-aws.messages',
+      supportsMessageThreads: true,
       baseURL: getBaseURL(),
       headers: getHeaders,
       fetch: fetchFunction,

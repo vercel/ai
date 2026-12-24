@@ -1,30 +1,21 @@
-import { HarnessAgent, type HarnessAgentSession } from '@ai-sdk/harness/agent';
-import { createFx } from './_create';
-import { createVercelNetworkSandboxSession } from '@ai-sdk/sandbox-vercel';
+import { HarnessAgent } from '@ai-sdk/harness/agent';
+import { createFx } from '@ai-sdk/harness-fx';
+import { getHarnessAgentAuth } from '../_auth';
+import { createExampleSandbox } from '../_sandbox';
 import { printFullStream } from '../../lib/print-full-stream';
 import { run } from '../../lib/run';
 
 run(async () => {
+  const sandbox = createExampleSandbox();
   const agent = new HarnessAgent({
-    harness: createFx({
-      mcpServers: {
-        context7: {
-          type: 'http',
-          url: 'https://mcp.context7.com/mcp',
-          headers: [],
-        },
-      },
-    }),
+    auth: getHarnessAgentAuth(),
+    harness: createFx(),
+    mcpServers: { context7: { url: 'https://mcp.context7.com/mcp' } },
+    getSandboxSession: sandbox.getSandboxSession,
   });
-  const sandboxSession = await createVercelNetworkSandboxSession({
-    runtime: 'node24',
-    ports: [4000],
-    timeout: 10 * 60 * 1000,
-    template: await agent.getSandboxTemplate(),
-  });
-  let session: HarnessAgentSession | undefined;
+  let session: Awaited<ReturnType<typeof agent.createSession>> | undefined;
   try {
-    session = await agent.createSession({ sandboxSession });
+    session = await agent.createSession({ sandboxId: sandbox.sandboxId });
     const result = await agent.stream({
       session,
       prompt:
@@ -39,7 +30,12 @@ run(async () => {
     console.log('finishReason:', await result.finishReason);
     console.log('usage:', await result.usage);
   } finally {
-    await session?.destroy();
-    await sandboxSession.destroy();
+    if (
+      session != null &&
+      'destroy' in session &&
+      typeof session.destroy === 'function'
+    )
+      await session.destroy();
+    await sandbox.destroy();
   }
 });

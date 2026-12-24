@@ -1,11 +1,25 @@
+import type { GatewayModelIds } from './gateway-model-catalog';
+
 export type GatewayRealtimeModelId =
-  | 'google/gemini-3.8-live'
-  | 'google/gemini-3.8-live-extended-thinking'
-  | 'openai/gpt-live-1'
-  | 'openai/gpt-realtime-1.5'
-  | 'openai/gpt-realtime-2'
-  | 'openai/gpt-realtime-2.1'
-  | 'openai/gpt-realtime-mini'
-  | 'spacexai/grok-voice-think-fast-1.0'
-  | 'spacexai/grok-voice-think-fast-2.0'
+  | GatewayModelIds['realtime']
   | (string & {});
+
+/**
+ * Realtime model IDs that use the continuous Live API by default. Other IDs use
+ * the realtime API unless `{ api: 'live' }` is passed.
+ *
+ * Not typed against the generated catalog IDs, so a retired model does not
+ * break type-checking.
+ */
+export const gatewayLiveModelIds = [
+  'openai/gpt-live-1',
+  'openai/gpt-live-1.1',
+  'openai/gpt-live-1.2',
+] as const;
+
+export type GatewayKnownLiveModelId = (typeof gatewayLiveModelIds)[number];
+
+export type GatewayRealtimeOptions = {
+  /** Selects the Gateway API for the model ID, including for new Live models. */
+  api?: 'live' | 'realtime';
+};

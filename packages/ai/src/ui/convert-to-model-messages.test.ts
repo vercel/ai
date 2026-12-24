@@ -376,6 +376,115 @@ describe('convertToModelMessages', () => {
   });
 
   describe('assistant message', () => {
+    it('recovers an interrupted result alongside a recorded late result after continuation', async () => {
+      const ids = ['a', 'c'];
+      const messages = await convertToModelMessages([
+        {
+          role: 'assistant',
+          parts: [
+            {
+              type: 'step-start',
+              runningToolResults: ids.map(toolCallId => ({
+                type: 'tool-result',
+                toolCallId,
+                toolName: 'build',
+                output: { type: 'text', value: 'running' },
+              })),
+            },
+            ...ids.map(
+              toolCallId =>
+                ({
+                  type: 'tool-build',
+                  toolCallId,
+                  state: 'output-available',
+                  input: {},
+                  output: 'done-' + toolCallId,
+                }) as const,
+            ),
+            { type: 'step-start' },
+            { type: 'text', text: 'Working' },
+            { type: 'step-start', lateToolCallIds: ['c'] },
+            { type: 'text', text: 'Resumed' },
+          ],
+        },
+      ]);
+      expect(messages.at(-1)).toMatchObject({
+        role: 'tool',
+        content: [
+          { toolCallId: 'c', output: { value: 'done-c' } },
+          { toolCallId: 'a', output: { value: 'done-a' } },
+        ],
+      });
+    });
+
+    it.each([
+      { state: 'output-available' as const, output: 'done' },
+      { state: 'output-error' as const, errorText: 'failed' },
+    ])(
+      'replays $state in place of a final-step acknowledgement',
+      async result => {
+        const messages = await convertToModelMessages([
+          {
+            role: 'assistant',
+            parts: [
+              {
+                type: 'step-start',
+                runningToolResults: [
+                  {
+                    type: 'tool-result',
+                    toolName: 'build',
+                    toolCallId: 'a',
+                    output: { type: 'text', value: 'running' },
+                  },
+                ],
+              },
+              { type: 'tool-build', toolCallId: 'a', input: {}, ...result },
+            ],
+          },
+        ]);
+        expect(messages[1]).toEqual({
+          role: 'tool',
+          content: [
+            {
+              type: 'tool-result',
+              toolName: 'build',
+              toolCallId: 'a',
+              output:
+                result.state === 'output-error'
+                  ? { type: 'error-text', value: 'failed' }
+                  : { type: 'text', value: 'done' },
+            },
+          ],
+        });
+      },
+    );
+
+    it('consumes a running acknowledgement only once for a repeated call ID', async () => {
+      const running = {
+        type: 'tool-result',
+        toolCallId: 'a',
+        toolName: 'build',
+        output: { type: 'text', value: 'Building' },
+      } as const;
+      const call = {
+        type: 'tool-build',
+        toolCallId: 'a',
+        state: 'input-available',
+        input: {},
+      } as const;
+      const messages = await convertToModelMessages([
+        {
+          role: 'assistant',
+          parts: [
+            { type: 'step-start', runningToolResults: [running] },
+            call,
+            call,
+          ],
+        },
+      ]);
+      expect(messages[1]).toEqual({ role: 'tool', content: [running] });
+    });
+
     it('should convert custom assistant parts', async () => {
       const result = await convertToModelMessages([
         {
@@ -1489,6 +1598,149 @@ describe('convertToModelMessages', () => {
       ]);
 
       expect(result).toMatchSnapshot();
+    });
+  });
+
+  describe('steering messages', () => {
+    it('should add steering messages as user messages between the steps of an assistant message', async () => {
+      const result = await convertToModelMessages([
+        {
+          role: 'user',
+          parts: [{ type: 'text', text: 'What is the weather in Paris?' }],
+        },
+        {
+          role: 'assistant',
+          parts: [
+            { type: 'step-start' },
+            {
+              type: 'tool-weather',
+              state: 'output-available',
+              toolCallId: 'call-1',
+              input: { city: 'Paris' },
+              output: 'sunny',
+            },
+            {
+              type: 'steering-message',
+              id: 'steer-1',
+              parts: [
+                { type: 'text', text: 'I meant Paris, Texas.' },
+                {
+                  type: 'file',
+                  mediaType: 'image/png',
+                  url: 'https://example.com/map.png',
+                },
+                {
+                  type: 'file',
+                  mediaType: 'application/pdf',
+                  url: '',
+                  providerReference: { openai: 'file-1' },
+                },
+              ],
+            },
+            { type: 'step-start' },
+            { type: 'text', text: 'It is hot in Texas.', state: 'done' },
+          ],
+        },
+      ]);
+
+      expect(result).toMatchInlineSnapshot(`
+        [
+          {
+            "content": [
+              {
+                "text": "What is the weather in Paris?",
+                "type": "text",
+              },
+            ],
+            "role": "user",
+          },
+          {
+            "content": [
+              {
+                "input": {
+                  "city": "Paris",
+                },
+                "providerExecuted": undefined,
+                "toolCallId": "call-1",
+                "toolName": "weather",
+                "type": "tool-call",
+              },
+            ],
+            "role": "assistant",
+          },
+          {
+            "content": [
+              {
+                "output": {
+                  "type": "text",
+                  "value": "sunny",
+                },
+                "toolCallId": "call-1",
+                "toolName": "weather",
+                "type": "tool-result",
+              },
+            ],
+            "role": "tool",
+          },
+          {
+            "content": [
+              {
+                "text": "I meant Paris, Texas.",
+                "type": "text",
+              },
+              {
+                "data": {
+                  "type": "url",
+                  "url": "https://example.com/map.png",
+                },
+                "filename": undefined,
+                "mediaType": "image/png",
+                "type": "file",
+              },
+              {
+                "data": {
+                  "reference": {
+                    "openai": "file-1",
+                  },
+                  "type": "reference",
+                },
+                "filename": undefined,
+                "mediaType": "application/pdf",
+                "type": "file",
+              },
+            ],
+            "role": "user",
+          },
+          {
+            "content": [
+              {
+                "text": "It is hot in Texas.",
+                "type": "text",
+              },
+            ],
+            "role": "assistant",
+          },
+        ]
+      `);
+    });
+
+    it('should add a steering message that was received before the first step', async () => {
+      const result = await convertToModelMessages([
+        {
+          role: 'assistant',
+          parts: [
+            {
+              type: 'steering-message',
+              id: 'steer-1',
+              parts: [{ type: 'text', text: 'Use Celsius.' }],
+            },
+            { type: 'step-start' },
+            { type: 'text', text: 'It is 20 degrees.', state: 'done' },
+          ],
+        },
+      ]);
+
+      expect(result.map(({ role }) => role)).toEqual(['user', 'assistant']);
     });
   });
 

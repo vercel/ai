@@ -5,23 +5,28 @@ description: Learn how to use the fx harness adapter.
 
 # fx Harness
 
-The fx harness adapter connects `HarnessAgent` to [fx](https://fx.sh) through
-the Agent Client Protocol (ACP). The adapter delegates installation, sessions,
-streaming, tools, and lifecycle management to `@ai-sdk/harness-acp`.
+The fx harness adapter connects `HarnessAgent` to [fx](https://fx.sh) using
+[libfx](https://www.npmjs.com/package/libfx). The runtime runs in the host
+process (or browser), while built-in filesystem and shell tools operate
+exclusively on the session's sandbox. Nothing is installed inside the sandbox.
 
 <Note>
   Harness packages are **experimental**. Expect breaking changes between
   releases as this early API gets further refined.
 </Note>
 
+<Note>
+  This adapter now implements the Harness V2 specification. If you are upgrading
+  from V1, see [Migrating from V1 to
+  V2](/docs/ai-sdk-harnesses/migrating-from-v1-to-v2).
+</Note>
+
 ## Setup
 
-<InstallPackages packages="@ai-sdk/harness @ai-sdk/harness-fx @ai-sdk/sandbox-vercel" />
+<InstallPackages packages="@ai-sdk/harness @ai-sdk/harness-fx @ai-sdk/sandbox-vercel @workflow/world-local" />
 
-The ACP harness runs the [canonical fx installer](https://fx.sh/docs/getting-started/installation)
-inside the sandbox when the first session starts. The installer tracks the
-latest fx release and installs the executable into the ACP implementation's
-private home directory.
+`libfx` is installed with the adapter. No `fx` executable is downloaded or
+installed inside the sandbox when a session starts.
 
 ## Import
 
@@ -29,46 +34,51 @@ private home directory.
 import { createFx, fx } from '@ai-sdk/harness-fx';
 ```
 
-`fx` is equivalent to `createFx()` with its default configuration.
+`fx` is equivalent to `createFx()`.
 
 ## Basic Usage
 
 ```ts
-import { HarnessAgent } from '@ai-sdk/harness/agent';
+import {
+  createHarnessSandboxTemplate,
+  HarnessAgent,
+} from '@ai-sdk/harness/agent';
 import { fx } from '@ai-sdk/harness-fx';
-import { createVercelNetworkSandboxSession } from '@ai-sdk/sandbox-vercel';
+import {
+  createVercelNetworkSandboxSession,
+  resumeVercelNetworkSandboxSession,
+} from '@ai-sdk/sandbox-vercel';
+import { createWorld } from '@workflow/world-local'; // For local development.
 
 const agent = new HarnessAgent({
+  id: 'coding-assistant',
   harness: fx,
-  model: 'openai/gpt-5.6-luna',
-});
-
-const sandboxSession = await createVercelNetworkSandboxSession({
-  runtime: 'node24',
-  ports: [4000],
-  template: await agent.getSandboxTemplate(),
-});
-const session = await agent.createSession({ sandboxSession });
-
-let exitCode = 0;
-try {
-  const result = await agent.stream({
-    session,
-    prompt: 'Check the test failures and fix the production code.',
-  });
-
-  for await (const part of result.stream) {
-    if (part.type === 'text-delta') {
-      process.stdout.write(part.text);
+  model: 'openai/gpt-6-luna',
+  world: createWorld(),
+  getSandboxSession: async ({ sandboxId }) => {
+    try {
+      return await resumeVercelNetworkSandboxSession({ sandboxId });
+    } catch {
+      return createVercelNetworkSandboxSession({
+        sandboxId,
+        runtime: 'node24',
+        template: await createHarnessSandboxTemplate({ harnesses: [fx] }),
+      });
     }
+  },
+});
+
+const session = await agent.createSession({ sandboxId: 'my-sandbox' });
+
+const result = await agent.stream({
+  session,
+  prompt: 'Check the test failures and fix the production code.',
+});
+
+for await (const part of result.fullStream) {
+  if (part.type === 'text-delta') {
+    process.stdout.write(part.text);
   }
-} catch (err) {
-  exitCode = 1;
-  console.error(err);
-} finally {
-  await session.destroy();
-  await sandboxSession.destroy();
-  process.exit(exitCode);
 }
 ```
 
@@ -78,141 +88,77 @@ Use `createFx()` to configure the runtime:
 
 ```ts
 const harness = createFx({
-  auth: 'ai-gateway',
-  port: 4001,
-  startupTimeoutMs: 180_000,
+  serviceTier: 'fast',
+  backend: 'auto',
 });
 ```
 
 Settings:
 
-- `auth`: selects `auto`, `direct`, or `ai-gateway` authentication, or accepts
-  an authentication environment for programmatically resolved credentials. fx
-  always sends model requests through Vercel AI Gateway, so
-  `direct` and `ai-gateway` differ only in how the harness passes the Gateway
-  credential into the sandbox.
-- `credentialForwarding`: optional synchronous or asynchronous callback that
-  customizes each credential immediately before the harness adapter forwards it
-  into a sandbox process. It receives the credential value that would otherwise
-  be forwarded (either the real credential or a masked value) and the
-  environment variable name used to expose it. This callback only controls the
-  value forwarded into the sandbox process. It does not restrict which
-  credentials the harness adapter can discover, read, or otherwise access in
-  the host process.
-- `mcpServers`: MCP server definitions keyed by server name. fx ACP sessions
-  use only the servers supplied by the ACP client.
-- `port`: ACP bridge port override.
-- `portEndpoint`: host endpoint for the ACP bridge when the sandbox session
-  cannot expose ports directly.
-- `startupTimeoutMs`: maximum time to wait for the ACP bridge to start.
-- `reconnect`: reconnect timing after an established bridge WebSocket
-  connection drops. `maxElapsedMs` controls the total retry window, including
-  connection establishment and backoff delays, and defaults to 30 seconds.
-  `initialDelayMs` defaults to 50 milliseconds, and `maxDelayMs` defaults to
-  2 seconds. These retries use exponential backoff and are separate from
-  `startupTimeoutMs`. They cannot recover when the sandbox, bridge process, or
-  bridge endpoint is permanently unavailable.
-- `mintBridgeToken`: synchronous function that receives the sandbox id and
-  returns the ACP bridge authentication token. By default, the adapter generates
-  a random 32-byte token.
-
-The adapter fixes the installation source, executable, launch command, and ACP
-version. These implementation details cannot be overridden through
-`createFx()`.
+- `serviceTier`: service tier requested for model calls (`'default'`, `'fast'`,
+  or `'ultrafast'`). Maps to libfx's `model.fast` and `model.ultrafast`
+  options.
+- `backend`: execution backend used by libfx (`'auto'`, `'native'`, or
+  `'wasm'`).
 
 ## Authentication
 
-fx uses [Vercel AI Gateway authentication](https://fx.sh/docs/getting-started/authentication).
-Set one of these environment variables:
+Configure authentication through `HarnessAgent`'s `auth` option. By default, the
+adapter resolves credentials from the host environment:
 
-- `VERCEL_OIDC_TOKEN`
-- `AI_GATEWAY_API_KEY`
+- **AI Gateway**: `AI_GATEWAY_API_KEY` or `VERCEL_OIDC_TOKEN` (with optional
+  `AI_GATEWAY_BASE_URL`).
+- **Login / subscription credentials**: Vercel, Codex (ChatGPT), or Grok OAuth
+  credentials stored on the host.
 
-If no applicable credential environment variable is set, the adapter attempts
-to resolve a native subscription from the host system unless AI Gateway
-authentication is selected.
-
-fx prefers `VERCEL_OIDC_TOKEN` when both are available. The adapter brokers the
-selected credential only to the configured Gateway origin when the sandbox
-supports request transformations. Other sandboxes retain direct credential
-forwarding.
-
-Pass an authentication environment when the host resolves credentials at
-runtime instead of exposing them through `process.env`:
+Credentials are used on the host and are never forwarded into the sandbox.
 
 ```ts
-const gatewayHarness = createFx({
+import { HarnessAgent } from '@ai-sdk/harness/agent';
+import { fx } from '@ai-sdk/harness-fx';
+import { createWorld } from '@workflow/world-local'; // For local development.
+
+const agent = new HarnessAgent({
+  id: 'coding-assistant',
+  harness: fx,
+  world: createWorld(),
   auth: {
-    AI_GATEWAY_API_KEY: await resolveGatewayToken(),
-    AI_GATEWAY_BASE_URL: 'https://ai-gateway.vercel.sh',
+    mode: 'ai-gateway',
+    env: {
+      AI_GATEWAY_API_KEY: process.env.AI_GATEWAY_API_KEY,
+    },
   },
+  getSandboxSession,
 });
-```
-
-The supplied record replaces the host environment for authentication
-discovery. The adapter does not add its credentials to `process.env` or include
-their values in persisted ACP lifecycle identity.
-
-Both authentication configurations reach AI Gateway:
-
-```ts
-const directHarness = createFx({ auth: 'direct' });
-const gatewayHarness = createFx({ auth: 'ai-gateway' });
 ```
 
 ## Sandbox
 
-fx runs inside the sandbox through `@ai-sdk/harness-acp`. It requires a network
-sandbox with at least one exposed port:
+fx runs on the host and accepts either a restricted sandbox session or a
+network sandbox session. No exposed sandbox ports are required:
 
 ```ts
-const sandboxSession = await createVercelNetworkSandboxSession({
-  runtime: 'node24',
-  ports: [4000],
-  template: await agent.getSandboxTemplate(),
-});
+async function getSandboxSession({ sandboxId }: { sandboxId: string }) {
+  try {
+    return await resumeVercelNetworkSandboxSession({ sandboxId });
+  } catch {
+    return createVercelNetworkSandboxSession({
+      sandboxId,
+      runtime: 'node24',
+      template: await agent.getSandboxTemplate(),
+    });
+  }
+}
 ```
 
-The first session requires network egress to download fx. Subsequent model and
-web requests also require network access.
-
-## Built-in Tools
-
-The adapter maps `glob_files`, `grep_files`, and `web_search` to the common
-`glob`, `grep`, and `webSearch` harness tool names.
-
-Other tools remain available under their native fx names, including
-`list_files`, `read_file`, `write_file`, `edit_file`, file mutation and metadata
-tools, `terminal`, `semantic_search`, `web_fetch`, skill tools, subagents, MCP
-discovery tools, `ask_user_question`, `vision`, and `read_tool_result`.
-
-The adapter maps `allow-reads` and `allow-edits` to fx's `ask` ACP mode.
-`allow-all` maps to fx's `code` ACP mode. The `allow-edits` mapping is
-conservative because fx does not provide a mode that allows file edits while
-still requiring approval for terminal commands. fx may resolve safe operations
-or apply its own permission policy without sending an ACP permission request.
-
-## Known Limitations
-
-- fx's ACP v1 tool updates omit the programmatic tool name and raw input except
-  when requesting permission. Native tools still execute, but ordinary native
-  tool events cannot always be associated with a typed built-in tool name.
-- ACP v1 does not expose model-step boundaries or per-step usage. The adapter
-  infers boundaries and reports unknown per-step usage when fx does not provide
-  totals.
-- ACP v1 has no portable manual compaction or mid-turn steering API.
-- ACP v1 has no portable built-in tool filtering API. Filtering host tools is
-  supported, but filtering fx built-ins throws an unsupported-capability error.
-- fx ACP does not expose a structured-output metadata mapping, so schema-backed
-  structured output is unsupported.
-- Custom `headers` are not natively supported and only applied via
-  sandbox-external request transformations. When a sandbox without that
-  capability is provided, custom `headers` therefore cannot be passed and are
-  ignored.
+The host needs network access for AI Gateway and configured MCP servers.
+The sandbox does not need network access for model requests. Built-in tools
+use the sandbox's file and command-execution APIs; the sandbox must provide
+Bash and GNU command-line utilities such as `find`, `grep`, `realpath`,
+and `base64`.
 
 ## Related
 
 - [HarnessAgent](/docs/ai-sdk-harnesses/harness-agent)
 - [Harness tools](/docs/ai-sdk-harnesses/tools)
 - [Harness adapters](/docs/ai-sdk-harnesses/harness-adapters)
-- [Agent Client Protocol](/providers/ai-sdk-harnesses/acp)

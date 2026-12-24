@@ -13,6 +13,7 @@ import type {
   GenerateTextOnEndCallback,
   GenerateTextOnStartCallback,
   GenerateTextOnStepEndCallback,
+  GenerateTextOnStepErrorCallback,
   GenerateTextOnStepFinishCallback,
   GenerateTextOnStepStartCallback,
 } from '../generate-text/generate-text-events';
@@ -24,7 +25,11 @@ import type {
 import type { Output } from '../generate-text/output';
 import type { PrepareStepFunction } from '../generate-text/prepare-step';
 import type { StopCondition } from '../generate-text/stop-condition';
-import type { StreamTextInclude } from '../generate-text/stream-text';
+import type {
+  StreamTextInclude,
+  StreamTextOnAbortCallback,
+  StreamTextOnErrorCallback,
+} from '../generate-text/stream-text';
 import type { ToolApprovalConfiguration } from '../generate-text/tool-approval-configuration';
 import type { Experimental_ToolCallers } from '../generate-text/tool-caller-configuration';
 import type { ToolCallRepairFunction } from '../generate-text/tool-call-repair-function';
@@ -35,6 +40,7 @@ import type {
 import type { ToolInputRefinement } from '../generate-text/tool-input-refinement';
 import type { ToolOrder } from '../generate-text/tool-order';
 import type { ToolsContextParameter } from '../generate-text/tools-context-parameter';
+import type { LogWarningsFunction } from '../logger/log-warnings';
 import type { LanguageModelCallOptions } from '../prompt/language-model-call-options';
 import type { Instructions, Prompt } from '../prompt/prompt';
 import type { RequestOptions } from '../prompt/request-options';
@@ -51,6 +57,8 @@ export type ToolLoopAgentSettings<
   TOOLS extends ToolSet = {},
   RUNTIME_CONTEXT extends Context = Context,
   OUTPUT extends Output = never,
+  MODEL extends LanguageModel = LanguageModel,
+  OPTIONS = ProviderOptions,
 > = LanguageModelCallOptions &
   Omit<RequestOptions<TOOLS>, 'abortSignal'> &
   ToolsContextParameter<TOOLS> & {
@@ -79,7 +87,7 @@ export type ToolLoopAgentSettings<
     /**
      * The language model to use.
      */
-    model: LanguageModel;
+    model: MODEL;
 
     /**
      * The tool choice strategy. Default: 'auto'.
@@ -122,6 +130,14 @@ export type ToolLoopAgentSettings<
     toolOrder?: ToolOrder<NoInfer<TOOLS>>;
 
     /**
+     * Maximum number of tool calls that may execute concurrently within a step.
+     *
+     * Set to `1` to execute tool calls sequentially in the order they were
+     * generated. By default, all tool calls execute concurrently.
+     */
+    toolCallConcurrency?: number;
+
+    /**
      * Optional specification for generating structured outputs.
      */
     output?: OUTPUT;
@@ -146,8 +162,9 @@ export type ToolLoopAgentSettings<
 
     /**
      * Secret for HMAC-signing tool approval requests. When set, the server
-     * signs each approval request at issuance and verifies the signature when
+     * signs approval requests at issuance and verifies the signature when
      * the approval is replayed, preventing client-forged approvals.
+     * Approval requests for automatically denied tool calls are not signed.
      */
     experimental_toolApprovalSecret?: string | Uint8Array;
 
@@ -246,6 +263,47 @@ export type ToolLoopAgentSettings<
     >;
 
     /**
+     * Callback that is called when a step that started fails before it
+     * produces a step result. `onStepEnd` is not called for such a step.
+     *
+     * Unlike `onStepStart` and `onStepEnd`, it can only be set here and not
+     * per call, because the per-call callbacks are shared with other `Agent`
+     * implementations that do not report step errors.
+     */
+    onStepError?: GenerateTextOnStepErrorCallback<
+      NoInfer<TOOLS>,
+      NoInfer<RUNTIME_CONTEXT>,
+      NoInfer<OUTPUT>
+    >;
+
+    /**
+     * Callback that receives the warnings of the agent calls, e.g. unsupported
+     * settings, deprecated prompt parts, or reaching the default step limit.
+     * When it is set, the warnings are not sent to the global warning logger
+     * (`AI_SDK_LOG_WARNINGS`).
+     *
+     * Like `onStepError`, it can only be set here and not per call.
+     */
+    onWarning?: LogWarningsFunction;
+
+    /**
+     * Callback that is called when an error occurs. For `stream()` it receives
+     * the errors of the stream, for `generate()` it receives the error before
+     * it is thrown. Aborts and timeouts are not reported.
+     */
+    onError?: StreamTextOnErrorCallback;
+
+    /**
+     * Callback that is called when `stream()` is aborted or times out.
+     * `generate()` does not call it: an aborted or timed out `generate()` call
+     * rejects, and its step ends with `onStepError`.
+     */
+    onAbort?: StreamTextOnAbortCallback<
+      NoInfer<TOOLS>,
+      NoInfer<RUNTIME_CONTEXT>
+    >;
+
+    /**
      * Callback that is called when each step (LLM call) ends, including intermediate steps.
      *
      * @deprecated Use `onStepEnd` instead.
@@ -275,7 +333,7 @@ export type ToolLoopAgentSettings<
      * to the provider from the AI SDK and enable provider-specific
      * functionality that can be fully encapsulated in the provider.
      */
-    providerOptions?: ProviderOptions;
+    providerOptions?: OPTIONS;
 
     /**
      * Custom download function to use for URLs.
@@ -370,6 +428,7 @@ export type ToolLoopAgentSettings<
           | 'experimental_telemetry'
           | 'activeTools'
           | 'toolOrder'
+          | 'toolCallConcurrency'
           | 'toolApproval'
           | 'experimental_toolCallers'
           | 'experimental_toolApprovalSecret'
@@ -412,6 +471,7 @@ export type ToolLoopAgentSettings<
         | 'experimental_telemetry'
         | 'activeTools'
         | 'toolOrder'
+        | 'toolCallConcurrency'
         | 'toolApproval'
         | 'experimental_toolCallers'
         | 'experimental_toolApprovalSecret'

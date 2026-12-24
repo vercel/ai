@@ -1,17 +1,60 @@
 ---
 title: ElevenLabs
-description: Learn how to use the ElevenLabs provider for the AI SDK.
+description: Learn how to set up the ElevenLabs provider and check AI Gateway availability.
 ---
 
 # ElevenLabs Provider
 
 The [ElevenLabs](https://elevenlabs.io/) provider contains language model support for the ElevenLabs transcription and speech generation APIs.
+ElevenLabs models are not currently available through [AI Gateway](https://vercel.com/ai-gateway/models), so the opening example uses `@ai-sdk/elevenlabs` directly. See [Using AI Gateway](#using-ai-gateway) below for supported alternatives.
 
-## Setup
+```ts
+import { generateSpeech } from 'ai';
+import { elevenLabs } from '@ai-sdk/elevenlabs';
+import { writeFile } from 'node:fs/promises';
 
-The ElevenLabs provider is available in the `@ai-sdk/elevenlabs` module. You can install it with
+const { audio } = await generateSpeech({
+  model: elevenLabs.speech('eleven_multilingual_v2'),
+  text: 'Hello, world!',
+  outputFormat: 'mp3',
+  voice: '21m00Tcm4TlvDq8ikWAM',
+});
 
-<InstallPackages packages="@ai-sdk/elevenlabs" />
+await writeFile('speech.mp3', audio.uint8Array);
+```
+
+## Using AI Gateway
+
+The current [AI Gateway model catalog](https://vercel.com/ai-gateway/models) does not list ElevenLabs models. Use `@ai-sdk/elevenlabs` for the APIs on this page. To use other speech models through Gateway, install `ai` and configure a Gateway API key:
+
+<InstallPackages packages="ai" />
+
+Set an [AI Gateway API key](https://vercel.com/docs/ai-gateway/getting-started) in your environment:
+
+```bash
+export AI_GATEWAY_API_KEY=your_api_key_here
+```
+
+Vercel deployments can also use [OIDC authentication](/providers/ai-sdk-providers/ai-gateway#oidc-authentication-vercel-deployments).
+See the [Gateway documentation](/providers/ai-sdk-providers/ai-gateway) for supported models and APIs.
+
+## Using `@ai-sdk/elevenlabs`
+
+For direct access to ElevenLabs, install `ai` and `@ai-sdk/elevenlabs`:
+
+<InstallPackages packages="ai @ai-sdk/elevenlabs" />
+
+Set your ElevenLabs API credential in the `ELEVENLABS_API_KEY` environment variable:
+
+```bash
+export ELEVENLABS_API_KEY=your_api_key_here
+```
+
+<Note>
+  The following sections document the direct `@ai-sdk/elevenlabs` provider,
+  including its model factories and settings. Gateway model and feature
+  availability can differ.
+</Note>
 
 ## Provider Instance
 
@@ -34,7 +77,10 @@ const elevenLabs = createElevenLabs({
 
 You can use the following optional settings to customize the ElevenLabs provider instance:
 
-- **apiKey** _string_
+- **apiKey** _string | PromiseLike&lt;string&gt; | (() =&gt; string | PromiseLike&lt;string&gt;)_
+
+  Pass a synchronous or asynchronous callback to resolve the key before each
+  request. The callback is responsible for caching and refreshing credentials.
 
   API key that is being sent using the `xi-api-key` header.
   It defaults to the `ELEVENLABS_API_KEY` environment variable.
@@ -105,6 +151,12 @@ const result = await generateSpeech({
 });
 ```
 
+- **withTimestamps** _boolean_
+
+  Return speech character alignment or music lyric word timestamps alongside
+  the generated audio. Defaults to `false`. Timestamps are available in
+  `result.providerMetadata.elevenlabs`.
+
 - **languageCode** _string or null_  
   Optional. Language code (ISO 639-1) used to enforce a language for the model. Currently, only Turbo v2.5 and Flash v2.5 support language enforcement. For other models, providing a language code will result in an error.
 
@@ -156,28 +208,339 @@ const result = await generateSpeech({
 - **enableLogging** _boolean_  
   Optional. Whether to enable request logging for this API call. Defaults to the account-level setting.
 
+### Speech Timestamps
+
+Set `withTimestamps` to receive character-level alignment for both the original
+and normalized text:
+
+```ts
+import { elevenLabs } from '@ai-sdk/elevenlabs';
+import { generateSpeech } from 'ai';
+
+const result = await generateSpeech({
+  model: elevenLabs.speech('eleven_v4'),
+  text: 'Hello from ElevenLabs!',
+  voice: 'JBFqnCBsd6RMkjVDRZzb',
+  providerOptions: {
+    elevenlabs: { withTimestamps: true },
+  },
+});
+
+console.log(result.providerMetadata?.elevenlabs);
+```
+
+The audio remains available in `result.audio`. Provider metadata contains:
+
+- `alignment`: original text `characters`, `characterStartTimesSeconds`, and
+  `characterEndTimesSeconds` arrays.
+- `normalizedAlignment`: the same fields for normalized text, such as spoken
+  numbers and dates.
+- `voiceSegments`: for Text to Dialogue responses, the `voiceId`,
+  `startTimeSeconds`, `endTimeSeconds`, `characterStartIndex`,
+  `characterEndIndex` (exclusive), and `dialogueInputIndex` for each segment.
+
+Times are in seconds. Alignment and voice segments are included only when
+supplied by ElevenLabs; empty arrays are preserved.
+
+For multi-voice dialogue, combine `withTimestamps` with `inputs`. The returned
+`voiceSegments` associate each segment with its voice and input index. This
+option applies to `generateSpeech`. Sound effects ignore it and produce a warning.
+
+`eleven_v4` automatically uses the Text to Dialogue API with a single input
+containing `text` and `voice`, with or without timestamps. `voiceSettings.stability`
+and `voiceSettings.similarityBoost` map to dialogue settings. The `speed`,
+`voiceSettings.style`, `voiceSettings.useSpeakerBoost`, and
+`applyLanguageTextNormalization` options are unsupported on this route and
+produce warnings. `previousText` and `nextText` map to `previous_text` and
+`future_text`; the dialogue API limits each to 100 characters.
+
+Other speech models use the Text to Speech API and its `/with-timestamps`
+variant when enabled. This includes `eleven_multilingual_v2`, `eleven_v3`,
+`eleven_flash_v2_5`, and `eleven_flash_v2`.
+
 ### Model Capabilities
 
-| Model                    | Instructions |
-| ------------------------ | ------------ |
-| `eleven_v3`              | <Check />    |
-| `eleven_multilingual_v2` | <Check />    |
-| `eleven_flash_v2_5`      | <Check />    |
-| `eleven_flash_v2`        | <Check />    |
-| `eleven_turbo_v2_5`      | <Check />    |
-| `eleven_turbo_v2`        | <Check />    |
-| `eleven_monolingual_v1`  | <Check />    |
-| `eleven_multilingual_v1` | <Check />    |
+Use `elevenLabsModelCapabilities(modelId)` from `@ai-sdk/elevenlabs` to look up a model's
+declared capabilities and provider options, grouped by endpoint.
+
+{/* model-capabilities:elevenlabs-speech:start */}
+
+| Model                      | Speech    | Streaming Speech                                           | Instructions |
+| -------------------------- | --------- | ---------------------------------------------------------- | ------------ |
+| `eleven_v4`                | <Check /> | Conditional: Requires providerOptions.elevenlabs.dialogue. | <Cross />    |
+| `eleven_v4_turbo`          | <Check /> | Conditional: Requires providerOptions.elevenlabs.dialogue. | <Cross />    |
+| `eleven_v3`                | <Check /> | Conditional: Requires providerOptions.elevenlabs.dialogue. | <Cross />    |
+| `eleven_v3_conversational` | <Check /> | Conditional: Requires providerOptions.elevenlabs.dialogue. | <Cross />    |
+| `eleven_multilingual_v2`   | <Check /> | <Check />                                                  | <Cross />    |
+| `eleven_flash_v2_5`        | <Check /> | <Check />                                                  | <Cross />    |
+| `eleven_flash_v2`          | <Check /> | <Check />                                                  | <Cross />    |
+| `eleven_turbo_v2_5`        | <Check /> | <Check />                                                  | <Cross />    |
+| `eleven_turbo_v2`          | <Check /> | <Check />                                                  | <Cross />    |
+| `eleven_monolingual_v1`    | <Check /> | <Cross />                                                  | <Cross />    |
+| `eleven_multilingual_v1`   | <Check /> | <Cross />                                                  | <Cross />    |
+| `music_v2_5`               | <Check /> | <Cross />                                                  | <Cross />    |
+| `music_v2`                 | <Check /> | <Cross />                                                  | <Cross />    |
+| `music_v1`                 | <Check /> | <Cross />                                                  | <Cross />    |
+| `eleven_text_to_sound_v2`  | <Check /> | <Cross />                                                  | <Cross />    |
+| `eleven_text_to_sound_v3`  | <Check /> | <Cross />                                                  | <Cross />    |
+
+{/* model-capabilities:elevenlabs-speech:end */}
+
+ElevenLabs speech models do not support `instructions`; the option is ignored
+with a warning.
+
+The speech model reports the ElevenLabs `output_format` it requested in
+`providerMetadata.elevenlabs.outputFormat`.
+
+### Dialogue
+
+Set `providerOptions.elevenlabs.inputs` to generate multi-speaker dialogue with
+the [Text-to-Dialogue API](https://elevenlabs.io/docs/api-reference/text-to-dialogue/convert)
+and an `eleven_v3` or `eleven_v4` model. Each input pairs a line of text with
+the voice that speaks it. The inputs replace `text` and `voice`: pass an empty
+`text`; a non-empty `text` or a `voice` is ignored with a warning.
+
+```ts
+const result = await generateSpeech({
+  model: elevenLabs.speech('eleven_v3'),
+  text: '',
+  providerOptions: {
+    elevenlabs: {
+      inputs: [
+        { text: '[giggling] Knock knock', voiceId: alice },
+        { text: '[curious] Who is there?', voiceId: bob },
+      ],
+      voiceSettings: { stability: 0.5, similarityBoost: 0.75 },
+    } satisfies ElevenLabsSpeechModelOptions,
+  },
+});
+```
+
+`voiceSettings.stability` and `voiceSettings.similarityBoost` map to the
+dialogue `settings`; `nextText` is sent as `future_text`. `speed`,
+`voiceSettings.style`, `voiceSettings.useSpeakerBoost`, and
+`applyLanguageTextNormalization` are ignored with a warning.
+
+### Music
+
+The `music_*` models compose music with the
+[Music API](https://elevenlabs.io/docs/api-reference/music/compose). `text` is
+the music prompt; `voice`, `speed`, `language`, and the text-to-speech options
+are ignored with a warning. The Music API requires a paid ElevenLabs plan.
+
+```ts
+const result = await generateSpeech({
+  model: elevenLabs.speech('music_v2_5'),
+  text: 'An upbeat synthwave intro with driving bass',
+  providerOptions: {
+    elevenlabs: {
+      musicLengthMs: 10000,
+      forceInstrumental: true,
+    } satisfies ElevenLabsSpeechModelOptions,
+  },
+});
+```
+
+- **musicLengthMs** _integer_  
+  Optional. Length of the song in milliseconds, between 3000 and 600000. When
+  omitted, the model picks a length from the prompt.
+
+- **forceInstrumental** _boolean_  
+  Optional. Guarantees an instrumental song.
+
+- **compositionPlan** _object_  
+  Optional. A native ElevenLabs `composition_plan` (snake_case), validated and
+  sent in place of the prompt: `sections` for `music_v1`, `chunks` (generation
+  and audio-reference chunks) for `music_v2` and later. It cannot be combined
+  with `musicLengthMs` or `forceInstrumental`. `seed` is only accepted with a
+  composition plan.
+
+When the length is known, from `musicLengthMs` or the plan's sections or
+chunks, it is reported in `providerMetadata.elevenlabs.requestedDurationMs`.
+
+#### Lyric timestamps
+
+Set `providerOptions.elevenlabs.withTimestamps` to `true` with a music model to
+return lyric timing alongside the audio. This uses the detailed music endpoint
+and preserves the normal `result.audio` output.
+
+`result.providerMetadata.elevenlabs.wordTimestamps` contains an array of
+`{ word, startMs, endMs }` objects. Unlike speech alignment, these times are in
+milliseconds. Empty arrays are preserved; the field is omitted when the provider
+does not supply lyric timing. Both text prompts and composition plans are
+supported.
+
+### Sound effects
+
+The `eleven_text_to_sound_*` models generate sound effects with the
+[Sound Effects API](https://elevenlabs.io/docs/api-reference/text-to-sound-effects/convert).
+`text` describes the sound; `voice`, `speed`, `language`, `seed`, and the
+text-to-speech options are ignored with a warning.
+
+```ts
+const result = await generateSpeech({
+  model: elevenLabs.speech('eleven_text_to_sound_v2'),
+  text: 'Glass shattering on a concrete floor',
+  providerOptions: {
+    elevenlabs: {
+      durationSeconds: 2,
+      promptInfluence: 0.5,
+    } satisfies ElevenLabsSpeechModelOptions,
+  },
+});
+```
+
+- **durationSeconds** _number_  
+  Optional. Length of the sound between 0.5 and 30 seconds. When omitted, the
+  model picks a length from the prompt.
+
+- **promptInfluence** _number_  
+  Optional. How closely the sound follows the prompt, from 0 to 1. Defaults to
+  0.3.
+
+- **loop** _boolean_  
+  Optional. Creates a sound that loops smoothly.
+
+Music and sound effects models do not stream; `experimental_streamSpeech`
+throws an `UnsupportedFunctionalityError`. Streaming speech ignores the
+`inputs`, music, and sound effects options with a warning.
+
+## Streaming Speech Models
+
+<Note type="warning">Streaming speech is an experimental feature.</Note>
+
+`experimental_streamSpeech` uses the ElevenLabs text-to-speech WebSocket
+(`stream-input`). Text deltas are forwarded as they arrive, so you can pipe an
+LLM text stream straight into speech, and audio chunks stream back as they are
+generated.
+
+```ts
+import { elevenLabs } from '@ai-sdk/elevenlabs';
+import { experimental_streamSpeech as streamSpeech, streamText } from 'ai';
+
+const { textStream } = streamText({
+  model: 'openai/gpt-5.4-nano',
+  prompt: 'In three sentences, explain why the sky is blue.',
+});
+
+const result = streamSpeech({
+  model: elevenLabs.speech('eleven_flash_v2_5'),
+  text: textStream, // a string, or an array or stream of strings and/or text parts
+  voice: '21m00Tcm4TlvDq8ikWAM',
+  outputFormat: { type: 'audio/pcm', rate: 24000 },
+  providerOptions: {
+    elevenlabs: {
+      streaming: {
+        chunkLengthSchedule: [50, 120, 160],
+        syncAlignment: true,
+      },
+    },
+  },
+});
+
+for await (const part of result.fullStream) {
+  if (part.type === 'audio') {
+    // part.audio: Uint8Array, part.audioFormat: { type: 'audio/pcm', rate: 24000 }
+  }
+}
+
+console.log(await result.usage); // { inputCharacters: ... }
+```
+
+The API key is sent in the WebSocket's first message, so the native
+`WebSocket` works in every runtime. Run streaming speech on the server: in
+browser code the API key would be exposed to the client.
+
+`outputFormat` maps to an ElevenLabs `output_format`: `audio/mpeg` (44.1 kHz,
+or 22.05 kHz), `audio/pcm` (8, 16, 22.05, 24 (default), 44.1, or 48 kHz),
+`audio/pcmu` and `audio/pcma` (8 kHz), and `audio/opus` or `audio/ogg` (48 kHz
+Opus, delivered in an Ogg container and reported as `audio/ogg`). Other formats
+are rejected. Set `providerOptions.elevenlabs.streaming.outputFormat` to a
+native ElevenLabs format (for example `mp3_44100_192`) to choose one directly.
+Without either, audio is `mp3_44100_128`.
+
+The text-to-speech WebSocket speaks one voice per stream. A text part whose
+`voice` differs from the call's `voice` errors the stream; use dialogue
+(below) for several voices.
+
+Text deltas that end mid-word (common in LLM streams) are held back until the
+next whitespace before they are sent, and the rest is flushed when the text
+stream ends. CJK sentence punctuation also counts as a boundary, and held text
+is sent after 100 characters regardless. While the text stream is idle, the
+provider sends keepalive messages so the connection outlives the server's
+default inactivity timeout (for example while a reasoning model thinks).
+Setting `inactivityTimeout` turns keepalives off, so the timeout you set
+applies.
+
+`usage.inputCharacters` is the number of Unicode code points sent for synthesis.
+Audio parts carry ElevenLabs `alignment` and `normalizedAlignment` data in
+`providerMetadata.elevenlabs` when the server returns it.
+
+The `streaming` provider options mirror the WebSocket settings: `autoMode`,
+`chunkLengthSchedule`, `enableSsmlParsing`, `inactivityTimeout` (seconds, up to
+180), `outputFormat`, and `syncAlignment`. `generateSpeech` ignores them with a
+warning. `voiceSettings`, `pronunciationDictionaryLocators`,
+`seed`, `applyTextNormalization`, `languageCode`, and `enableLogging` apply as
+for `generateSpeech`. `previousText`, `nextText`, `previousRequestIds`,
+`nextRequestIds`, and `applyLanguageTextNormalization` are not supported over
+the WebSocket and produce warnings.
+
+See the speech model capabilities table above for which models stream. The
+`eleven_v3` and `eleven_v4` model families are not served by the
+text-to-speech WebSocket; stream them as dialogue (below).
+
+### Streaming dialogue
+
+Set `providerOptions.elevenlabs.dialogue` to stream multi-speaker dialogue over
+the Text-to-Dialogue WebSocket with an `eleven_v3` or `eleven_v4` model. List
+the voices in `dialogue.voices` (the socket needs them up front), then give each
+text part its speaker with `voice`. Parts without a `voice` use the call's
+`voice`, or else the first dialogue voice; a voice that is not listed errors the
+stream. A change of voice starts a new turn. To start a new turn with the same
+voice, set `providerOptions: { elevenlabs: { newTurn: true } }` on the part.
+
+```ts
+const result = streamSpeech({
+  model: elevenLabs.speech('eleven_v4'),
+  // An array, or a stream of parts arriving from an LLM.
+  text: [
+    {
+      type: 'text',
+      text: 'Did you hear we can stream dialogue now? ',
+      voice: alice,
+    },
+    { type: 'text', text: 'Over one socket? That is neat.', voice: bob },
+  ],
+  providerOptions: {
+    elevenlabs: {
+      dialogue: { voices: [alice, bob], voiceSettings: { stability: 0.5 } },
+    },
+  },
+});
+```
+
+Text is held back to word boundaries within each speaker's text and flushed
+when the speaker changes. Text-to-Dialogue ignores `speed`, top-level
+`voiceSettings` (use `dialogue.voiceSettings.stability`), and the `autoMode`,
+`chunkLengthSchedule`, `enableSsmlParsing`, and `inactivityTimeout` streaming
+options; each produces a warning. `eleven_v4` models receive the text incrementally.
+`eleven_v3` models accept a single message per dialogue session, so the
+provider reads the whole text stream before sending it.
+`eleven_v3_conversational` supports a single voice. Text-to-Dialogue has a fixed
+inactivity timeout, so keepalives are always sent while the text stream is idle.
+Audio parts carry `alignment` (camelCase) and `isFinalAudioForTurn` in
+`providerMetadata.elevenlabs` when the server returns them; a turn boundary
+without audio arrives as an empty audio part carrying only `isFinalAudioForTurn`.
 
 ## Transcription Models
 
 You can create models that call the [ElevenLabs transcription API](https://elevenlabs.io/speech-to-text)
 using the `.transcription()` factory method.
 
-The first argument is the model id e.g. `scribe_v2`.
+The first argument is the model id e.g. `scribe_v3`.
 
 ```ts
-const model = elevenLabs.transcription('scribe_v2');
+const model = elevenLabs.transcription('scribe_v3');
 ```
 
 You can also pass additional provider-specific options using the `providerOptions` argument. For example, supplying the input language in ISO-639-1 (e.g. `en`) format can sometimes improve transcription performance if known beforehand.
@@ -190,7 +553,7 @@ import {
 } from '@ai-sdk/elevenlabs';
 
 const result = await transcribe({
-  model: elevenLabs.transcription('scribe_v2'),
+  model: elevenLabs.transcription('scribe_v3'),
   audio: new Uint8Array([1, 2, 3, 4]),
   providerOptions: {
     elevenlabs: {
@@ -239,20 +602,96 @@ The following provider options are available:
   For `'pcm_s16le_16'`, the input audio must be 16-bit PCM at a 16kHz sample rate, single channel (mono), and little-endian byte order.
   Latency will be lower than with passing an encoded waveform.
 
+- **sourceUrl** _string_
+
+  The HTTPS URL of a file for ElevenLabs to fetch and transcribe, instead of uploading the `audio` bytes.
+  Use it for large files: ElevenLabs downloads the file itself, so pass an empty `audio` input.
+  Any `audio` input is ignored when `sourceUrl` is set.
+
+- **numbersFormat** _enum_
+
+  How numbers are written in the transcript.
+  Allowed values: `'digits'` (e.g. `42`), `'words'` (e.g. `forty-two`).
+  When omitted, the model chooses the format.
+  Supported by `scribe_v3` only: other listed models return a warning and the
+  option is not sent.
+
+- **secondaryLanguageCodes** _string[]_
+
+  ISO-639-1 or ISO-639-3 codes of other languages that may be spoken in the audio, alongside `languageCode`.
+  Can improve transcription of audio where speakers switch between languages.
+  ElevenLabs requires `languageCode` with it, and skips codes it does not
+  recognize without reporting an error.
+  Supported by `scribe_v3` only: other listed models return a warning and the
+  option is not sent.
+
+### Transcribing from a URL
+
+`transcribe()` downloads a `URL` passed as `audio` and uploads the bytes. To let
+ElevenLabs fetch the file instead, pass the URL as `sourceUrl`:
+
+```ts
+const result = await transcribe({
+  model: elevenLabs.transcription('scribe_v3'),
+  audio: new Uint8Array(),
+  providerOptions: {
+    elevenlabs: {
+      sourceUrl: 'https://example.com/meeting.mp3',
+    } satisfies ElevenLabsTranscriptionModelOptions,
+  },
+});
+```
+
+### Transcription Timestamps
+
+Scribe batch transcription returns word timing in `result.segments`, using
+`startSecond` and `endSecond`. Word timestamps are requested by default.
+Use `timestampsGranularity: 'character'` for character timing as well:
+
+```ts
+providerOptions: {
+  elevenlabs: { timestampsGranularity: 'character' },
+},
+```
+
+`result.providerMetadata.elevenlabs.words` preserves each token's native
+`start`, `end`, `type`, `speaker_id`, `logprob`, and optional `characters`
+array. Each character has `text`, `start`, and `end`; these times are in
+seconds. `logprob` is the log of the probability with which the token was
+predicted.
+For realtime Scribe, set `streaming.includeTimestamps: true` and read the
+timestamped word segments from `await result.segments` after the stream finishes.
+
+`result.providerMetadata.elevenlabs` also contains `languageProbability`, the
+confidence of the detected language from 0 to 1, and `transcriptionId`, the
+ElevenLabs id of the transcript.
+
+ElevenLabs reports the credits a request used in its `character-cost` response
+header (ElevenLabs formerly called its credits characters). Transcription uses
+credits by audio duration, so the value is not a count of characters or a price.
+The provider passes it on as `usage.credits`, which
+[telemetry integrations](/docs/ai-sdk-core/telemetry) receive. The header is
+also available in `result.responses[0].headers`.
+
 ### Model Capabilities
 
-| Model                    | Transcription | Duration  | Segments  | Language  |
-| ------------------------ | ------------- | --------- | --------- | --------- |
-| `scribe_v1`              | <Check />     | <Check /> | <Check /> | <Check /> |
-| `scribe_v1_experimental` | <Check />     | <Check /> | <Check /> | <Check /> |
-| `scribe_v2`              | <Check />     | <Check /> | <Check /> | <Check /> |
+{/* model-capabilities:elevenlabs-transcription:start */}
+
+| Model                    | Transcription | Streaming | Duration  | Segments  | Language  |
+| ------------------------ | ------------- | --------- | --------- | --------- | --------- |
+| `scribe_v1`              | <Check />     | <Cross /> | <Check /> | <Check /> | <Check /> |
+| `scribe_v1_experimental` | <Check />     | <Cross /> | <Check /> | <Check /> | <Check /> |
+| `scribe_v2`              | <Check />     | <Cross /> | <Check /> | <Check /> | <Check /> |
+| `scribe_v2_realtime`     | <Cross />     | <Check /> | <Check /> | <Check /> | <Check /> |
+| `scribe_v3`              | <Check />     | <Cross /> | <Check /> | <Check /> | <Check /> |
+| `scribe_v3_live`         | <Cross />     | <Check /> | <Check /> | <Check /> | <Check /> |
+
+{/* model-capabilities:elevenlabs-transcription:end */}
 
 ## Streaming Transcription Models
 
-<Note type="warning">Streaming transcription is an experimental feature.</Note>
-
-Scribe v2 Realtime supports live transcription through
-`experimental_streamTranscribe`. It accepts raw PCM audio at 8, 16, 22.05, 24,
+Scribe v3 Live and Scribe v2 Realtime support live transcription through
+`streamTranscription`. They accept raw PCM audio at 8, 16, 22.05, 24,
 44.1, or 48 kHz, or 8 kHz mu-law audio.
 
 ```ts
@@ -260,15 +699,15 @@ import {
   createElevenLabs,
   type ElevenLabsProviderSettings,
 } from '@ai-sdk/elevenlabs';
-import { experimental_streamTranscribe as streamTranscribe } from 'ai';
+import { streamTranscription } from 'ai';
 import { WebSocket } from 'ws';
 
 const elevenLabs = createElevenLabs({
   webSocket: WebSocket as unknown as ElevenLabsProviderSettings['webSocket'],
 });
 
-const result = streamTranscribe({
-  model: elevenLabs.transcription('scribe_v2_realtime'),
+const result = streamTranscription({
+  model: elevenLabs.transcription('scribe_v3_live'),
   audio,
   inputAudioFormat: { type: 'audio/pcm', rate: 16000 },
   providerOptions: {
@@ -298,21 +737,287 @@ header-capable WebSocket implementation, such as `ws`, in runtimes whose native
 WebSocket constructor cannot send headers.
 
 The `streaming` provider options mirror ElevenLabs' realtime transcription
-settings: `commitStrategy`, `enableLogging`, `filterBackgroundAudio`,
+settings: `commitStrategy`, `diarize`, `enableLogging`, `entityDetection`,
+`entityRedaction`, `entityRedactionMode`, `filterBackgroundAudio`,
 `includeLanguageDetection`, `includeTimestamps`, `keyterms`,
-`minSilenceDurationMs`, `minSpeechDurationMs`, `noVerbatim`, `previousText`,
-`secondaryLanguages`, `vadSilenceThresholdSecs`, and `vadThreshold`.
+`minSilenceDurationMs`, `minSpeechDurationMs`, `multilangMode`, `noVerbatim`,
+`previousText`, `secondaryLanguages`, `transcriptEdit`,
+`vadSilenceThresholdSecs`, and `vadThreshold`.
+
+`commitStrategy` controls when ElevenLabs commits a transcript segment, which
+arrives as a `transcript-final` part:
+
+- `'manual'` (default): the provider commits when the audio input ends.
+  ElevenLabs also commits on its own after about 36 seconds of uncommitted
+  audio, so a long stream can have several `transcript-final` parts.
+- `'vad'`: ElevenLabs also commits when it detects silence.
+- `'turn_prediction'`: ElevenLabs commits when the model predicts that the
+  speaker has finished their turn, in addition to silence commits. Supported by
+  `scribe_v3_live` only; other models reject it before connecting.
+
+`scribe_v3_live` reports the estimated probability that the speaker has finished
+their turn on every `transcript-partial` part, as
+`providerMetadata.elevenlabs.turnProbability`, with every commit strategy.
 
 ElevenLabs delivers detected language on its timestamp-bearing committed event.
 When `includeLanguageDetection` is enabled, the provider requests that event
 internally, but only returns timestamp segments when `includeTimestamps` is also
 enabled. `filterBackgroundAudio` cannot be combined with either option.
 
+ElevenLabs sets the detected `language_code` on that event only with
+`includeLanguageDetection`. With `includeTimestamps` alone it is `null`, and
+`result.language` is the `languageCode` you passed, if any.
+
+With `includeLanguageDetection`, `result.language` is the language of the last
+committed transcript, and the language of each committed transcript is
+returned in `providerMetadata.elevenlabs.committedTranscriptsWithTimestamps`
+when the stream finishes, as entries with `text` and `language_code`. Use it for
+audio in more than one language. Word timing is returned as `segments`; to read
+each word's native `type`, `logprob`, and per-character timing (`characters`),
+set `includeRawChunks: true` and read the `committed_transcript_with_timestamps`
+events from the `raw` parts. These events are the only ones on which ElevenLabs
+sends per-character timing, and only with `includeTimestamps` (which
+`includeLanguageDetection` turns on).
+
+The finish metadata also contains `sessionId`, the ElevenLabs session id, and
+`warnings`, the warnings ElevenLabs sent during the session, if any. They are
+returned only with the `finish` part; to see a warning as it arrives (for
+example one that comes before a `rate_limited` error), set
+`includeRawChunks: true` and read the `warning` events from the `raw` parts.
+
+### Realtime Errors
+
+When ElevenLabs reports an error on the realtime connection, the stream fails
+with an `APICallError` whose message is the ElevenLabs error message.
+`error.data.message_type` is the ElevenLabs error type, such as `auth_error`,
+`invalid_request`, `quota_exceeded`, or `rate_limited`. `error.isRetryable` is
+`true` for the capacity errors `rate_limited`, `queue_overflow`, and
+`resource_exhausted`, and for the server errors `transcriber_error` and `error`.
+An error event of a type not listed here also fails the stream with its message,
+and is not retryable. `streamTranscription` does not retry on its own, so use
+`isRetryable` to decide whether to start a new session. `error.url` is the
+realtime endpoint without its query, and `error.statusCode` is `undefined`,
+because the error arrives on an open WebSocket, not as an HTTP response.
+
+When the connection closes before the stream completes, the stream fails with a
+plain `Error` instead. Its message includes the close code and reason when the
+connection reported them, for example `ElevenLabs realtime transcription stream
+closed before completion (code 1011: internal error).` When the WebSocket itself
+fails, the stream also fails with a plain `Error`, which has no close code or
+reason.
+
+```ts
+import { APICallError } from 'ai';
+
+try {
+  for await (const part of result.fullStream) {
+    // ...
+  }
+} catch (error) {
+  if (APICallError.isInstance(error)) {
+    const { message_type } = error.data as { message_type: string };
+    console.error(message_type, error.message, error.isRetryable);
+  } else {
+    // An unexpected close or a WebSocket error.
+    console.error(error);
+  }
+}
+```
+
 See [Transcription](/docs/ai-sdk-core/transcription) for more information about
 streaming transcription.
 
+### Scribe v3 Live Options
+
+`scribe_v3_live` supports the following `streaming` options. ElevenLabs rejects
+them for `scribe_v2_realtime`.
+
+- **diarize** _boolean_
+
+  Whether to label which speaker said each word.
+  Cannot be combined with `filterBackgroundAudio`.
+
+- **multilangMode** _boolean_
+
+  Whether to follow speakers who switch languages, including in the middle of a
+  sentence. Each language is transcribed in its own script.
+
+- **entityDetection** _string | string[]_
+
+  Detect entities in each committed transcript. Use `'all'`, a category
+  (`'pii'`, `'phi'`, `'pci'`, `'other'`, `'offensive_language'`), or specific
+  entity types such as `'email_address'`.
+
+- **entityRedaction** _string | string[]_
+
+  Redact entities from each committed transcript. Accepts the same values as
+  `entityDetection`. The stream never finishes without a redacted transcript
+  for every committed transcript with text: if entity detection fails,
+  ElevenLabs sends an `error` event and closes the connection, and the stream
+  fails with that error, even after the final committed transcript; if a
+  redacted transcript has not arrived when the wait after the audio input
+  ends runs out (see below) or ElevenLabs closes the connection, the stream
+  fails too.
+
+- **entityRedactionMode** _enum_
+
+  How redacted entities are written.
+  Allowed values: `'redacted'` (`{REDACTED}`), `'entity_type'` (`{EMAIL_ADDRESS}`),
+  `'enumerated_entity_type'` (`{EMAIL_ADDRESS_0}`).
+  Defaults to `'enumerated_entity_type'`.
+
+- **transcriptEdit** _string_
+
+  A natural-language instruction that ElevenLabs applies to each committed
+  transcript, e.g. `'Write all dates in ISO 8601 format (YYYY-MM-DD).'`.
+  1 to 2000 characters. Cannot be combined with `entityDetection` or
+  `entityRedaction`. ElevenLabs bills transcript editing at a higher rate.
+
+ElevenLabs sends the results of `diarize`, `entityDetection`, `entityRedaction`,
+and `transcriptEdit` as separate events after each committed transcript. The
+`transcript-final` parts are not delayed and not changed by them: with
+`entityRedaction` or `transcriptEdit`, the `transcript-final` parts and
+`result.text` still contain the original text.
+
+The provider collects these events and returns them in
+`providerMetadata.elevenlabs` when the stream finishes, with ElevenLabs' own
+field names, as in the batch `words` metadata. Its type is exported as
+`ElevenLabsStreamingTranscriptionProviderMetadata`. Entries for commits without
+text are omitted:
+
+- `diarizedTranscripts`: for each committed transcript, its `segment_index`,
+  `text`, and `words`. Each word has a `speaker_id` (`speaker_0`, `speaker_1`,
+  ..., or `null` when the speaker is not identified), `start`, `end`, `type`,
+  and `logprob`. When ElevenLabs later reports that two speaker ids are the
+  same person, the earlier words are relabeled.
+- `committedTranscriptEntities`: for each committed transcript, its `text` and
+  the detected `entities`, each with `text`, `entity_type`, `start_char`, and
+  `end_char`.
+- `redactedTranscripts`: for each committed transcript, its `text` and
+  `redacted_text`.
+- `editedTranscripts`: for each committed transcript, its `text` and
+  `edited_text`. ElevenLabs sends no entry for a transcript it could not edit.
+
+Only `diarizedTranscripts` entries carry a `segment_index`. The entity,
+redacted, and edited entries have none, and an edit can be missing, so they do
+not line up by position with the `transcript-final` parts. Match them to a
+committed transcript by its `text`. These entries keep the `text` exactly as
+ElevenLabs sent it, while the `transcript-final` parts and `result.text` are
+trimmed, so compare trimmed text. An edit can be missing; a redacted transcript
+cannot, because the stream fails without one:
+
+```ts
+import type { ElevenLabsStreamingTranscriptionProviderMetadata } from '@ai-sdk/elevenlabs';
+
+const metadata = (
+  (await result.providerMetadata) as
+    | ElevenLabsStreamingTranscriptionProviderMetadata
+    | undefined
+)?.elevenlabs;
+const edits = new Map(
+  (metadata?.editedTranscripts ?? []).map(entry => [
+    entry.text.trim(),
+    entry.edited_text,
+  ]),
+);
+// For a `transcript-final` part: edits.get(part.text) ?? part.text
+```
+
+```ts
+const result = streamTranscription({
+  model: elevenLabs.transcription('scribe_v3_live'),
+  audio,
+  inputAudioFormat: { type: 'audio/pcm', rate: 16000 },
+  providerOptions: {
+    elevenlabs: {
+      streaming: { diarize: true },
+    },
+  },
+});
+
+for await (const part of result.fullStream) {
+  if (part.type === 'transcript-final') {
+    console.log('final:', part.text);
+  }
+}
+
+const diarizedTranscripts = (await result.providerMetadata).elevenlabs
+  ?.diarizedTranscripts;
+```
+
+With `diarize`, each `transcript-partial` part also carries draft speaker
+labels in `providerMetadata.elevenlabs.words`, and each `transcript-final` part
+carries `providerMetadata.elevenlabs.segmentIndex`, which matches the
+`segment_index` of its entry in `diarizedTranscripts`. To read the other events
+as they arrive, set `includeRawChunks: true` and read the `raw` parts.
+
+After the audio input ends, the stream waits up to 5 seconds for the entity
+and edited events of the final committed transcript with text, and for a
+redacted transcript of every committed transcript with text, and finishes
+250 ms after the last of them arrives. With `diarize`, it waits the
+full 5 seconds, because ElevenLabs can send a `speakers_merged` event at any
+point in the session. An error event from ElevenLabs during that wait, such as
+`transcriber_error`, fails the stream, and the transcript that was already
+complete is not returned.
+
+The provider holds these entries for the whole session and returns them in the
+single `finish` part, so its size grows with the length of the session. For
+long sessions, or to process the events as they arrive, set
+`includeRawChunks: true` and read the `raw` parts instead.
+
+The words in `diarizedTranscripts` have no per-character timing: ElevenLabs
+sends `characters: null` on diarized words. It sends per-character timing only
+on the words of `committed_transcript_with_timestamps` events, which require
+`includeTimestamps`; read them from the `raw` parts with
+`includeRawChunks: true`.
+
 ### Model Capabilities
 
-| Model                | Streaming Transcription | Timestamps          | Language Detection  |
-| -------------------- | ----------------------- | ------------------- | ------------------- |
-| `scribe_v2_realtime` | <Check size={18} />     | <Check size={18} /> | <Check size={18} /> |
+{/* model-capabilities:elevenlabs-streaming-transcription:start */}
+
+| Model                | Streaming Transcription | Timestamps | Language Detection | Turn Prediction |
+| -------------------- | ----------------------- | ---------- | ------------------ | --------------- |
+| `scribe_v2_realtime` | <Check />               | <Check />  | <Check />          | <Cross />       |
+| `scribe_v3_live`     | <Check />               | <Check />  | <Check />          | <Check />       |
+
+{/* model-capabilities:elevenlabs-streaming-transcription:end */}
+
+### Provider Option Catalog
+
+{/* model-capabilities:elevenlabs-provider-options:start */}
+
+| Operation     | Option                            | Description                                                               |
+| ------------- | --------------------------------- | ------------------------------------------------------------------------- |
+| speech        | `withTimestamps`                  | Return character alignment for speech or lyric word timestamps for music. |
+| speech        | `languageCode`                    | Language code.                                                            |
+| speech        | `voiceSettings`                   | Voice settings.                                                           |
+| speech        | `pronunciationDictionaryLocators` | Pronunciation dictionary locators.                                        |
+| speech        | `seed`                            | Seed.                                                                     |
+| speech        | `previousText`                    | Previous text.                                                            |
+| speech        | `nextText`                        | Next text.                                                                |
+| speech        | `previousRequestIds`              | Previous request ids.                                                     |
+| speech        | `nextRequestIds`                  | Next request ids.                                                         |
+| speech        | `applyTextNormalization`          | Apply text normalization.                                                 |
+| speech        | `applyLanguageTextNormalization`  | Apply language text normalization.                                        |
+| speech        | `enableLogging`                   | Enable logging.                                                           |
+| speech        | `streaming`                       | WebSocket speech settings; not used by non-streaming generation.          |
+| speech        | `dialogue`                        | Voice settings for streaming text-to-dialogue.                            |
+| speech        | `inputs`                          | Text and voice pairs for non-streaming text-to-dialogue.                  |
+| speech        | `musicLengthMs`                   | Music length ms.                                                          |
+| speech        | `forceInstrumental`               | Force instrumental.                                                       |
+| speech        | `compositionPlan`                 | Native music composition plan; replaces the text prompt.                  |
+| speech        | `durationSeconds`                 | Duration seconds.                                                         |
+| speech        | `promptInfluence`                 | Prompt influence.                                                         |
+| speech        | `loop`                            | Loop.                                                                     |
+| transcription | `languageCode`                    | Language hint for transcription.                                          |
+| transcription | `tagAudioEvents`                  | Include audio event tags in batch transcripts.                            |
+| transcription | `numSpeakers`                     | Expected speaker count for batch transcription.                           |
+| transcription | `timestampsGranularity`           | Timestamp precision for batch transcription.                              |
+| transcription | `diarize`                         | Identify speakers in batch transcripts.                                   |
+| transcription | `fileFormat`                      | Input audio format for batch transcription.                               |
+| transcription | `sourceUrl`                       | Transcribe a remote audio source in batch mode.                           |
+| transcription | `numbersFormat`                   | Write numbers as digits or words in batch transcripts.                    |
+| transcription | `secondaryLanguageCodes`          | Other languages that may be spoken in batch audio.                        |
+| transcription | `streaming`                       | Scribe realtime transcription settings.                                   |
+
+{/* model-capabilities:elevenlabs-provider-options:end */}

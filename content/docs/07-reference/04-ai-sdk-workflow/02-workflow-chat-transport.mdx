@@ -59,7 +59,7 @@ export default function Chat() {
       type: 'number',
       isOptional: true,
       description:
-        'Maximum number of consecutive errors allowed during reconnection attempts before giving up. Default: 3.',
+        'Maximum number of consecutive errors allowed during reconnection attempts before giving up. Streams that end without receiving any UI message chunks count as errors, unless they kept receiving SSE keep-alive comments before they ended (see [Silent Runs](#silent-runs)). Default: 3.',
     },
     {
       name: 'initialStartIndex',
@@ -199,8 +199,18 @@ The transport follows this flow:
 2. **Stream** the SSE response, counting chunks as they arrive.
 3. **Detect interruption**: If the stream closes without a `finish` event (e.g., function timeout, network error), the transport knows the response is incomplete.
 4. **Reconnect** via GET to `{api}/{runId}/stream?startIndex={chunkIndex}` to resume from the last received chunk.
-5. **Retry**: If the reconnection stream also interrupts, retry up to `maxConsecutiveErrors` times.
+5. **Retry**: If the reconnection stream also interrupts, resume from the updated chunk index. Streams that end without receiving any UI message chunks count toward `maxConsecutiveErrors`, as do stream parsing errors. A successfully parsed stream that receives chunks, or that stays open and receives keep-alive comments, resets the consecutive error count.
 6. **Complete**: Once a `finish` event is received, call `onChatEnd` and close the stream.
+
+### Silent Runs
+
+A run can stay silent for a long time while it is working, for example during a tool call that runs for minutes and writes nothing to the stream. During that time, the reconnection response can end without any chunks because the function serving it reaches its maximum duration or a proxy closes the idle connection.
+
+Set `keepAliveMs` on the reconnection endpoint's `createUIMessageStreamResponse` (see the [example below](#server-side-endpoints-nextjs)). The SSE keep-alive comments stop proxies from closing the idle connection, and they tell the transport that the stream is still open: a reconnection response that ends without chunks, but received keep-alive comments at least one second after it opened, does not count toward `maxConsecutiveErrors`, and the transport reconnects from the same chunk index.
+
+Without keep-alive comments, each silent response counts as an error, and the transport gives up after `maxConsecutiveErrors` of them while the run keeps going. A response that ends right after it opens also counts as an error, with or without keep-alive comments, so a stream that will never produce chunks cannot cause an endless reconnection loop.
+
+If the run's stream stays open without the run writing to it, a reconnection endpoint that sends keep-alive comments keeps the transport reconnecting each time the response is cut. Use the `abortSignal` (or `stop()` in `useChat`) to end it on the client.
 
 ### Negative Start Index
 
@@ -227,6 +237,7 @@ For `WorkflowChatTransport` to work, your server must provide two endpoints:
 - Accept a `startIndex` query parameter
 - Return the SSE stream starting from the given chunk index
 - For negative `startIndex`, resolve to the tail and include `x-workflow-stream-tail-index` response header
+- Set `keepAliveMs` on the response so that runs that stay silent for longer than the function's maximum duration or a proxy's idle timeout don't exhaust `maxConsecutiveErrors` (see [Silent Runs](#silent-runs))
 
 See the [WorkflowAgent guide](/docs/agents/workflow-agent) for complete endpoint examples.
 
@@ -348,6 +359,9 @@ export async function GET(
 
   return createUIMessageStreamResponse({
     stream: readable,
+    // Keep-alive comments keep idle connections open and tell the transport
+    // that a silent run's stream is still open.
+    keepAliveMs: 15_000,
     headers: {
       'x-workflow-run-id': runId,
     },

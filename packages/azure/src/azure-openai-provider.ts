@@ -1,3 +1,4 @@
+import type { OpenAILanguageModelResponsesOptions } from '@ai-sdk/openai';
 import {
   OpenAIChatLanguageModel,
   OpenAICompletionLanguageModel,
@@ -6,18 +7,37 @@ import {
   OpenAIResponsesLanguageModel,
   OpenAISpeechModel,
   OpenAITranscriptionModel,
+  openaiImageModelEditOptionsShape,
+  openaiImageModelGenerationOptionsShape,
+  openaiSpeechModelOptionsShape,
+  openAITranscriptionModelOptionsShape,
+  type OpenAIEmbeddingModelOptions,
+  type OpenAIEmbeddingModelProviderOptions,
+  type OpenAIImageModelProviderOptions,
+  type OpenAILanguageModelChatOptions,
+  type OpenAILanguageModelCompletionOptions,
+  type OpenAIModelProviderOptions,
+  type OpenAISpeechModelOptions,
+  type OpenAITranscriptionModelOptions,
 } from '@ai-sdk/openai/internal';
-import { DeepSeekChatLanguageModel } from '@ai-sdk/deepseek/internal';
+import {
+  DeepSeekChatLanguageModel,
+  type DeepSeekLanguageModelChatOptions,
+  type DeepSeekModelProviderOptions,
+} from '@ai-sdk/deepseek/internal';
 import {
   InvalidArgumentError,
   UnsupportedFunctionalityError,
   type EmbeddingModelV4,
+  type ExtensibleProviderOptions,
   type LanguageModelV4,
   type ProviderV4,
   type ImageModelV4,
+  type SharedV4ProviderOptions,
   type SharedV4Warning,
   type SpeechModelV4,
   type TranscriptionModelV4,
+  type WithProviderOptions,
 } from '@ai-sdk/provider';
 import {
   isValidHostnamePart,
@@ -25,17 +45,20 @@ import {
   loadSetting,
   normalizeHeaders,
   parseProviderOptions,
+  resolveWith,
   serializeModelOptions,
   WORKFLOW_DESERIALIZE,
   WORKFLOW_SERIALIZE,
   withoutTrailingSlash,
   withUserAgentSuffix,
   type FetchFunction,
+  type Resolvable,
   type WebSocketConstructor,
 } from '@ai-sdk/provider-utils';
 import {
   azureImageModelOptions,
   isMAIImageModel,
+  type AzureImageModelOptions,
 } from './azure-image-model-options';
 import { AzureMaiImageModel } from './azure-mai-image-model';
 import { AzureMaiTranscriptionModel } from './azure-mai-transcription-model';
@@ -43,97 +66,247 @@ import { azureOpenaiTools } from './azure-openai-tools';
 import {
   azureSpeechModelOptions,
   getMAIVoiceModel,
+  type AzureSpeechModelOptions,
 } from './azure-speech-model-options';
+import { azureSpeechSpeechModelOptionsShape } from './azure-speech-speech-model-options';
 import { AzureSpeechSpeechModel } from './azure-speech-speech-model';
 import { AzureSpeechTranscriptionModel } from './azure-speech-transcription-model';
+import { azureSpeechTranscriptionModelOptionsShape } from './azure-speech-transcription-model-options';
 import {
   azureTranscriptionModelOptions,
   getMAITranscribeModel,
   isMAITranscribeStreaming,
+  type AzureTranscriptionModelOptions,
 } from './azure-transcription-model-options';
 import { VERSION } from './version';
 
+export interface AzureOpenAILanguageModelSettings<
+  MODEL_ID extends string = string,
+> {
+  /**
+   * Underlying model ID used for reported identity and capability detection.
+   * Defaults to the deployment ID. Requests always use the deployment ID.
+   */
+  modelId?: MODEL_ID;
+}
+
+type AzureOpenAITypedLanguageModel<
+  OPTIONS,
+  MODEL_ID extends string = string,
+> = WithProviderOptions<
+  LanguageModelV4,
+  { openai?: OpenAIModelProviderOptions<OPTIONS, MODEL_ID> }
+>;
+
+type AzureDeepSeekTypedLanguageModel<MODEL_ID extends string = string> =
+  WithProviderOptions<
+    LanguageModelV4,
+    {
+      azure?: DeepSeekModelProviderOptions<
+        DeepSeekLanguageModelChatOptions,
+        MODEL_ID
+      >;
+      deepseek?: DeepSeekModelProviderOptions<
+        DeepSeekLanguageModelChatOptions,
+        MODEL_ID
+      >;
+    }
+  >;
+
+type AzureEmbeddingTypedModel<MODEL_ID extends string = string> =
+  WithProviderOptions<
+    EmbeddingModelV4,
+    {
+      openai?: OpenAIEmbeddingModelProviderOptions<
+        OpenAIEmbeddingModelOptions,
+        MODEL_ID
+      >;
+    }
+  >;
+
+type AzureDualModel<MODEL, AZURE_OPTIONS, OPENAI_OPTIONS> = WithProviderOptions<
+  MODEL,
+  {
+    azure?: ExtensibleProviderOptions<AZURE_OPTIONS>;
+    openai?: ExtensibleProviderOptions<OPENAI_OPTIONS>;
+  }
+>;
+
 export interface AzureOpenAIProvider extends ProviderV4 {
-  (deploymentId: string): LanguageModelV4;
+  /**
+   * Creates a Responses API model. The optional model ID is used for reported
+   * identity and capability detection; requests always use the deployment ID.
+   */
+  <
+    DEPLOYMENT_ID extends string = string,
+    MODEL_ID extends string = DEPLOYMENT_ID,
+  >(
+    deploymentId: DEPLOYMENT_ID,
+    settings?: AzureOpenAILanguageModelSettings<MODEL_ID>,
+  ): AzureOpenAITypedLanguageModel<
+    OpenAILanguageModelResponsesOptions,
+    MODEL_ID
+  >;
 
   /**
    * Creates an Azure OpenAI responses API model for text generation.
+   * The optional model ID is used for reported identity and capability detection.
    */
-  languageModel(deploymentId: string): LanguageModelV4;
+  languageModel<
+    DEPLOYMENT_ID extends string = string,
+    MODEL_ID extends string = DEPLOYMENT_ID,
+  >(
+    deploymentId: DEPLOYMENT_ID,
+    settings?: AzureOpenAILanguageModelSettings<MODEL_ID>,
+  ): AzureOpenAITypedLanguageModel<
+    OpenAILanguageModelResponsesOptions,
+    MODEL_ID
+  >;
 
   /**
    * Creates an Azure OpenAI chat model for text generation.
+   * The optional model ID is used for reported identity and capability detection.
    */
-  chat(deploymentId: string): LanguageModelV4;
+  chat<
+    DEPLOYMENT_ID extends string = string,
+    MODEL_ID extends string = DEPLOYMENT_ID,
+  >(
+    deploymentId: DEPLOYMENT_ID,
+    settings?: AzureOpenAILanguageModelSettings<MODEL_ID>,
+  ): AzureOpenAITypedLanguageModel<OpenAILanguageModelChatOptions, MODEL_ID>;
 
   /**
    * Creates an Azure-hosted DeepSeek chat model for text generation.
    */
-  deepseek(deploymentId: string): LanguageModelV4;
+  deepseek<DEPLOYMENT_ID extends string = string>(
+    deploymentId: DEPLOYMENT_ID,
+  ): AzureDeepSeekTypedLanguageModel<DEPLOYMENT_ID>;
 
   /**
    * Creates an Azure OpenAI responses API model for text generation.
+   * The optional model ID is used for reported identity and capability detection.
    */
-  responses(deploymentId: string): LanguageModelV4;
+  responses<
+    DEPLOYMENT_ID extends string = string,
+    MODEL_ID extends string = DEPLOYMENT_ID,
+  >(
+    deploymentId: DEPLOYMENT_ID,
+    settings?: AzureOpenAILanguageModelSettings<MODEL_ID>,
+  ): AzureOpenAITypedLanguageModel<
+    OpenAILanguageModelResponsesOptions,
+    MODEL_ID
+  >;
 
   /**
    * Creates an Azure OpenAI completion model for text generation.
+   * The optional model ID is used for reported identity.
    */
-  completion(deploymentId: string): LanguageModelV4;
+  completion(
+    deploymentId: string,
+    settings?: AzureOpenAILanguageModelSettings,
+  ): AzureOpenAITypedLanguageModel<OpenAILanguageModelCompletionOptions>;
 
   /**
    * Creates an Azure OpenAI model for text embeddings.
    */
-  embedding(deploymentId: string): EmbeddingModelV4;
+  embedding<DEPLOYMENT_ID extends string = string>(
+    deploymentId: DEPLOYMENT_ID,
+  ): AzureEmbeddingTypedModel<DEPLOYMENT_ID>;
 
   /**
    * Creates an Azure OpenAI model for text embeddings.
    */
-  embeddingModel(deploymentId: string): EmbeddingModelV4;
+  embeddingModel<DEPLOYMENT_ID extends string = string>(
+    deploymentId: DEPLOYMENT_ID,
+  ): AzureEmbeddingTypedModel<DEPLOYMENT_ID>;
 
   /**
    * @deprecated Use `embedding` instead.
    */
-  textEmbedding(deploymentId: string): EmbeddingModelV4;
+  textEmbedding<DEPLOYMENT_ID extends string = string>(
+    deploymentId: DEPLOYMENT_ID,
+  ): AzureEmbeddingTypedModel<DEPLOYMENT_ID>;
 
   /**
    * @deprecated Use `embeddingModel` instead.
    */
-  textEmbeddingModel(deploymentId: string): EmbeddingModelV4;
+  textEmbeddingModel<DEPLOYMENT_ID extends string = string>(
+    deploymentId: DEPLOYMENT_ID,
+  ): AzureEmbeddingTypedModel<DEPLOYMENT_ID>;
 
   /**
    * Creates an Azure image model. MAI-Image models use the MAI image API by
    * default; other IDs use OpenAI. Override with providerOptions.azure.api.
    */
-  image(deploymentId: string): ImageModelV4;
+  image<DEPLOYMENT_ID extends string = string>(
+    deploymentId: DEPLOYMENT_ID,
+  ): WithProviderOptions<
+    ImageModelV4,
+    {
+      azure?: ExtensibleProviderOptions<AzureImageModelOptions>;
+      openai?: OpenAIImageModelProviderOptions<DEPLOYMENT_ID>;
+    }
+  >;
 
   /**
    * Creates an Azure image model. Alias of `image`.
    */
-  imageModel(deploymentId: string): ImageModelV4;
+  imageModel<DEPLOYMENT_ID extends string = string>(
+    deploymentId: DEPLOYMENT_ID,
+  ): WithProviderOptions<
+    ImageModelV4,
+    {
+      azure?: ExtensibleProviderOptions<AzureImageModelOptions>;
+      openai?: OpenAIImageModelProviderOptions<DEPLOYMENT_ID>;
+    }
+  >;
 
   /**
    * Creates an Azure transcription model. MAI-Transcribe models use the Speech
    * API and MAI-Transcribe-2-Streaming the MAI realtime API by default; other
    * IDs use OpenAI. Override with providerOptions.azure.api.
    */
-  transcription(deploymentId: string): TranscriptionModelV4;
+  transcription(
+    deploymentId: string,
+  ): AzureDualModel<
+    TranscriptionModelV4,
+    AzureTranscriptionModelOptions,
+    OpenAITranscriptionModelOptions
+  >;
 
   /**
    * Creates an Azure transcription model. Alias of `transcription`.
    */
-  transcriptionModel(deploymentId: string): TranscriptionModelV4;
+  transcriptionModel(
+    deploymentId: string,
+  ): AzureDualModel<
+    TranscriptionModelV4,
+    AzureTranscriptionModelOptions,
+    OpenAITranscriptionModelOptions
+  >;
 
   /**
    * Creates an Azure speech generation model. MAI-Voice models use the Speech
    * API by default; other IDs use OpenAI. Override with providerOptions.azure.api.
    */
-  speech(deploymentId: string): SpeechModelV4;
+  speech(
+    deploymentId: string,
+  ): AzureDualModel<
+    SpeechModelV4,
+    AzureSpeechModelOptions,
+    OpenAISpeechModelOptions
+  >;
 
   /**
    * Creates an Azure speech generation model. Alias of `speech`.
    */
-  speechModel(deploymentId: string): SpeechModelV4;
+  speechModel(
+    deploymentId: string,
+  ): AzureDualModel<
+    SpeechModelV4,
+    AzureSpeechModelOptions,
+    OpenAISpeechModelOptions
+  >;
 
   /**
    * AzureOpenAI-specific tools.
@@ -161,9 +334,9 @@ export interface AzureOpenAIProviderSettings {
   baseURL?: string;
 
   /**
-   * API key for authenticating requests.
+   * API key for authenticating requests. A callback is resolved before each request.
    */
-  apiKey?: string;
+  apiKey?: Resolvable<string>;
 
   /**
    * A function that returns an access token for Microsoft Entra
@@ -262,31 +435,32 @@ export function createAzure(
     });
   }
 
-  const getHeaders = (api: 'openai' | 'speech' | 'mai' = 'openai') => {
-    const authHeaders = tokenProvider
-      ? {}
-      : {
-          [api === 'speech' ? 'Ocp-Apim-Subscription-Key' : 'api-key']:
-            loadApiKey({
-              apiKey: options.apiKey,
-              environmentVariableName: 'AZURE_API_KEY',
-              description:
-                api === 'speech'
-                  ? 'Azure Speech'
-                  : api === 'mai'
-                    ? 'Azure MAI'
-                    : 'Azure OpenAI',
-            }),
-        };
+  const getHeaders = (api: 'openai' | 'speech' | 'mai' = 'openai') =>
+    resolveWith(tokenProvider ? undefined : options.apiKey, apiKey => {
+      const authHeaders = tokenProvider
+        ? {}
+        : {
+            [api === 'speech' ? 'Ocp-Apim-Subscription-Key' : 'api-key']:
+              loadApiKey({
+                apiKey,
+                environmentVariableName: 'AZURE_API_KEY',
+                description:
+                  api === 'speech'
+                    ? 'Azure Speech'
+                    : api === 'mai'
+                      ? 'Azure MAI'
+                      : 'Azure OpenAI',
+              }),
+          };
 
-    return withUserAgentSuffix(
-      {
-        ...authHeaders,
-        ...options.headers,
-      },
-      `ai-sdk-azure/${VERSION}`,
-    );
-  };
+      return withUserAgentSuffix(
+        {
+          ...authHeaders,
+          ...options.headers,
+        },
+        `ai-sdk-azure/${VERSION}`,
+      );
+    });
 
   const fetch: FetchFunction | undefined = tokenProvider
     ? async (input, init) => {
@@ -359,9 +533,13 @@ export function createAzure(
     return fullUrl.toString();
   };
 
-  const createChatModel = (deploymentName: string) =>
-    new OpenAIChatLanguageModel(deploymentName, {
+  const createChatModel = (
+    deploymentId: string,
+    settings?: AzureOpenAILanguageModelSettings,
+  ) =>
+    new OpenAIChatLanguageModel(settings?.modelId ?? deploymentId, {
       provider: 'azure.chat',
+      requestModelId: deploymentId,
       url,
       headers: getHeaders,
       fetch,
@@ -379,9 +557,13 @@ export function createAzure(
       supportsStructuredOutputs: true,
     });
 
-  const createCompletionModel = (modelId: string) =>
-    new OpenAICompletionLanguageModel(modelId, {
+  const createCompletionModel = (
+    deploymentId: string,
+    settings?: AzureOpenAILanguageModelSettings,
+  ) =>
+    new OpenAICompletionLanguageModel(settings?.modelId ?? deploymentId, {
       provider: 'azure.completion',
+      requestModelId: deploymentId,
       url,
       headers: getHeaders,
       fetch,
@@ -395,9 +577,13 @@ export function createAzure(
       fetch,
     });
 
-  const createResponsesModel = (modelId: string) =>
-    new OpenAIResponsesLanguageModel(modelId, {
+  const createResponsesModel = (
+    deploymentId: string,
+    settings?: AzureOpenAILanguageModelSettings,
+  ) =>
+    new OpenAIResponsesLanguageModel(settings?.modelId ?? deploymentId, {
       provider: 'azure.responses',
+      requestModelId: deploymentId,
       url,
       headers: getHeaders,
       fetch,
@@ -410,6 +596,11 @@ export function createAzure(
     withoutTrailingSlash(options.maiBaseURL) ??
     `https://${getResourceName()}.services.ai.azure.com/mai/v1`;
 
+  // Always provide a raw delegate, including when no custom fetch is set, so
+  // file downloads cannot fall back to the token-injecting API fetch wrapper.
+  const downloadFetch: FetchFunction = (input, init) =>
+    (options.fetch ?? globalThis.fetch)(input, init);
+
   const createImageModel = (modelId: string) =>
     new AzureImageModel(
       modelId,
@@ -419,6 +610,7 @@ export function createAzure(
         url,
         headers: getHeaders,
         fetch,
+        downloadFetch,
         // Azure model IDs are user-defined deployment names, so OpenAI model
         // family capabilities cannot be inferred from them.
         imageInputCapabilities: {
@@ -430,6 +622,7 @@ export function createAzure(
         url: path => `${maiBaseURL()}${path}`,
         headers: () => getHeaders('mai'),
         fetch,
+        downloadFetch,
       }),
     );
 
@@ -459,7 +652,7 @@ export function createAzure(
           tokenProvider
             ? {
                 authorization: `Bearer ${await tokenProvider()}`,
-                ...getHeaders('mai'),
+                ...(await getHeaders('mai')),
               }
             : getHeaders('mai'),
         webSocket: options.webSocket,
@@ -483,14 +676,17 @@ export function createAzure(
       }),
     );
 
-  const provider = function (deploymentId: string) {
+  const provider = function (
+    deploymentId: string,
+    settings?: AzureOpenAILanguageModelSettings,
+  ) {
     if (new.target) {
       throw new Error(
         'The Azure OpenAI model function cannot be called with the new keyword.',
       );
     }
 
-    return createResponsesModel(deploymentId);
+    return createResponsesModel(deploymentId, settings);
   };
 
   provider.specificationVersion = 'v4' as const;
@@ -546,9 +742,8 @@ class AzureTranscriptionModel implements TranscriptionModelV4 {
   }
 
   async doGenerate(options: Parameters<TranscriptionModelV4['doGenerate']>[0]) {
-    const { api, speechOptions, maiOptions } = await this.getOptions(
-      options.providerOptions,
-    );
+    const { api, speechOptions, maiOptions, openaiOptions } =
+      await this.getOptions(options.providerOptions);
     if (api === 'mai') {
       return this.mai.doGenerate();
     }
@@ -556,40 +751,42 @@ class AzureTranscriptionModel implements TranscriptionModelV4 {
       const result = await this.speech.doGenerate(options, speechOptions);
       return {
         ...result,
-        warnings: [...result.warnings, ...maiOnlyWarnings(maiOptions)],
+        warnings: [
+          ...result.warnings,
+          ...maiOnlyWarnings(maiOptions),
+          ...openaiTranscriptionOnlyWarnings(openaiOptions),
+        ],
       };
     }
 
-    const result = await this.openai.doGenerate(options);
+    const result = await this.openai.doGenerate(
+      withAzureOptionsForOpenAI(options, openaiOptions),
+    );
     return {
       ...result,
-      warnings: [
-        ...result.warnings,
-        ...speechOnlyWarnings(speechOptions),
-        ...maiOnlyWarnings(maiOptions),
-      ],
+      warnings: [...result.warnings, ...speechOnlyWarnings(speechOptions)],
     };
   }
 
   async doStream(
     options: Parameters<NonNullable<TranscriptionModelV4['doStream']>>[0],
   ) {
-    const { api, speechOptions, maiOptions } = await this.getOptions(
-      options.providerOptions,
-    );
+    const { api, speechOptions, maiOptions, openaiOptions } =
+      await this.getOptions(options.providerOptions);
     if (api === 'speech') {
       throw new UnsupportedFunctionalityError({
         functionality: 'streaming transcription with the Azure Speech API',
       });
     }
     if (api === 'mai') {
-      return this.mai.doStream(
-        options,
-        maiOptions,
-        speechOnlyWarnings(speechOptions),
-      );
+      return this.mai.doStream(options, maiOptions, [
+        ...speechOnlyWarnings(speechOptions),
+        ...openaiTranscriptionOnlyWarnings(openaiOptions),
+      ]);
     }
-    return this.openai.doStream(options);
+    return this.openai.doStream(
+      withAzureOptionsForOpenAI(options, openaiOptions),
+    );
   }
 
   private async getOptions(
@@ -597,7 +794,7 @@ class AzureTranscriptionModel implements TranscriptionModelV4 {
       TranscriptionModelV4['doGenerate']
     >[0]['providerOptions'],
   ) {
-    const { api, language, ...speechOptions } =
+    const { api, language, ...options } =
       (await parseProviderOptions({
         provider: 'azure',
         providerOptions,
@@ -611,8 +808,15 @@ class AzureTranscriptionModel implements TranscriptionModelV4 {
           : getMAITranscribeModel(this.modelId)
             ? ('speech' as const)
             : ('openai' as const)),
-      speechOptions,
+      speechOptions: pickKeys(
+        options,
+        azureSpeechTranscriptionModelOptionsShape(),
+      ),
       maiOptions: language != null ? { language } : {},
+      openaiOptions: pickAzureOptions(
+        providerOptions,
+        openAITranscriptionModelOptionsShape(),
+      ),
     };
   }
 }
@@ -644,20 +848,40 @@ class AzureSpeechModel implements SpeechModelV4 {
   }
 
   async doGenerate(options: Parameters<SpeechModelV4['doGenerate']>[0]) {
-    const { api, ...speechOptions } =
+    const { api, ...parsedOptions } =
       (await parseProviderOptions({
         provider: 'azure',
         providerOptions: options.providerOptions,
         schema: azureSpeechModelOptions,
       })) ?? {};
+    const speechOptions = pickKeys(
+      parsedOptions,
+      azureSpeechSpeechModelOptionsShape(),
+    );
+    const openaiOptions = pickAzureOptions(
+      options.providerOptions,
+      openaiSpeechModelOptionsShape(),
+    );
     if (
       (api ?? (getMAIVoiceModel(this.modelId) ? 'speech' : 'openai')) ===
       'speech'
     ) {
-      return this.speech.doGenerate(options, speechOptions);
+      const result = await this.speech.doGenerate(options, speechOptions);
+      return {
+        ...result,
+        warnings: [
+          ...result.warnings,
+          ...unsupportedOptionWarnings(
+            openaiOptions,
+            'This option requires the OpenAI speech API.',
+          ),
+        ],
+      };
     }
 
-    const result = await this.openai.doGenerate(options);
+    const result = await this.openai.doGenerate(
+      withAzureOptionsForOpenAI(options, openaiOptions),
+    );
     return {
       ...result,
       warnings: [...result.warnings, ...speechOnlyWarnings(speechOptions)],
@@ -709,28 +933,110 @@ class AzureImageModel implements ImageModelV4 {
   }
 
   async doGenerate(options: Parameters<ImageModelV4['doGenerate']>[0]) {
-    const { api, ...maiOptions } =
+    // `background` is shared with the OpenAI API, so it is not MAI-only.
+    const { api, background, ...maiOnlyOptions } =
       (await parseProviderOptions({
         provider: 'azure',
         providerOptions: options.providerOptions,
         schema: azureImageModelOptions,
       })) ?? {};
     if ((api ?? (isMAIImageModel(this.modelId) ? 'mai' : 'openai')) === 'mai') {
-      return this.mai.doGenerate(options, maiOptions);
+      if (background !== 'auto') {
+        return this.mai.doGenerate(options, { ...maiOnlyOptions, background });
+      }
+      const result = await this.mai.doGenerate(options, maiOnlyOptions);
+      return {
+        ...result,
+        warnings: [
+          ...result.warnings,
+          {
+            type: 'unsupported',
+            feature: 'providerOptions.azure.background',
+            details:
+              "The MAI image API supports 'transparent' and 'opaque' backgrounds.",
+          } satisfies SharedV4Warning,
+        ],
+      };
     }
 
-    const result = await this.openai.doGenerate(options);
+    const result = await this.openai.doGenerate(
+      withAzureOptionsForOpenAI(
+        options,
+        pickAzureOptions(
+          options.providerOptions,
+          options.files != null
+            ? openaiImageModelEditOptionsShape()
+            : openaiImageModelGenerationOptionsShape(),
+        ),
+      ),
+    );
     return {
       ...result,
       warnings: [
         ...result.warnings,
         ...unsupportedOptionWarnings(
-          maiOptions,
+          maiOnlyOptions,
           'This option requires the MAI image API.',
         ),
       ],
     };
   }
+}
+
+/**
+ * Picks the options that the given schema shape accepts from the raw `azure`
+ * provider options. Raw values are used so schema defaults are not injected;
+ * the OpenAI model validates them again.
+ */
+function pickAzureOptions(
+  providerOptions: SharedV4ProviderOptions | undefined,
+  shape: Record<string, unknown>,
+): Record<string, unknown> {
+  return pickKeys(providerOptions?.azure ?? {}, shape);
+}
+
+function pickKeys(
+  options: Record<string, unknown>,
+  shape: Record<string, unknown>,
+): Record<string, unknown> {
+  return Object.fromEntries(
+    Object.entries(options).filter(
+      ([key, value]) => Object.hasOwn(shape, key) && value !== undefined,
+    ),
+  );
+}
+
+/**
+ * Azure OpenAI deployments accept their OpenAI API options under `azure` as
+ * well as `openai`. Both are merged into `openai` for the OpenAI model; `azure`
+ * wins, like it does for Azure chat and completion models.
+ */
+function withAzureOptionsForOpenAI<
+  OPTIONS extends { providerOptions?: SharedV4ProviderOptions },
+>(options: OPTIONS, azureOptions: Record<string, unknown>): OPTIONS {
+  if (Object.keys(azureOptions).length === 0) {
+    return options;
+  }
+
+  return {
+    ...options,
+    providerOptions: {
+      ...options.providerOptions,
+      openai: {
+        ...options.providerOptions?.openai,
+        ...azureOptions,
+      } as SharedV4ProviderOptions[string],
+    },
+  };
+}
+
+function openaiTranscriptionOnlyWarnings(options: Record<string, unknown>) {
+  // `language` is shared with MAI and reported by `maiOnlyWarnings`.
+  const { language: _language, ...openaiOnlyOptions } = options;
+  return unsupportedOptionWarnings(
+    openaiOnlyOptions,
+    'This option requires the OpenAI transcription API.',
+  );
 }
 
 function speechOnlyWarnings(options: Record<string, unknown>) {

@@ -1,8 +1,8 @@
 # Update Gateway Model Settings
 #
-# Regenerates the gateway model settings files
-# (packages/gateway/src/gateway-*-model-settings.ts) from the upstream
-# gateway model list and opens a PR for review on each release branch
+# Regenerates the gateway model catalog (or legacy model settings files
+# on release branches) from the upstream gateway model list and opens
+# a PR for review on each release branch
 # (main, release-v6.0, release-v5.0).
 #
 # The generated PRs are how new models become available in
@@ -53,10 +53,10 @@ jobs:
           fetch-depth: 0
 
       - name: Setup pnpm
-        uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413 # v6.1.0
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
 
       - name: Setup Node.js 22
-        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: 22
           cache: 'pnpm'
@@ -66,6 +66,8 @@ jobs:
 
       - name: Generate model settings
         id: generate-model-settings-script
+        env:
+          GATEWAY_CATALOG_SUMMARY_PATH: ${{ runner.temp }}/gateway-catalog-summary.md
         run: |
           cd packages/gateway
           pnpm generate-model-settings
@@ -73,13 +75,13 @@ jobs:
       - name: Check for changes
         id: check-changes
         run: |
-          if git diff --quiet packages/gateway/src/gateway-*-model-settings.ts; then
+          if git diff --quiet -- packages/gateway/src/gateway-model-catalog.ts packages/gateway/src/gateway-*-model-settings.ts; then
             echo "has-changes=false" >> "$GITHUB_OUTPUT"
             echo "No changes detected in model settings"
           else
             echo "has-changes=true" >> "$GITHUB_OUTPUT"
             echo "Changes detected in model settings"
-            git diff --stat packages/gateway/src/gateway-*-model-settings.ts
+            git diff --stat -- packages/gateway/src/gateway-model-catalog.ts packages/gateway/src/gateway-*-model-settings.ts
           fi
 
       - name: Create changeset
@@ -135,17 +137,23 @@ jobs:
           HEADLINE=$(git log -1 --format=%s HEAD)
           BODY=$(git log -1 --format=%b HEAD)
 
-          ADDITIONS='[]'
+          # File contents and the additions/deletions lists reach jq through
+          # files rather than arguments: Linux rejects any single argument of
+          # 128 KiB or more, and the base64 of gateway-model-catalog.ts on main
+          # is larger than that.
+          WORK_DIR=$(mktemp -d)
+          : > "${WORK_DIR}/additions.jsonl"
+          : > "${WORK_DIR}/deletions.jsonl"
+
           while IFS= read -r -d '' path; do
             [ -z "$path" ] && continue
-            CONTENT=$(base64 < "$path" | tr -d '\n')
-            ADDITIONS=$(jq -c --arg p "$path" --arg c "$CONTENT" '. + [{path: $p, contents: $c}]' <<<"$ADDITIONS")
+            base64 < "$path" | tr -d '\n' > "${WORK_DIR}/contents.b64"
+            jq -nc --arg p "$path" --rawfile c "${WORK_DIR}/contents.b64" '{path: $p, contents: $c}' >> "${WORK_DIR}/additions.jsonl"
           done < <(git diff --no-renames --name-only --diff-filter=AM -z "${PARENT_OID}" HEAD)
 
-          DELETIONS='[]'
           while IFS= read -r -d '' path; do
             [ -z "$path" ] && continue
-            DELETIONS=$(jq -c --arg p "$path" '. + [{path: $p}]' <<<"$DELETIONS")
+            jq -nc --arg p "$path" '{path: $p}' >> "${WORK_DIR}/deletions.jsonl"
           done < <(git diff --no-renames --name-only --diff-filter=D -z "${PARENT_OID}" HEAD)
 
           # Create the remote branch at the base tip (or reset an orphaned
@@ -160,24 +168,26 @@ jobs:
               -f "sha=${PARENT_OID}" >/dev/null
           fi
 
-          INPUT=$(jq -nc \
+          jq -n \
+            --arg query 'mutation($input: CreateCommitOnBranchInput!) { createCommitOnBranch(input: $input) { commit { oid url } } }' \
             --arg repo "${REPO}" \
             --arg branch "${BRANCH_NAME}" \
             --arg expected "${PARENT_OID}" \
             --arg headline "${HEADLINE}" \
             --arg body "${BODY}" \
-            --argjson additions "${ADDITIONS}" \
-            --argjson deletions "${DELETIONS}" \
+            --slurpfile additions "${WORK_DIR}/additions.jsonl" \
+            --slurpfile deletions "${WORK_DIR}/deletions.jsonl" \
             '{
-              branch: {repositoryNameWithOwner: $repo, branchName: $branch},
-              expectedHeadOid: $expected,
-              message: {headline: $headline, body: $body},
-              fileChanges: {additions: $additions, deletions: $deletions}
-            }')
-
-          jq -n --arg query 'mutation($input: CreateCommitOnBranchInput!) { createCommitOnBranch(input: $input) { commit { oid url } } }' \
-            --argjson variables "{\"input\": ${INPUT}}" \
-            '{query: $query, variables: $variables}' \
+              query: $query,
+              variables: {
+                input: {
+                  branch: {repositoryNameWithOwner: $repo, branchName: $branch},
+                  expectedHeadOid: $expected,
+                  message: {headline: $headline, body: $body},
+                  fileChanges: {additions: $additions, deletions: $deletions}
+                }
+              }
+            }' \
             | gh api graphql --input -
 
       - name: Create Pull Request
@@ -204,6 +214,12 @@ jobs:
           EOF
           )
 
+          # Only the main branch generator writes this summary of catalog row
+          # changes; it is missing on the release branches.
+          if [ -s "$GATEWAY_CATALOG_SUMMARY_PATH" ]; then
+            PR_BODY="$(printf '%s\n\n%s' "$PR_BODY" "$(cat "$GATEWAY_CATALOG_SUMMARY_PATH")")"
+          fi
+
           PR_URL=$(gh pr create \
             --title "$PR_TITLE" \
             --body "$PR_BODY" \
@@ -218,6 +234,7 @@ jobs:
           echo "Changes updated, PR: $PR_URL"
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GATEWAY_CATALOG_SUMMARY_PATH: ${{ runner.temp }}/gateway-catalog-summary.md
 
       - name: No changes
         if: steps.check-changes.outputs.has-changes == 'false'

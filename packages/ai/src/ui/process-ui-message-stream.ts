@@ -22,15 +22,22 @@ import {
   type DataUIPart,
   type DynamicToolUIPart,
   type InferUIMessageData,
-  type InferUIMessageMetadata,
   type InferUIMessageToolCall,
   type InferUIMessageTools,
   type ReasoningUIPart,
+  type StepStartUIPart,
   type TextUIPart,
   type ToolUIPart,
   type UIMessage,
   type UIMessagePart,
 } from './ui-messages';
+
+function isStepStart(
+  part: UIMessage['parts'][number],
+): part is StepStartUIPart {
+  return part.type === 'step-start';
+}
+
 export type StreamingUIMessageState<UI_MESSAGE extends UIMessage> = {
   message: UI_MESSAGE;
   activeTextParts: Record<string, TextUIPart>;
@@ -39,6 +46,7 @@ export type StreamingUIMessageState<UI_MESSAGE extends UIMessage> = {
     string,
     {
       text: string;
+      inputEncoding?: 'json' | 'text';
       index: number;
       toolName: string;
       dynamic?: boolean;
@@ -74,9 +82,7 @@ export function createStreamingUIMessageState<UI_MESSAGE extends UIMessage>({
         } as UI_MESSAGE);
   const partialToolCalls: StreamingUIMessageState<UI_MESSAGE>['partialToolCalls'] =
     createIdMap();
-  const lastStepStartIndex = message.parts.findLastIndex(
-    part => part.type === 'step-start',
-  );
+  const lastStepStartIndex = message.parts.findLastIndex(isStepStart);
   let staticToolIndex = 0;
 
   for (const part of message.parts.slice(lastStepStartIndex + 1)) {
@@ -95,6 +101,7 @@ export function createStreamingUIMessageState<UI_MESSAGE extends UIMessage>({
 
     partialToolCalls[part.toolCallId] = {
       text: part.rawInput ?? '',
+      inputEncoding: part.inputEncoding,
       index,
       toolName:
         part.type === 'dynamic-tool' ? part.toolName : getStaticToolName(part),
@@ -143,21 +150,15 @@ export function processUIMessageStream<UI_MESSAGE extends UIMessage>({
   // A transport can replay a response from the beginning using the same ID.
   resetStateOnFirstMessageStart?: boolean;
 }): ReadableStream<InferUIMessageChunk<UI_MESSAGE>> {
+  let isFirstMessageStart = true;
+
   return stream.pipeThrough(
     new TransformStream<UIMessageChunk, InferUIMessageChunk<UI_MESSAGE>>({
       async transform(chunk, controller) {
         await runUpdateMessageJob(async ({ state, write }) => {
           function getCurrentStepParts() {
             const parts = state.message.parts;
-            let currentStepStartIndex = parts.length - 1;
-
-            while (
-              currentStepStartIndex >= 0 &&
-              parts[currentStepStartIndex].type !== 'step-start'
-            ) {
-              currentStepStartIndex--;
-            }
-
+            const currentStepStartIndex = parts.findLastIndex(isStepStart);
             return parts.slice(currentStepStartIndex + 1);
           }
 
@@ -225,6 +226,7 @@ export function processUIMessageStream<UI_MESSAGE extends UIMessage>({
                   state: 'input-streaming';
                   input: unknown;
                   rawInput?: string;
+                  inputEncoding?: 'json' | 'text';
                   providerExecuted?: boolean;
                   providerMetadata?: ProviderMetadata;
                 }
@@ -266,10 +268,16 @@ export function processUIMessageStream<UI_MESSAGE extends UIMessage>({
 
             if (part != null) {
               part.state = options.state;
+              anyPart.type = `tool-${options.toolName}`;
               anyPart.input = anyOptions.input;
               anyPart.output = anyOptions.output;
               anyPart.errorText = anyOptions.errorText;
               anyPart.rawInput = anyOptions.rawInput;
+              if (anyOptions.inputEncoding != null) {
+                anyPart.inputEncoding = anyOptions.inputEncoding;
+              } else {
+                delete anyPart.inputEncoding;
+              }
               anyPart.preliminary = anyOptions.preliminary;
               if (options.title !== undefined) {
                 anyPart.title = options.title;
@@ -308,6 +316,9 @@ export function processUIMessageStream<UI_MESSAGE extends UIMessage>({
                   ? { toolMetadata: options.toolMetadata }
                   : {}),
                 input: anyOptions.input,
+                ...(anyOptions.inputEncoding != null
+                  ? { inputEncoding: anyOptions.inputEncoding }
+                  : {}),
                 output: anyOptions.output,
                 rawInput: anyOptions.rawInput,
                 errorText: anyOptions.errorText,
@@ -325,7 +336,7 @@ export function processUIMessageStream<UI_MESSAGE extends UIMessage>({
                 )
                   ? { callProviderMetadata: anyOptions.providerMetadata }
                   : {}),
-              } as ToolUIPart<InferUIMessageTools<UI_MESSAGE>>);
+              });
             }
           }
 
@@ -341,6 +352,7 @@ export function processUIMessageStream<UI_MESSAGE extends UIMessage>({
                   state: 'input-streaming';
                   input: unknown;
                   rawInput?: string;
+                  inputEncoding?: 'json' | 'text';
                   providerMetadata?: ProviderMetadata;
                 }
               | {
@@ -382,6 +394,11 @@ export function processUIMessageStream<UI_MESSAGE extends UIMessage>({
               anyPart.output = anyOptions.output;
               anyPart.errorText = anyOptions.errorText;
               anyPart.rawInput = anyOptions.rawInput;
+              if (anyOptions.inputEncoding != null) {
+                anyPart.inputEncoding = anyOptions.inputEncoding;
+              } else {
+                delete anyPart.inputEncoding;
+              }
               anyPart.preliminary = anyOptions.preliminary;
               if (options.title !== undefined) {
                 anyPart.title = options.title;
@@ -417,6 +434,9 @@ export function processUIMessageStream<UI_MESSAGE extends UIMessage>({
                 toolCallId: options.toolCallId,
                 state: options.state,
                 input: anyOptions.input,
+                ...(anyOptions.inputEncoding != null
+                  ? { inputEncoding: anyOptions.inputEncoding }
+                  : {}),
                 output: anyOptions.output,
                 errorText: anyOptions.errorText,
                 preliminary: anyOptions.preliminary,
@@ -437,7 +457,7 @@ export function processUIMessageStream<UI_MESSAGE extends UIMessage>({
                 )
                   ? { callProviderMetadata: anyOptions.providerMetadata }
                   : {}),
-              } as DynamicToolUIPart);
+              });
             }
           }
 
@@ -459,8 +479,7 @@ export function processUIMessageStream<UI_MESSAGE extends UIMessage>({
                 });
               }
 
-              state.message.metadata =
-                mergedMetadata as InferUIMessageMetadata<UI_MESSAGE>;
+              state.message.metadata = mergedMetadata;
             }
           }
 
@@ -508,6 +527,9 @@ export function processUIMessageStream<UI_MESSAGE extends UIMessage>({
                 });
               }
               textPart.state = 'done';
+              if (chunk.citations != null) {
+                textPart.citations = chunk.citations;
+              }
               textPart.providerMetadata =
                 chunk.providerMetadata ?? textPart.providerMetadata;
               delete state.activeTextParts[chunk.id];
@@ -584,6 +606,9 @@ export function processUIMessageStream<UI_MESSAGE extends UIMessage>({
                 type: chunk.type,
                 mediaType: chunk.mediaType,
                 url: chunk.url,
+                ...(chunk.type === 'file' && chunk.filename != null
+                  ? { filename: chunk.filename }
+                  : {}),
                 ...(chunk.providerMetadata != null
                   ? { providerMetadata: chunk.providerMetadata }
                   : {}),
@@ -627,6 +652,7 @@ export function processUIMessageStream<UI_MESSAGE extends UIMessage>({
               // add the partial tool call to the map
               state.partialToolCalls[chunk.toolCallId] = {
                 text: '',
+                inputEncoding: chunk.inputEncoding,
                 toolName: chunk.toolName,
                 index: toolInvocations.length,
                 dynamic: chunk.dynamic,
@@ -639,6 +665,7 @@ export function processUIMessageStream<UI_MESSAGE extends UIMessage>({
                   toolCallId: chunk.toolCallId,
                   toolName: chunk.toolName,
                   state: 'input-streaming',
+                  inputEncoding: chunk.inputEncoding,
                   input: undefined,
                   providerExecuted: chunk.providerExecuted,
                   title: chunk.title,
@@ -650,6 +677,7 @@ export function processUIMessageStream<UI_MESSAGE extends UIMessage>({
                   toolCallId: chunk.toolCallId,
                   toolName: chunk.toolName,
                   state: 'input-streaming',
+                  inputEncoding: chunk.inputEncoding,
                   input: undefined,
                   providerExecuted: chunk.providerExecuted,
                   title: chunk.title,
@@ -676,15 +704,17 @@ export function processUIMessageStream<UI_MESSAGE extends UIMessage>({
 
               partialToolCall.text += chunk.inputTextDelta;
 
-              const { value: partialArgs } = await parsePartialJson(
-                partialToolCall.text,
-              );
+              const partialArgs =
+                partialToolCall.inputEncoding === 'text'
+                  ? partialToolCall.text
+                  : (await parsePartialJson(partialToolCall.text)).value;
 
               if (partialToolCall.dynamic) {
                 updateDynamicToolPart({
                   toolCallId: chunk.toolCallId,
                   toolName: partialToolCall.toolName,
                   state: 'input-streaming',
+                  inputEncoding: partialToolCall.inputEncoding,
                   input: partialArgs,
                   rawInput: partialToolCall.text,
                   title: partialToolCall.title,
@@ -695,6 +725,7 @@ export function processUIMessageStream<UI_MESSAGE extends UIMessage>({
                   toolCallId: chunk.toolCallId,
                   toolName: partialToolCall.toolName,
                   state: 'input-streaming',
+                  inputEncoding: partialToolCall.inputEncoding,
                   input: partialArgs,
                   rawInput: partialToolCall.text,
                   title: partialToolCall.title,
@@ -844,87 +875,53 @@ export function processUIMessageStream<UI_MESSAGE extends UIMessage>({
               break;
             }
 
-            case 'tool-output-available': {
-              const toolInvocation = getToolInvocation(chunk.toolCallId);
-
-              if (toolInvocation.type === 'dynamic-tool') {
+            case 'tool-output-available':
+            case 'tool-output-error': {
+              // Late results update the original invocation, even across steps.
+              const invocation = getToolInvocation(chunk.toolCallId);
+              const result = {
+                toolCallId: chunk.toolCallId,
+                input: invocation.input,
+                providerExecuted: chunk.providerExecuted,
+                providerMetadata: chunk.providerMetadata,
+                title: invocation.title,
+                toolMetadata: chunk.toolMetadata ?? invocation.toolMetadata,
+                ...(chunk.type === 'tool-output-available'
+                  ? {
+                      state: 'output-available' as const,
+                      output: chunk.output,
+                      preliminary: chunk.preliminary,
+                    }
+                  : {
+                      state: 'output-error' as const,
+                      errorText: chunk.errorText,
+                      ...(invocation.type !== 'dynamic-tool' &&
+                      'rawInput' in invocation
+                        ? { rawInput: invocation.rawInput }
+                        : {}),
+                    }),
+              };
+              if (invocation.type === 'dynamic-tool') {
                 updateDynamicToolPart(
-                  {
-                    toolCallId: chunk.toolCallId,
-                    toolName: toolInvocation.toolName,
-                    state: 'output-available',
-                    input: (toolInvocation as any).input,
-                    output: chunk.output,
-                    preliminary: chunk.preliminary,
-                    providerExecuted: chunk.providerExecuted,
-                    providerMetadata: chunk.providerMetadata,
-                    title: toolInvocation.title,
-                    toolMetadata:
-                      chunk.toolMetadata ?? toolInvocation.toolMetadata,
-                  },
-                  toolInvocation,
+                  { ...result, toolName: invocation.toolName },
+                  invocation,
                 );
               } else {
                 updateToolPart(
-                  {
-                    toolCallId: chunk.toolCallId,
-                    toolName: getStaticToolName(toolInvocation),
-                    state: 'output-available',
-                    input: (toolInvocation as any).input,
-                    output: chunk.output,
-                    providerExecuted: chunk.providerExecuted,
-                    preliminary: chunk.preliminary,
-                    providerMetadata: chunk.providerMetadata,
-                    title: toolInvocation.title,
-                    toolMetadata:
-                      chunk.toolMetadata ?? toolInvocation.toolMetadata,
-                  },
-                  toolInvocation as ToolUIPart<InferUIMessageTools<UI_MESSAGE>>,
+                  { ...result, toolName: getStaticToolName(invocation) },
+                  invocation as ToolUIPart<InferUIMessageTools<UI_MESSAGE>>,
                 );
               }
-
               write();
               break;
             }
 
-            case 'tool-output-error': {
-              const toolInvocation = getToolInvocation(chunk.toolCallId);
-
-              if (toolInvocation.type === 'dynamic-tool') {
-                updateDynamicToolPart(
-                  {
-                    toolCallId: chunk.toolCallId,
-                    toolName: toolInvocation.toolName,
-                    state: 'output-error',
-                    input: (toolInvocation as any).input,
-                    errorText: chunk.errorText,
-                    providerExecuted: chunk.providerExecuted,
-                    providerMetadata: chunk.providerMetadata,
-                    title: toolInvocation.title,
-                    toolMetadata:
-                      chunk.toolMetadata ?? toolInvocation.toolMetadata,
-                  },
-                  toolInvocation,
-                );
-              } else {
-                updateToolPart(
-                  {
-                    toolCallId: chunk.toolCallId,
-                    toolName: getStaticToolName(toolInvocation),
-                    state: 'output-error',
-                    input: (toolInvocation as any).input,
-                    rawInput: (toolInvocation as any).rawInput,
-                    errorText: chunk.errorText,
-                    providerExecuted: chunk.providerExecuted,
-                    providerMetadata: chunk.providerMetadata,
-                    title: toolInvocation.title,
-                    toolMetadata:
-                      chunk.toolMetadata ?? toolInvocation.toolMetadata,
-                  },
-                  toolInvocation as ToolUIPart<InferUIMessageTools<UI_MESSAGE>>,
-                );
-              }
-
+            case 'steering-message': {
+              state.message.parts.push({
+                type: 'steering-message',
+                id: chunk.id,
+                parts: chunk.parts,
+              });
               write();
               break;
             }
@@ -936,6 +933,33 @@ export function processUIMessageStream<UI_MESSAGE extends UIMessage>({
             }
 
             case 'finish-step': {
+              const { runningToolResults, lateToolCallIds } = chunk;
+              if (runningToolResults || lateToolCallIds) {
+                // Merged streams can start another step before this one
+                // finishes. Keep each acknowledgement with its own call.
+                const parts = state.message.parts;
+                const findStep = (before = parts.length) =>
+                  parts.findLast(
+                    (part, i): part is StepStartUIPart =>
+                      i < before && isStepStart(part),
+                  );
+
+                for (const result of runningToolResults ?? []) {
+                  const index = parts.findLastIndex(
+                    part =>
+                      isToolUIPart(part) &&
+                      part.toolCallId === result.toolCallId,
+                  );
+                  const step = findStep(index);
+                  if (step) (step.runningToolResults ??= []).push(result);
+                }
+                if (lateToolCallIds) {
+                  const step = findStep();
+                  if (step)
+                    (step.lateToolCallIds ??= []).push(...lateToolCallIds);
+                }
+                write();
+              }
               // Active parts are closed by their explicit end chunks. A merged
               // stream's step can finish while another stream's part is active.
               break;
@@ -959,20 +983,23 @@ export function processUIMessageStream<UI_MESSAGE extends UIMessage>({
             }
 
             case 'start': {
-              if (
-                chunk.messageId != null &&
-                (resetStateOnFirstMessageStart ||
-                  (resetStateOnMessageIdChange &&
-                    chunk.messageId !== state.message.id))
-              ) {
-                // Start the separate response with empty parts and metadata.
-                // Reset the active-part maps too, so earlier chunks stay with
-                // the previous response. Keep the state object for its callers.
+              const shouldReset =
+                (resetStateOnFirstMessageStart && isFirstMessageStart) ||
+                (resetStateOnMessageIdChange &&
+                  chunk.messageId != null &&
+                  chunk.messageId !== state.message.id);
+              isFirstMessageStart = false;
+
+              if (shouldReset) {
+                // Rebuild a replay or separate response from empty state. Only
+                // reset a replay once: merged streams can emit more starts.
+                // Keep the state object for its callers and preserve the ID
+                // when the replay does not include one.
                 Object.assign(
                   state,
                   createStreamingUIMessageState({
                     lastMessage: undefined,
-                    messageId: chunk.messageId,
+                    messageId: chunk.messageId ?? state.message.id,
                   }),
                   { finishReason: undefined },
                 );
@@ -984,7 +1011,11 @@ export function processUIMessageStream<UI_MESSAGE extends UIMessage>({
 
               await updateMessageMetadata(chunk.messageMetadata);
 
-              if (chunk.messageId != null || chunk.messageMetadata != null) {
+              if (
+                shouldReset ||
+                chunk.messageId != null ||
+                chunk.messageMetadata != null
+              ) {
                 write({ updateStatus: false });
               }
               break;
@@ -1017,7 +1048,9 @@ export function processUIMessageStream<UI_MESSAGE extends UIMessage>({
             default: {
               if (isDataUIMessageChunk(chunk)) {
                 // validate data chunk if dataPartSchemas is provided
-                if (dataPartSchemas?.[chunk.type] != null) {
+                // (schemas are keyed by the part name without the 'data-' prefix)
+                const dataPartSchema = dataPartSchemas?.[chunk.type.slice(5)];
+                if (dataPartSchema != null) {
                   const partIdx = state.message.parts.findIndex(
                     p =>
                       'id' in p &&
@@ -1030,7 +1063,7 @@ export function processUIMessageStream<UI_MESSAGE extends UIMessage>({
 
                   await validateTypes({
                     value: chunk.data,
-                    schema: dataPartSchemas[chunk.type],
+                    schema: dataPartSchema,
                     context: {
                       field: `message.parts[${actualPartIdx}].data`,
                       entityName: chunk.type,

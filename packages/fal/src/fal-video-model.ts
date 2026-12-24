@@ -1,3 +1,4 @@
+import { getFalVideoModelEntry } from './fal-model-catalog';
 import {
   AISDKError,
   APICallError,
@@ -8,9 +9,12 @@ import {
   type SharedV4Warning,
 } from '@ai-sdk/provider';
 import {
+  resolve,
+  lazySchema,
+  zodSchema,
+  type InferSchema,
   combineHeaders,
   convertImageModelFileToDataUri,
-  createJsonErrorResponseHandler,
   createJsonResponseHandler,
   getFromApi,
   parseProviderOptions,
@@ -18,7 +22,10 @@ import {
 } from '@ai-sdk/provider-utils';
 import { z } from 'zod/v4';
 import type { FalConfig } from './fal-config';
-import { falErrorDataSchema, falFailedResponseHandler } from './fal-error';
+import {
+  falFailedResponseHandler,
+  falQueueFailedResponseHandler,
+} from './fal-error';
 import {
   falVideoModelOptionsSchema,
   type FalVideoModelOptions,
@@ -40,7 +47,8 @@ export class FalVideoModel implements VideoModelV4 {
   }
 
   private get normalizedModelId(): string {
-    return this.modelId.replace(/^fal-ai\//, '').replace(/^fal\//, '');
+    return getFalVideoModelEntry(this.modelId).requestConfig.video
+      .normalizedModelId;
   }
 
   constructor(
@@ -143,11 +151,11 @@ export class FalVideoModel implements VideoModelV4 {
     body: Record<string, unknown>;
     falOptions: FalVideoModelOptions | undefined;
   }> {
-    const falOptions = (await parseProviderOptions({
+    const falOptions = await parseProviderOptions({
       provider: 'fal',
       providerOptions: options.providerOptions,
       schema: falVideoModelOptionsSchema,
-    })) as FalVideoModelOptions | undefined;
+    });
 
     const body: Record<string, unknown> = {};
 
@@ -171,7 +179,7 @@ export class FalVideoModel implements VideoModelV4 {
       body.duration = `${options.duration}s`;
     }
 
-    if (options.seed) {
+    if (options.seed != null) {
       body.seed = options.seed;
     }
 
@@ -230,7 +238,10 @@ export class FalVideoModel implements VideoModelV4 {
     });
     const { value: queueResponse } = await postJsonToApi({
       url: submitUrl,
-      headers: combineHeaders(this.config.headers?.(), options.headers),
+      headers: combineHeaders(
+        await resolve(this.config.headers),
+        options.headers,
+      ),
       body,
       failedResponseHandler: falFailedResponseHandler,
       successfulResponseHandler:
@@ -275,23 +286,8 @@ export class FalVideoModel implements VideoModelV4 {
       validateUrl: true,
       credentialedOrigin: submitUrl,
       trustedOrigin: submitUrl,
-      headers: combineHeaders(this.config.headers?.(), headers),
-      failedResponseHandler: async ({ response, url, requestBodyValues }) => {
-        const body = await response.clone().json();
-
-        if (body.detail === 'Request is still in progress') {
-          return {
-            value: new Error('Request is still in progress'),
-            rawValue: body,
-            responseHeaders: {},
-          };
-        }
-
-        return createJsonErrorResponseHandler({
-          errorSchema: falErrorDataSchema,
-          errorToMessage: data => data.error.message,
-        })({ response, url, requestBodyValues });
-      },
+      headers: combineHeaders(await resolve(this.config.headers), headers),
+      failedResponseHandler: falQueueFailedResponseHandler,
       successfulResponseHandler: createJsonResponseHandler(
         falVideoResponseSchema,
       ),
@@ -369,30 +365,38 @@ export class FalVideoModel implements VideoModelV4 {
   }
 }
 
-const falJobResponseSchema = z.object({
-  request_id: z.string().nullish(),
-  response_url: z.string().nullish(),
-});
+const falJobResponseSchema = lazySchema(() =>
+  zodSchema(
+    z.object({
+      request_id: z.string().nullish(),
+      response_url: z.string().nullish(),
+    }),
+  ),
+);
 
-const falVideoResponseSchema = z.object({
-  video: z
-    .object({
-      url: z.string(),
-      width: z.number().nullish(),
-      height: z.number().nullish(),
-      duration: z.number().nullish(),
-      fps: z.number().nullish(),
-      content_type: z.string().nullish(),
-    })
-    .nullish(),
-  seed: z.number().nullish(),
-  timings: z
-    .object({
-      inference: z.number().nullish(),
-    })
-    .nullish(),
-  has_nsfw_concepts: z.array(z.boolean()).nullish(),
-  prompt: z.string().nullish(),
-});
+const falVideoResponseSchema = lazySchema(() =>
+  zodSchema(
+    z.object({
+      video: z
+        .object({
+          url: z.string(),
+          width: z.number().nullish(),
+          height: z.number().nullish(),
+          duration: z.number().nullish(),
+          fps: z.number().nullish(),
+          content_type: z.string().nullish(),
+        })
+        .nullish(),
+      seed: z.number().nullish(),
+      timings: z
+        .object({
+          inference: z.number().nullish(),
+        })
+        .nullish(),
+      has_nsfw_concepts: z.array(z.boolean()).nullish(),
+      prompt: z.string().nullish(),
+    }),
+  ),
+);
 
-type FalVideoResponse = z.infer<typeof falVideoResponseSchema>;
+type FalVideoResponse = InferSchema<typeof falVideoResponseSchema>;

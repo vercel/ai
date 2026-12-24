@@ -1,13 +1,16 @@
 import { describe, expect, it } from 'vitest';
 import {
   GatewayError,
+  GatewayAccessPolicyDeniedError,
   GatewayAuthenticationError,
+  GatewayForbiddenError,
   GatewayInvalidRequestError,
   GatewayRateLimitError,
   GatewayModelNotFoundError,
   GatewayInternalServerError,
   GatewayResponseError,
   GatewayTimeoutError,
+  GatewayWebhookVerificationError,
 } from './index';
 
 describe('GatewayAuthenticationError', () => {
@@ -152,6 +155,31 @@ describe('GatewayRateLimitError', () => {
   });
 });
 
+describe('GatewayAccessPolicyDeniedError', () => {
+  it('should create error with default values', () => {
+    const error = new GatewayAccessPolicyDeniedError();
+
+    expect(error.name).toBe('GatewayAccessPolicyDeniedError');
+    expect(error.type).toBe('access_policy_denied');
+    expect(error.message).toBe('Access policy denied');
+    expect(error.statusCode).toBe(403);
+    expect(error.isRetryable).toBe(false);
+    expect(error.policyIds).toBeUndefined();
+    expect(error.removedModels).toBeUndefined();
+    expect(error.removedProviders).toBeUndefined();
+  });
+
+  it('should be distinguishable from GatewayForbiddenError', () => {
+    const denied = new GatewayAccessPolicyDeniedError();
+    const forbidden = new GatewayForbiddenError();
+
+    expect(GatewayAccessPolicyDeniedError.isInstance(denied)).toBe(true);
+    expect(GatewayError.isInstance(denied)).toBe(true);
+    expect(GatewayForbiddenError.isInstance(denied)).toBe(false);
+    expect(GatewayAccessPolicyDeniedError.isInstance(forbidden)).toBe(false);
+  });
+});
+
 describe('GatewayModelNotFoundError', () => {
   it('should create error with default values', () => {
     const error = new GatewayModelNotFoundError();
@@ -238,6 +266,52 @@ describe('isRetryable', () => {
   it('should be true for GatewayResponseError (502)', () => {
     const error = new GatewayResponseError();
     expect(error.isRetryable).toBe(true);
+  });
+
+  it('should be false for GatewayWebhookVerificationError', () => {
+    const error = new GatewayWebhookVerificationError();
+    expect(error.isRetryable).toBe(false);
+    expect(
+      new GatewayWebhookVerificationError({ statusCode: 500 }).isRetryable,
+    ).toBe(false);
+  });
+});
+
+describe('GatewayWebhookVerificationError', () => {
+  it('should create error with default values', () => {
+    const error = new GatewayWebhookVerificationError();
+
+    expect(error).toBeInstanceOf(Error);
+    expect(error).toBeInstanceOf(GatewayError);
+    expect(error.name).toBe('GatewayWebhookVerificationError');
+    expect(error.type).toBe('webhook_verification_error');
+    expect(error.message).toBe('Webhook verification failed');
+    expect(error.statusCode).toBe(401);
+    expect(error.isRetryable).toBe(false);
+    expect(error.cause).toBeUndefined();
+  });
+
+  it('should create error with custom values', () => {
+    const cause = new Error('JSON parse failed');
+    const error = new GatewayWebhookVerificationError({
+      message: 'Malformed payload',
+      statusCode: 400,
+      cause,
+    });
+
+    expect(error.message).toBe('Malformed payload');
+    expect(error.statusCode).toBe(400);
+    expect(error.cause).toBe(cause);
+    expect(error.isRetryable).toBe(false);
+  });
+
+  it('should be identifiable via instance check', () => {
+    const error = new GatewayWebhookVerificationError();
+    const otherError = new GatewayAuthenticationError();
+
+    expect(GatewayWebhookVerificationError.isInstance(error)).toBe(true);
+    expect(GatewayWebhookVerificationError.isInstance(otherError)).toBe(false);
+    expect(GatewayError.isInstance(error)).toBe(true);
   });
 });
 

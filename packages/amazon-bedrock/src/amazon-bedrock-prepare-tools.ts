@@ -9,6 +9,7 @@ import { asSchema } from '@ai-sdk/provider-utils';
 import {
   anthropicTools,
   prepareTools as prepareAnthropicTools,
+  sanitizeJsonSchema,
 } from '@ai-sdk/anthropic/internal';
 import {
   isAnthropicModel as detectAnthropicModel,
@@ -28,6 +29,7 @@ export async function prepareTools({
   reasoningBudgetTokens,
   disableParallelToolUse,
   rejectsForcedToolUse = false,
+  strictSchemaEnforcement,
 }: {
   tools: LanguageModelV4CallOptions['tools'];
   toolChoice?: LanguageModelV4CallOptions['toolChoice'];
@@ -36,6 +38,7 @@ export async function prepareTools({
   reasoningBudgetTokens?: number;
   disableParallelToolUse?: boolean;
   rejectsForcedToolUse?: boolean;
+  strictSchemaEnforcement?: boolean;
 }): Promise<{
   toolConfig: AmazonBedrockToolConfiguration;
   additionalTools: Record<string, unknown> | undefined;
@@ -96,6 +99,14 @@ export async function prepareTools({
     rejectsForcedToolChoice && toolChoice.type === 'tool'
       ? providerTools.filter(tool => tool.name === toolChoice.toolName)
       : providerTools;
+  // A named tool choice keeps every function tool for these models (see
+  // below), so parallel tool use is disabled by default to keep the response
+  // to the named tool. `disableParallelToolUse: false` opts out.
+  const disableParallelToolUseForRequest =
+    disableParallelToolUse ??
+    (isAnthropicModel && toolChoice?.type === 'tool' && !rejectsForcedToolChoice
+      ? true
+      : undefined);
 
   let additionalTools: Record<string, unknown> | undefined = undefined;
   const amazonBedrockTools: AmazonBedrockTool[] = [];
@@ -112,7 +123,7 @@ export async function prepareTools({
     } = await prepareAnthropicTools({
       tools: providerTools,
       toolChoice,
-      disableParallelToolUse,
+      disableParallelToolUse: disableParallelToolUseForRequest,
       supportsStructuredOutput: false,
       supportsStrictTools: false,
       rejectsForcedToolUse,
@@ -148,7 +159,7 @@ export async function prepareTools({
           },
         });
       } else {
-        toolWarnings.push({ type: 'unsupported', feature: 'tool ${tool.id}' });
+        toolWarnings.push({ type: 'unsupported', feature: `tool ${tool.id}` });
       }
     }
   } else {
@@ -181,8 +192,12 @@ export async function prepareTools({
     preparedToolChoice = { type: 'auto' };
   }
 
+  // Anthropic models that accept forced tool use guarantee the named tool is
+  // called, so they keep every function tool. Other models only receive the
+  // named tool so they cannot call a different one.
   const filteredFunctionTools =
-    toolChoice?.type === 'tool'
+    toolChoice?.type === 'tool' &&
+    (!isAnthropicModel || rejectsForcedToolChoice)
       ? functionTools.filter(t => t.name === toolChoice.toolName)
       : functionTools;
 
@@ -217,7 +232,9 @@ export async function prepareTools({
           ? { strict: tool.strict }
           : {}),
         inputSchema: {
-          json: tool.inputSchema as JSONObject,
+          json: (strictSchemaEnforcement && supportsStrictForTool && tool.strict
+            ? sanitizeJsonSchema(tool.inputSchema)
+            : tool.inputSchema) as JSONObject,
         },
       },
     });
@@ -226,7 +243,7 @@ export async function prepareTools({
   if (
     isAnthropicModel &&
     !usingAnthropicTools &&
-    disableParallelToolUse &&
+    disableParallelToolUseForRequest &&
     amazonBedrockTools.length > 0 &&
     preparedToolChoice?.type !== 'none'
   ) {
@@ -297,9 +314,7 @@ function isStrictToolSchemaCompatible(schema: JSONSchema7Definition): boolean {
     return true;
   }
 
-  const schemaWithDefs = schema as typeof schema & {
-    $defs?: Record<string, JSONSchema7Definition>;
-  };
+  const schemaWithDefs = schema;
 
   if (
     (schema.type === 'object' ||

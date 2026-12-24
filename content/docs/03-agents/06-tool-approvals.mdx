@@ -296,11 +296,13 @@ In the standard `useChat` pattern, the server rebuilds the conversation from the
 
 Tool approvals reconstructed from this history are re-validated before execution: the tool input is checked against the tool's schema, and the approval policy is re-evaluated. However, without additional protection, a client that crafts a valid-looking approval for a schema-conforming input can bypass the human-in-the-loop step.
 
+During re-validation, `toolCall.toolMetadata` and `toolCall.dynamic` come from the current server-side tool definition. The deprecated `toolCall.title` field is also restored from that definition. A server-side policy denial prevents execution even when the client supplies an approved response with a valid signature.
+
 If your tools perform sensitive operations (modifying data, spending money, calling external APIs, accessing private resources), use `experimental_toolApprovalSecret` to cryptographically bind approvals to the server that issued them.
 
 ### Signing approvals with `experimental_toolApprovalSecret`
 
-When you provide a secret, the server HMAC-signs each approval request at issuance and verifies the signature when the approval is replayed. A forged or tampered approval is rejected before the tool executes. Configure the secret on `ToolLoopAgent` (or pass it directly to `generateText` or `streamText`).
+When you provide a secret, the server HMAC-signs approval requests at issuance, except for automatic denials, and verifies the signature when the approval is replayed. A forged or tampered approval is rejected before the tool executes. Configure the secret on `ToolLoopAgent` (or pass it directly to `generateText` or `streamText`).
 
 ```ts highlight="6"
 const agent = new ToolLoopAgent({
@@ -334,6 +336,7 @@ Every serverless instance that might handle a request needs the same secret, sin
 **Behavior when configured:**
 
 - Approval requests without a valid signature are rejected (fail-closed)
+- Approval requests for tool calls that the approval policy denied automatically are not signed, so a client cannot send a denied tool call back as approved
 - No secret configured: approvals work as before (backward compatible)
 - The secret is never sent to the client or included in the stream
 
@@ -346,9 +349,55 @@ Every serverless instance that might handle a request needs the same secret, sin
   and sent to the client.
 </Note>
 
+## Persistence and Crash Recovery in Continuations
+
+When resuming an agent session after a user approves a tool call, the SDK executes the approved tool eagerly before the first model step begins.
+
+In AI SDK 7.0, `step.response.messages` contains only the response messages produced by that particular model step. The pre-step tool execution results are part of the input to the continuation step and are available in:
+
+- `result.responseMessages` (and `onEnd({ responseMessages })`)
+- `onStepStart({ messages })`
+- `onToolExecutionEnd` events
+
+### Recommended Checkpoint Boundary
+
+An approved tool can finish just as the run is cancelled. The SDK can then stop before `prepareStep` or `onStepStart` runs. Record each completed result in `onToolExecutionEnd`, keyed by the conversation and `toolCallId`. If a cancellation or crash leaves an approval without a result, reconcile it with the external service before retrying.
+
+When the model step starts, also save the complete message history in `onStepStart`.
+
+```typescript
+const result = await generateText({
+  model,
+  messages,
+  tools,
+  onStepStart: async ({ messages }) => {
+    // Checkpointing here captures pre-step approved tool results immediately
+    // before the model generates follow-up steps or subsequent tools run.
+    await db.saveConversation(conversationId, messages);
+  },
+  onStepEnd: async step => {
+    // Step response messages contain only messages produced during this step.
+    await db.appendMessages(conversationId, step.response.messages);
+  },
+});
+```
+
+Checkpointing only `step.response.messages` inside `onStepEnd` risks losing the pre-step approved tool result if a subsequent tool in Step 0 crashes the process before `onStepEnd` is reached.
+
+Errors thrown in `onStepStart` and `onStepEnd` are silently caught, so a failed save does not stop the run. If the run must not continue without a checkpoint, save `messages` in `prepareStep` instead. It is awaited before each step's model call, its `messages` include the approved tool results, and an error thrown there stops the run before that model call. Make the save idempotent, because `prepareStep` can run more than once for the same step, and append `result.finalStep.response.messages` after the call finishes, because no `prepareStep` follows the last step. The approved tool has already run by then, so if the save fails, treat its outcome as unknown, as described below.
+
+### Distributed Safety and Idempotency
+
+In-process lifecycle callbacks—and durable execution engines like [`WorkflowAgent`](/docs/agents/workflow-agent) that automate step checkpointing—cannot prevent duplicate external writes if a process terminates (`SIGKILL` or hardware failure) _after_ an external service processes a request but _before_ the tool completion is durably recorded.
+
+For operations with external side-effects, pass an idempotency key to your external payment, database, or email service. Using `toolCallId` (provided to `execute`) deduplicates replays of the same tool call after a crash, whereas a key derived from the business operation (for example, `refund:<ticketId>`) covers both crash replays and new tool calls issued when the model retries after a timeout.
+
+If persisted history ends with an `approved` response and no `tool-result` for that `toolCallId`—for example, because the process stopped while the tool was running—treat it as an unknown outcome, not an unexecuted call: the external write may already have happened. Check the external system, or rely on the idempotency key, before running the call again.
+
 ## Related APIs
 
 - Use `toolApproval` with `ToolLoopAgent`, `generateText`, and `streamText`.
 - Author approval rules as code with [Policy-Based Tool Approvals](/docs/agents/policy-tool-approvals) (`@ai-sdk/policy-opa`).
-- Use `needsApproval` only with [`WorkflowAgent`](/docs/agents/workflow-agent), where approvals suspend and resume durable workflow execution.
+- [`WorkflowAgent`](/docs/agents/workflow-agent) supports `toolApproval` and `needsApproval`. Approvals suspend and resume durable workflow execution.
 - Subagent tools cannot use `toolApproval`; see [Subagents](/docs/agents/subagents#no-tool-approvals-in-subagents).
+- Chat SDK's `createChatTools` marks its write tools and `getUser` as needing approval. A `toolApproval` rule overrides those defaults; see [Chat Platforms](/docs/agents/chat-platforms#give-the-agent-chat-tools).

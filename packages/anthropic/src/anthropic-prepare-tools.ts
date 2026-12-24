@@ -5,6 +5,8 @@ import {
 } from '@ai-sdk/provider';
 import type { AnthropicTool, AnthropicToolChoice } from './anthropic-api';
 import { CacheControlValidator } from './get-cache-control';
+import { sanitizeJsonSchema } from './sanitize-json-schema';
+import { wait_20261101ArgsSchema } from './tool/wait_20261101';
 import { advisor_20260301ArgsSchema } from './tool/advisor_20260301';
 import { computerToolset_20260801ArgsSchema } from './tool/computer-toolset_20260801';
 import { textEditor_20250728ArgsSchema } from './tool/text-editor_20250728';
@@ -17,6 +19,8 @@ import { webFetch_20250910ArgsSchema } from './tool/web-fetch-20250910';
 import { validateTypes } from '@ai-sdk/provider-utils';
 
 export interface AnthropicToolOptions {
+  /** Run this custom tool in the background when the wait tool is available. */
+  async?: boolean;
   deferLoading?: boolean;
   allowedCallers?: Array<
     'direct' | 'code_execution_20250825' | 'code_execution_20260120'
@@ -27,15 +31,24 @@ export interface AnthropicToolOptions {
 export async function prepareTools({
   tools,
   toolChoice,
+  hasInlineTools = false,
   disableParallelToolUse,
   cacheControlValidator,
   supportsStructuredOutput,
   supportsStrictTools,
+  strictSchemaEnforcement,
   defaultEagerInputStreaming = false,
   rejectsForcedToolUse = false,
 }: {
   tools: LanguageModelV4CallOptions['tools'];
   toolChoice: LanguageModelV4CallOptions['toolChoice'] | undefined;
+
+  /**
+   * Whether tools are added by value in the prompt (mid-conversation tool
+   * changes). The model has tools even when `tools` is empty, so the tool
+   * choice and parallel tool use settings still need to be sent.
+   */
+  hasInlineTools?: boolean;
   disableParallelToolUse?: boolean;
   cacheControlValidator?: CacheControlValidator;
 
@@ -48,6 +61,8 @@ export async function prepareTools({
    * Whether the model supports strict mode on tool definitions.
    */
   supportsStrictTools: boolean;
+  /** Apply the same schema restrictions to strict tools as to native output. */
+  strictSchemaEnforcement?: boolean;
 
   /**
    * Default for `eager_input_streaming` on function tools that do not set
@@ -56,9 +71,9 @@ export async function prepareTools({
   defaultEagerInputStreaming?: boolean;
 
   /**
-   * Whether the model rejects forced tool use (`tool_choice` `any` or a
-   * named tool). When true, `required` and `tool` tool choices fall back to
-   * `auto` with a warning.
+   * Whether the model or thinking configuration rejects forced tool use
+   * (`tool_choice` `any` or a named tool). When true, `required` and `tool`
+   * tool choices fall back to `auto` with a warning.
    */
   rejectsForcedToolUse?: boolean;
 }): Promise<{
@@ -74,13 +89,13 @@ export async function prepareTools({
   const betas = new Set<string>();
   const validator = cacheControlValidator || new CacheControlValidator();
 
-  if (tools == null) {
+  if (tools == null && !hasInlineTools) {
     return { tools: undefined, toolChoice: undefined, toolWarnings, betas };
   }
 
   const anthropicTools: AnthropicTool[] = [];
 
-  for (const tool of tools) {
+  for (const tool of tools ?? []) {
     switch (tool.type) {
       case 'function': {
         const cacheControl = validator.getCacheControl(tool.providerOptions, {
@@ -110,7 +125,10 @@ export async function prepareTools({
         anthropicTools.push({
           name: tool.name,
           description: tool.description,
-          input_schema: tool.inputSchema,
+          input_schema:
+            strictSchemaEnforcement && supportsStrictTools && tool.strict
+              ? sanitizeJsonSchema(tool.inputSchema)
+              : tool.inputSchema,
           cache_control: cacheControl,
           ...(eagerInputStreaming ? { eager_input_streaming: true } : {}),
           ...(supportsStrictTools === true && tool.strict != null
@@ -129,7 +147,9 @@ export async function prepareTools({
             : {}),
         });
 
-        if (supportsStructuredOutput === true) {
+        // Native final output does not require this beta. Only send it for
+        // providers that also support strict tools.
+        if (supportsStructuredOutput === true && supportsStrictTools === true) {
           betas.add('structured-outputs-2025-11-13');
         }
 
@@ -145,6 +165,18 @@ export async function prepareTools({
         // so cache_control cannot be set on them. The Anthropic API supports caching all tools,
         // but the SDK would need to be updated to expose providerOptions on provider-defined tools.
         switch (tool.id) {
+          case 'anthropic.wait_20261101': {
+            const args = await validateTypes({
+              value: tool.args,
+              schema: wait_20261101ArgsSchema,
+            });
+            anthropicTools.push({
+              type: 'wait_20261101',
+              name: 'wait',
+              max_wait_seconds: args.maxWaitSeconds,
+            });
+            break;
+          }
           case 'anthropic.code_execution_20250522': {
             betas.add('code-execution-2025-05-22');
             anthropicTools.push({
@@ -312,6 +344,9 @@ export async function prepareTools({
               max_uses: args.maxUses,
               allowed_domains: args.allowedDomains,
               blocked_domains: args.blockedDomains,
+              ...(args.allowedCallers !== undefined && {
+                allowed_callers: args.allowedCallers,
+              }),
               citations: args.citations,
               max_content_tokens: args.maxContentTokens,
               cache_control: undefined,
@@ -330,6 +365,9 @@ export async function prepareTools({
               max_uses: args.maxUses,
               allowed_domains: args.allowedDomains,
               blocked_domains: args.blockedDomains,
+              ...(args.allowedCallers !== undefined && {
+                allowed_callers: args.allowedCallers,
+              }),
               citations: args.citations,
               max_content_tokens: args.maxContentTokens,
               cache_control: undefined,
@@ -347,6 +385,9 @@ export async function prepareTools({
               max_uses: args.maxUses,
               allowed_domains: args.allowedDomains,
               blocked_domains: args.blockedDomains,
+              ...(args.allowedCallers !== undefined && {
+                allowed_callers: args.allowedCallers,
+              }),
               citations: args.citations,
               max_content_tokens: args.maxContentTokens,
               use_cache: args.useCache,
@@ -366,6 +407,9 @@ export async function prepareTools({
               max_uses: args.maxUses,
               allowed_domains: args.allowedDomains,
               blocked_domains: args.blockedDomains,
+              ...(args.allowedCallers !== undefined && {
+                allowed_callers: args.allowedCallers,
+              }),
               user_location: args.userLocation,
               cache_control: undefined,
             });
@@ -383,6 +427,9 @@ export async function prepareTools({
               max_uses: args.maxUses,
               allowed_domains: args.allowedDomains,
               blocked_domains: args.blockedDomains,
+              ...(args.allowedCallers !== undefined && {
+                allowed_callers: args.allowedCallers,
+              }),
               user_location: args.userLocation,
               cache_control: undefined,
             });
@@ -399,6 +446,9 @@ export async function prepareTools({
               max_uses: args.maxUses,
               allowed_domains: args.allowedDomains,
               blocked_domains: args.blockedDomains,
+              ...(args.allowedCallers !== undefined && {
+                allowed_callers: args.allowedCallers,
+              }),
               user_location: args.userLocation,
               response_inclusion: args.responseInclusion,
               cache_control: undefined,
@@ -462,9 +512,13 @@ export async function prepareTools({
     }
   }
 
+  // when the user passed no tools (they exist only in tool changes inside the
+  // messages), omit `tools` instead of sending an empty array
+  const declaredTools = tools == null ? undefined : anthropicTools;
+
   if (toolChoice == null) {
     return {
-      tools: anthropicTools,
+      tools: declaredTools,
       toolChoice: disableParallelToolUse
         ? { type: 'auto', disable_parallel_tool_use: disableParallelToolUse }
         : undefined,
@@ -478,7 +532,7 @@ export async function prepareTools({
   switch (type) {
     case 'auto':
       return {
-        tools: anthropicTools,
+        tools: declaredTools,
         toolChoice: {
           type: 'auto',
           disable_parallel_tool_use: disableParallelToolUse,
@@ -492,11 +546,11 @@ export async function prepareTools({
           type: 'unsupported',
           feature: 'toolChoice',
           details:
-            `toolChoice 'required' is not supported by this model because it rejects forced tool use. ` +
+            `toolChoice 'required' is not supported with this model or thinking configuration. ` +
             `Using 'auto' instead. Instruct the model to use a tool in the prompt and verify that a tool call was made.`,
         });
         return {
-          tools: anthropicTools,
+          tools: declaredTools,
           toolChoice: {
             type: 'auto',
             disable_parallel_tool_use: disableParallelToolUse,
@@ -506,7 +560,7 @@ export async function prepareTools({
         };
       }
       return {
-        tools: anthropicTools,
+        tools: declaredTools,
         toolChoice: {
           type: 'any',
           disable_parallel_tool_use: disableParallelToolUse,
@@ -515,22 +569,33 @@ export async function prepareTools({
         betas,
       };
     case 'none':
-      // Anthropic does not support 'none' tool choice, so we remove the tools:
-      return { tools: undefined, toolChoice: undefined, toolWarnings, betas };
+      return {
+        tools: declaredTools,
+        toolChoice: { type: 'none' },
+        toolWarnings,
+        betas,
+      };
     case 'tool':
       if (rejectsForcedToolUse) {
+        // The wait tool is part of the async protocol, even when the model
+        // cannot be forced to call the selected function.
+        const selected = declaredTools?.filter(
+          tool =>
+            ('name' in tool && tool.name === toolChoice.toolName) ||
+            ('type' in tool && tool.type === 'wait_20261101'),
+        );
         toolWarnings.push({
           type: 'unsupported',
           feature: 'toolChoice',
           details:
-            `toolChoice 'tool' is not supported by this model because it rejects forced tool use. ` +
-            `Only the '${toolChoice.toolName}' tool is sent with 'auto' tool choice. ` +
+            `toolChoice 'tool' is not supported with this model or thinking configuration. ` +
+            (selected && selected.length > 1
+              ? `The '${toolChoice.toolName}' and wait tools are sent with 'auto' tool choice. `
+              : `Only the '${toolChoice.toolName}' tool is sent with 'auto' tool choice. `) +
             `Instruct the model to use the tool in the prompt and verify that a tool call was made.`,
         });
         return {
-          tools: anthropicTools.filter(
-            tool => 'name' in tool && tool.name === toolChoice.toolName,
-          ),
+          tools: selected,
           toolChoice: {
             type: 'auto',
             disable_parallel_tool_use: disableParallelToolUse,
@@ -540,7 +605,7 @@ export async function prepareTools({
         };
       }
       return {
-        tools: anthropicTools,
+        tools: declaredTools,
         toolChoice: {
           type: 'tool',
           name: toolChoice.toolName,

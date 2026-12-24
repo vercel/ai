@@ -1,6 +1,5 @@
 import { HarnessAgent } from '@ai-sdk/harness/agent';
 import { codex } from '@ai-sdk/harness-codex';
-import { createVercelSandbox } from '@ai-sdk/sandbox-vercel';
 import type { InferUITools, UIMessage } from 'ai';
 import {
   aiSdkCodingSandboxBootstrapHash,
@@ -8,6 +7,7 @@ import {
   bootstrapAiSdkCodingRepo,
   refreshAiSdkCodingRepo,
 } from '../../lib/ai-sdk-coding-repo';
+import { getOrCreateTUISandboxSession } from '../../lib/sandbox';
 
 // Default sandbox resources won't allow for a full parallel build of all packages.
 // Not worth bumping all demo sandboxes' resources for just this, we can easily
@@ -20,16 +20,17 @@ will exceed sandbox memory. When asked to do this, use the corresponding
 
 export const aiSdkCodingCodexHarnessAgent = new HarnessAgent({
   harness: codex,
+  getSandboxSession: getOrCreateTUISandboxSession,
   instructions,
-  sandbox: createVercelSandbox({
-    runtime: 'node24',
-    ports: [4000],
-  }),
   sandboxConfig: {
     workDir: aiSdkCodingSandboxWorkDir,
     bootstrapHash: aiSdkCodingSandboxBootstrapHash,
     onBootstrap: bootstrapAiSdkCodingRepo,
     onSession: refreshAiSdkCodingRepo,
+    trustPolicy: {
+      workDirAgentInstructions: true,
+      workDirAgentSkills: true,
+    },
   },
 });
 

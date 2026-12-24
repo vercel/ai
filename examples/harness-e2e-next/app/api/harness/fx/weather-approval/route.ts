@@ -2,11 +2,10 @@ import { weatherApprovalFxHarnessAgent } from '@/agent/harness/fx/weather-approv
 import { getHarnessE2EErrorMessage } from '@/util/harness-ui-stream';
 import {
   detachAndPersist,
-  resumeOrCreateSession,
+  resumeOrCreateV2Session,
 } from '@/util/harness-resume-store';
 import {
   convertToModelMessages,
-  createUIMessageStream,
   createUIMessageStreamResponse,
   toUIMessageStream,
   type UIMessage,
@@ -24,28 +23,26 @@ export async function POST(request: Request) {
   const chatId = body.id;
   const messages = await convertToModelMessages(body.messages);
 
+  const { session } = await resumeOrCreateV2Session({
+    agent: weatherApprovalFxHarnessAgent,
+    chatId,
+  });
+  const result = await weatherApprovalFxHarnessAgent.stream({
+    session,
+    messages,
+  });
+
   return createUIMessageStreamResponse({
-    stream: createUIMessageStream({
-      execute: async ({ writer }) => {
-        const { session } = await resumeOrCreateSession({
+    stream: toUIMessageStream({
+      stream: result.stream,
+      onError: getHarnessE2EErrorMessage,
+      originalMessages: body.messages,
+      onEnd: () =>
+        detachAndPersist({
           agent: weatherApprovalFxHarnessAgent,
           chatId,
-          ports: [4000],
-        });
-        const result = await weatherApprovalFxHarnessAgent.stream({
           session,
-          messages,
-        });
-        writer.merge(
-          toUIMessageStream({
-            stream: result.stream,
-            onError: getHarnessE2EErrorMessage,
-            originalMessages: body.messages,
-            onFinish: () => detachAndPersist({ chatId, session }),
-          }),
-        );
-      },
-      onError: getHarnessE2EErrorMessage,
+        }),
     }),
   });
 }

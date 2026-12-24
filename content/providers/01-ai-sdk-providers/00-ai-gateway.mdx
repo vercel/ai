@@ -20,6 +20,19 @@ The [AI Gateway](https://vercel.com/docs/ai-gateway) provider connects you to mo
 
 The Vercel AI Gateway provider is part of the AI SDK.
 
+## Look up model capabilities
+
+Use `gatewayModelCapabilities` to look up a model's serving providers, declared capabilities, and supported option keys by namespace. The endpoint is keyed by modality. The lookup returns `undefined` for IDs outside the bundled catalog.
+
+```ts
+import { gatewayModelCapabilities } from '@ai-sdk/gateway';
+
+const model = gatewayModelCapabilities('openai/gpt-6-astra');
+console.log(model?.endpoints.language);
+```
+
+Router models such as `vercel/auto` choose the model that serves each request, so their entry lists no providers and no per-model options. You can still pass `gateway` provider options to them.
+
 ## Basic Usage
 
 For most use cases, you can use the AI Gateway directly with a model string:
@@ -91,7 +104,12 @@ You can use the following optional settings to customize the AI Gateway provider
 
   Use a different URL prefix for API calls. The default prefix is `https://ai-gateway.vercel.sh/v4/ai`.
 
-- **apiKey** _string_
+- **apiKey** _string | PromiseLike&lt;string&gt; | (() =&gt; string | PromiseLike&lt;string&gt;)_
+
+  Pass a callback to resolve the API key before each request. The callback can
+  return a string or a promise; token caching and renewal are handled by the caller.
+  A callback or promise selects API key authentication and must resolve to a
+  non-empty string; lookup failures do not switch authentication methods.
 
   API key or Vercel access token that is being sent using the `Authorization`
   header. It defaults to the `AI_GATEWAY_API_KEY` environment variable.
@@ -139,6 +157,8 @@ const gateway = createGateway({
   apiKey: 'your_api_key_here',
 });
 ```
+
+You can also create an optional Token Pass-scoped API key to restrict requests to [Vercel Token Pass](#vercel-token-pass) featured models with no fallback to AI Gateway credits.
 
 ### Vercel Access Token Authentication for Model Requests
 
@@ -201,6 +221,44 @@ For providers like Azure where you can use custom deployment names, you can conf
 
 Learn more in the [BYOK documentation](https://vercel.com/docs/ai-gateway/byok).
 
+## Vercel Token Pass
+
+[Vercel Token Pass](https://vercel.com/docs/ai-gateway/token-pass) is a monthly subscription for Vercel Pro teams that provides monthly credit for featured open-weight models served through AI Gateway with zero data retention (ZDR) and no prompt training.
+
+Token Pass works automatically with any AI Gateway credential (`AI_GATEWAY_API_KEY`, Vercel OIDC token, or Vercel access token). While your team has Token Pass credit remaining, AI Gateway automatically prioritizes the `token-pass` provider for featured models with no code changes required:
+
+```ts
+import { generateText } from 'ai';
+
+const { text } = await generateText({
+  model: 'zai/glm-5.3',
+  prompt: 'Explain how zero data retention works.',
+});
+```
+
+- **Standard credentials (API key, OIDC, or Vercel access token)**: Featured-model requests draw from your Token Pass balance first and automatically fall back to your AI Gateway credits if Token Pass credit runs out or the Token Pass provider returns an error.
+- **Token Pass-scoped API keys**: Create an optional scoped key with **Restrict to Token Pass only** (or `vercel ai-gateway api-keys create --token-pass`) to cap usage strictly at your Token Pass balance. Requests to non-featured models, requests that exclude `token-pass`, or requests after credit runs out return HTTP `403` with no fallback to AI Gateway credits.
+- **Routing overrides**: With a standard credential, setting `providerOptions.gateway.order` or `providerOptions.gateway.only` without `'token-pass'` routes to the named providers and bills your AI Gateway credits instead:
+
+```ts
+import type { GatewayProviderOptions } from '@ai-sdk/gateway';
+import { generateText } from 'ai';
+
+const { text } = await generateText({
+  model: 'zai/glm-5.3',
+  prompt: 'Reply with one short sentence.',
+  providerOptions: {
+    gateway: {
+      only: ['zai'], // Bypasses Token Pass and bills AI Gateway credits
+    } satisfies GatewayProviderOptions,
+  },
+});
+```
+
+- **Data handling**: Token Pass requests include zero data retention and do not train on prompts, so they remain eligible when `zeroDataRetention` or `disallowPromptTraining` is enabled.
+
+See the [Vercel Token Pass documentation](https://vercel.com/docs/ai-gateway/token-pass) and [models and routing guide](https://vercel.com/docs/ai-gateway/token-pass/models-and-routing) for the current featured models, pricing, and billing details.
+
 ## Language Models
 
 You can create language models using a provider instance. The first argument is the model ID in the format `creator/model-name`:
@@ -221,6 +279,40 @@ started, AI SDK Core exposes it as a
 [`StreamProviderError`](/docs/reference/ai-sdk-errors/ai-stream-provider-error).
 Use its `type`, `code`, `statusCode`, and `isRetryable` metadata to classify
 the failure without inspecting the Gateway's serialized error payload.
+
+## Image Models
+
+AI Gateway supports image generation through `generateImage`. To reduce peak
+memory when receiving large images, opt in to streaming base64 decoding:
+
+```ts
+import { generateImage } from 'ai';
+import type { GatewayProviderOptions } from '@ai-sdk/gateway';
+
+const { image } = await generateImage({
+  model: 'bfl/flux-kontext-pro',
+  prompt: 'A mountain lake at sunrise',
+  providerOptions: {
+    gateway: {
+      experimental_streamingImageDecoding: true,
+    } satisfies GatewayProviderOptions,
+  },
+});
+
+console.log(image.uint8Array.byteLength);
+```
+
+The option defaults to `false`, preserving base64 strings in provider results.
+When enabled, canonical base64 images of at least 64 KiB are decoded while the
+response arrives. The model returns these images as `Uint8Array`; if a response
+mixes extracted bytes with smaller images, all images in that result become
+bytes. Images that cannot be extracted retain the regular decoding path.
+
+This experimental option changes what image-model middleware sees in
+`result.images`. `GeneratedFile` still provides both `uint8Array` and `base64`,
+but reading `base64` can require re-encoding. Validation errors contain short
+placeholders for extracted data. The option is handled by the client and is
+not sent to the Gateway service.
 
 ## Batch
 
@@ -298,13 +390,10 @@ await completeBatchWebhookReservation(token, {
 
 The signing secret is returned only in the start response. Reserve the callback token before submitting the batch, then persist the secret and minimal `batch` reference before the process exits. The stable `providerOptions.gateway.idempotencyKey` makes retrying an ambiguous start safe. Reuse the reserved token when retrying; do not generate a new one. Delete the reservation after a definitive start failure. While the reservation is still pending, the receiver should return a retryable response so an early delivery is sent again after setup completes.
 
-The receiver must verify the `x-ai-gateway-signature` header against a bounded raw request body before trusting the event:
+Use `verifyGatewayWebhook` to verify the `x-ai-gateway-signature` header against a size-bounded raw request body and parse the typed webhook event before trusting it:
 
 ```ts filename="app/api/batch-webhook/route.ts"
-import { createHmac, timingSafeEqual } from 'node:crypto';
-
-const MAX_AGE_SECONDS = 5 * 60;
-const MAX_BODY_BYTES = 64 * 1024;
+import { GatewayWebhookVerificationError, verifyGatewayWebhook } from 'ai';
 
 export async function POST(request: Request) {
   const token = new URL(request.url).searchParams.get('token');
@@ -314,108 +403,28 @@ export async function POST(request: Request) {
   if (record == null) return new Response(null, { status: 401 });
   if (record.state !== 'ready') return new Response(null, { status: 503 });
 
-  const declaredLength = request.headers.get('content-length');
-  if (declaredLength != null && Number(declaredLength) > MAX_BODY_BYTES) {
-    return new Response(null, { status: 413 });
-  }
-
-  const rawBody = await readBodyWithLimit(request, MAX_BODY_BYTES);
-  if (rawBody == null) return new Response(null, { status: 413 });
-
-  const signature = request.headers.get('x-ai-gateway-signature');
-  if (
-    signature == null ||
-    !verifySignature({
-      header: signature,
-      rawBody,
-      secret: record.signingSecret,
-    })
-  ) {
-    return new Response(null, { status: 401 });
-  }
-
-  let event: { data?: { jobId?: string; status?: string } };
+  let event;
   try {
-    event = JSON.parse(rawBody);
-  } catch {
-    return new Response(null, { status: 400 });
+    event = await verifyGatewayWebhook({
+      request,
+      secret: record.signingSecret,
+    });
+  } catch (error) {
+    if (GatewayWebhookVerificationError.isInstance(error)) {
+      return new Response(null, { status: error.statusCode });
+    }
+    throw error;
   }
 
-  const jobId = event.data?.jobId;
-  const status = event.data?.status;
-  if (
-    jobId !== record.batch.id ||
-    (status !== 'cancelled' && status !== 'completed' && status !== 'failed')
-  ) {
-    return new Response(null, { status: 401 });
+  if (event.type === 'batch.completed') {
+    await enqueueBatchResultFetch({ batch: record.batch });
   }
-
-  // The header is not signed, so require it to match the signed event body.
-  const deliveryId = `${jobId}-${status}`;
-  if (request.headers.get('x-ai-gateway-idempotency-key') !== deliveryId) {
-    return new Response(null, { status: 401 });
-  }
-
-  await enqueueBatchResultFetch({
-    batch: record.batch,
-    deliveryId,
-  });
 
   return new Response(null, { status: 204 });
 }
-
-async function readBodyWithLimit(request: Request, maxBytes: number) {
-  if (request.body == null) return '';
-
-  const reader = request.body.getReader();
-  const decoder = new TextDecoder();
-  let body = '';
-  let size = 0;
-
-  try {
-    while (true) {
-      const { done, value } = await reader.read();
-      if (done) return body + decoder.decode();
-
-      size += value.byteLength;
-      if (size > maxBytes) {
-        await reader.cancel();
-        return undefined;
-      }
-
-      body += decoder.decode(value, { stream: true });
-    }
-  } finally {
-    reader.releaseLock();
-  }
-}
-
-function verifySignature({
-  header,
-  rawBody,
-  secret,
-}: {
-  header: string;
-  rawBody: string;
-  secret: string;
-}) {
-  const timestamp = header.match(/(?:^|,)t=(\d+)/)?.[1];
-  const digest = header.match(/(?:^|,)v1=([0-9a-f]{64})(?:,|$)/)?.[1];
-  if (timestamp == null || digest == null) return false;
-
-  const expected = createHmac('sha256', secret)
-    .update(`${timestamp}.${rawBody}`, 'utf8')
-    .digest('hex');
-  const provided = Buffer.from(digest, 'hex');
-  const computed = Buffer.from(expected, 'hex');
-  if (provided.length !== computed.length) return false;
-  if (!timingSafeEqual(provided, computed)) return false;
-
-  return Math.abs(Date.now() / 1000 - Number(timestamp)) <= MAX_AGE_SECONDS;
-}
 ```
 
-The signature header has the form `t=<unix seconds>,v1=<hex digest>`, where `v1` is the HMAC-SHA256 digest of `"<t>.<raw body>"`. Verify a size-limited raw request body rather than a re-serialized object, use a timing-safe comparison, reject stale timestamps, and reject events whose `data.jobId` does not match the persisted `batch.id`.
+`verifyGatewayWebhook` (exported from both `ai` and `@ai-sdk/gateway`) enforces a bounded raw-body read (default 64 KiB), verifies the `x-ai-gateway-signature` HMAC-SHA256 digest (`t=<unix seconds>,v1=<hex digest>` over `"<t>.<raw body>"`) with Web Crypto, rejects stale timestamps (default 5 minutes via `maxAgeSeconds`), and parses the JSON payload into a typed `GatewayWebhookEvent`. When verification fails, it throws `GatewayWebhookVerificationError` with an HTTP `statusCode` (`401` for signature/timestamp errors, `413` for oversized bodies, `400` for malformed payloads).
 
 AI Gateway expects a 2xx response within 10 seconds and retries failed deliveries. It does not follow redirects, so the callback endpoint itself must return the 2xx response. Retries carry the same `x-ai-gateway-idempotency-key` value (`<jobId>-<status>`), which receivers can use for deduplication. After verification, pass the persisted `batch` reference to `experimental_getBatchStatus` and `experimental_getBatchResults`. Delivery is best-effort, so periodically reconcile persisted batches by status as a fallback for a notification that exhausts its retries.
 
@@ -464,7 +473,102 @@ console.log(ranking);
 
 Reranking models are useful for improving search results in retrieval-augmented generation (RAG) pipelines by re-scoring candidate documents after an initial retrieval step.
 
+## Extraction Models
+
+<Note type="warning">
+  Extraction is experimental and the API may change in patch releases.
+</Note>
+
+You can create extraction models using the `extractionModel` method on the provider instance and use them with [`experimental_extract`](/docs/ai-sdk-core/extractions):
+
+```ts
+import { gateway } from '@ai-sdk/gateway';
+import { experimental_extract } from 'ai';
+
+const { answers } = await experimental_extract({
+  model: gateway.extractionModel('scaledown/extract-1'),
+  state: 'Invoice INV-2041 from Acme Corp. Contacts: Ana, Bo.',
+  fields: {
+    invoiceNumber: { type: 'text', instructions: 'The invoice number' },
+    contacts: { type: 'list', items: 'text', instructions: 'Contact names' },
+  },
+});
+
+console.log(answers.invoiceNumber.value); // 'INV-2041'
+console.log(answers.contacts.value); // ['Ana', 'Bo']
+```
+
+- **Language models:** `gateway.extractionModel()` also accepts language model IDs with structured-output support (such as `'openai/gpt-6-luna'`), either directly or in `providerOptions.gateway.models`. Language models support all seven field types (plus image and PDF inputs when the model supports vision or file input) and return `value` only, without `pNull`, `confidence`, `guess`, or `source`.
+- **Field types:** which field types are supported depends on the model. A field the model cannot extract throws `Experimental_ExtractionUnsupportedFieldTypeError` with the `fieldId` and `fieldType`, after the request reaches the gateway.
+- **Files:** send file state inline, as bytes or base64. Files given as a URL are downloaded by `experimental_extract` when you pass `experimental_download`. File references are sent to the gateway unchanged, which rejects them for now, so they fail after the request is sent.
+- **Provider options:** [gateway provider options](#gateway-provider-options) such as `user`, `tags`, and `models` go under `providerOptions.gateway`.
+
+## Streaming Speech Models
+
+<Note type="warning">
+  Streaming speech is experimental and the API may change in patch releases.
+</Note>
+
+Speech models that support streaming can be used with
+`experimental_streamSpeech`. The gateway provider connects to AI Gateway over a
+WebSocket, forwards text deltas as they arrive, and streams audio chunks back.
+Gateway WebSocket auth is carried in the subprotocols, so no header-capable
+WebSocket implementation is needed.
+
+Streaming speech works only with models that the
+[AI Gateway model catalog](https://vercel.com/ai-gateway/models) lists with
+streaming speech support. The model ID below is illustrative; check the catalog
+for current availability.
+
+```ts
+import { experimental_streamSpeech as streamSpeech } from 'ai';
+
+const result = streamSpeech({
+  model: 'elevenlabs/eleven-flash-v2.5',
+  text: textStream, // a string, or an array or stream of strings and/or text parts
+  outputFormat: { type: 'audio/pcm', rate: 24000 },
+});
+
+for await (const chunk of result.audioStream) {
+  // Uint8Array audio bytes
+}
+
+console.log(await result.usage); // { inputCharacters: ... }
+```
+
+### Streaming Speech in the Browser
+
+To stream speech from browser code without exposing your Gateway credential,
+mint a short-lived client secret on your server with
+`gateway.experimental_speech.getToken()` and pass the token to the browser.
+The token is bound to the streaming speech surface and the requested model.
+
+```ts
+// Server
+import { gateway } from '@ai-sdk/gateway';
+
+const { token } = await gateway.experimental_speech.getToken({
+  model: 'elevenlabs/eleven-flash-v2.5',
+  expiresAfterSeconds: 60,
+});
+```
+
+```ts
+// Browser
+import { createGateway } from '@ai-sdk/gateway';
+import { experimental_streamSpeech as streamSpeech } from 'ai';
+
+const gateway = createGateway({ apiKey: token });
+
+const result = streamSpeech({
+  model: gateway.experimental_speech('elevenlabs/eleven-flash-v2.5'),
+  text: textStream,
+});
+```
+
 ## Realtime Models
+
+For a trusted [server-owned connection](/docs/ai-sdk-core/realtime#server-owned-connections), `getServerWebSocketConfig()` reuses Gateway HTTP authentication, protocol, team and custom headers. Only the conversation intent is supported. The identity codec passes through normalized usage only when the Gateway route includes it in its events; credentials in connection settings remain on your server.
 
 <Note type="warning">
   Realtime support is experimental and the API may change in patch releases.
@@ -526,6 +630,80 @@ the short-lived setup response from `getToken()`.
   `ai-model-id` headers the HTTP routes use. Subprotocol values must fit the
   WebSocket token grammar, and the complete `Sec-WebSocket-Protocol` header
   should stay compact (under an 8 KiB safe header budget).
+</Note>
+
+### Live Models
+
+Live models such as `openai/gpt-live-1.2` hold one continuous conversation: a
+`session-start` event opens the session, PCM16 audio streams in both directions,
+and `session-close` ends it with final usage. `gateway.experimental_realtime()`
+returns a Live model for known Live model IDs. It connects to the Gateway Live
+route and speaks the normalized Live protocol. Pass `{ api: 'live' }` for a Live
+model ID the SDK does not know yet, or `{ api: 'realtime' }` to force the
+realtime route.
+
+```ts
+import { gateway } from '@ai-sdk/gateway';
+
+const live = gateway.experimental_realtime('openai/gpt-live-1.2');
+const newerLive = gateway.experimental_realtime('openai/gpt-live-2', {
+  api: 'live',
+});
+```
+
+`getToken()` mints a client secret bound to the Live route for Live models, so
+the browser can connect straight to the Gateway:
+
+```ts filename='app/api/live/setup/route.ts'
+import { gateway } from '@ai-sdk/gateway';
+
+export async function POST() {
+  const token = await gateway.experimental_realtime.getToken({
+    model: 'openai/gpt-live-1.2',
+  });
+
+  return Response.json(token);
+}
+```
+
+```tsx filename='app/live/page.tsx'
+'use client';
+
+import { gateway } from '@ai-sdk/gateway';
+import { experimental_useRealtime } from '@ai-sdk/react';
+
+const model = gateway.experimental_realtime('openai/gpt-live-1.2');
+
+export default function LivePage() {
+  const live = experimental_useRealtime({
+    model,
+    api: { token: '/api/live/setup' },
+    sessionConfig: {
+      instructions: 'Keep replies brief.',
+      providerOptions: { openai: { speechEagerness: 'high' } },
+    },
+  });
+
+  // live.connect(), live.close(), live.session?.usage, ...
+}
+```
+
+Live sessions accept `instructions`, `voice`, `inputAudioFormat`,
+`outputAudioFormat` and `providerOptions` (`gateway`, and `openai` with
+`delegation`, `input`, `speechEagerness`, `store` and `voice`).
+`speechEagerness` (`'low'`, `'medium'` or `'high'`) sets how readily the model
+starts a reply when the caller pauses; OpenAI defaults to `'medium'`. Audio is
+`audio/pcm` at 16000 or 24000 Hz, with the same format in both directions. The
+Gateway Live protocol also accepts `audio/pcma` and `audio/pcmu` at 8000 Hz for
+server clients that encode and decode G.711 themselves;
+`experimental_useRealtime` supports PCM16 only. Live uses client delegation:
+your application submits context with `context-append` instead of the
+turn-based tool loop, and `sendTextMessage()` and `addToolOutput()` are not
+available. Live model IDs must be fully qualified (`creator/model-name`).
+
+<Note>
+  Live through the Gateway provider uses WebSocket only. For WebRTC, use
+  `@ai-sdk/openai` directly. Responses delegation is not supported.
 </Note>
 
 ### Provider Options
@@ -618,6 +796,12 @@ The `getCredits()` method returns your team's credit information based on the au
 - **balance** _number_ - Your team's current available credit balance
 - **total_used** _number_ - Total credits consumed by your team
 
+<Note>
+  `getCredits()` reports your standard AI Gateway credit balance. [Vercel Token
+  Pass](#vercel-token-pass) uses a separate monthly balance, which you can track
+  in the Vercel dashboard.
+</Note>
+
 ## Generation Lookup
 
 Look up detailed information about a specific generation by its ID, including cost, token usage, latency, and provider details. Generation IDs are available in `providerMetadata.gateway.generationId` on both `generateText` and `streamText` responses.
@@ -708,6 +892,9 @@ It returns a `GatewayGenerationInfo` object with the following fields:
 
 - **id** _string_ - The generation ID
 - **totalCost** _number_ - Total cost in USD
+- **marketCost** _number (optional)_ - Market cost in USD, excluding surcharges
+- **surchargeCost** _number (optional)_ - Total surcharges applied in USD
+- **gatewayCost** _number (optional)_ - Total amount debited in USD
 - **upstreamInferenceCost** _number_ - Upstream inference cost in USD (relevant for BYOK)
 - **usage** _number_ - Usage cost in USD (same as totalCost)
 - **createdAt** _string_ - ISO 8601 timestamp when the generation was created
@@ -724,6 +911,11 @@ It returns a `GatewayGenerationInfo` object with the following fields:
 - **cachedTokens** _number_ - Cached tokens used (if applicable)
 - **cacheCreationTokens** _number_ - Cache creation input tokens
 - **billableWebSearchCalls** _number_ - Number of billable web search calls
+
+The optional cost breakdown fields contain the values reported by AI Gateway.
+Fields that are missing or `null` in the API response are omitted from the result,
+so unavailable costs remain distinct from a reported cost of zero. The SDK does
+not calculate these fields from other costs.
 
 ## Examples
 
@@ -1144,7 +1336,7 @@ console.log('Tool calls:', JSON.stringify(result.toolCalls, null, 2));
 console.log('Tool results:', JSON.stringify(result.toolResults, null, 2));
 ```
 
-Configure the search with effort, source selection, and localization defaults. These defaults override values the model includes in a tool call:
+Configure the search with effort, source selection, and localization defaults. These defaults override values the model includes in a tool call. `variableCost`, `maxVariableCostUsd`, and `extraBody` are developer-only: the model can't see or set them.
 
 ```ts
 import { gateway, generateText } from 'ai';
@@ -1199,6 +1391,43 @@ The Tako Search tool supports these optional configuration options:
 - **timezone** _string_ - IANA timezone, such as `'America/New_York'`.
 - **outputSettings** _object_ - Card rendering controls. `forceRefresh` is available only with `'instant'` effort.
 - **includeRelated** _number_ - Number of related search suggestions to include (1-20).
+- **variableCost** _boolean_ - Serve data from sources priced per unit, such as web traffic and SEO. Each such card adds a charge, and the total per call is capped by `maxVariableCostUsd`. Defaults to `true`. Set it to `false` to opt out; those cards then come back as placeholders. Only searches that include the data index (`sources.data` set, or `sources` omitted) return these cards.
+- **maxVariableCostUsd** _number | null_ - The most one search call can be charged in variable cost, in USD.
+  - Defaults to `0.25`, and `null` removes the cap.
+  - Tako checks each card's maximum charge (`content.export_pricing.variable_cost_max_usd`) in rank order. A card that doesn't fit comes back as a placeholder with `reason: 'over_cap'`, even if its actual charge would have fit.
+  - `0` returns only the cards whose charge the base price already covers.
+  - It can't be combined with `variableCost: false`.
+- **extraBody** _Record&lt;string, unknown&gt;_ - Extra Tako request fields, in snake_case, deep-merged into the request body last. Objects merge, and scalars and arrays replace. Use it for Tako parameters this tool doesn't model yet. Its limits:
+  - It can't set a field the tool already models, including the `sources.data` variable-cost fields. The gateway answers `invalid_input`.
+  - Tako rejects unknown keys, so a typo comes back as an `api_error`.
+  - It's limited to 16,384 serialized characters.
+
+When Tako withholds a card's data, it returns a placeholder card instead. A placeholder keeps its title and a description but carries no data. `placeholder.withheld_source` names the source, and `placeholder.reason` is `'not_served'` (variable cost is off, or the account isn't served that source) or `'over_cap'`. `usage.variable_cost.cost_usd` reports the variable-cost charge for the call:
+
+```ts
+import { gateway, generateText } from 'ai';
+
+const result = await generateText({
+  model: 'openai/gpt-5.4-nano',
+  prompt: 'How much monthly web traffic does vercel.com get?',
+  tools: {
+    tako_search: gateway.tools.takoSearch({
+      sources: { data: {}, web: {} },
+      maxVariableCostUsd: 0.1,
+    }),
+  },
+});
+
+for (const toolResult of result.toolResults) {
+  if (toolResult.dynamic || 'error' in toolResult.output) continue;
+  for (const card of toolResult.output.cards ?? []) {
+    if (card.placeholder) {
+      const reason = card.placeholder.reason ?? 'not_served';
+      console.log(`Withheld (${reason}):`, card.title);
+    }
+  }
+}
+```
 
 For precise entity matching, quote a phrase in the query and optionally append a label: `"Tesla":PRODUCT price`. Tako treats the quoted phrase as one entity before searching.
 
@@ -1230,9 +1459,131 @@ for await (const part of result.stream) {
 }
 ```
 
+#### Tako Contents
+
+The Tako Contents tool fetches the data behind one Tako result using [Tako's Contents API](https://docs.tako.com/documentation/integrating-tako/contents/overview). Pass it a card's `webpage_url` to get the card's rows, or a web result's `url` to get the page's extracted text. This tool is executed by the AI Gateway. Use it with Tako Search, so the model can search first and then fetch the results it needs:
+
+```ts
+import { gateway, generateText, isStepCount } from 'ai';
+
+const result = await generateText({
+  model: 'openai/gpt-5.4-nano',
+  prompt:
+    'Find a Tako card for Nvidia quarterly revenue, fetch its rows, and report the largest quarter-over-quarter increase.',
+  tools: {
+    tako_search: gateway.tools.takoSearch(),
+    tako_contents: gateway.tools.takoContents(),
+  },
+  stopWhen: isStepCount(5),
+});
+
+console.log(result.text);
+```
+
+Content is returned inline by default, and the AI Gateway caps a model-requested inline export at 2,000 rows. A long card export can fill the model's context. To keep the data out of context, set `mode: 'url'`. Each content item then carries a signed download link in `url`, and your application saves the file:
+
+```ts
+import { writeFile } from 'node:fs/promises';
+import { gateway, generateText, isStepCount } from 'ai';
+import { guardedFetch } from 'guarded-fetch';
+
+const result = await generateText({
+  model: 'openai/gpt-5.4-nano',
+  prompt:
+    'Find a Tako card for US monthly unemployment since 1990 and export its data.',
+  tools: {
+    tako_search: gateway.tools.takoSearch(),
+    tako_contents: gateway.tools.takoContents({
+      mode: 'url',
+      contentFormat: 'csv',
+      maxRows: 10_000,
+      maxCostUsd: 0.5,
+    }),
+  },
+  stopWhen: isStepCount(3),
+});
+
+for (const toolResult of result.steps.flatMap(step => step.toolResults)) {
+  if (toolResult.dynamic || toolResult.toolName !== 'tako_contents') continue;
+  if ('error' in toolResult.output) continue;
+
+  for (const item of toolResult.output.contents ?? []) {
+    if (item.delivery !== 'url' || !item.url) continue;
+    const response = await guardedFetch(item.url, { httpsOnly: true });
+    if (!response.ok) throw new Error(`Download failed: ${response.status}`);
+    await writeFile('unemployment.csv', await response.text());
+  }
+}
+```
+
+The download link comes from a tool result, so a server that fetches it should treat it as untrusted input. `guardedFetch` blocks private network addresses and checks every redirect; see [Secure URL Fetching](/docs/advanced/secure-url-fetching).
+
+A card export is billed at the card's `content.export_pricing`: a baseline plus a rate per 1,000 exported rows. Revealing premium cells costs more, and a card whose `export_pricing.variable_cost_max_usd` is set can add a variable-cost charge of up to that amount. Set `quote_only` to get an export's price for free before requesting it. See [Tako's Contents pricing](https://docs.tako.com/documentation/integrating-tako/contents/pricing) for the rates.
+
+The Tako Contents tool supports these optional configuration options. They override values the model includes in a tool call. `premium`, `maxCostUsd`, and `extraBody` are developer-only: the model can't see or set them.
+
+- **mode** _'inline' | 'url'_ - Delivery mode. `'inline'`, the default, returns the content in the tool result. `'url'` returns a signed download link that expires after a few minutes. A `'url'` export without `maxRows` exports and bills the whole card, up to 100,000 rows.
+- **contentFormat** _'csv' | 'json_compact' | 'json_records' | 'card_json'_ - Serialization for card data. `'card_json'` returns the card's own structure, and not every card type supports it. Web pages always return text.
+- **maxRows** _number_ - Row cap per card export. A card with a date column keeps its newest rows. A data surcharge applies per 1,000 exported rows, so lower values cost less. The 2,000-row inline cap applies only to a value the model sets, not to this one. Web pages ignore it.
+- **maxChars** _number_ - Character cap on a web page's full extracted text. Omit it to return the whole page. It doesn't apply to highlights, which use `highlights.max_characters`. Tako cards ignore it.
+- **premium** _boolean_ - Reveal a card's premium cells and bill them.
+  - Defaults to `false`. Premium cells are then withheld: a withheld cell reads `[premium: withheld]` in CSV and is `null` in `'json_records'` and `'json_compact'`.
+  - The content item's `redacted_cells` maps each column name to the zero-based positions, among the delivered rows, whose value was withheld. In `'json_records'` and `'json_compact'` it's the only way to tell a withheld `null` from an empty one. An inline `'json_compact'` export's `dataset.redacted_cells` stays `null`.
+  - `'card_json'` follows the card's own structure, so a withheld premium field can be left out of a record and named in that record's `withheld_fields` instead of being `null`.
+  - When present, `premium_rows` counts, for each premium class, the distinct companies or people the delivered rows hold a value for, revealed or withheld. With `premium: true`, each class is charged separately on top of the row rate: `premium_rows[class] * export_pricing.premium_row_cpm_usd[class] / 1000`.
+  - `'card_json'` rejects `premium: true`, and web pages ignore it.
+- **maxCostUsd** _number_ - A limit on each export's quoted price, in USD, from 0 to 1,000,000.
+  - Defaults to `1`.
+  - Tako quotes the export before running it, the way `quote_only` does. When the quote is above the limit, the call fails with an `invalid_input` error and nothing is charged. The error may include the quoted price.
+  - It applies to exports only. A `quote_only` call ignores it, so it can price an export above the limit.
+  - The quote is an upper bound, so a call whose charge would have fit can be refused.
+  - Premium exports and large `'url'` exports usually need a higher limit.
+- **extraBody** _Record&lt;string, unknown&gt;_ - Extra Tako request fields, in snake_case, deep-merged into the request body last. It can't set a field the tool already models (the gateway answers `invalid_input`), and Tako rejects unknown keys, so a typo comes back as an `invalid_input` error. It's limited to 16,384 serialized characters.
+
+The model can also set these per call:
+
+- **offset** _number_ - Card rows to skip before the export starts. Use it with `max_rows` to page through a long list. Cards with a date column, sports cards, and `card_json` exports reject an offset above 0.
+- **highlights** _object_ - Return only the passages of a web page that answer `highlights.query`, instead of its full text. `highlights.max_characters` caps the passages, defaulting to 4,000 characters; `maxChars` doesn't apply to them.
+- **quote_only** _boolean_ - Return only the price of the export, without fetching content or charging for it. The item's `delivery` is `'quote'`, its `cost` is a price rather than a charge, and its payload and `url` fields are `null`.
+
+Each tool result contains a `request_id`, an optional `contents` array that normally holds one item, and, when Tako reports it, a `usage` object whose `total_cost_usd` is the call's charge. Each item carries the requested `source_url`, a `delivery` (currently `'inline'`, `'url'`, or `'quote'`; new values may be added), and the content fields Tako Search uses for a card's `content`. Card data can also include `array` columns, whose cells are arrays of objects, and `manifest` entries mark premium columns with `premium_class`.
+
+Tool failures, including a call refused by `maxCostUsd`, appear as `tool-error` parts in `result.content` (for `generateText`) or `result.stream` (for `streamText`).
+
+The tool works with both `generateText` and `streamText`:
+
+```ts
+import { gateway, isStepCount, streamText } from 'ai';
+
+const result = streamText({
+  model: 'openai/gpt-5.4-nano',
+  prompt:
+    'Find recent reporting on US inflation, read the passages of the most relevant article that discuss the next Fed meeting, and summarize them.',
+  tools: {
+    tako_search: gateway.tools.takoSearch(),
+    tako_contents: gateway.tools.takoContents(),
+  },
+  stopWhen: isStepCount(5),
+});
+
+for await (const part of result.stream) {
+  switch (part.type) {
+    case 'text-delta':
+      process.stdout.write(part.text);
+      break;
+    case 'tool-result':
+      console.log('\nTool result:', JSON.stringify(part, null, 2));
+      break;
+    case 'tool-error':
+      console.log('\nTool error:', JSON.stringify(part, null, 2));
+      break;
+  }
+}
+```
+
 #### Parallel Search
 
-The Parallel Search tool enables models to search the web using [Parallel AI's Search API](https://docs.parallel.ai/api-reference/search-beta/search). This tool is optimized for LLM consumption, returning relevant excerpts from web pages that can replace multiple keyword searches with a single call.
+The Parallel Search tool enables models to search the web using [Parallel AI's Search API](https://docs.parallel.ai/api-reference/search/search). The model provides a research objective and a few keyword queries, and the tool returns relevant excerpts from web pages, optimized for LLM consumption.
 
 ```ts
 import { gateway, generateText } from 'ai';
@@ -1260,7 +1611,8 @@ const result = await generateText({
   prompt: 'Find detailed information about TypeScript 5.0 features.',
   tools: {
     parallel_search: gateway.tools.parallelSearch({
-      mode: 'agentic',
+      mode: 'advanced',
+      location: 'us',
       maxResults: 5,
       sourcePolicy: {
         includeDomains: ['typescriptlang.org', 'github.com'],
@@ -1279,11 +1631,15 @@ console.log('Tool results:', JSON.stringify(result.toolResults, null, 2));
 
 The Parallel Search tool supports the following optional configuration options:
 
-- **mode** _'one-shot' | 'agentic'_
+- **mode** _'turbo' | 'fast' | 'basic' | 'advanced'_
 
-  Mode preset for different use cases:
-  - `'one-shot'` - Comprehensive results with longer excerpts for single-response answers (default)
-  - `'agentic'` - Concise, token-efficient results optimized for multi-step agentic workflows
+  Search mode. Defaults to `'basic'`. See the [AI Gateway web search docs](https://vercel.com/docs/ai-gateway/models-and-providers/web-search#using-parallel-search) for pricing.
+  - `'turbo'` - Lowest latency, shorter excerpts. Supports English and Japanese only.
+  - `'fast'` - Low latency, shorter excerpts.
+  - `'basic'` - Balanced latency and excerpt depth (default).
+  - `'advanced'` - Most thorough retrieval, higher latency.
+
+  `'one-shot'` and `'agentic'` are deprecated but still accepted: `'one-shot'` runs as `'basic'` and `'agentic'` runs as `'advanced'`.
 
 - **maxResults** _number_
 
@@ -1292,20 +1648,34 @@ The Parallel Search tool supports the following optional configuration options:
 - **sourcePolicy** _object_
 
   Source policy for controlling which domains to include/exclude:
-  - `includeDomains` - List of domains to include in search results
-  - `excludeDomains` - List of domains to exclude from search results
-  - `afterDate` - Only include results published after this date (ISO 8601 format)
+  - `includeDomains` - Domains or domain/path prefixes to include, such as `'wikipedia.org'` or `'docs.python.org/3'`. When set, `excludeDomains` is ignored.
+  - `excludeDomains` - Domains or domain/path prefixes to exclude
+  - `afterDate` - Only include results published on or after this date (`YYYY-MM-DD`)
+
+  The include and exclude lists can hold up to 200 entries combined.
+
+- **maxCharsTotal** _number_
+
+  Maximum total characters across all result excerpts.
 
 - **excerpts** _object_
 
   Excerpt configuration for controlling result length:
   - `maxCharsPerResult` - Maximum characters per result
-  - `maxCharsTotal` - Maximum total characters across all results
+  - `maxCharsTotal` - Deprecated; use the top-level `maxCharsTotal`
 
 - **fetchPolicy** _object_
 
   Fetch policy for controlling content freshness:
-  - `maxAgeSeconds` - Maximum age in seconds for cached content (set to 0 for always fresh)
+  - `maxAgeSeconds` - Maximum age of cached content, in seconds, before a live fetch is attempted. Minimum 600; lower values are raised to 600.
+  - `timeoutSeconds` - Timeout for a live fetch, in seconds. The gateway caps it to stay within its own tool timeout.
+  - `disableCacheFallback` - Return an error instead of older cached content when a live fetch fails. Defaults to `false`.
+
+- **location** _string_
+
+  ISO 3166-1 alpha-2 country code to localize results, such as `'us'`. Invalid codes are ignored with a warning.
+
+Each tool result contains a `search_id` and `results`, ordered by decreasing relevance, and may include a `session_id`. Each result has a `url`, a `title`, a `publish_date` (both may be `null`), and `excerpts` (an array of markdown strings). The result can also include `warnings`, for example when an invalid `location` is ignored.
 
 The tool works with both `generateText` and `streamText`:
 
@@ -1334,6 +1704,100 @@ for await (const part of result.stream) {
   }
 }
 ```
+
+#### DeepSeek Search and Fetch
+
+Use `gateway.tools.deepseekSearch()` to search the web and
+`gateway.tools.deepseekFetch()` to retrieve a page as Markdown. Both tools call
+DeepSeek's standalone Search/Fetch APIs from AI Gateway and work with supported
+tool-calling models from any provider. They are separate from a model's built-in
+web search. No additional model provider package is required.
+
+```ts
+import { gateway, generateText } from 'ai';
+
+const result = await generateText({
+  model: 'openai/gpt-6-luna',
+  prompt: 'Search for DeepSeek API documentation and fetch a relevant page.',
+  tools: {
+    deepseek_search: gateway.tools.deepseekSearch({
+      count: 5,
+      needContent: true,
+    }),
+    deepseek_fetch: gateway.tools.deepseekFetch(),
+  },
+});
+
+console.log(result.text);
+console.log(result.toolResults);
+for (const part of result.content) {
+  if (part.type === 'tool-error') console.error('Tool error:', part.error);
+}
+```
+
+The Search tool supports the following optional configuration options:
+
+- **query** _string_
+
+  Pin the search query; otherwise the model chooses it. Queries contain 1–128 Unicode characters and cannot be all whitespace.
+
+- **count** _number_
+
+  Number of results, 1–50 (default: 10).
+
+- **needContent** _boolean_
+
+  Include available page content (default: false).
+
+- **oriQuestion** _string | null_
+
+  Original question, 1–128 Unicode characters. `null` means not provided.
+
+- **localization** _string_
+
+  IP address used to localize results; developer configuration only.
+
+The model-facing input uses `query`, `count`, `need_content`, and `ori_question`.
+Queries support search operators including `site:`, `-site:`, `lang:`, `after:`,
+`before:`, and quoted phrases. Search returns `{ results }`, containing ranked
+URLs, titles, snippets, summaries, optional page content, and nullable site/date
+metadata. An empty `results` array is a successful search with no matches.
+
+Fetch accepts an HTTP(S) `url` up to 8,192 characters, without a username or
+password, and returns `{ content, title? }`. The content is Markdown. You can
+pin the URL with `gateway.tools.deepseekFetch({ url: 'https://example.com' })`.
+The Fetch tool supports the following optional configuration option:
+
+- **url** _string_
+
+  Pin the HTTP(S) URL; otherwise the model chooses it.
+
+Tool failures appear as `tool-error` parts in `result.content` (for
+`generateText`) or `result.stream` (for `streamText`). Inspect `part.error`
+there; failures are not included in `result.toolResults`.
+
+The tools also work with `streamText`:
+
+```ts
+import { gateway, streamText } from 'ai';
+
+const result = streamText({
+  model: 'openai/gpt-6-luna',
+  prompt: 'Search for DeepSeek API documentation and fetch a relevant page.',
+  tools: {
+    deepseek_search: gateway.tools.deepseekSearch(),
+    deepseek_fetch: gateway.tools.deepseekFetch(),
+  },
+});
+
+for await (const part of result.stream) {
+  if (part.type === 'text-delta') process.stdout.write(part.text);
+  if (part.type === 'tool-error') console.error('Tool error:', part.error);
+}
+```
+
+See the [DeepSeek API guide](https://api-docs.deepseek.com/guides/search/) for the
+underlying APIs.
 
 ### Custom Reporting
 
@@ -1438,9 +1902,11 @@ for (const row of report.results) {
 
 The AI Gateway provider accepts provider options that control routing behavior and provider-specific configurations.
 
+When you pass a known model ID, as a string or with `gateway(modelId)`, TypeScript infers `providerOptions` from the bundled model catalog. Your editor suggests the `gateway` options that the model supports and the options of the providers that serve it. For example, `openai/gpt-6-astra` gets the `openai` and `azure` namespaces with typed OpenAI options, and `gateway.speed` is suggested for `anthropic/claude-opus-5.5` but hidden for `anthropic/claude-sonnet-4.6`. Other keys and unlisted model IDs are still accepted, and AI Gateway validates requests at runtime.
+
 ### Gateway Provider Options
 
-You can use the `gateway` key in `providerOptions` to control how AI Gateway routes requests:
+You can use the `gateway` key in `providerOptions` to control how AI Gateway routes requests. Without any routing options, AI Gateway picks providers based on recent uptime and latency and falls back to other providers that serve the same model, so most applications don't need to set them.
 
 ```ts
 import type { GatewayProviderOptions } from '@ai-sdk/gateway';
@@ -1451,8 +1917,7 @@ const { text } = await generateText({
   prompt: 'Explain quantum computing',
   providerOptions: {
     gateway: {
-      order: ['vertex', 'anthropic'], // Try Vertex AI first, then Anthropic
-      only: ['vertex', 'anthropic'], // Only use these providers
+      order: ['vertex', 'anthropic'], // Try Vertex AI first, then Anthropic, then other providers
     } satisfies GatewayProviderOptions,
   },
 });
@@ -1470,7 +1935,11 @@ The following gateway provider options are available:
 
   Restricts routing to only the specified providers. When set, the gateway will never route to providers not in this list, even if they would otherwise be available.
 
+  Because unlisted providers are never tried, the request fails instead of falling back when the listed providers are unavailable. When the requirement is about data handling or a model capability, `zeroDataRetention`, `disallowPromptTraining`, or `has` filter by that requirement while keeping every qualifying provider eligible.
+
   Example: `only: ['anthropic', 'vertex']` will only allow routing to Anthropic or Vertex AI.
+
+  If your team has an active [Vercel Token Pass](#vercel-token-pass) with credit remaining, AI Gateway prioritizes `'token-pass'` automatically for featured models unless `order` or `only` omits `'token-pass'`.
 
 - **sort** _'cost' | 'ttft' | 'tps'_
 
@@ -1489,11 +1958,21 @@ The following gateway provider options are available:
 
   Specifies fallback models in attempt order. String entries keep their existing behavior: the gateway tries them when the primary model fails or is unavailable. Decision requests can also start the list with one conditional `{ model, when }` entry to retry a successful but uncertain decision with another model. Only the first entry can be conditional, and only one conditional entry is allowed. If the primary model fails, the gateway also advances to the conditional entry under its existing error fallback behavior. Conditional entries are rejected on non-decision requests.
 
-  Example: `models: ['openai/gpt-5.4-nano', 'google/gemini-3.8-flash']` will try the fallback models in order if the primary model fails.
+  Example: `models: ['openai/gpt-5.4-nano', 'google/gemini-4-hydrogen']` will try the fallback models in order if the primary model fails.
 
   A direct condition uses `{ question, confidenceBelow }` for Choice and Score questions, or `{ question, probabilityBetween: [minimum, maximum] }` for Boolean questions. Leave out `question` to check every question of that type: `{ confidenceBelow: 0.6 }` matches when any Choice or Score answer is below 0.6, and a request with no Choice or Score questions never matches it. Boolean probability is P(true), not confidence in the selected Boolean outcome. Bounds are inclusive, finite, ordered, and within `[0, 1]`.
 
   Combine conditions with `{ any: [...] }`, `{ all: [...] }`, or `{ atLeast: { count, conditions: [...] } }`. Each condition list holds 1 to 20 conditions. `atLeast.count` must be an integer from `1` through the number of conditions. Conditions nest at most 5 levels deep. Question IDs are 1 to 256 characters, and the conditional `model` must not be empty. The SDK checks these bounds before sending the request, and the gateway also checks that each question exists and has a kind that matches its condition. String error fallbacks may follow the conditional entry.
+
+- **sessionId** _string_
+
+  A stable, opaque identifier for the conversation, agent run, or workflow that the request belongs to. AI Gateway groups requests with the same ID into a session and tries the provider that served the session's last request first, which keeps that provider's prompt cache warm. Without a session ID, AI Gateway derives the session from the start of the conversation. See [Session Affinity](#session-affinity).
+
+  Example: `sessionId: 'sess_8f3KQ2vXr9mT'`
+
+- **sessionAffinity** _boolean_
+
+  Set to `false` to stop AI Gateway from pinning and promoting providers for the request, for example to keep the exact provider sequence from `order`. Defaults to `true`. Applies to language models.
 
 - **user** _string_
 
@@ -1529,6 +2008,10 @@ The following gateway provider options are available:
 
   Restricts routing to providers that have agreements with Vercel for AI Gateway to not use prompts for model training. When using BYOK credentials, this filter is not applied. If BYOK credentials fail and the request falls back to system credentials, only providers that do not train on prompt data will be used. If there are no providers available for the model that disallow prompt training, the request will fail.
 
+- **headquarters** _string[]_
+
+  Restricts routing to providers whose parent company is headquartered in the listed countries, given as ISO 3166-1 alpha-2 codes (for example `['US', 'DE']`). To exclude countries instead, prefix every code with `!`, as in `['!US']`. A list can't mix allowed and excluded countries. The filter applies to both BYOK and system credentials, since it's about the provider rather than the credential. Providers without a recorded headquarters country are always excluded. If no provider for the model is headquartered in an allowed country, the request fails.
+
 - **quotaEntityId** _string_
 
   The unique identifier for the entity against which quota is tracked. Used for quota management and enforcement purposes.
@@ -1556,14 +2039,16 @@ The following gateway provider options are available:
 
   For full details, see [Provider Timeouts](https://vercel.com/docs/ai-gateway/models-and-providers/provider-timeouts).
 
-- **serviceTier** _'flex' | 'priority'_
+- **serviceTier** _'flex' | 'priority' | 'fast'_
 
-  Unified service tier intent. The gateway translates it into whichever
-  per-provider option each provider expects, and overrides any tier
-  also set in the per-provider options. Leave unset for provider
-  default. See the [OpenAI](/providers/ai-sdk-providers/openai),
+  Unified service tier intent. On supported provider paths, the gateway
+  translates it into whichever per-provider option each provider expects, and
+  overrides any tier also set in the per-provider options. `'fast'` is an alias
+  for `'priority'`. Leave unset for provider default. See the
+  [OpenAI](/providers/ai-sdk-providers/openai),
   [Google Generative AI](/providers/ai-sdk-providers/google),
-  and [Google Vertex AI](/providers/ai-sdk-providers/google-vertex)
+  [Google Vertex AI](/providers/ai-sdk-providers/google-vertex),
+  and [xAI](/providers/ai-sdk-providers/xai) (`'priority'` only)
   provider docs for tier semantics, model availability, and graceful
   downgrade behavior on each provider.
 
@@ -1582,7 +2067,38 @@ The following gateway provider options are available:
   });
   ```
 
-You can combine these options to have fine-grained control over routing and tracking:
+  `serviceTier` doesn't accept `'ultrafast'`. To use Ultrafast on OpenAI
+  models that support it, set `providerOptions.openai.serviceTier: 'ultrafast'`
+  instead. Don't also set `gateway.serviceTier`, or `speed: 'fast'` on a model
+  with a fast version: either one sets a different tier and replaces Ultrafast.
+  With AI Gateway credentials, a tier that has no pricing for the model and
+  provider endpoint is dropped and the request runs on the default tier.
+  Requests that use your own provider keys (BYOK) skip this check. See
+  [Ultrafast](https://vercel.com/docs/ai-gateway/models-and-providers/service-tiers#ultrafast)
+  for supported models and pricing.
+
+- **speed** _'fast'_
+
+  Requests the faster serving path for models that offer one, which is the same
+  as using the model's `-fast` ID, and usually costs more per token. For
+  models without a fast version, the option has no effect. See [Fast
+  Mode](https://vercel.com/docs/ai-gateway/models-and-providers/fast-mode).
+
+  Example: `speed: 'fast'` with `anthropic/claude-opus-5.5` tries
+  `anthropic/claude-opus-5.5-fast` first.
+
+- **allowFallbackFromFast** _boolean_
+
+  When a fast request (through `speed: 'fast'` or a `-fast` model ID) can't be
+  served by any fast provider, AI Gateway falls back to the standard model.
+  Set to `false` to skip the automatic attempt at the standard model.
+  Explicit fallbacks in `models` still apply. Defaults to `true`.
+
+- **caching** _'auto'_
+
+  Lets AI Gateway add cache markers to the request for providers that only cache a prompt when the request marks what to cache, such as Anthropic. Without it, AI Gateway doesn't add cache markers. See [Prompt Caching](#prompt-caching).
+
+You can combine these options to have fine-grained control over routing and tracking. For example, prefer Vertex AI while keeping fallbacks, and require zero data retention:
 
 ```ts
 import type { GatewayProviderOptions } from '@ai-sdk/gateway';
@@ -1594,7 +2110,7 @@ const { text } = await generateText({
   providerOptions: {
     gateway: {
       order: ['vertex'], // Prefer Vertex AI
-      only: ['anthropic', 'vertex'], // Only allow these providers
+      zeroDataRetention: true, // Only route to providers with zero data retention agreements
     } satisfies GatewayProviderOptions,
   },
 });
@@ -1613,7 +2129,7 @@ const { text } = await generateText({
   prompt: 'Write a TypeScript haiku',
   providerOptions: {
     gateway: {
-      models: ['openai/gpt-5.4-nano', 'google/gemini-3.8-flash'], // Fallback models
+      models: ['openai/gpt-5.4-nano', 'google/gemini-4-hydrogen'], // Fallback models
     } satisfies GatewayProviderOptions,
   },
 });
@@ -1621,7 +2137,7 @@ const { text } = await generateText({
 // This will:
 // 1. Try openai/gpt-6-astra first
 // 2. If it fails, try openai/gpt-5.4-nano
-// 3. If that fails, try google/gemini-3.8-flash
+// 3. If that fails, try google/gemini-4-hydrogen
 // 4. Return the result from the first model that succeeds
 ```
 
@@ -1789,6 +2305,119 @@ const { text } = await generateText({
 });
 ```
 
+#### Session Affinity
+
+A provider's prompt cache belongs to the provider that served the request. Session affinity keeps a conversation on that provider: AI Gateway groups related requests into a session, remembers which provider served the session's last request, and tries that provider first on the next one. It is on by default for language models.
+
+Set `sessionId` to a value that stays the same for every request in a conversation, agent run, or workflow:
+
+```ts
+import type { GatewayProviderOptions } from '@ai-sdk/gateway';
+import { generateText } from 'ai';
+
+const result = await generateText({
+  model: 'anthropic/claude-sonnet-5.5',
+  prompt: 'Summarize this report...',
+  providerOptions: {
+    gateway: {
+      sessionId: 'sess_8f3KQ2vXr9mT',
+    } satisfies GatewayProviderOptions,
+  },
+});
+
+console.log(JSON.stringify(result.providerMetadata?.gateway?.routing, null, 2));
+```
+
+`providerMetadata.gateway.routing` reports the session that AI Gateway used:
+
+- **clientSessionId** _string_ - The session ID
+- **clientSessionIdSource** _string_ - `'explicit'` for an ID you send, `'agent'` for the session header that Claude Code sends, `'fingerprint'` for an ID that AI Gateway derived from the conversation
+- **affinity** _object_ - Present when AI Gateway tried the session's pinned provider first. `pinned` is `true` and `pinnedProvider` names that provider
+
+The pinned provider goes ahead of the providers in `order` and ahead of the provider that `sort` ranks first. Filters such as `only` and `zeroDataRetention` apply first, so session affinity never routes to a provider that they exclude. To keep your provider order exactly, set `sessionAffinity` to `false`:
+
+```ts
+import type { GatewayProviderOptions } from '@ai-sdk/gateway';
+import { generateText } from 'ai';
+
+const { text } = await generateText({
+  model: 'anthropic/claude-sonnet-5.5',
+  prompt: 'Summarize this report...',
+  providerOptions: {
+    gateway: {
+      order: ['bedrock', 'anthropic'],
+      sessionAffinity: false,
+    } satisfies GatewayProviderOptions,
+  },
+});
+```
+
+See the [AI Gateway session affinity documentation](https://vercel.com/docs/ai-gateway/models-and-providers/session-affinity) for how sessions are identified, how long a provider stays pinned, and how session affinity works with BYOK credentials.
+
+#### Prompt Caching
+
+Prompt caching lowers the cost of requests that repeat the start of an earlier prompt. Providers such as OpenAI and Google cache automatically. Others, such as Anthropic, only cache a prompt when the request marks what to cache. Set `caching` to `'auto'` to let AI Gateway add those markers:
+
+```ts
+import type { GatewayProviderOptions } from '@ai-sdk/gateway';
+import { generateText } from 'ai';
+
+const { usage } = await generateText({
+  model: 'anthropic/claude-sonnet-5.5',
+  system: `A long, stable system prompt...`,
+  prompt: 'What is required before a production deployment?',
+  providerOptions: {
+    gateway: {
+      caching: 'auto',
+    } satisfies GatewayProviderOptions,
+  },
+});
+
+console.log('Cache writes:', usage.inputTokenDetails.cacheWriteTokens);
+console.log('Cache reads:', usage.inputTokenDetails.cacheReadTokens);
+```
+
+The first request writes the prompt to the provider's cache. A later request that starts with the same prompt reports the tokens that it read from the cache in `usage.inputTokenDetails.cacheReadTokens`. [Session affinity](#session-affinity) keeps the conversation on the provider that holds the cache.
+
+To choose what is cached yourself, use the provider's own caching options with the provider name as the key, as described in [Provider-Specific Options](#provider-specific-options). For example, GPT-5.6 and later OpenAI models support explicit cache breakpoints:
+
+```ts
+import type { OpenAILanguageModelResponsesOptions } from '@ai-sdk/openai';
+import { generateText } from 'ai';
+
+const { usage } = await generateText({
+  model: 'openai/gpt-6-sol',
+  providerOptions: {
+    openai: {
+      promptCacheKey: 'tenant:acme:support-v1',
+      promptCacheOptions: { mode: 'explicit', ttl: '30m' },
+    } satisfies OpenAILanguageModelResponsesOptions,
+  },
+  messages: [
+    {
+      role: 'user',
+      content: [
+        {
+          type: 'text',
+          text: `A stable prefix of at least 1024 tokens...`,
+          providerOptions: {
+            openai: {
+              promptCacheBreakpoint: { mode: 'explicit' },
+            },
+          },
+        },
+        { type: 'text', text: 'What should I do next?' },
+      ],
+    },
+  ],
+});
+
+console.log('Cache writes:', usage.inputTokenDetails.cacheWriteTokens);
+console.log('Cache reads:', usage.inputTokenDetails.cacheReadTokens);
+```
+
+See [OpenAI prompt caching](/providers/ai-sdk-providers/openai#prompt-caching) and [Anthropic cache control](/providers/ai-sdk-providers/anthropic#cache-control) for the provider options, and the [AI Gateway caching documentation](https://vercel.com/docs/ai-gateway/models-and-providers/automatic-caching) for the providers that `caching: 'auto'` supports and the cost of cache writes.
+
 ### Provider-Specific Options
 
 When using provider-specific options through AI Gateway, use the actual provider name (e.g. `anthropic`, `openai`, not `gateway`) as the key:
@@ -1826,3 +2455,13 @@ Model capabilities depend on the specific provider and model you're using. For d
 
 - [AI Gateway provider options](https://vercel.com/docs/ai-gateway/provider-options#available-providers) for an overview of available providers
 - Individual [AI SDK provider pages](/providers/ai-sdk-providers) for specific model capabilities and features
+
+## Migrating from Other AI Gateways
+
+If you are already using another AI gateway, you can migrate supported model calls to Vercel AI Gateway by updating your endpoint, credentials, and model IDs to the `creator/model-name` format. Your application can remain on its current host while routing model requests through Vercel AI Gateway.
+
+Follow these guides for step-by-step migration instructions, including how to replace provider-specific features such as caching, rate limits, spend caps, and guardrails:
+
+- [Migrate from Cloudflare AI Gateway to Vercel AI Gateway](https://vercel.com/kb/guide/cloudflare-aig-to-vercel-aig): Replace Cloudflare's base URL and `cf-aig-*` headers, map models to `creator/model-name` slugs, and migrate response caching, rate limits, and Guardrails.
+- [Migrate from Netlify AI Gateway to Vercel AI Gateway](https://vercel.com/kb/guide/netlify-aig-to-vercel-aig): Replace Netlify's runtime-injected provider keys and base URLs, map models to `creator/model-name` slugs, and adapt Google Gen AI calls and credit-based rate limits.
+- [Migrate from Neon AI Gateway to Vercel AI Gateway](https://vercel.com/kb/guide/neon-aig-to-vercel-aig): Swap Neon's branch-scoped base URL and token for Vercel AI Gateway credentials, map short model IDs to `creator/model-name` slugs, and replace native Gemini endpoints, rate limits, and daily spend caps.

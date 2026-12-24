@@ -1,5 +1,9 @@
+import { redactToolDefinition } from './redact-tool-definition';
 import type { LanguageModelV4Prompt } from '@ai-sdk/provider';
-import type { Context as AISDKContext } from '@ai-sdk/provider-utils';
+import {
+  secureJsonParse,
+  type Context as AISDKContext,
+} from '@ai-sdk/provider-utils';
 import {
   context,
   SpanStatusCode,
@@ -23,6 +27,7 @@ import type {
   GenerateTextEndEvent,
   GenerateTextStartEvent,
   GenerateTextStepEndEvent,
+  GenerateTextStepErrorEvent,
   GenerateTextStepStartEvent,
   GenerateSpeechEndEvent,
   GenerateSpeechStartEvent,
@@ -357,7 +362,7 @@ export class LegacyOpenTelemetry implements Telemetry {
       model: { provider: event.provider, modelId: event.modelId },
       headers: event.headers,
       settings,
-      context: event.runtimeContext as Record<string, unknown> | undefined,
+      context: event.runtimeContext,
     });
 
     const attributes = selectAttributes(telemetry, {
@@ -532,7 +537,7 @@ export class LegacyOpenTelemetry implements Telemetry {
         'ai.response.object': {
           output: () => {
             try {
-              return JSON.stringify(JSON.parse(event.objectText));
+              return JSON.stringify(secureJsonParse(event.objectText));
             } catch {
               return event.objectText;
             }
@@ -663,7 +668,10 @@ export class LegacyOpenTelemetry implements Telemetry {
             : undefined,
       },
       'ai.prompt.tools': {
-        input: () => event.stepTools?.map(tool => JSON.stringify(tool)),
+        input: () =>
+          event.stepTools?.map(tool =>
+            JSON.stringify(redactToolDefinition(tool)),
+          ),
       },
       'ai.prompt.toolChoice': {
         input: () =>
@@ -701,7 +709,7 @@ export class LegacyOpenTelemetry implements Telemetry {
     state.stepContext = trace.setSpan(state.rootContext, state.stepSpan);
   }
 
-  onToolExecutionStart(event: ToolExecutionStartEvent<ToolSet>): void {
+  onToolExecutionStart(event: ToolExecutionStartEvent): void {
     const state = this.getCallState(event.callId);
     if (!state?.stepContext) return;
 
@@ -738,7 +746,7 @@ export class LegacyOpenTelemetry implements Telemetry {
     });
   }
 
-  onToolExecutionEnd(event: ToolExecutionEndEvent<ToolSet>): void {
+  onToolExecutionEnd(event: ToolExecutionEndEvent): void {
     const state = this.getCallState(event.callId);
     if (!state) return;
 
@@ -769,7 +777,7 @@ export class LegacyOpenTelemetry implements Telemetry {
     state.toolSpans.delete(event.toolCall.toolCallId);
   }
 
-  onStepEnd(event: GenerateTextStepEndEvent<ToolSet>): void {
+  onStepEnd(event: GenerateTextStepEndEvent): void {
     const state = this.getCallState(event.callId);
     if (!state?.stepSpan) return;
 
@@ -881,13 +889,23 @@ export class LegacyOpenTelemetry implements Telemetry {
   }
 
   /** @deprecated Use `onStepEnd` instead. */
-  onStepFinish(event: GenerateTextStepEndEvent<ToolSet>): void {
+  onStepFinish(event: GenerateTextStepEndEvent): void {
     this.onStepEnd(event);
+  }
+
+  onStepError(event: GenerateTextStepErrorEvent): void {
+    const state = this.getCallState(event.callId);
+    if (!state?.stepSpan) return;
+
+    recordSpanError(state.stepSpan, event.error);
+    state.stepSpan.end();
+    state.stepSpan = undefined;
+    state.stepContext = undefined;
   }
 
   onEnd(
     event:
-      | GenerateTextEndEvent<ToolSet>
+      | GenerateTextEndEvent
       | GenerateObjectEndEvent<unknown>
       | EmbedEndEvent
       | RerankEndEvent
@@ -928,7 +946,7 @@ export class LegacyOpenTelemetry implements Telemetry {
       return;
     }
 
-    this.onGenerateEnd(event as GenerateTextEndEvent<ToolSet>);
+    this.onGenerateEnd(event as GenerateTextEndEvent);
   }
 
   experimental_onStreamTranscriptionEnd(
@@ -984,7 +1002,7 @@ export class LegacyOpenTelemetry implements Telemetry {
     this.cleanupCallState(event.callId);
   }
 
-  private onGenerateEnd(event: GenerateTextEndEvent<ToolSet>): void {
+  private onGenerateEnd(event: GenerateTextEndEvent): void {
     const state = this.getCallState(event.callId);
     if (!state?.rootSpan) return;
 
@@ -1432,7 +1450,7 @@ export class LegacyOpenTelemetry implements Telemetry {
     state.decisionSpan = undefined;
   }
 
-  onAbort(event: GenerateTextAbortEvent<ToolSet>): void {
+  onAbort(event: GenerateTextAbortEvent): void {
     const state = this.getCallState(event.callId);
     if (!state?.rootSpan) return;
 

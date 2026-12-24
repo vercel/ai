@@ -17,6 +17,32 @@ coverage, and the limitations of the historical Zod regression reproduction.
 
 # Unit Testing
 
+## CI
+
+CI is defined in `turbo.json`. [Vercel CI](https://vercel.com/docs/ci) runs every
+task tagged `ci` on Linux and skips tasks whose inputs haven't
+changed since a cached run. GitHub Actions runs `test:windows` on Windows.
+
+The `@ai-sdk/code-mode` Node.js tests run on Ubuntu in Vercel CI. Each test
+task installs Bubblewrap because system packages don't persist across tasks.
+To run Code Mode tests locally on Linux, install Bubblewrap and ensure user
+and network namespaces are available.
+
+To add a check to CI, add a script to the package and a task with the `ci` tag
+in `turbo.json`. Declare every file the task reads outside its package in
+`inputs`, so cached results can't hide a failure.
+
+Tests run once per supported Node.js version. Every package with a `test`
+script also has `test:node22`, `test:node24` and `test:node26` scripts, and CI
+runs those instead of `test`. They run `test` through `tools/with-node.mjs`,
+which puts the Node.js version from `tools/node-<major>` first on `PATH`.
+`pnpm install` installs each version through the `devEngines.runtime` field of
+that package, pinned in `pnpm-lock.yaml`. To update a version, change it in
+`tools/node-<major>/package.json` and run `pnpm install`.
+
+A package that overrides `test` in its own `turbo.json` needs the same override
+for each `test:node*` task.
+
 ## Providers
 
 ### Test Fixtures

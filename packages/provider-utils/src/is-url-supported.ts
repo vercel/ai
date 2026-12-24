@@ -20,8 +20,7 @@ export function isUrlSupported({
   url: string;
   supportedUrls: Record<string, RegExp[]>;
 }): boolean {
-  // standardize media type and url to lower case
-  url = url.toLowerCase();
+  // standardize media type to lower case
   mediaType = mediaType.toLowerCase();
 
   const isTopLevelOnly = !mediaType.includes('/');
@@ -59,6 +58,13 @@ export function isUrlSupported({
 function testRegExpFromStart(pattern: RegExp, value: string): boolean {
   if (!pattern.global && !pattern.sticky) {
     return pattern.test(value);
+  }
+
+  // lastIndex can be read-only even when the pattern is not frozen.
+  if (
+    Object.getOwnPropertyDescriptor(pattern, 'lastIndex')?.writable === false
+  ) {
+    return new RegExp(pattern).test(value);
   }
 
   // Global and sticky regexes retain match state in lastIndex.

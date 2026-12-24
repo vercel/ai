@@ -3,15 +3,122 @@ import { GoogleRealtimeModel } from './google-realtime-model';
 import type { GoogleRealtimeModelOptions } from './google-realtime-model-options';
 
 describe('GoogleRealtimeModel', () => {
+  it.each([
+    {
+      name: 'object',
+      headers: { authorization: 'Bearer test-key', omitted: undefined },
+    },
+    {
+      name: 'promise',
+      headers: Promise.resolve({
+        authorization: 'Bearer test-key',
+        omitted: undefined,
+      }),
+    },
+    {
+      name: 'callback',
+      headers: () => ({ authorization: 'Bearer test-key', omitted: undefined }),
+    },
+    {
+      name: 'async callback',
+      headers: async () => ({
+        authorization: 'Bearer test-key',
+        omitted: undefined,
+      }),
+    },
+  ])(
+    'resolves $name credentials for server connections',
+    async ({ headers }) => {
+      const model = new GoogleRealtimeModel('gemini-3.8-live', {
+        provider: 'google.realtime',
+        baseURL: 'https://generativelanguage.googleapis.com/v1beta',
+        headers,
+      });
+      expect((await model.getServerWebSocketConfig()).headers).toEqual({
+        authorization: 'Bearer test-key',
+      });
+    },
+  );
+
+  it('rejects unsupported intents during serialization as well as connection setup', () => {
+    const target = new GoogleRealtimeModel('gemini-3.8-live', {
+      provider: 'google.realtime',
+      baseURL: 'https://generativelanguage.googleapis.com/v1beta',
+      headers: {},
+    });
+    const options = { intent: 'transcription' } as const;
+    expect(() =>
+      target.serializeClientEvent({ type: 'response-create' }, options),
+    ).toThrow(/does not support/);
+    expect(() => target.buildSessionConfig({}, options)).toThrow(
+      /does not support/,
+    );
+  });
+
+  it('isolates usage and turn state between server connections', () => {
+    const model = new GoogleRealtimeModel('gemini-3.8-live', {
+      provider: 'google.realtime',
+      baseURL: 'https://generativelanguage.googleapis.com/v1beta',
+      headers: {},
+    });
+    const first = model.createServerEventParser();
+    const second = model.createServerEventParser();
+    const firstUsage = first({
+      usageMetadata: {
+        promptTokensDetails: [{ modality: 'TEXT', tokenCount: 12 }],
+      },
+    });
+    const secondDone = second({ serverContent: { turnComplete: true } });
+    expect(
+      Array.isArray(secondDone) ? secondDone : [secondDone],
+    ).toContainEqual(
+      expect.objectContaining({
+        type: 'response-done',
+        responseId: 'google-resp-0',
+      }),
+    );
+    expect(
+      Array.isArray(secondDone) ? secondDone : [secondDone],
+    ).not.toContainEqual(expect.objectContaining({ usage: expect.anything() }));
+    expect(firstUsage).toMatchObject({
+      type: 'custom',
+      rawType: 'usageMetadata',
+      usage: { inputTextTokens: 12 },
+    });
+    const firstDone = first({ serverContent: { turnComplete: true } });
+    expect(
+      Array.isArray(firstDone) ? firstDone : [firstDone],
+    ).not.toContainEqual(expect.objectContaining({ usage: expect.anything() }));
+    first({
+      serverContent: {
+        modelTurn: { parts: [{ text: 'next' }] },
+        turnComplete: true,
+      },
+    });
+    first({ serverContent: { modelTurn: { parts: [{ text: 'third' }] } } });
+    const secondTurn = second({
+      serverContent: { modelTurn: { parts: [{ text: 'independent' }] } },
+    });
+    expect(
+      Array.isArray(secondTurn) ? secondTurn : [secondTurn],
+    ).toContainEqual(
+      expect.objectContaining({
+        type: 'text-delta',
+        responseId: 'google-resp-1',
+      }),
+    );
+  });
+
   describe('doCreateClientSecret', () => {
     it('calls auth_tokens endpoint with correct payload', async () => {
-      const mockFetch = vi.fn().mockResolvedValue({
-        ok: true,
-        json: async () => ({
-          name: 'projects/123/locations/us/accessTokens/abc',
-          expireTime: '2026-01-01T00:05:00.000Z',
-        }),
-      });
+      const mockFetch = vi.fn().mockResolvedValue(
+        new Response(
+          JSON.stringify({
+            name: 'projects/123/locations/us/accessTokens/abc',
+            expireTime: '2026-01-01T00:05:00.000Z',
+          }),
+        ),
+      );
 
       const model = new GoogleRealtimeModel('gemini-2.0-flash-live-001', {
         provider: 'google.realtime',
@@ -53,11 +160,32 @@ describe('GoogleRealtimeModel', () => {
       expect(result.url).toContain('generativelanguage.googleapis.com');
     });
 
-    it('sets newSessionExpireTime from expiresAfterSeconds', async () => {
-      const mockFetch = vi.fn().mockResolvedValue({
-        ok: true,
-        json: async () => ({ name: 'token', expireTime: undefined }),
+    it('does not expose the API key when the response is invalid', async () => {
+      const model = new GoogleRealtimeModel('gemini-2.0-flash-live-001', {
+        provider: 'google.realtime',
+        baseURL: 'https://generativelanguage.googleapis.com/v1beta',
+        headers: () => ({ 'x-goog-api-key': 'test-key' }),
+        fetch: vi.fn().mockResolvedValue(new Response('{}')),
       });
+
+      const error = await model.doCreateClientSecret({}).catch(error => error);
+
+      expect(error).toMatchObject({
+        name: 'AI_APICallError',
+        message: 'Invalid JSON response',
+        url: 'https://generativelanguage.googleapis.com/v1alpha/auth_tokens',
+      });
+      expect(JSON.stringify(error)).not.toContain('test-key');
+    });
+
+    it('sets newSessionExpireTime from expiresAfterSeconds', async () => {
+      const mockFetch = vi
+        .fn()
+        .mockResolvedValue(
+          new Response(
+            JSON.stringify({ name: 'token', expireTime: undefined }),
+          ),
+        );
 
       const model = new GoogleRealtimeModel('gemini-2.0-flash-live-001', {
         provider: 'google.realtime',
@@ -85,10 +213,9 @@ describe('GoogleRealtimeModel', () => {
     });
 
     it('uses the configured base URL for realtime endpoints', async () => {
-      const mockFetch = vi.fn().mockResolvedValue({
-        ok: true,
-        json: async () => ({ name: 'token' }),
-      });
+      const mockFetch = vi
+        .fn()
+        .mockResolvedValue(new Response(JSON.stringify({ name: 'token' })));
 
       const model = new GoogleRealtimeModel('gemini-2.0-flash-live-001', {
         provider: 'google.realtime',
@@ -109,10 +236,9 @@ describe('GoogleRealtimeModel', () => {
     });
 
     it('uses ws protocol for http base URLs', async () => {
-      const mockFetch = vi.fn().mockResolvedValue({
-        ok: true,
-        json: async () => ({ name: 'token' }),
-      });
+      const mockFetch = vi
+        .fn()
+        .mockResolvedValue(new Response(JSON.stringify({ name: 'token' })));
 
       const model = new GoogleRealtimeModel('gemini-2.0-flash-live-001', {
         provider: 'google.realtime',
@@ -129,10 +255,9 @@ describe('GoogleRealtimeModel', () => {
     });
 
     it('enables output audio transcription when configured', async () => {
-      const mockFetch = vi.fn().mockResolvedValue({
-        ok: true,
-        json: async () => ({ name: 'token' }),
-      });
+      const mockFetch = vi
+        .fn()
+        .mockResolvedValue(new Response(JSON.stringify({ name: 'token' })));
 
       const model = new GoogleRealtimeModel('gemini-2.0-flash-live-001', {
         provider: 'google.realtime',
@@ -152,10 +277,9 @@ describe('GoogleRealtimeModel', () => {
     });
 
     it('embeds Google Live Translation config in auth token setup', async () => {
-      const mockFetch = vi.fn().mockResolvedValue({
-        ok: true,
-        json: async () => ({ name: 'token' }),
-      });
+      const mockFetch = vi
+        .fn()
+        .mockResolvedValue(new Response(JSON.stringify({ name: 'token' })));
 
       const model = new GoogleRealtimeModel(
         'gemini-3.5-live-translate-preview',
@@ -222,8 +346,42 @@ describe('GoogleRealtimeModel', () => {
     });
   });
 
+  describe('getServerWebSocketConfig', () => {
+    it('connects to the unconstrained Bidi endpoint with the API key header', async () => {
+      const model = new GoogleRealtimeModel('gemini-2.0-flash-live-001', {
+        provider: 'google.realtime',
+        baseURL: 'https://generativelanguage.googleapis.com/v1beta',
+        headers: () => ({
+          'x-goog-api-key': 'test-key',
+          'x-undefined': undefined,
+        }),
+      });
+
+      expect(await model.getServerWebSocketConfig()).toMatchInlineSnapshot(`
+        {
+          "headers": {
+            "x-goog-api-key": "test-key",
+          },
+          "url": "wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent",
+        }
+      `);
+    });
+
+    it('rejects unsupported endpoint intents', async () => {
+      const model = new GoogleRealtimeModel('gemini-2.0-flash-live-001', {
+        provider: 'google.realtime',
+        baseURL: 'https://generativelanguage.googleapis.com/v1beta',
+        headers: () => ({ 'x-goog-api-key': 'test-key' }),
+      });
+
+      expect(() =>
+        model.getServerWebSocketConfig({ intent: 'transcription' }),
+      ).toThrow("does not support the 'transcription' session intent");
+    });
+  });
+
   describe('getWebSocketConfig', () => {
-    it('returns URL with access_token query param', () => {
+    it('returns URL with access_token query param', async () => {
       const model = new GoogleRealtimeModel('gemini-2.0-flash-live-001', {
         provider: 'google.realtime',
         baseURL: 'https://generativelanguage.googleapis.com/v1beta',
@@ -241,7 +399,7 @@ describe('GoogleRealtimeModel', () => {
   });
 
   describe('parseServerEvent', () => {
-    it('delegates to mapper', () => {
+    it('delegates to mapper', async () => {
       const model = new GoogleRealtimeModel('gemini-2.0-flash-live-001', {
         provider: 'google.realtime',
         baseURL: 'https://generativelanguage.googleapis.com/v1beta',
@@ -257,7 +415,7 @@ describe('GoogleRealtimeModel', () => {
   });
 
   describe('serializeClientEvent', () => {
-    it('delegates to mapper', () => {
+    it('delegates to mapper', async () => {
       const model = new GoogleRealtimeModel('gemini-2.0-flash-live-001', {
         provider: 'google.realtime',
         baseURL: 'https://generativelanguage.googleapis.com/v1beta',
@@ -275,7 +433,7 @@ describe('GoogleRealtimeModel', () => {
       });
     });
 
-    it('labels input audio with the configured capture rate', () => {
+    it('labels input audio with the configured capture rate', async () => {
       const model = new GoogleRealtimeModel('gemini-2.0-flash-live-001', {
         provider: 'google.realtime',
         baseURL: 'https://generativelanguage.googleapis.com/v1beta',

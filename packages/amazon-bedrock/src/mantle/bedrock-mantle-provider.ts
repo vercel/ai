@@ -1,12 +1,17 @@
+import { getAmazonBedrockMantleRoute } from '../amazon-bedrock-model-catalog';
+import type { OpenAILanguageModelResponsesOptions } from '@ai-sdk/openai';
 import {
   OpenAIChatLanguageModel,
   OpenAIResponsesLanguageModel,
+  type OpenAILanguageModelChatOptions,
+  type OpenAIModelProviderOptions,
 } from '@ai-sdk/openai/internal';
 import {
   InvalidArgumentError,
   NoSuchModelError,
   type LanguageModelV4,
   type ProviderV4,
+  type WithProviderOptions,
 } from '@ai-sdk/provider';
 import {
   isValidHostnamePart,
@@ -15,6 +20,7 @@ import {
   withoutTrailingSlash,
   withUserAgentSuffix,
   type FetchFunction,
+  type Resolvable,
 } from '@ai-sdk/provider-utils';
 import {
   createApiKeyFetchFunction,
@@ -27,29 +33,54 @@ import type {
 } from './bedrock-mantle-options';
 import { VERSION } from '../version';
 
+type BedrockMantleTypedLanguageModel<
+  OPTIONS,
+  MODEL_ID extends string = string,
+> = WithProviderOptions<
+  LanguageModelV4,
+  { openai?: OpenAIModelProviderOptions<OPTIONS, MODEL_ID> }
+>;
+
 export interface BedrockMantleProvider extends ProviderV4 {
   /**
    * Creates a model for text generation using the Chat Completions API.
    * Chat Completions has the broadest model support on Mantle.
    */
-  (modelId: BedrockMantleChatModelId): LanguageModelV4;
+  <MODEL_ID extends BedrockMantleChatModelId>(
+    modelId: MODEL_ID,
+  ): BedrockMantleTypedLanguageModel<OpenAILanguageModelChatOptions, MODEL_ID>;
+  (
+    modelId: BedrockMantleChatModelId,
+  ): BedrockMantleTypedLanguageModel<OpenAILanguageModelChatOptions>;
 
   /**
    * Creates a model for text generation using the Chat Completions API.
    */
-  languageModel(modelId: BedrockMantleChatModelId): LanguageModelV4;
+  languageModel<MODEL_ID extends BedrockMantleChatModelId>(
+    modelId: MODEL_ID,
+  ): BedrockMantleTypedLanguageModel<OpenAILanguageModelChatOptions, MODEL_ID>;
+  languageModel(
+    modelId: BedrockMantleChatModelId,
+  ): BedrockMantleTypedLanguageModel<OpenAILanguageModelChatOptions>;
 
   /**
    * Creates a model for text generation using the Chat Completions API.
    */
-  chat(modelId: BedrockMantleChatModelId): LanguageModelV4;
+  chat<MODEL_ID extends BedrockMantleChatModelId>(
+    modelId: MODEL_ID,
+  ): BedrockMantleTypedLanguageModel<OpenAILanguageModelChatOptions, MODEL_ID>;
 
   /**
    * Creates a model for text generation using the Responses API.
    * Not all Mantle models support this API. Notably, gpt-oss-safeguard models
    * are Chat-only.
    */
-  responses(modelId: BedrockMantleResponsesModelId): LanguageModelV4;
+  responses<MODEL_ID extends BedrockMantleResponsesModelId>(
+    modelId: MODEL_ID,
+  ): BedrockMantleTypedLanguageModel<
+    OpenAILanguageModelResponsesOptions,
+    MODEL_ID
+  >;
 
   /**
    * @deprecated Mantle does not support embedding models.
@@ -66,10 +97,11 @@ export interface BedrockMantleProviderSettings {
 
   /**
    * API key for authenticating requests using Bearer token authentication.
+   * A callback is resolved before each request and must return a non-empty key.
    * When provided, this will be used instead of AWS SigV4 authentication.
    * Defaults to the value of the `AWS_BEARER_TOKEN_BEDROCK` environment variable.
    */
-  apiKey?: string;
+  apiKey?: Resolvable<string>;
 
   /**
    * The AWS access key ID to use for SigV4 authentication. Defaults to the value of the
@@ -125,14 +157,17 @@ export function createBedrockMantle(
   options: BedrockMantleProviderSettings = {},
 ): BedrockMantleProvider {
   // Check for API key authentication first
-  const rawApiKey = loadOptionalSetting({
-    settingValue: options.apiKey,
-    environmentVariableName: 'AWS_BEARER_TOKEN_BEDROCK',
-  });
+  const rawApiKey =
+    typeof options.apiKey === 'string' || options.apiKey == null
+      ? loadOptionalSetting({
+          settingValue: options.apiKey,
+          environmentVariableName: 'AWS_BEARER_TOKEN_BEDROCK',
+        })
+      : options.apiKey;
 
   // Only use API key if it's a non-empty, non-whitespace string
   const apiKey =
-    rawApiKey && rawApiKey.trim().length > 0 ? rawApiKey.trim() : undefined;
+    typeof rawApiKey === 'string' ? rawApiKey.trim() || undefined : rawApiKey;
 
   // Use API key authentication if available, otherwise fall back to SigV4
   const fetchFunction = apiKey
@@ -237,12 +272,7 @@ export function createBedrockMantle(
       });
     }
 
-    return `https://bedrock-mantle.${region}.api.aws/${
-      // Mantle serves these models under its separate OpenAI route.
-      /^(?:openai\.gpt-(?!oss-)|google\.gemma-4|xai\.)/.test(modelId)
-        ? 'openai/v1'
-        : 'v1'
-    }`;
+    return `https://bedrock-mantle.${region}.api.aws/${getAmazonBedrockMantleRoute(modelId)}`;
   };
 
   const getHeaders = (): Record<string, string | undefined> =>
@@ -294,7 +324,7 @@ export function createBedrockMantle(
     throw new NoSuchModelError({ modelId, modelType: 'imageModel' });
   };
 
-  return provider as BedrockMantleProvider;
+  return provider;
 }
 
 /**

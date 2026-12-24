@@ -7,13 +7,17 @@ import {
   type LanguageModelV4Prompt,
   type LanguageModelV4ToolResultPart,
   type SharedV4ProviderMetadata,
+  type SharedV4Warning,
 } from '@ai-sdk/provider';
 import {
+  stringifyWithBigIntAndCycles,
+  convertBase64ToUint8Array,
   convertToBase64,
   getTopLevelMediaType,
   isFullMediaType,
   parseProviderOptions,
   resolveFullMediaType,
+  secureJsonParse,
   stripFileExtension,
 } from '@ai-sdk/provider-utils';
 import {
@@ -22,6 +26,7 @@ import {
   BEDROCK_VIDEO_MIME_TYPES,
   type AmazonBedrockAssistantMessage,
   type AmazonBedrockCachePoint,
+  type AmazonBedrockDocumentBlock,
   type AmazonBedrockDocumentFormat,
   type AmazonBedrockDocumentMimeType,
   type AmazonBedrockImageBlock,
@@ -107,6 +112,25 @@ function getAmazonBedrockMediaSource({
   }
 }
 
+// Bedrock parses the bytes of a citation-enabled document as a PDF, so plain
+// text has to be sent as text. Without citations it only accepts bytes.
+function getAmazonBedrockDocumentSource({
+  data,
+  format,
+  enableCitations,
+}: {
+  data: string | Uint8Array;
+  format: AmazonBedrockDocumentFormat;
+  enableCitations: boolean;
+}): AmazonBedrockDocumentBlock['document']['source'] {
+  if (enableCitations && format === 'txt') {
+    const bytes =
+      typeof data === 'string' ? convertBase64ToUint8Array(data) : data;
+    return { text: new TextDecoder().decode(bytes) };
+  }
+  return { bytes: convertToBase64(data) };
+}
+
 async function shouldEnableCitations(
   providerMetadata: SharedV4ProviderMetadata | undefined,
 ): Promise<boolean> {
@@ -162,6 +186,7 @@ async function getImagePartGuardContentOptions(
 export async function convertToAmazonBedrockChatMessages(
   prompt: LanguageModelV4Prompt,
   isMistral: boolean = false,
+  warnings: SharedV4Warning[] = [],
 ): Promise<{
   system: AmazonBedrockSystemMessages;
   messages: AmazonBedrockMessages;
@@ -173,8 +198,21 @@ export async function convertToAmazonBedrockChatMessages(
 
   let documentCounter = 0;
   const generateDocumentName = () => `document-${++documentCounter}`;
-  const getDocumentName = (filename: string | undefined) =>
-    (filename && sanitizeDocumentName(filename)) || generateDocumentName();
+  // Bedrock rejects requests that contain duplicate document names:
+  const usedDocumentNames = new Set<string>();
+  const getDocumentName = (filename: string | undefined) => {
+    const baseName =
+      (filename && sanitizeDocumentName(filename)) || generateDocumentName();
+
+    let name = baseName;
+    for (let suffix = 2; usedDocumentNames.has(name); suffix++) {
+      const suffixText = ` (${suffix})`;
+      name = `${baseName.slice(0, 200 - suffixText.length).trim()}${suffixText}`;
+    }
+
+    usedDocumentNames.add(name);
+    return name;
+  };
 
   for (let i = 0; i < blocks.length; i++) {
     const block = blocks[i];
@@ -293,16 +331,18 @@ export async function convertToAmazonBedrockChatMessages(
                           part.providerOptions,
                         );
 
+                        const textFormat =
+                          getAmazonBedrockDocumentFormat(textMediaType);
+
                         amazonBedrockContent.push({
                           document: {
-                            format:
-                              getAmazonBedrockDocumentFormat(textMediaType),
+                            format: textFormat,
                             name: getDocumentName(part.filename),
-                            source: {
-                              bytes: convertToBase64(
-                                new TextEncoder().encode(part.data.text),
-                              ),
-                            },
+                            source: getAmazonBedrockDocumentSource({
+                              data: new TextEncoder().encode(part.data.text),
+                              format: textFormat,
+                              enableCitations,
+                            }),
                             ...(enableCitations && {
                               citations: { enabled: true },
                             }),
@@ -357,14 +397,18 @@ export async function convertToAmazonBedrockChatMessages(
                               part.providerOptions,
                             );
 
+                            const format =
+                              getAmazonBedrockDocumentFormat(fullMediaType);
+
                             amazonBedrockContent.push({
                               document: {
-                                format:
-                                  getAmazonBedrockDocumentFormat(fullMediaType),
+                                format,
                                 name: getDocumentName(part.filename),
-                                source: {
-                                  bytes: convertToBase64(part.data.data),
-                                },
+                                source: getAmazonBedrockDocumentSource({
+                                  data: part.data.data,
+                                  format,
+                                  enableCitations,
+                                }),
                                 ...(enableCitations && {
                                   citations: { enabled: true },
                                 }),
@@ -440,7 +484,16 @@ export async function convertToAmazonBedrockChatMessages(
         for (let j = 0; j < block.messages.length; j++) {
           const message = block.messages[j];
           const isLastMessage = j === block.messages.length - 1;
-          const { content } = message;
+          // Foreign empty text is metadata only. Remove it before determining
+          // the last part so assistant prefill trimming still applies.
+          const content = message.content.filter(
+            part =>
+              part.type !== 'text' ||
+              part.text.length > 0 ||
+              part.providerOptions == null ||
+              part.providerOptions.amazonBedrock != null ||
+              part.providerOptions.bedrock != null,
+          );
           const hasReasoningBlocks = content.some(
             part => part.type === 'reasoning',
           );
@@ -528,6 +581,19 @@ export async function convertToAmazonBedrockChatMessages(
                     name: sanitizeToolName(part.toolName),
                     input: toBedrockToolInput(part.input),
                   },
+                });
+                break;
+              }
+
+              case 'custom': {
+                // Converse has no block for provider-specific custom content
+                // (e.g. an OpenAI compaction item), so it cannot be replayed.
+                // Warn instead of dropping it silently: the content it stands
+                // for is lost from the conversation.
+                warnings.push({
+                  type: 'unsupported',
+                  feature: `custom content part '${part.kind}'`,
+                  details: `Amazon Bedrock cannot replay custom content of kind '${part.kind}'. It was removed from the assistant message.`,
                 });
                 break;
               }
@@ -656,13 +722,17 @@ async function convertToolResultOutput({
                     contentPart.providerOptions,
                   );
 
+                  const format = getAmazonBedrockDocumentFormat(fullMediaType);
+
                   return {
                     document: {
-                      format: getAmazonBedrockDocumentFormat(fullMediaType),
+                      format,
                       name: getDocumentName(contentPart.filename),
-                      source: {
-                        bytes: convertToBase64(contentPart.data.data),
-                      },
+                      source: getAmazonBedrockDocumentSource({
+                        data: contentPart.data.data,
+                        format,
+                        enableCitations,
+                      }),
                       ...(enableCitations && {
                         citations: { enabled: true },
                       }),
@@ -687,12 +757,27 @@ async function convertToolResultOutput({
     case 'json':
     case 'error-json':
     default:
-      return [{ text: JSON.stringify(output.value) }];
+      return [{ text: stringifyWithBigIntAndCycles(output.value) }];
   }
 }
 
 // wrap invalid tool call input because Bedrock requires it to be an object
 function toBedrockToolInput(input: unknown): JSONObject {
+  if (typeof input === 'string') {
+    try {
+      const parsed = secureJsonParse(input);
+      if (
+        typeof parsed === 'object' &&
+        parsed !== null &&
+        !Array.isArray(parsed)
+      ) {
+        return parsed as JSONObject;
+      }
+    } catch {
+      // malformed JSON falls through to rawInvalidInput wrapper
+    }
+  }
+
   return typeof input === 'object' && input !== null && !Array.isArray(input)
     ? (input as JSONObject)
     : { rawInvalidInput: input as JSONValue };

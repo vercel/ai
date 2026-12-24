@@ -199,7 +199,7 @@ export function useObject<
       }
 
       let accumulatedText = '';
-      let latestObject: DeepPartial<RESULT> | undefined = undefined;
+      let latestObject: DeepPartial<RESULT> | undefined;
 
       await response.body.pipeThrough(new TextDecoderStream()).pipeTo(
         new WritableStream<string>({
@@ -212,7 +212,9 @@ export function useObject<
             if (!isDeepEqualData(latestObject, currentObject)) {
               latestObject = currentObject;
 
-              mutate({ object: currentObject });
+              if (abortControllerRef.current === abortController) {
+                mutate({ object: currentObject });
+              }
             }
           },
 

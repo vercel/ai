@@ -1,35 +1,48 @@
+import { getTogetherAILanguageModelEntry } from './togetherai-model-catalog';
 import {
   OpenAICompatibleChatLanguageModel,
   OpenAICompatibleCompletionLanguageModel,
   OpenAICompatibleEmbeddingModel,
+  type OpenAICompatibleEmbeddingModelOptions,
+  type OpenAICompatibleLanguageModelChatOptions,
+  type OpenAICompatibleLanguageModelCompletionOptions,
 } from '@ai-sdk/openai-compatible';
 import type {
   EmbeddingModelV4,
+  ExtensibleProviderOptions,
   ImageModelV4,
   LanguageModelV4,
   ProviderV4,
   RerankingModelV4,
+  WithProviderOptions,
 } from '@ai-sdk/provider';
 import {
+  type Resolvable,
+  resolveWith,
   loadApiKey,
   withoutTrailingSlash,
   withUserAgentSuffix,
   type FetchFunction,
 } from '@ai-sdk/provider-utils';
 import { TogetherAIRerankingModel } from './reranking/togetherai-reranking-model';
-import type { TogetherAIRerankingModelId } from './reranking/togetherai-reranking-model-options';
+import type {
+  TogetherAIRerankingModelId,
+  TogetherAIRerankingModelOptions,
+} from './reranking/togetherai-reranking-model-options';
 import type { TogetherAIChatModelId } from './togetherai-chat-options';
 import type { TogetherAICompletionModelId } from './togetherai-completion-options';
 import type { TogetherAIEmbeddingModelId } from './togetherai-embedding-options';
 import { TogetherAIImageModel } from './togetherai-image-model';
+import type { TogetherAIImageModelOptions } from './togetherai-image-model-options';
 import type { TogetherAIImageModelId } from './togetherai-image-settings';
 import { VERSION } from './version';
 
 export interface TogetherAIProviderSettings {
   /**
    * TogetherAI API key.
+   * A function is called before each request and may return a promise.
    */
-  apiKey?: string;
+  apiKey?: Resolvable<string>;
   /**
    * Base URL for the API calls.
    */
@@ -45,56 +58,99 @@ export interface TogetherAIProviderSettings {
   fetch?: FetchFunction;
 }
 
+type TogetherAITypedModel<MODEL, OPTIONS> = WithProviderOptions<
+  MODEL,
+  { togetherai?: ExtensibleProviderOptions<OPTIONS> }
+>;
+
 export interface TogetherAIProvider extends ProviderV4 {
   /**
    * Creates a model for text generation.
    */
-  (modelId: TogetherAIChatModelId): LanguageModelV4;
+  (
+    modelId: TogetherAIChatModelId,
+  ): TogetherAITypedModel<
+    LanguageModelV4,
+    OpenAICompatibleLanguageModelChatOptions
+  >;
 
   /**
    * Creates a chat model for text generation.
    */
-  chatModel(modelId: TogetherAIChatModelId): LanguageModelV4;
+  chatModel(
+    modelId: TogetherAIChatModelId,
+  ): TogetherAITypedModel<
+    LanguageModelV4,
+    OpenAICompatibleLanguageModelChatOptions
+  >;
 
   /**
    * Creates a chat model for text generation.
    */
-  languageModel(modelId: TogetherAIChatModelId): LanguageModelV4;
+  languageModel(
+    modelId: TogetherAIChatModelId,
+  ): TogetherAITypedModel<
+    LanguageModelV4,
+    OpenAICompatibleLanguageModelChatOptions
+  >;
 
   /**
    * Creates a completion model for text generation.
    */
-  completionModel(modelId: TogetherAICompletionModelId): LanguageModelV4;
+  completionModel(
+    modelId: TogetherAICompletionModelId,
+  ): TogetherAITypedModel<
+    LanguageModelV4,
+    OpenAICompatibleLanguageModelCompletionOptions
+  >;
 
   /**
    * Creates a text embedding model for text generation.
    */
-  embeddingModel(modelId: TogetherAIEmbeddingModelId): EmbeddingModelV4;
+  embeddingModel(
+    modelId: TogetherAIEmbeddingModelId,
+  ): TogetherAITypedModel<
+    EmbeddingModelV4,
+    OpenAICompatibleEmbeddingModelOptions
+  >;
 
   /**
    * @deprecated Use `embeddingModel` instead.
    */
-  textEmbeddingModel(modelId: TogetherAIEmbeddingModelId): EmbeddingModelV4;
+  textEmbeddingModel(
+    modelId: TogetherAIEmbeddingModelId,
+  ): TogetherAITypedModel<
+    EmbeddingModelV4,
+    OpenAICompatibleEmbeddingModelOptions
+  >;
 
   /**
    * Creates a model for image generation.
    */
-  image(modelId: TogetherAIImageModelId): ImageModelV4;
+  image(
+    modelId: TogetherAIImageModelId,
+  ): TogetherAITypedModel<ImageModelV4, TogetherAIImageModelOptions>;
 
   /**
    * Creates a model for image generation.
    */
-  imageModel(modelId: TogetherAIImageModelId): ImageModelV4;
+  imageModel(
+    modelId: TogetherAIImageModelId,
+  ): TogetherAITypedModel<ImageModelV4, TogetherAIImageModelOptions>;
 
   /**
    * Creates a model for reranking.
    */
-  reranking(modelId: TogetherAIRerankingModelId): RerankingModelV4;
+  reranking(
+    modelId: TogetherAIRerankingModelId,
+  ): TogetherAITypedModel<RerankingModelV4, TogetherAIRerankingModelOptions>;
 
   /**
    * Creates a model for reranking.
    */
-  rerankingModel(modelId: TogetherAIRerankingModelId): RerankingModelV4;
+  rerankingModel(
+    modelId: TogetherAIRerankingModelId,
+  ): TogetherAITypedModel<RerankingModelV4, TogetherAIRerankingModelOptions>;
 }
 
 function loadDeprecatedApiKey(): string | undefined {
@@ -117,7 +173,8 @@ function loadDeprecatedApiKey(): string | undefined {
 export function getModelStructuredOutputSupport(
   modelId: TogetherAIChatModelId,
 ): boolean {
-  return modelId === 'deepseek-ai/DeepSeek-V4-Flash-0731';
+  return getTogetherAILanguageModelEntry(modelId).capabilities.language
+    .structuredOutput.jsonSchema;
 }
 
 export function createTogetherAI(
@@ -127,22 +184,24 @@ export function createTogetherAI(
     options.baseURL ?? 'https://api.together.xyz/v1/',
   );
   const getHeaders = () =>
-    withUserAgentSuffix(
-      {
-        Authorization: `Bearer ${loadApiKey({
-          apiKey: options.apiKey ?? loadDeprecatedApiKey(),
-          environmentVariableName: 'TOGETHER_API_KEY',
-          description: 'TogetherAI',
-        })}`,
-        ...options.headers,
-      },
-      `ai-sdk-togetherai/${VERSION}`,
+    resolveWith(options.apiKey, apiKey =>
+      withUserAgentSuffix(
+        {
+          Authorization: `Bearer ${loadApiKey({
+            apiKey: apiKey ?? loadDeprecatedApiKey(),
+            environmentVariableName: 'TOGETHER_API_KEY',
+            description: 'TogetherAI',
+          })}`,
+          ...options.headers,
+        },
+        `ai-sdk-togetherai/${VERSION}`,
+      ),
     );
 
   interface CommonModelConfig {
     provider: string;
     url: ({ path }: { path: string }) => string;
-    headers: () => Record<string, string>;
+    headers: Resolvable<Record<string, string>>;
     fetch?: FetchFunction;
   }
 

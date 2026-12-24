@@ -66,6 +66,8 @@ export function MCPAppFrame({
   inputRef.current = input;
   outputRef.current = output;
   hostContextRef.current = hostContext;
+  const hostName = hostInfo?.name;
+  const hostVersion = hostInfo?.version;
   const sandboxUrl = String(sandbox.url);
   const targetOrigin = sandbox.targetOrigin ?? deriveTargetOrigin(sandboxUrl);
   const resourceCSP = getMCPAppCSP(resource.meta?.csp);
@@ -95,7 +97,7 @@ export function MCPAppFrame({
   useEffect(() => {
     const iframe = iframeRef.current;
     const targetWindow = iframe?.contentWindow;
-    if (targetWindow == null) {
+    if (iframe == null || targetWindow == null) {
       return;
     }
 
@@ -105,7 +107,10 @@ export function MCPAppFrame({
       targetWindow,
       targetOrigin,
       handlers: bridgeHandlersRef.current,
-      hostInfo,
+      hostInfo:
+        hostName != null && hostVersion != null
+          ? { name: hostName, version: hostVersion }
+          : undefined,
       hostContext: hostContextRef.current,
     });
     bridgeRef.current = bridge;
@@ -132,7 +137,15 @@ export function MCPAppFrame({
       bridge.handleMessage(event);
     };
 
+    // The proxy announces readiness only once. Listen before navigating,
+    // including when the iframe was server-rendered.
     window.addEventListener('message', onMessage);
+    if (iframe.hasAttribute('src')) {
+      // Restart the handshake without adding an entry to the host's history.
+      targetWindow.location.replace(iframe.src);
+    } else {
+      iframe.src = sandboxUrl;
+    }
 
     return () => {
       initializedRef.current = false;
@@ -142,7 +155,8 @@ export function MCPAppFrame({
       bridgeRef.current = undefined;
     };
   }, [
-    hostInfo,
+    hostName,
+    hostVersion,
     innerSandbox,
     resource.html,
     resourceAllow,
@@ -175,10 +189,10 @@ export function MCPAppFrame({
 
   return (
     <iframe
+      key={sandboxUrl}
       ref={iframeRef}
       title="MCP App"
       aria-label={sandbox.title ?? app.resourceUri}
-      src={sandboxUrl}
       className={sandbox.className}
       style={sandbox.style}
       // Permissions Policy is hierarchical: the outer frame must delegate a

@@ -1,6 +1,6 @@
 {
   "name": "@ai-sdk/harness",
-  "version": "1.0.147",
+  "version": "2.0.14",
   "type": "module",
   "license": "Apache-2.0",
   "sideEffects": false,
@@ -13,6 +13,8 @@
     "agent",
     "utils",
     "bridge",
+    "next",
+    "vercel",
     "!src/**/*.test.ts",
     "!src/**/*.test-d.ts",
     "!src/**/__snapshots__",
@@ -21,11 +23,14 @@
     "README.md"
   ],
   "scripts": {
-    "build": "pnpm clean && tsdown",
-    "build:watch": "pnpm clean && tsdown --watch",
-    "clean": "del-cli *.tsbuildinfo",
-    "type-check": "tsc --build",
+    "build": "tsdown",
+    "build:watch": "tsdown --watch",
+    "type-check": "tsc --noEmit",
+    "lint:types": "cd ../.. && oxlint --type-aware packages/harness",
     "test": "pnpm test:node && pnpm test:edge",
+    "test:node22": "node ../../tools/with-node.mjs 22 pnpm test",
+    "test:node24": "node ../../tools/with-node.mjs 24 pnpm test",
+    "test:node26": "node ../../tools/with-node.mjs 26 pnpm test",
     "test:watch": "vitest --config vitest.node.config.js",
     "test:edge": "vitest --config vitest.edge.config.js --run",
     "test:node": "vitest --config vitest.node.config.js --run"
@@ -51,18 +56,38 @@
       "types": "./dist/bridge/index.d.ts",
       "import": "./dist/bridge/index.js",
       "default": "./dist/bridge/index.js"
+    },
+    "./next": {
+      "types": "./dist/next/index.d.ts",
+      "import": "./dist/next/index.js",
+      "default": "./dist/next/index.js"
+    },
+    "./vercel": {
+      "types": "./dist/vercel/index.d.ts",
+      "import": "./dist/vercel/index.js",
+      "default": "./dist/vercel/index.js"
     }
   },
   "dependencies": {
     "@ai-sdk/provider": "workspace:*",
     "@ai-sdk/provider-utils": "workspace:*",
-    "ai": "workspace:*"
+    "@babel/parser": "^7.29.0",
+    "@vercel/oidc": "6.0.4",
+    "@workflow/core": "^5.1.0",
+    "@workflow/utils": "^5.1.0",
+    "@workflow/world": "^5.1.0",
+    "ai": "workspace:*",
+    "ulid": "^3.0.2"
   },
   "peerDependencies": {
+    "next": "^15.0.0 || ^16.0.0",
     "ws": "^8.21.0",
     "zod": "^3.25.76 || ^4.1.8"
   },
   "peerDependenciesMeta": {
+    "next": {
+      "optional": true
+    },
     "ws": {
       "optional": true
     }
@@ -73,10 +98,12 @@
     "@types/node": "22.19.19",
     "@types/ws": "^8.5.13",
     "@vercel/ai-tsconfig": "workspace:*",
-    "tsdown": "^0.23.0",
-    "typescript": "6.0.3",
+    "@vercel/ai-tsdown-config": "workspace:*",
+    "next": "^16.5.3",
+    "tsdown": "^0.23.10",
+    "typescript": "7.1.2",
     "ws": "^8.21.0",
-    "zod": "3.25.76"
+    "zod": "4.6.7"
   },
   "engines": {
     "node": ">=22"

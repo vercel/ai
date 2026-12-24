@@ -2,58 +2,110 @@ import {
   NoSuchModelError,
   type EmbeddingModelV4,
   type Experimental_VideoModelV4,
+  type ExtensibleProviderOptions,
   type LanguageModelV4,
   type ProviderV4,
+  type WithProviderOptions,
 } from '@ai-sdk/provider';
 import {
+  type Resolvable,
+  resolveWith,
   loadApiKey,
   withoutTrailingSlash,
   withUserAgentSuffix,
   type FetchFunction,
 } from '@ai-sdk/provider-utils';
 import { AlibabaChatLanguageModel } from './alibaba-chat-language-model';
-import type { AlibabaChatModelId } from './alibaba-chat-language-model-options';
+import type {
+  AlibabaChatModelId,
+  AlibabaLanguageModelChatOptions,
+} from './alibaba-chat-language-model-options';
 import { AlibabaEmbeddingModel } from './alibaba-embedding-model';
-import type { AlibabaEmbeddingModelId } from './alibaba-embedding-model-options';
+import type {
+  AlibabaEmbeddingModelId,
+  AlibabaEmbeddingModelOptions,
+} from './alibaba-embedding-model-options';
+import type {
+  AlibabaModelProviderOptions,
+  AlibabaVideoModelProviderOptions,
+} from './alibaba-provider-options';
 import { AlibabaVideoModel } from './alibaba-video-model';
+import type { AlibabaVideoModelOptions } from './alibaba-video-model-options';
 import type { AlibabaVideoModelId } from './alibaba-video-settings';
 import { VERSION } from './version';
 
 export type { AlibabaErrorData } from './alibaba-error';
 export { alibabaFailedResponseHandler } from './alibaba-error';
 
+type AlibabaTypedLanguageModel<MODEL_ID extends string = string> =
+  WithProviderOptions<
+    LanguageModelV4,
+    {
+      alibaba?: AlibabaModelProviderOptions<
+        AlibabaLanguageModelChatOptions,
+        MODEL_ID
+      >;
+    }
+  >;
+
+type AlibabaTypedEmbeddingModel = WithProviderOptions<
+  EmbeddingModelV4,
+  { alibaba?: ExtensibleProviderOptions<AlibabaEmbeddingModelOptions> }
+>;
+
+type AlibabaTypedVideoModel<MODEL_ID extends string = string> =
+  WithProviderOptions<
+    Experimental_VideoModelV4,
+    {
+      alibaba?: AlibabaVideoModelProviderOptions<
+        AlibabaVideoModelOptions,
+        MODEL_ID
+      >;
+    }
+  >;
+
 export interface AlibabaProvider extends ProviderV4 {
-  (modelId: AlibabaChatModelId): LanguageModelV4;
+  <MODEL_ID extends AlibabaChatModelId>(
+    modelId: MODEL_ID,
+  ): AlibabaTypedLanguageModel<MODEL_ID>;
 
   /**
    * Creates a model for text generation.
    */
-  languageModel(modelId: AlibabaChatModelId): LanguageModelV4;
+  languageModel<MODEL_ID extends AlibabaChatModelId>(
+    modelId: MODEL_ID,
+  ): AlibabaTypedLanguageModel<MODEL_ID>;
 
   /**
    * Creates a chat model for text generation.
    */
-  chatModel(modelId: AlibabaChatModelId): LanguageModelV4;
+  chatModel<MODEL_ID extends AlibabaChatModelId>(
+    modelId: MODEL_ID,
+  ): AlibabaTypedLanguageModel<MODEL_ID>;
 
   /**
    * Creates a model for text embeddings.
    */
-  embedding(modelId: AlibabaEmbeddingModelId): EmbeddingModelV4;
+  embedding(modelId: AlibabaEmbeddingModelId): AlibabaTypedEmbeddingModel;
 
   /**
    * Creates a model for text embeddings.
    */
-  embeddingModel(modelId: AlibabaEmbeddingModelId): EmbeddingModelV4;
+  embeddingModel(modelId: AlibabaEmbeddingModelId): AlibabaTypedEmbeddingModel;
 
   /**
    * Creates a model for video generation.
    */
-  video(modelId: AlibabaVideoModelId): Experimental_VideoModelV4;
+  video<MODEL_ID extends AlibabaVideoModelId>(
+    modelId: MODEL_ID,
+  ): AlibabaTypedVideoModel<MODEL_ID>;
 
   /**
    * Creates a model for video generation.
    */
-  videoModel(modelId: AlibabaVideoModelId): Experimental_VideoModelV4;
+  videoModel<MODEL_ID extends AlibabaVideoModelId>(
+    modelId: MODEL_ID,
+  ): AlibabaTypedVideoModel<MODEL_ID>;
 }
 
 export interface AlibabaProviderSettings {
@@ -80,8 +132,9 @@ export interface AlibabaProviderSettings {
   /**
    * API key that is being sent using the `Authorization` header.
    * It defaults to the `ALIBABA_API_KEY` environment variable.
+   * A function is called before each request and may return a promise.
    */
-  apiKey?: string;
+  apiKey?: Resolvable<string>;
 
   /**
    * Custom headers to include in the requests.
@@ -122,16 +175,18 @@ export function createAlibaba(
     'https://dashscope-intl.aliyuncs.com/api/v1';
 
   const getHeaders = () =>
-    withUserAgentSuffix(
-      {
-        Authorization: `Bearer ${loadApiKey({
-          apiKey: options.apiKey,
-          environmentVariableName: 'ALIBABA_API_KEY',
-          description: 'Alibaba Cloud (DashScope)',
-        })}`,
-        ...options.headers,
-      },
-      `ai-sdk-alibaba/${VERSION}`,
+    resolveWith(options.apiKey, apiKey =>
+      withUserAgentSuffix(
+        {
+          Authorization: `Bearer ${loadApiKey({
+            apiKey,
+            environmentVariableName: 'ALIBABA_API_KEY',
+            description: 'Alibaba Cloud (DashScope)',
+          })}`,
+          ...options.headers,
+        },
+        `ai-sdk-alibaba/${VERSION}`,
+      ),
     );
 
   const createLanguageModel = (modelId: AlibabaChatModelId) =>

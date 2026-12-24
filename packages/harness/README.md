@@ -1,13 +1,13 @@
 # AI SDK - Harness Specification and Agent
 
-_This package is **experimental**._
-
 `HarnessAgent` implementation plus the underlying harness specification, including an expanded network session sandbox interface to support harness sandbox needs.
+
+-> **Note**: This package is experimental.
 
 ## Setup
 
 ```bash
-npm i ai zod @ai-sdk/harness @ai-sdk/harness-claude-code @ai-sdk/sandbox-vercel
+npm i ai @ai-sdk/harness @ai-sdk/harness-claude-code @ai-sdk/sandbox-vercel zod
 ```
 
 ## Usage
@@ -15,12 +15,30 @@ npm i ai zod @ai-sdk/harness @ai-sdk/harness-claude-code @ai-sdk/sandbox-vercel
 ```ts
 import { HarnessAgent } from '@ai-sdk/harness/agent';
 import { claudeCode } from '@ai-sdk/harness-claude-code';
-import { createVercelNetworkSandboxSession } from '@ai-sdk/sandbox-vercel';
+import {
+  createVercelNetworkSandboxSession,
+  resumeVercelNetworkSandboxSession,
+} from '@ai-sdk/sandbox-vercel';
 import { tool } from 'ai';
 import { z } from 'zod/v4';
 
 const agent = new HarnessAgent({
   harness: claudeCode,
+  getSandboxSession: async ({ sandboxId, abortSignal, getSandboxTemplate }) => {
+    try {
+      return await resumeVercelNetworkSandboxSession({
+        sandboxId,
+        abortSignal,
+      });
+    } catch {
+      return await createVercelNetworkSandboxSession({
+        sandboxId,
+        abortSignal,
+        runtime: 'node24',
+        template: await getSandboxTemplate(),
+      });
+    }
+  },
   id: 'auth-agent',
   model: 'claude-sonnet-4-5',
   instructions:
@@ -54,54 +72,24 @@ const agent = new HarnessAgent({
   },
 });
 
-const sandboxSession = await createVercelNetworkSandboxSession({
-  runtime: 'node24',
-  ports: [4000],
-  template: await agent.getSandboxTemplate(),
+const session = await agent.createSession({ sandboxId: 'auth-agent-sandbox' });
+
+const generateResult = await agent.generate({
+  session,
+  prompt: 'Fix the failing test in src/auth.ts',
 });
-const session = await agent.createSession({ sandboxSession });
+console.log(generateResult.text);
 
-try {
-  const generateResult = await agent.generate({
-    session,
-    prompt: 'Fix the failing test in src/auth.ts',
-  });
-  console.log(generateResult.text);
-
-  // Streaming
-  const streamResult = await agent.stream({
-    session,
-    prompt: 'Now write a regression test',
-  });
-  for await (const part of streamResult.stream) {
-    if (part.type === 'text-delta') {
-      process.stdout.write(part.text);
-    }
+// Streaming
+const streamResult = await agent.stream({
+  session,
+  prompt: 'Now write a regression test',
+});
+for await (const part of streamResult.fullStream) {
+  if (part.type === 'text-delta') {
+    process.stdout.write(part.text);
   }
-} finally {
-  await session.destroy();
-  await sandboxSession.destroy();
 }
 ```
 
-Set `output` on `HarnessAgent` to require the same typed, schema-backed output
-on every turn. `generate()` exposes the validated value as `result.output`, and
-`stream()` additionally exposes `partialOutputStream`; the JSON also remains on
-the normal text and stream surfaces.
-
-```ts
-import { Output } from 'ai';
-
-const agent = new HarnessAgent({
-  harness: claudeCode,
-  output: Output.object({
-    schema: z.object({ answer: z.string() }),
-  }),
-});
-```
-
-## Documentation
-
-- [Detailed usage documentation](https://ai-sdk.dev/docs/ai-sdk-harnesses)
-- [Harness abstraction architecture](https://github.com/vercel/ai/blob/main/architecture/harness-abstraction.md)
-- [Sandbox abstraction architecture](https://github.com/vercel/ai/blob/main/architecture/sandbox-abstraction.md)
+See the [Harness Specification and Agent documentation](https://ai-sdk.dev/docs/ai-sdk-harnesses) for more information.

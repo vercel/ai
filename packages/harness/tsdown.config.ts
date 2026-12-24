@@ -1,6 +1,6 @@
 import { defineConfig, mergeConfig } from 'tsdown';
 
-import { tsdownBaseConfig } from '../../tools/tsdown-config.mts';
+import { tsdownBaseConfig } from '@vercel/ai-tsdown-config';
 
 export default defineConfig(
   [
@@ -13,6 +13,12 @@ export default defineConfig(
     },
     {
       entry: { 'bridge/index': 'bridge/index.ts' },
+    },
+    {
+      entry: { 'next/index': 'next/index.ts' },
+    },
+    {
+      entry: { 'vercel/index': 'vercel/index.ts' },
     },
   ].map(config => mergeConfig(tsdownBaseConfig, config)),
 );

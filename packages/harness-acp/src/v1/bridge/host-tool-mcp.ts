@@ -3,6 +3,7 @@ import { readFile } from 'node:fs/promises';
 import { env } from 'node:process';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import type { HarnessV1BridgeToolWire } from '@ai-sdk/harness';
+import { isRecord } from '@ai-sdk/harness/bridge';
 import {
   createHostToolMCPServer,
   type HostToolMCPInvocationResult,
@@ -124,6 +125,7 @@ async function readToolCatalog({
   path: string;
 }): Promise<ReadonlyArray<HarnessV1BridgeToolWire>> {
   const text = await readFile(path, 'utf8');
+  // oxlint-disable-next-line ai-sdk/no-direct-json-parse -- `provider-utils` cannot be imported in the bridge; written by this bridge and validated below.
   const value = await new Response(text, {
     headers: { 'content-type': 'application/json' },
   }).json();
@@ -149,12 +151,24 @@ function validateInvocationResult({
   if (
     !isRecord(value) ||
     typeof value.correlationToken !== 'string' ||
-    (value.isError !== undefined && typeof value.isError !== 'boolean')
+    (value.isError !== undefined && typeof value.isError !== 'boolean') ||
+    (value.toolResult !== undefined &&
+      (!isRecord(value.toolResult) ||
+        value.toolResult.type !== 'tool-result' ||
+        typeof value.toolResult.toolCallId !== 'string' ||
+        typeof value.toolResult.toolName !== 'string' ||
+        !isRecord(value.toolResult.output)))
   ) {
     throw new Error('Invalid host tool relay response.');
   }
   return {
     output: value.output,
+    ...(value.toolResult == null
+      ? {}
+      : {
+          toolResult:
+            value.toolResult as unknown as HostToolMCPInvocationResult['toolResult'],
+        }),
     ...(value.isError ? { isError: true } : {}),
     correlationToken: value.correlationToken,
   };
@@ -178,8 +192,4 @@ function requireEnvironmentVariable({ name }: { name: string }): string {
     throw new Error(`Missing ${name}.`);
   }
   return value;
-}
-
-function isRecord(value: unknown): value is Readonly<Record<string, unknown>> {
-  return value != null && typeof value === 'object' && !Array.isArray(value);
 }

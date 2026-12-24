@@ -1,3 +1,4 @@
+import { getAlibabaVideoModelEntry } from './alibaba-model-catalog';
 import {
   AISDKError,
   type Experimental_VideoModelV4 as VideoModelV4,
@@ -9,11 +10,15 @@ import {
   type SharedV4Warning,
 } from '@ai-sdk/provider';
 import {
+  lazySchema,
+  zodSchema,
+  type InferSchema,
   combineHeaders,
   convertImageModelFileToDataUri,
   convertUint8ArrayToBase64,
   createJsonErrorResponseHandler,
   createJsonResponseHandler,
+  encodePathSegment,
   getFromApi,
   parseProviderOptions,
   postJsonToApi,
@@ -21,7 +26,7 @@ import {
   type FetchFunction,
   type Resolvable,
 } from '@ai-sdk/provider-utils';
-import { z } from 'zod/v4';
+import { z } from './zod';
 import {
   alibabaVideoModelOptionsSchema,
   type AlibabaVideoModelOptions,
@@ -39,85 +44,75 @@ interface AlibabaVideoModelConfig {
 }
 
 // DashScope native API error format (different from OpenAI-compatible endpoint)
-const alibabaVideoErrorSchema = z.object({
-  code: z.string().nullish(),
-  message: z.string(),
-  request_id: z.string().nullish(),
-});
+const alibabaVideoErrorSchema = lazySchema(() =>
+  zodSchema(
+    z.object({
+      code: z.string().nullish(),
+      message: z.string(),
+      request_id: z.string().nullish(),
+    }),
+  ),
+);
 
 const alibabaVideoFailedResponseHandler = createJsonErrorResponseHandler({
   errorSchema: alibabaVideoErrorSchema,
   errorToMessage: data => data.message,
 });
 
-const alibabaVideoCreateTaskSchema = z.object({
-  output: z
-    .object({
-      task_status: z.string(),
-      task_id: z.string(),
-    })
-    .nullish(),
-  request_id: z.string().nullish(),
-});
+const alibabaVideoCreateTaskSchema = lazySchema(() =>
+  zodSchema(
+    z.object({
+      output: z
+        .object({
+          task_status: z.string(),
+          task_id: z.string(),
+        })
+        .nullish(),
+      request_id: z.string().nullish(),
+    }),
+  ),
+);
 
-const alibabaVideoTaskStatusSchema = z.object({
-  output: z
-    .object({
-      task_id: z.string(),
-      task_status: z.string(),
-      video_url: z.string().nullish(),
-      submit_time: z.string().nullish(),
-      scheduled_time: z.string().nullish(),
-      end_time: z.string().nullish(),
-      orig_prompt: z.string().nullish(),
-      actual_prompt: z.string().nullish(),
-      code: z.string().nullish(),
-      message: z.string().nullish(),
-    })
-    .nullish(),
-  usage: z
-    .object({
-      duration: z.number().nullish(),
-      output_video_duration: z.number().nullish(),
-      // wan3 splits the total: input video counts toward its 30s ceiling.
-      input_video_duration: z.number().nullish(),
-      fps: z.number().nullish(),
-      SR: z.number().nullish(),
-      size: z.string().nullish(),
-      ratio: z.string().nullish(),
-    })
-    .nullish(),
-  request_id: z.string().nullish(),
-});
+const alibabaVideoTaskStatusSchema = lazySchema(() =>
+  zodSchema(
+    z.object({
+      output: z
+        .object({
+          task_id: z.string(),
+          task_status: z.string(),
+          video_url: z.string().nullish(),
+          last_frame_url: z.string().nullish(),
+          output_format: z.string().nullish(),
+          submit_time: z.string().nullish(),
+          scheduled_time: z.string().nullish(),
+          end_time: z.string().nullish(),
+          orig_prompt: z.string().nullish(),
+          actual_prompt: z.string().nullish(),
+          code: z.string().nullish(),
+          message: z.string().nullish(),
+        })
+        .nullish(),
+      usage: z
+        .object({
+          duration: z.number().nullish(),
+          output_video_duration: z.number().nullish(),
+          // wan3 splits the total: input video counts toward its 30s ceiling.
+          input_video_duration: z.number().nullish(),
+          fps: z.number().nullish(),
+          SR: z.number().nullish(),
+          size: z.string().nullish(),
+          ratio: z.string().nullish(),
+          output_format: z.string().nullish(),
+        })
+        .nullish(),
+      request_id: z.string().nullish(),
+    }),
+  ),
+);
 
-type AlibabaVideoTaskStatusResponse = z.infer<
+type AlibabaVideoTaskStatusResponse = InferSchema<
   typeof alibabaVideoTaskStatusSchema
 >;
-
-// Only meaningful for ids that name their mode (wan2.6/wan2.7). wan3 ships a
-// single all-in-one id, so its mode comes from the media the request carries.
-function detectMode(modelId: string): 't2v' | 'i2v' | 'r2v' {
-  if (modelId.includes('-i2v')) return 'i2v';
-  if (modelId.includes('-r2v')) return 'r2v';
-  return 't2v';
-}
-
-/**
- * Request protocol, selected by model id:
- * - `legacy` (wan2.6 and earlier): `parameters.size`, `input.img_url`, and
- *   `input.reference_urls`.
- * - `wan27`: resolution tiers and `ratio` instead of `size`, `input.media`
- *   instead of `input.reference_urls`, no `shot_type`, audio always on.
- * - `wan3`: like `wan27`, plus a real `last_frame` slot, an `audio` toggle,
- *   a 480P tier, and one id covering every mode.
- */
-type AlibabaVideoProtocol = 'legacy' | 'wan27' | 'wan3';
-
-function detectProtocol(modelId: string): AlibabaVideoProtocol {
-  if (modelId.startsWith('wan3')) return 'wan3';
-  if (modelId.startsWith('wan2.7')) return 'wan27';
-  return 'legacy';
-}
 
 // Maps SDK "WIDTHxHEIGHT" resolutions to Alibaba resolution tiers.
 const resolutionTierMap: Record<string, string> = {
@@ -188,8 +183,26 @@ function resolveStartImage(
   return getFirstFrameImage(options) ?? options.image;
 }
 
-function isVideoUrl(url: string): boolean {
-  return /\.(mp4|mov)([?#]|$)/i.test(url);
+/**
+ * The kind of an `inputReferences` entry: its top-level media type when one is
+ * given, otherwise (URLs only) the file extension, defaulting to an image.
+ */
+function getReferenceKind(
+  reference: VideoModelV4File,
+): 'image' | 'video' | 'audio' | undefined {
+  if (reference.mediaType != null) {
+    const topLevelType = reference.mediaType.split('/')[0]?.toLowerCase();
+    return topLevelType === 'image' ||
+      topLevelType === 'video' ||
+      topLevelType === 'audio'
+      ? topLevelType
+      : undefined;
+  }
+  if (reference.type === 'url') {
+    if (/\.(mp4|mov)([?#]|$)/i.test(reference.url)) return 'video';
+    if (/\.(mp3|wav)([?#]|$)/i.test(reference.url)) return 'audio';
+  }
+  return 'image';
 }
 
 // Builds the input.media array (wan2.7 and wan3) from inputReferences plus the
@@ -199,6 +212,7 @@ function resolveMedia(
   alibabaOptions: AlibabaVideoModelOptions | undefined,
   warnings: SharedV4Warning[],
   frames: { first?: VideoModelV4File; last?: VideoModelV4File },
+  { supportsAudioReferences }: { supportsAudioReferences: boolean },
 ): Array<Record<string, unknown>> | undefined {
   if (alibabaOptions?.media != null && alibabaOptions.media.length > 0) {
     return alibabaOptions.media.map(item => ({
@@ -213,23 +227,39 @@ function resolveMedia(
   const media: Array<Record<string, unknown>> = [];
 
   for (const reference of options.inputReferences ?? []) {
-    if (reference.type === 'url') {
-      media.push({
-        type: isVideoUrl(reference.url) ? 'reference_video' : 'reference_image',
-        url: reference.url,
+    const kind = getReferenceKind(reference);
+
+    if (kind == null) {
+      warnings.push({
+        type: 'unsupported',
+        feature: 'inputReferences',
+        details:
+          'Alibaba accepts image, video, and audio references; the ' +
+          `"${reference.mediaType}" reference was skipped.`,
       });
-    } else if (reference.mediaType.startsWith('image/')) {
-      media.push({
-        type: 'reference_image',
-        url: convertImageModelFileToDataUri(reference),
+    } else if (kind === 'audio' && !supportsAudioReferences) {
+      warnings.push({
+        type: 'unsupported',
+        feature: 'inputReferences',
+        details:
+          'Audio references are only supported on wan3 models such as ' +
+          'HappyWan. The audio reference was skipped.',
       });
-    } else {
+    } else if (reference.type === 'url') {
+      media.push({ type: `reference_${kind}`, url: reference.url });
+    } else if (kind === 'video') {
       warnings.push({
         type: 'unsupported',
         feature: 'inputReferences',
         details:
           'Alibaba reference-to-video requires URL references for videos. ' +
           'Non-URL video reference was skipped.',
+      });
+    } else {
+      // Images and audio may be sent inline as data URIs.
+      media.push({
+        type: `reference_${kind}`,
+        url: convertImageModelFileToDataUri(reference),
       });
     }
   }
@@ -305,13 +335,14 @@ export class AlibabaVideoModel implements VideoModelV4 {
     alibabaOptions: AlibabaVideoModelOptions | undefined;
   }> {
     const warnings: SharedV4Warning[] = [];
-    const mode = detectMode(this.modelId);
+    const mode = getAlibabaVideoModelEntry(this.modelId).requestConfig.video
+      .mode;
 
-    const alibabaOptions = (await parseProviderOptions({
+    const alibabaOptions = await parseProviderOptions({
       provider: 'alibaba',
       providerOptions: options.providerOptions,
       schema: alibabaVideoModelOptionsSchema,
-    })) as AlibabaVideoModelOptions | undefined;
+    });
 
     // Build input object
     const input: Record<string, unknown> = {};
@@ -329,7 +360,8 @@ export class AlibabaVideoModel implements VideoModelV4 {
     }
 
     const startImage = resolveStartImage(options);
-    const protocol = detectProtocol(this.modelId);
+    const protocol = getAlibabaVideoModelEntry(this.modelId).requestConfig.video
+      .protocol;
     const wan27 = protocol === 'wan27';
     const wan3 = protocol === 'wan3';
     // Resolution tiers and input.media replaced size/img_url from wan2.7 on.
@@ -347,19 +379,26 @@ export class AlibabaVideoModel implements VideoModelV4 {
       // The media the request carries decides whether this is text-, image-,
       // or reference-to-video, so there is no mode to read off the id. A bare
       // prompt stays text-to-video.
-      const media = resolveMedia(options, alibabaOptions, warnings, {
-        first: startImage,
-        last: getLastFrameImage(options),
-      });
+      const media = resolveMedia(
+        options,
+        alibabaOptions,
+        warnings,
+        { first: startImage, last: getLastFrameImage(options) },
+        { supportsAudioReferences: true },
+      );
       if (media != null) {
         input.media = media;
       }
     } else if (mode === 'r2v') {
       if (wan27) {
         // wan2.7: input.media
-        const media = resolveMedia(options, alibabaOptions, warnings, {
-          first: getFirstFrameImage(options),
-        });
+        const media = resolveMedia(
+          options,
+          alibabaOptions,
+          warnings,
+          { first: getFirstFrameImage(options) },
+          { supportsAudioReferences: false },
+        );
         if (media != null) {
           input.media = media;
         }
@@ -419,12 +458,22 @@ export class AlibabaVideoModel implements VideoModelV4 {
     if (options.resolution != null) {
       if (mode === 'i2v' || tieredProtocol) {
         // I2V, wan2.7, and wan3 use the "720P" / "1080P" tier format
-        const resolutionTier =
-          resolutionTierMap[options.resolution] || options.resolution;
         // wan3 adds a 480P tier to wan2.7's two.
         const supportedTiers = wan3
           ? ['480P', '720P', '1080P']
           : ['720P', '1080P'];
+        const requestedTier =
+          resolutionTierMap[options.resolution] || options.resolution;
+        // The API matches tier names case-sensitively, so a tier that differs
+        // from a supported one only by letter case is sent in the API's form.
+        // Untyped callers can pass a non-string, and a key such as
+        // `constructor` finds an inherited member; those are left as they are.
+        const resolutionTier =
+          typeof requestedTier === 'string'
+            ? (supportedTiers.find(
+                tier => tier.toLowerCase() === requestedTier.toLowerCase(),
+              ) ?? requestedTier)
+            : requestedTier;
         if (tieredProtocol && !supportedTiers.includes(resolutionTier)) {
           warnings.push({
             type: 'unsupported',
@@ -494,6 +543,25 @@ export class AlibabaVideoModel implements VideoModelV4 {
       }
     }
 
+    const wan3Parameters = [
+      ['referenceTaskType', 'reference_task_type'],
+      ['returnLastFrame', 'return_last_frame'],
+      ['outputFormat', 'output_format'],
+    ] as const;
+    for (const [option, parameter] of wan3Parameters) {
+      const value = alibabaOptions?.[option];
+      if (value == null) continue;
+      if (wan3) {
+        parameters[parameter] = value;
+      } else {
+        warnings.push({
+          type: 'unsupported',
+          feature: option,
+          details: `The ${option} option is only supported on wan3 models such as HappyWan. It was ignored.`,
+        });
+      }
+    }
+
     // Warn about unsupported standard options
     if (options.aspectRatio && !supportsRatio) {
       warnings.push({
@@ -540,6 +608,10 @@ export class AlibabaVideoModel implements VideoModelV4 {
   } {
     const taskId = statusResponse.output?.task_id;
     const videoUrl = statusResponse.output?.video_url;
+    const lastFrameUrl = statusResponse.output?.last_frame_url;
+    const outputFormat =
+      statusResponse.output?.output_format ??
+      statusResponse.usage?.output_format;
 
     if (!videoUrl) {
       throw new AISDKError({
@@ -554,7 +626,10 @@ export class AlibabaVideoModel implements VideoModelV4 {
         {
           type: 'url',
           url: videoUrl,
-          mediaType: 'video/mp4',
+          mediaType:
+            outputFormat?.toLowerCase() === 'mov'
+              ? 'video/quicktime'
+              : 'video/mp4',
         },
       ],
       warnings,
@@ -567,6 +642,7 @@ export class AlibabaVideoModel implements VideoModelV4 {
         alibaba: {
           taskId,
           videoUrl,
+          ...(lastFrameUrl != null ? { lastFrameUrl } : {}),
           ...(statusResponse.output?.actual_prompt
             ? { actualPrompt: statusResponse.output.actual_prompt }
             : {}),
@@ -654,7 +730,7 @@ export class AlibabaVideoModel implements VideoModelV4 {
     const { taskId } = options.operation as { taskId: string };
 
     const { value: statusResponse, responseHeaders } = await getFromApi({
-      url: `${this.config.baseURL}/api/v1/tasks/${taskId}`,
+      url: `${this.config.baseURL}/api/v1/tasks/${encodePathSegment(taskId)}`,
       validateUrl: false,
       headers: combineHeaders(
         await resolve(this.config.headers),

@@ -6,6 +6,8 @@ import {
   type SharedV4Warning,
 } from '@ai-sdk/provider';
 import {
+  resolve,
+  type Resolvable,
   combineHeaders,
   convertInlineFileDataToUint8Array,
   createJsonResponseHandler,
@@ -13,6 +15,7 @@ import {
   lazySchema,
   parseProviderOptions,
   zodSchema,
+  encodePathSegment,
   getFromApi,
   type FetchFunction,
 } from '@ai-sdk/provider-utils';
@@ -30,19 +33,8 @@ export type GoogleFilesUploadOptions = {
 interface GoogleFilesConfig {
   provider: string;
   baseURL: string;
-  headers: () => Record<string, string | undefined>;
+  headers: Resolvable<Record<string, string | undefined>>;
   fetch?: FetchFunction;
-}
-
-function encodePathSegment(value: string): string {
-  const encodedValue = encodeURIComponent(value);
-
-  // URL parsing normalizes both literal and percent-encoded dot segments.
-  return encodedValue === '.'
-    ? '%252E'
-    : encodedValue === '..'
-      ? '%252E%252E'
-      : encodedValue;
 }
 
 export class GoogleFiles implements FilesV4 {
@@ -57,16 +49,14 @@ export class GoogleFiles implements FilesV4 {
   async uploadFile(
     options: FilesV4UploadFileCallOptions,
   ): Promise<FilesV4UploadFileResult> {
-    const googleOptions = (await parseProviderOptions({
+    const googleOptions = await parseProviderOptions({
       provider: 'google',
       providerOptions: options.providerOptions,
       schema: googleFilesUploadOptionsSchema,
-    })) as GoogleFilesUploadOptions | undefined;
+    });
 
-    const resolvedHeaders = combineHeaders(
-      this.config.headers(),
-      options.headers,
-    );
+    const getHeaders = async () =>
+      combineHeaders(await resolve(this.config.headers), options.headers);
     const fetchFn = this.config.fetch ?? globalThis.fetch;
 
     const warnings: Array<SharedV4Warning> = [];
@@ -81,10 +71,12 @@ export class GoogleFiles implements FilesV4 {
 
     const baseOrigin = this.config.baseURL.replace(/\/v1beta$/, '');
 
-    const initResponse = await fetchFn(`${baseOrigin}/upload/v1beta/files`, {
+    const uploadEndpoint = `${baseOrigin}/upload/v1beta/files`;
+
+    const initResponse = await fetchFn(uploadEndpoint, {
       method: 'POST',
       headers: {
-        ...resolvedHeaders,
+        ...(await getHeaders()),
         'X-Goog-Upload-Protocol': 'resumable',
         'X-Goog-Upload-Command': 'start',
         'X-Goog-Upload-Header-Content-Length': String(fileBytes.length),
@@ -133,11 +125,17 @@ export class GoogleFiles implements FilesV4 {
       });
     }
 
-    const uploadResult = (await uploadResponse.json()) as {
-      file: GoogleFileResource;
-    };
+    const { value: uploadResult } = await createJsonResponseHandler(
+      googleFileUploadResponseSchema,
+    )({
+      response: uploadResponse,
+      // The upload URL grants access to the upload session, so errors report
+      // the endpoint instead.
+      url: uploadEndpoint,
+      requestBodyValues: {},
+    });
 
-    let file = uploadResult.file;
+    let file: GoogleFileResource = uploadResult.file;
 
     const pollIntervalMs = googleOptions?.pollIntervalMs ?? 2000;
     const pollTimeoutMs = googleOptions?.pollTimeoutMs ?? 300000;
@@ -162,7 +160,7 @@ export class GoogleFiles implements FilesV4 {
       const { value: fileStatus } = await getFromApi({
         url: `${this.config.baseURL}/${filePath}`,
         validateUrl: false,
-        headers: combineHeaders(resolvedHeaders),
+        headers: await getHeaders(),
         successfulResponseHandler: createJsonResponseHandler(
           googleFileResponseSchema,
         ),
@@ -216,7 +214,7 @@ function ensureArrayBufferBacked(data: Uint8Array): Uint8Array<ArrayBuffer> {
 type GoogleFileResource = {
   name: string;
   displayName?: string | null;
-  mimeType: string;
+  mimeType?: string | null;
   sizeBytes?: string | null;
   createTime?: string | null;
   updateTime?: string | null;
@@ -226,21 +224,26 @@ type GoogleFileResource = {
   state: string;
 };
 
+const googleFileSchema = () =>
+  z.object({
+    name: z.string(),
+    displayName: z.string().nullish(),
+    mimeType: z.string().nullish(),
+    sizeBytes: z.string().nullish(),
+    createTime: z.string().nullish(),
+    updateTime: z.string().nullish(),
+    expirationTime: z.string().nullish(),
+    sha256Hash: z.string().nullish(),
+    uri: z.string(),
+    state: z.string(),
+  });
+
 const googleFileResponseSchema = lazySchema(() =>
-  zodSchema(
-    z.object({
-      name: z.string(),
-      displayName: z.string().nullish(),
-      mimeType: z.string(),
-      sizeBytes: z.string().nullish(),
-      createTime: z.string().nullish(),
-      updateTime: z.string().nullish(),
-      expirationTime: z.string().nullish(),
-      sha256Hash: z.string().nullish(),
-      uri: z.string(),
-      state: z.string(),
-    }),
-  ),
+  zodSchema(googleFileSchema()),
+);
+
+const googleFileUploadResponseSchema = lazySchema(() =>
+  zodSchema(z.object({ file: googleFileSchema() })),
 );
 
 const googleFilesUploadOptionsSchema = lazySchema(() =>

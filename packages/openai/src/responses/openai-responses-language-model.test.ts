@@ -1,4 +1,5 @@
 import {
+  InvalidArgumentError,
   type LanguageModelV4Content,
   type LanguageModelV4FunctionTool,
   type LanguageModelV4GenerateResult,
@@ -17,11 +18,87 @@ import {
 import fs from 'node:fs';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { OpenAIResponsesLanguageModel } from './openai-responses-language-model';
-import {
-  openaiResponsesModelIds,
-  openaiResponsesReasoningModelIds,
-  type OpenAILanguageModelResponsesOptions,
-} from './openai-responses-language-model-options';
+import { type OpenAILanguageModelResponsesOptions } from './openai-responses-language-model-options';
+import type { OpenaiResponsesTextProviderMetadata } from './openai-responses-provider-metadata';
+
+const openaiResponsesReasoningModelIds = [
+  'o1',
+  'o1-2024-12-17',
+  'o3',
+  'o3-2025-04-16',
+  'o3-mini',
+  'o3-mini-2025-01-31',
+  'o4-mini',
+  'o4-mini-2025-04-16',
+  'gpt-5',
+  'gpt-5-2025-08-07',
+  'gpt-5-codex',
+  'gpt-5-mini',
+  'gpt-5-mini-2025-08-07',
+  'gpt-5-nano',
+  'gpt-5-nano-2025-08-07',
+  'gpt-5-pro',
+  'gpt-5-pro-2025-10-06',
+  'gpt-5.1',
+  'gpt-5.1-chat-latest',
+  'gpt-5.1-codex-mini',
+  'gpt-5.1-codex',
+  'gpt-5.1-codex-max',
+  'gpt-5.2',
+  'gpt-5.2-chat-latest',
+  'gpt-5.2-pro',
+  'gpt-5.2-codex',
+  'gpt-5.3-chat-latest',
+  'gpt-5.3-codex',
+  'gpt-5.4',
+  'gpt-5.4-2026-03-05',
+  'gpt-5.4-mini',
+  'gpt-5.4-mini-2026-03-17',
+  'gpt-5.4-nano',
+  'gpt-5.4-nano-2026-03-17',
+  'gpt-5.4-pro',
+  'gpt-5.4-pro-2026-03-05',
+  'gpt-5.5',
+  'gpt-5.5-2026-04-23',
+  'gpt-5.6',
+  'gpt-5.6-luna',
+  'gpt-5.6-sol',
+  'gpt-5.6-terra',
+  'gpt-6-astra',
+  'gpt-6.1-sol',
+  'gpt-6.1-terra',
+  'gpt-6.3-astra',
+  'gpt-6.2-astra',
+  'gpt-6.2-sol',
+  'gpt-6-luna',
+  'gpt-6-sol',
+] as const;
+
+const openaiResponsesModelIds = [
+  'gpt-4.1',
+  'gpt-4.1-2025-04-14',
+  'gpt-4.1-mini',
+  'gpt-4.1-mini-2025-04-14',
+  'gpt-4.1-nano',
+  'gpt-4.1-nano-2025-04-14',
+  'gpt-4o',
+  'gpt-4o-2024-05-13',
+  'gpt-4o-2024-08-06',
+  'gpt-4o-2024-11-20',
+  'gpt-4o-audio-preview',
+  'gpt-4o-audio-preview-2024-12-17',
+  'gpt-4o-search-preview',
+  'gpt-4o-search-preview-2025-03-11',
+  'gpt-4o-mini-search-preview',
+  'gpt-4o-mini-search-preview-2025-03-11',
+  'gpt-4o-mini',
+  'gpt-4o-mini-2024-07-18',
+  'gpt-3.5-turbo-0125',
+  'gpt-3.5-turbo',
+  'gpt-3.5-turbo-1106',
+  'gpt-5-chat-latest',
+  ...openaiResponsesReasoningModelIds,
+] as const;
 const TEST_PROMPT: LanguageModelV4Prompt = [
   { role: 'user', content: [{ type: 'text', text: 'Hello' }] },
 ];
@@ -59,7 +136,7 @@ function parallelToolCallProviderMetadata(index: number) {
         itemId: 'fc_parallel',
         toolCallId: 'call_parallel',
         toolName: 'parallel',
-        input: PARALLEL_TOOL_CALL_INPUT,
+        ...(index === 0 && { input: PARALLEL_TOOL_CALL_INPUT }),
         index,
         count: 2,
       },
@@ -225,7 +302,10 @@ const nonReasoningModelIds = openaiResponsesModelIds.filter(
 
 function createModel(
   modelId: string,
-  config: { supportsWebSearchSourcesInclude?: boolean } = {},
+  config: {
+    supportsWebSearchSourcesInclude?: boolean;
+    supportsEncryptedReasoningWithPreviousResponseId?: boolean;
+  } = {},
 ) {
   return new OpenAIResponsesLanguageModel(modelId, {
     provider: 'openai',
@@ -346,6 +426,10 @@ describe('OpenAIResponsesLanguageModel', () => {
               input_tokens_details: {
                 cached_tokens: 234,
                 cache_write_tokens: 45,
+                cache_write_tokens_details: {
+                  ttl_30m_tokens: 15,
+                  ttl_12h_tokens: 30,
+                },
                 future_input_detail: {
                   tokens: 7,
                 },
@@ -411,6 +495,10 @@ describe('OpenAIResponsesLanguageModel', () => {
               "input_tokens": 345,
               "input_tokens_details": {
                 "cache_write_tokens": 45,
+                "cache_write_tokens_details": {
+                  "ttl_12h_tokens": 30,
+                  "ttl_30m_tokens": 15,
+                },
                 "cached_tokens": 234,
                 "future_input_detail": {
                   "tokens": 7,
@@ -854,6 +942,83 @@ describe('OpenAIResponsesLanguageModel', () => {
         expect(warnings).toStrictEqual([]);
       });
 
+      it('should opt into reasoning.encrypted_content with store = false and previousResponseId', async () => {
+        await createModel('gpt-5-mini').doGenerate({
+          prompt: TEST_PROMPT,
+          providerOptions: {
+            openai: {
+              store: false,
+              previousResponseId: 'resp_123',
+            } satisfies OpenAILanguageModelResponsesOptions,
+          },
+        });
+
+        expect(await server.calls[0].requestBodyJson).toMatchObject({
+          include: ['reasoning.encrypted_content'],
+          previous_response_id: 'resp_123',
+          store: false,
+        });
+      });
+
+      it('should not opt into reasoning.encrypted_content with previousResponseId when the provider does not support the combination', async () => {
+        const model = createModel('gpt-5-mini', {
+          supportsEncryptedReasoningWithPreviousResponseId: false,
+        });
+
+        await model.doGenerate({
+          prompt: TEST_PROMPT,
+          providerOptions: {
+            openai: {
+              store: false,
+              previousResponseId: 'resp_123',
+            } satisfies OpenAILanguageModelResponsesOptions,
+          },
+        });
+
+        const body = await server.calls[0].requestBodyJson;
+        expect(body).toMatchObject({
+          previous_response_id: 'resp_123',
+          store: false,
+        });
+        expect(body).not.toHaveProperty('include');
+      });
+
+      it('should still opt into reasoning.encrypted_content without previousResponseId when the provider does not support the combination', async () => {
+        await createModel('gpt-5-mini', {
+          supportsEncryptedReasoningWithPreviousResponseId: false,
+        }).doGenerate({
+          prompt: TEST_PROMPT,
+          providerOptions: {
+            openai: {
+              store: false,
+            } satisfies OpenAILanguageModelResponsesOptions,
+          },
+        });
+
+        expect((await server.calls[0].requestBodyJson).include).toStrictEqual([
+          'reasoning.encrypted_content',
+        ]);
+      });
+
+      it('should keep an explicit reasoning.encrypted_content include with previousResponseId when the provider does not support the combination', async () => {
+        await createModel('gpt-5-mini', {
+          supportsEncryptedReasoningWithPreviousResponseId: false,
+        }).doGenerate({
+          prompt: TEST_PROMPT,
+          providerOptions: {
+            openai: {
+              include: ['reasoning.encrypted_content'],
+              previousResponseId: 'resp_123',
+              store: false,
+            } satisfies OpenAILanguageModelResponsesOptions,
+          },
+        });
+
+        expect((await server.calls[0].requestBodyJson).include).toStrictEqual([
+          'reasoning.encrypted_content',
+        ]);
+      });
+
       it('should send store = true provider option without reasoning.encrypted_content', async () => {
         const { warnings } = await createModel('gpt-4o').doGenerate({
           prompt: TEST_PROMPT,
@@ -1195,7 +1360,10 @@ describe('OpenAIResponsesLanguageModel', () => {
         expect(warnings).toStrictEqual([]);
       });
 
-      it.each(openaiResponsesReasoningModelIds)(
+      it.each([
+        ...openaiResponsesReasoningModelIds,
+        'global.openai.gpt-5.6-sol',
+      ])(
         'should send reasoningEffort and reasoningSummary provider options for %s',
         async modelId => {
           const { warnings } = await createModel(modelId).doGenerate({
@@ -1336,7 +1504,7 @@ describe('OpenAIResponsesLanguageModel', () => {
       );
 
       it.each(['none', 'minimal'])(
-        'should omit unsupported GPT-6 reasoning effort %s',
+        'should send provider reasoning effort %s unchanged for GPT-6 models',
         async reasoningEffort => {
           const { warnings } = await createModel('gpt-6-astra').doGenerate({
             prompt: TEST_PROMPT,
@@ -1347,21 +1515,31 @@ describe('OpenAIResponsesLanguageModel', () => {
             },
           });
 
-          expect(await server.calls[0].requestBodyJson).toStrictEqual({
+          expect(await server.calls[0].requestBodyJson).toMatchObject({
             model: 'gpt-6-astra',
-            input: [
-              {
-                role: 'user',
-                content: [{ type: 'input_text', text: 'Hello' }],
-              },
-            ],
+            reasoning: { effort: reasoningEffort },
+          });
+          expect(warnings).toStrictEqual([]);
+        },
+      );
+
+      it.each(['none', 'minimal'] as const)(
+        'should map unsupported GPT-6 reasoning %s to the lowest supported effort',
+        async reasoning => {
+          const { warnings } = await createModel('gpt-6-astra').doGenerate({
+            prompt: TEST_PROMPT,
+            reasoning,
+          });
+
+          expect(await server.calls[0].requestBodyJson).toMatchObject({
+            model: 'gpt-6-astra',
+            reasoning: { effort: 'low' },
           });
           expect(warnings).toStrictEqual([
             {
-              type: 'unsupported',
-              feature: 'reasoningEffort',
-              details:
-                'gpt-6-astra only supports the following reasoning efforts: low, medium, high, xhigh, max',
+              type: 'compatibility',
+              feature: 'reasoning',
+              details: `reasoning "${reasoning}" is not directly supported by this model. mapped to effort "low".`,
             },
           ]);
         },
@@ -1411,6 +1589,138 @@ describe('OpenAIResponsesLanguageModel', () => {
             details: 'logprobs is not supported for reasoning models',
           },
         ]);
+      });
+
+      it.each([
+        'gpt-5',
+        'gpt-5-mini',
+        'gpt-5-nano',
+        'gpt-5-pro',
+        'gpt-5.1',
+        'gpt-5.2',
+        'gpt-5.2-pro',
+        'gpt-5.4',
+        'gpt-5.4-mini',
+        'gpt-5.4-nano',
+        'gpt-5.4-pro',
+        'gpt-5.5',
+        'gpt-5.6',
+        'gpt-5.6-luna',
+        'gpt-5.6-sol',
+        'gpt-5.6-terra',
+      ])(
+        'should strip logprob settings while reasoning for %s',
+        async modelId => {
+          const { warnings } = await createModel(modelId).doGenerate({
+            prompt: TEST_PROMPT,
+            providerOptions: {
+              openai: {
+                reasoningEffort: 'high',
+                logprobs: 5,
+                include: [
+                  'message.output_text.logprobs',
+                  'reasoning.encrypted_content',
+                ],
+              } satisfies OpenAILanguageModelResponsesOptions,
+            },
+          });
+
+          const body = await server.calls[0].requestBodyJson;
+          expect(body.top_logprobs).toBeUndefined();
+          expect(body.include).toStrictEqual(['reasoning.encrypted_content']);
+          expect(warnings).toStrictEqual([
+            {
+              type: 'unsupported',
+              feature: 'logprobs',
+              details: 'logprobs is not supported for reasoning models',
+            },
+          ]);
+        },
+      );
+
+      it.each([
+        'gpt-5.1',
+        'gpt-5.2',
+        'gpt-5.4',
+        'gpt-5.4-mini',
+        'gpt-5.4-nano',
+        'gpt-5.5',
+        'gpt-5.6',
+        'gpt-5.6-luna',
+        'gpt-5.6-sol',
+        'gpt-5.6-terra',
+      ])(
+        'should keep logprob settings at effort none for %s',
+        async modelId => {
+          const { warnings } = await createModel(modelId).doGenerate({
+            prompt: TEST_PROMPT,
+            providerOptions: {
+              openai: { reasoningEffort: 'none', logprobs: 5 },
+            },
+          });
+
+          const body = await server.calls[0].requestBodyJson;
+          expect(body.top_logprobs).toBe(5);
+          expect(body.include).toStrictEqual(['message.output_text.logprobs']);
+          expect(warnings).toStrictEqual([]);
+        },
+      );
+
+      it.each(['gpt-5-pro', 'gpt-5.4-pro'])(
+        'should omit unsupported flex processing for %s',
+        async modelId => {
+          const { warnings } = await createModel(modelId).doGenerate({
+            prompt: TEST_PROMPT,
+            providerOptions: { openai: { serviceTier: 'flex' } },
+          });
+
+          expect(
+            (await server.calls[0].requestBodyJson).service_tier,
+          ).toBeUndefined();
+          expect(warnings).toContainEqual(
+            expect.objectContaining({
+              type: 'unsupported',
+              feature: 'serviceTier',
+            }),
+          );
+        },
+      );
+
+      it.each([
+        ['gpt-5.5', 'minimal', 'low'],
+        ['gpt-5.1', 'xhigh', 'high'],
+        ['gpt-5-nano', 'none', 'minimal'],
+      ] as const)(
+        'should map unsupported reasoning for %s from %s to %s',
+        async (modelId, reasoning, expectedEffort) => {
+          const { warnings } = await createModel(modelId).doGenerate({
+            prompt: TEST_PROMPT,
+            reasoning,
+          });
+
+          expect((await server.calls[0].requestBodyJson).reasoning.effort).toBe(
+            expectedEffort,
+          );
+          expect(warnings).toStrictEqual([
+            {
+              type: 'compatibility',
+              feature: 'reasoning',
+              details: `reasoning "${reasoning}" is not directly supported by this model. mapped to effort "${expectedEffort}".`,
+            },
+          ]);
+        },
+      );
+
+      it('should send max reasoning for GPT-5.6 models', async () => {
+        const { warnings } = await createModel('gpt-5.6-luna').doGenerate({
+          prompt: TEST_PROMPT,
+          reasoning: 'max',
+        });
+
+        expect((await server.calls[0].requestBodyJson).reasoning.effort).toBe(
+          'max',
+        );
+        expect(warnings).toStrictEqual([]);
       });
 
       it('should let GPT-5.6 use its default effort with pro mode', async () => {
@@ -1527,9 +1837,18 @@ describe('OpenAIResponsesLanguageModel', () => {
           });
         });
 
-        it.each(['none', 'minimal', 'low', 'medium', 'high', 'xhigh'] as const)(
-          'should map top-level reasoning=%s to reasoning effort',
-          async reasoningValue => {
+        // o3-mini accepts low, medium, and high. Other values map to the
+        // nearest supported effort.
+        it.each([
+          ['none', 'low'],
+          ['minimal', 'low'],
+          ['low', 'low'],
+          ['medium', 'medium'],
+          ['high', 'high'],
+          ['xhigh', 'high'],
+        ] as const)(
+          'should map top-level reasoning=%s to reasoning effort %s',
+          async (reasoningValue, expectedEffort) => {
             const { warnings } = await createModel('o3-mini').doGenerate({
               prompt: TEST_PROMPT,
               reasoning: reasoningValue,
@@ -1544,16 +1863,22 @@ describe('OpenAIResponsesLanguageModel', () => {
                 },
               ],
               reasoning: {
-                effort: reasoningValue,
-                ...(reasoningValue !== 'none' && {
-                  summary: 'detailed',
-                }),
+                effort: expectedEffort,
+                summary: 'detailed',
               },
             });
 
-            if (reasoningValue === 'none') {
-              expect(warnings).toStrictEqual([]);
-            }
+            expect(warnings).toStrictEqual(
+              reasoningValue === expectedEffort
+                ? []
+                : [
+                    {
+                      type: 'compatibility',
+                      feature: 'reasoning',
+                      details: `reasoning "${reasoningValue}" is not directly supported by this model. mapped to effort "${expectedEffort}".`,
+                    },
+                  ],
+            );
           },
         );
 
@@ -1900,6 +2225,129 @@ describe('OpenAIResponsesLanguageModel', () => {
         expect(warnings).toStrictEqual([]);
       });
 
+      it('should send a 12h promptCacheOptions ttl and prewarm', async () => {
+        const { warnings } = await createModel('gpt-6.1-sol').doGenerate({
+          prompt: TEST_PROMPT,
+          providerOptions: {
+            openai: {
+              promptCacheOptions: {
+                mode: 'implicit',
+                ttl: '12h',
+                prewarm: true,
+              },
+            } satisfies OpenAILanguageModelResponsesOptions,
+          },
+        });
+
+        expect(await server.calls[0].requestBodyJson).toStrictEqual({
+          model: 'gpt-6.1-sol',
+          input: [
+            { role: 'user', content: [{ type: 'input_text', text: 'Hello' }] },
+          ],
+          prompt_cache_options: {
+            mode: 'implicit',
+            ttl: '12h',
+            prewarm: true,
+          },
+        });
+
+        expect(warnings).toStrictEqual([]);
+      });
+
+      it('should send a 12h ttl on a prompt cache breakpoint', async () => {
+        await createModel('gpt-6.1-sol').doGenerate({
+          prompt: [
+            {
+              role: 'user',
+              content: [
+                {
+                  type: 'text',
+                  text: 'Stable prefix',
+                  providerOptions: {
+                    openai: {
+                      promptCacheBreakpoint: { mode: 'explicit', ttl: '12h' },
+                    },
+                  },
+                },
+              ],
+            },
+          ],
+        });
+
+        expect(await server.calls[0].requestBodyJson).toMatchObject({
+          input: [
+            {
+              role: 'user',
+              content: [
+                {
+                  type: 'input_text',
+                  text: 'Stable prefix',
+                  prompt_cache_breakpoint: { mode: 'explicit', ttl: '12h' },
+                },
+              ],
+            },
+          ],
+        });
+      });
+
+      it('should reject an unsupported promptCacheOptions ttl', async () => {
+        await expect(
+          createModel('gpt-6.1-sol').doGenerate({
+            prompt: TEST_PROMPT,
+            providerOptions: {
+              openai: { promptCacheOptions: { ttl: '24h' } },
+            },
+          }),
+        ).rejects.toThrow(InvalidArgumentError);
+      });
+
+      it('should return empty content for a prewarm response', async () => {
+        server.urls['https://api.openai.com/v1/responses'].response = {
+          type: 'json-value',
+          body: {
+            id: 'resp_prewarm',
+            object: 'response',
+            created_at: 1741257730,
+            status: 'completed',
+            error: null,
+            incomplete_details: null,
+            model: 'gpt-6.1-sol',
+            output: [],
+            usage: {
+              input_tokens: 2048,
+              input_tokens_details: {
+                cached_tokens: 0,
+                cache_write_tokens: 2048,
+                cache_write_tokens_details: {
+                  ttl_30m_tokens: 0,
+                  ttl_12h_tokens: 2048,
+                },
+              },
+              output_tokens: 0,
+              output_tokens_details: { reasoning_tokens: 0 },
+              total_tokens: 2048,
+            },
+          },
+        };
+
+        const result = await createModel('gpt-6.1-sol').doGenerate({
+          prompt: TEST_PROMPT,
+          providerOptions: {
+            openai: { promptCacheOptions: { ttl: '12h', prewarm: true } },
+          },
+        });
+
+        expect(result.content).toStrictEqual([]);
+        expect(result.warnings).toStrictEqual([]);
+        expect(result.usage.inputTokens).toStrictEqual({
+          total: 2048,
+          noCache: 0,
+          cacheRead: 0,
+          cacheWrite: 2048,
+        });
+        expect(result.usage.outputTokens.total).toBe(0);
+      });
+
       it('should insert a reasoning effort configuration update before the prompt', async () => {
         const { warnings } = await createModel('gpt-6-astra').doGenerate({
           prompt: TEST_PROMPT,
@@ -1933,8 +2381,8 @@ describe('OpenAIResponsesLanguageModel', () => {
         expect(warnings).toStrictEqual([]);
       });
 
-      it('should omit reasoning effort updates for models before GPT-6', async () => {
-        const { warnings } = await createModel('gpt-5.6').doGenerate({
+      it('should omit reasoning effort updates for models without configuration updates', async () => {
+        const { warnings } = await createModel('gpt-5.5').doGenerate({
           prompt: TEST_PROMPT,
           providerOptions: {
             openai: {
@@ -1954,7 +2402,7 @@ describe('OpenAIResponsesLanguageModel', () => {
             type: 'unsupported',
             feature: 'reasoningEffortUpdate',
             details:
-              'reasoningEffortUpdate is only supported by GPT-6 and later models',
+              'Configuration updates are only supported by GPT-6 and later models',
           },
         ]);
       });
@@ -1983,9 +2431,25 @@ describe('OpenAIResponsesLanguageModel', () => {
             type: 'unsupported',
             feature: 'reasoningEffortUpdate',
             details:
-              'reasoningEffortUpdate requires standard reasoning mode without automatic compaction or automatic truncation',
+              'Configuration updates require standard reasoning mode without automatic compaction or automatic truncation',
           },
         ]);
+      });
+
+      it('should send prompt cache retention for GPT-5 models', async () => {
+        const { warnings } = await createModel('gpt-5.5').doGenerate({
+          prompt: TEST_PROMPT,
+          providerOptions: {
+            openai: {
+              promptCacheRetention: '24h',
+            } satisfies OpenAILanguageModelResponsesOptions,
+          },
+        });
+
+        expect(
+          (await server.calls[0].requestBodyJson).prompt_cache_retention,
+        ).toBe('24h');
+        expect(warnings).toStrictEqual([]);
       });
 
       it('should omit legacy prompt cache retention for GPT-6 models', async () => {
@@ -2016,6 +2480,73 @@ describe('OpenAIResponsesLanguageModel', () => {
           },
         ]);
       });
+
+      it('should omit prompt cache breakpoints for models without support', async () => {
+        const { warnings } = await createModel('gpt-5.5').doGenerate({
+          prompt: [
+            {
+              role: 'user',
+              content: [
+                {
+                  type: 'text',
+                  text: 'Hello',
+                  providerOptions: {
+                    openai: { promptCacheBreakpoint: { mode: 'explicit' } },
+                  },
+                },
+              ],
+            },
+          ],
+        });
+
+        expect((await server.calls[0].requestBodyJson).input).toStrictEqual([
+          { role: 'user', content: [{ type: 'input_text', text: 'Hello' }] },
+        ]);
+        expect(warnings).toStrictEqual([
+          {
+            type: 'unsupported',
+            feature: 'promptCacheBreakpoint',
+            details:
+              'This model does not support prompt cache breakpoints, so they were not sent.',
+          },
+        ]);
+      });
+
+      it.each(['gpt-5.6', 'custom-model'])(
+        'should send prompt cache breakpoints for %s',
+        async modelId => {
+          const { warnings } = await createModel(modelId).doGenerate({
+            prompt: [
+              {
+                role: 'user',
+                content: [
+                  {
+                    type: 'text',
+                    text: 'Hello',
+                    providerOptions: {
+                      openai: { promptCacheBreakpoint: { mode: 'explicit' } },
+                    },
+                  },
+                ],
+              },
+            ],
+          });
+
+          expect((await server.calls[0].requestBodyJson).input).toStrictEqual([
+            {
+              role: 'user',
+              content: [
+                {
+                  type: 'input_text',
+                  text: 'Hello',
+                  prompt_cache_breakpoint: { mode: 'explicit' },
+                },
+              ],
+            },
+          ]);
+          expect(warnings).toStrictEqual([]);
+        },
+      );
 
       it('should send safetyIdentifier provider option', async () => {
         const { warnings } = await createModel('gpt-5').doGenerate({
@@ -2060,7 +2591,7 @@ describe('OpenAIResponsesLanguageModel', () => {
       });
 
       it('should warn and drop serviceTier fast for a model without priority processing', async () => {
-        const { warnings } = await createModel('gpt-5-nano').doGenerate({
+        const { warnings } = await createModel('gpt-3.5-turbo').doGenerate({
           prompt: TEST_PROMPT,
           providerOptions: {
             openai: {
@@ -2084,7 +2615,7 @@ describe('OpenAIResponsesLanguageModel', () => {
       });
 
       it('should send serviceTier ultrafast provider option', async () => {
-        const { warnings } = await createModel('gpt-5.6-sol').doGenerate({
+        const { warnings } = await createModel('gpt-6.2-sol').doGenerate({
           prompt: TEST_PROMPT,
           providerOptions: {
             openai: {
@@ -2094,7 +2625,7 @@ describe('OpenAIResponsesLanguageModel', () => {
         });
 
         expect(await server.calls[0].requestBodyJson).toStrictEqual({
-          model: 'gpt-5.6-sol',
+          model: 'gpt-6.2-sol',
           input: [
             { role: 'user', content: [{ type: 'input_text', text: 'Hello' }] },
           ],
@@ -2162,7 +2693,7 @@ describe('OpenAIResponsesLanguageModel', () => {
       });
 
       it('should send logprobs provider option', async () => {
-        const { warnings } = await createModel('gpt-5').doGenerate({
+        const { warnings } = await createModel('gpt-4o').doGenerate({
           prompt: TEST_PROMPT,
           providerOptions: {
             openai: {
@@ -2172,7 +2703,7 @@ describe('OpenAIResponsesLanguageModel', () => {
         });
 
         expect(await server.calls[0].requestBodyJson).toStrictEqual({
-          model: 'gpt-5',
+          model: 'gpt-4o',
           input: [
             { role: 'user', content: [{ type: 'input_text', text: 'Hello' }] },
           ],
@@ -3957,6 +4488,8 @@ describe('OpenAIResponsesLanguageModel', () => {
           providerOptions: { openai: { store: false } },
         });
 
+        expect(result.finishReason.unified).toBe('tool-calls');
+
         const clientToolSearchParts = result.content
           .filter(
             (
@@ -4139,6 +4672,47 @@ describe('OpenAIResponsesLanguageModel', () => {
       it('should include web search tool call and result in content', async () => {
         expect(result.content).toMatchSnapshot();
       });
+
+      it('should expose visited URLs as sources and keep citations in text metadata', () => {
+        const sources = result.content.filter(
+          (
+            part,
+          ): part is Extract<
+            LanguageModelV4Content,
+            { type: 'source'; sourceType: 'url' }
+          > => part.type === 'source' && part.sourceType === 'url',
+        );
+        const textParts = result.content.filter(part => part.type === 'text');
+
+        expect(textParts.flatMap(part => part.citations ?? [])).toHaveLength(
+          10,
+        );
+        expect(textParts.flatMap(part => part.citations ?? [])).toContainEqual(
+          expect.objectContaining({
+            source: expect.objectContaining({
+              sourceType: 'url',
+              title: expect.any(String),
+            }),
+            startIndex: expect.any(Number),
+            endIndex: expect.any(Number),
+          }),
+        );
+        expect(sources).toHaveLength(16);
+        expect(sources.map(source => source.url)).toContain(
+          'https://www.investing.com/news/stock-market-news/ai-coding-startup-vercel-raises-300-million-valued-at-93-billion-4264199',
+        );
+        expect(sources.map(source => source.url)).not.toContain(
+          'https://www.investopedia.com/5-things-to-know-before-the-stock-market-opens-december-5-2025-11862701?utm_source=openai',
+        );
+        expect(
+          textParts.flatMap(
+            part =>
+              (part.providerMetadata?.openai?.annotations as
+                | unknown[]
+                | null) ?? [],
+          ),
+        ).toHaveLength(10);
+      });
     });
 
     it('should not include web search sources when disabled by provider options', async () => {
@@ -4233,6 +4807,196 @@ describe('OpenAIResponsesLanguageModel', () => {
 
       it('should include shell tool call and result in content', async () => {
         expect(result.content).toMatchSnapshot();
+      });
+    });
+
+    describe('shell tool with execution controls', () => {
+      function prepareShellCallResponse(
+        action: Record<string, unknown>,
+        shellCallOutput?: Record<string, unknown>,
+      ) {
+        server.urls['https://api.openai.com/v1/responses'].response = {
+          type: 'json-value',
+          body: {
+            id: 'resp_shell_controls',
+            object: 'response',
+            created_at: 1764712894,
+            status: 'completed',
+            error: null,
+            incomplete_details: null,
+            instructions: null,
+            max_output_tokens: null,
+            model: 'gpt-5.1',
+            output: [
+              {
+                id: 'sh_1',
+                type: 'shell_call',
+                status: 'completed',
+                call_id: 'call_1',
+                action,
+              },
+              ...(shellCallOutput ? [shellCallOutput] : []),
+            ],
+            parallel_tool_calls: true,
+            previous_response_id: null,
+            reasoning: { effort: 'none', summary: null },
+            store: true,
+            temperature: 1,
+            text: { format: { type: 'text' } },
+            tool_choice: 'auto',
+            tools: [{ type: 'shell' }],
+            top_p: 1,
+            truncation: 'disabled',
+            usage: {
+              input_tokens: 10,
+              input_tokens_details: { cached_tokens: 0 },
+              output_tokens: 5,
+              output_tokens_details: { reasoning_tokens: 0 },
+              total_tokens: 15,
+            },
+            user: null,
+            metadata: {},
+          },
+        };
+      }
+
+      it('should forward timeout_ms and max_output_length to the tool call input', async () => {
+        prepareShellCallResponse({
+          commands: ['echo hi'],
+          timeout_ms: 1000,
+          max_output_length: 10000,
+        });
+
+        const result = await createModel('gpt-5.1').doGenerate({
+          prompt: TEST_PROMPT,
+          tools: [
+            {
+              type: 'provider',
+              id: 'openai.shell',
+              name: 'shell',
+              args: {},
+            },
+          ],
+        });
+
+        expect(result.content).toMatchInlineSnapshot(`
+          [
+            {
+              "input": "{"action":{"commands":["echo hi"],"timeoutMs":1000,"maxOutputLength":10000}}",
+              "providerMetadata": {
+                "openai": {
+                  "itemId": "sh_1",
+                },
+              },
+              "toolCallId": "call_1",
+              "toolName": "shell",
+              "type": "tool-call",
+            },
+          ]
+        `);
+      });
+
+      it('should omit null timeout_ms and max_output_length from the tool call input', async () => {
+        prepareShellCallResponse({
+          commands: ['echo hi'],
+          timeout_ms: null,
+          max_output_length: null,
+        });
+
+        const result = await createModel('gpt-5.1').doGenerate({
+          prompt: TEST_PROMPT,
+          tools: [
+            {
+              type: 'provider',
+              id: 'openai.shell',
+              name: 'shell',
+              args: {},
+            },
+          ],
+        });
+
+        expect(result.content).toMatchInlineSnapshot(`
+          [
+            {
+              "input": "{"action":{"commands":["echo hi"]}}",
+              "providerMetadata": {
+                "openai": {
+                  "itemId": "sh_1",
+                },
+              },
+              "toolCallId": "call_1",
+              "toolName": "shell",
+              "type": "tool-call",
+            },
+          ]
+        `);
+      });
+
+      it('should forward max_output_length from a provider-executed shell_call_output to the tool result', async () => {
+        prepareShellCallResponse(
+          { commands: ['echo hi'], timeout_ms: null, max_output_length: 10000 },
+          {
+            id: 'sho_1',
+            type: 'shell_call_output',
+            status: 'completed',
+            call_id: 'call_1',
+            max_output_length: 10000,
+            output: [
+              {
+                stdout: 'hi',
+                stderr: '',
+                outcome: { type: 'exit', exit_code: 0 },
+              },
+            ],
+          },
+        );
+
+        const result = await createModel('gpt-5.1').doGenerate({
+          prompt: TEST_PROMPT,
+          tools: [
+            {
+              type: 'provider',
+              id: 'openai.shell',
+              name: 'shell',
+              args: { environment: { type: 'containerAuto' } },
+            },
+          ],
+        });
+
+        expect(result.content).toMatchInlineSnapshot(`
+          [
+            {
+              "input": "{"action":{"commands":["echo hi"],"maxOutputLength":10000}}",
+              "providerExecuted": true,
+              "providerMetadata": {
+                "openai": {
+                  "itemId": "sh_1",
+                },
+              },
+              "toolCallId": "call_1",
+              "toolName": "shell",
+              "type": "tool-call",
+            },
+            {
+              "result": {
+                "maxOutputLength": 10000,
+                "output": [
+                  {
+                    "outcome": {
+                      "exitCode": 0,
+                      "type": "exit",
+                    },
+                    "stderr": "",
+                    "stdout": "hi",
+                  },
+                ],
+              },
+              "toolCallId": "call_1",
+              "toolName": "shell",
+              "type": "tool-result",
+            },
+          ]
+        `);
       });
     });
 
@@ -4450,8 +5214,8 @@ describe('OpenAIResponsesLanguageModel', () => {
                 "type": "shell_call_output",
               },
               {
-                "id": "msg_0f1a2b3c4d5e6f7a8b9c0d1e2f3a4b5c6d7e8f9a0b1c2d3e52",
-                "type": "item_reference",
+                "content": "Linux container-host 6.1.0 #1 SMP x86_64 GNU/Linux",
+                "role": "assistant",
               },
               {
                 "content": [
@@ -4611,8 +5375,8 @@ describe('OpenAIResponsesLanguageModel', () => {
                 "type": "shell_call_output",
               },
               {
-                "id": "msg_0f1a2b3c4d5e6f7a8b9c0d1e2f3a4b5c6d7e8f9a0b1c2d3e52",
-                "type": "item_reference",
+                "content": "Darwin mac-host 24.6.0 Darwin Kernel Version 24.6.0 arm64",
+                "role": "assistant",
               },
               {
                 "content": [
@@ -4807,7 +5571,7 @@ describe('OpenAIResponsesLanguageModel', () => {
     describe.each([true, false])(
       'web search status with action: %s',
       withAction => {
-        it.each(['failed', 'incomplete'])(
+        it.each(['failed', 'incomplete', 'searching'])(
           'should mark %s web searches as tool errors',
           async status => {
             server.urls['https://api.openai.com/v1/responses'].response = {
@@ -5105,6 +5869,301 @@ describe('OpenAIResponsesLanguageModel', () => {
           },
         });
       });
+
+      it('should auto-include web_search_call.results and map image and text results when searchContentTypes includes image', async () => {
+        server.urls['https://api.openai.com/v1/responses'].response = {
+          type: 'json-value',
+          body: {
+            id: 'resp_image_results',
+            object: 'response',
+            created_at: 1741631111,
+            status: 'completed',
+            error: null,
+            incomplete_details: null,
+            instructions: null,
+            max_output_tokens: null,
+            model: 'gpt-6-luna',
+            output: [
+              {
+                type: 'web_search_call',
+                id: 'ws_images',
+                status: 'completed',
+                action: {
+                  type: 'search',
+                  query: 'Golden Gate Bridge sunset',
+                  queries: ['Golden Gate Bridge sunset'],
+                  sources: [
+                    {
+                      type: 'url',
+                      url: 'https://example.com/golden-gate',
+                    },
+                  ],
+                },
+                results: [
+                  {
+                    type: 'image_result',
+                    image_url: 'https://cdn.example/golden-gate-sunset.jpg',
+                    thumbnail_url:
+                      'https://cdn.example/golden-gate-sunset-thumb.jpg',
+                    source_website_url: 'https://example.com/golden-gate',
+                    caption: 'Golden Gate Bridge at sunset',
+                    image_width: 2400,
+                    image_height: 1600,
+                    thumbnail_width: 640,
+                    thumbnail_height: 427,
+                  },
+                  {
+                    type: 'image_result',
+                    image_url: 'https://cdn.example/minimal.jpg',
+                    source_website_url: 'https://example.com/minimal',
+                    thumbnail_url: null,
+                    caption: null,
+                  },
+                  {
+                    type: 'text_result',
+                    url: 'https://example.com/golden-gate',
+                    title: 'Golden Gate Bridge',
+                    snippet: 'Viewpoints at sunset.',
+                  },
+                ],
+              },
+              {
+                type: 'message',
+                id: 'msg_done',
+                status: 'completed',
+                role: 'assistant',
+                content: [
+                  {
+                    type: 'output_text',
+                    text: 'Here are photos of the Golden Gate Bridge at sunset.',
+                    annotations: [],
+                  },
+                ],
+              },
+            ],
+            usage: {
+              input_tokens: 10,
+              output_tokens: 5,
+              total_tokens: 15,
+            },
+          },
+        };
+
+        const result = await createModel('gpt-6-luna').doGenerate({
+          prompt: TEST_PROMPT,
+          tools: [
+            {
+              type: 'provider',
+              id: 'openai.web_search',
+              name: 'webSearch',
+              args: {
+                searchContentTypes: ['image', 'text'],
+                imageSettings: {
+                  maxResults: 3,
+                  caption: true,
+                },
+              },
+            },
+          ],
+        });
+
+        const requestBody = await server.calls[0].requestBodyJson;
+        expect(requestBody.include).toEqual([
+          'web_search_call.action.sources',
+          'web_search_call.results',
+        ]);
+        expect(requestBody.tools).toEqual([
+          {
+            type: 'web_search',
+            search_content_types: ['image', 'text'],
+            image_settings: {
+              max_results: 3,
+              caption: true,
+            },
+          },
+        ]);
+
+        const webSearchResultPart = result.content.find(
+          part => part.type === 'tool-result',
+        );
+
+        expect(webSearchResultPart).toEqual({
+          type: 'tool-result',
+          toolCallId: 'ws_images',
+          toolName: 'webSearch',
+          result: {
+            action: {
+              type: 'search',
+              query: 'Golden Gate Bridge sunset',
+              queries: ['Golden Gate Bridge sunset'],
+            },
+            sources: [
+              {
+                type: 'url',
+                url: 'https://example.com/golden-gate',
+              },
+            ],
+            results: [
+              {
+                type: 'imageResult',
+                imageUrl: 'https://cdn.example/golden-gate-sunset.jpg',
+                thumbnailUrl:
+                  'https://cdn.example/golden-gate-sunset-thumb.jpg',
+                sourceWebsiteUrl: 'https://example.com/golden-gate',
+                caption: 'Golden Gate Bridge at sunset',
+                imageWidth: 2400,
+                imageHeight: 1600,
+                thumbnailWidth: 640,
+                thumbnailHeight: 427,
+              },
+              {
+                type: 'imageResult',
+                imageUrl: 'https://cdn.example/minimal.jpg',
+                sourceWebsiteUrl: 'https://example.com/minimal',
+              },
+              {
+                type: 'textResult',
+                url: 'https://example.com/golden-gate',
+                title: 'Golden Gate Bridge',
+                snippet: 'Viewpoints at sunset.',
+              },
+            ],
+          },
+        });
+
+        // Should only emit URL sources from action.sources, not duplicate results
+        const sourceParts = result.content.filter(
+          part => part.type === 'source',
+        );
+        expect(sourceParts).toHaveLength(1);
+        expect(sourceParts[0]).toMatchObject({
+          type: 'source',
+          sourceType: 'url',
+          url: 'https://example.com/golden-gate',
+        });
+      });
+
+      it('should preserve web_search_call.results even when action is absent', async () => {
+        server.urls['https://api.openai.com/v1/responses'].response = {
+          type: 'json-value',
+          body: {
+            id: 'resp_results_no_action',
+            object: 'response',
+            created_at: 1741631111,
+            status: 'completed',
+            error: null,
+            incomplete_details: null,
+            instructions: null,
+            max_output_tokens: null,
+            model: 'gpt-6-luna',
+            output: [
+              {
+                type: 'web_search_call',
+                id: 'ws_no_action',
+                status: 'completed',
+                results: [
+                  {
+                    type: 'image_result',
+                    image_url: 'https://cdn.example/eiffel.jpg',
+                    source_website_url: 'https://example.com/eiffel',
+                  },
+                ],
+              },
+            ],
+            usage: {
+              input_tokens: 10,
+              output_tokens: 5,
+              total_tokens: 15,
+            },
+          },
+        };
+
+        const result = await createModel('gpt-6-luna').doGenerate({
+          prompt: TEST_PROMPT,
+          tools: [
+            {
+              type: 'provider',
+              id: 'openai.web_search',
+              name: 'webSearch',
+              args: {
+                searchContentTypes: ['image'],
+              },
+            },
+          ],
+        });
+
+        const webSearchResultPart = result.content.find(
+          part => part.type === 'tool-result',
+        );
+
+        expect(webSearchResultPart).toEqual({
+          type: 'tool-result',
+          toolCallId: 'ws_no_action',
+          toolName: 'webSearch',
+          result: {
+            results: [
+              {
+                type: 'imageResult',
+                imageUrl: 'https://cdn.example/eiffel.jpg',
+                sourceWebsiteUrl: 'https://example.com/eiffel',
+              },
+            ],
+          },
+        });
+      });
+
+      it('should not auto-include web_search_call.results when searchContentTypes is text only', async () => {
+        prepareJsonFixtureResponse('openai-web-search-tool.1');
+
+        await createModel('gpt-6-luna').doGenerate({
+          prompt: TEST_PROMPT,
+          tools: [
+            {
+              type: 'provider',
+              id: 'openai.web_search',
+              name: 'webSearch',
+              args: {
+                searchContentTypes: ['text'],
+              },
+            },
+          ],
+        });
+
+        const requestBody = await server.calls[0].requestBodyJson;
+        expect(requestBody.include).toEqual(['web_search_call.action.sources']);
+      });
+    });
+
+    describe('mcp tunnel tool', () => {
+      it('should send a tunnel target without legacy target fields', async () => {
+        prepareJsonFixtureResponse('openai-mcp-tool.1');
+        const options = {
+          prompt: TEST_PROMPT,
+          tools: [
+            {
+              type: 'provider' as const,
+              id: 'openai.mcp' as const,
+              name: 'MCP',
+              args: {
+                serverLabel: 'private',
+                tunnelId: 'tunnel_0123456789abcdef0123456789abcdef',
+                allowedTools: { readOnly: true },
+                requireApproval: 'always',
+              },
+            },
+          ],
+        };
+        await createModel('gpt-5-mini').doGenerate(options);
+        expect((await server.calls[0].requestBodyJson).tools).toEqual([
+          {
+            type: 'mcp',
+            server_label: 'private',
+            tunnel_id: 'tunnel_0123456789abcdef0123456789abcdef',
+            allowed_tools: { read_only: true },
+            require_approval: 'always',
+          },
+        ]);
+      });
     });
 
     describe('mcp tool', () => {
@@ -5368,6 +6427,43 @@ describe('OpenAIResponsesLanguageModel', () => {
     });
 
     describe('file search tool', () => {
+      it('exposes uncited retrieved files and deduplicates multiple passages from one file', async () => {
+        const fixture = JSON.parse(
+          fs.readFileSync(
+            'src/responses/__fixtures__/openai-file-search-tool.2.json',
+            'utf8',
+          ),
+        );
+        const search = fixture.output.find(
+          (part: { type: string }) => part.type === 'file_search_call',
+        );
+        search.results.push(search.results[0], {
+          ...search.results[0],
+          file_id: 'uncited-file',
+          filename: 'uncited.pdf',
+        });
+        server.urls['https://api.openai.com/v1/responses'].response = {
+          type: 'json-value',
+          body: fixture,
+        };
+        const result = await createModel('gpt-5-nano').doGenerate({
+          prompt: TEST_PROMPT,
+        });
+        const sources = result.content.filter(part => part.type === 'source');
+        expect(sources).toHaveLength(2);
+        expect(sources).toContainEqual(
+          expect.objectContaining({
+            sourceType: 'document',
+            filename: 'uncited.pdf',
+          }),
+        );
+        expect(
+          result.content
+            .filter(part => part.type === 'text')
+            .flatMap(part => part.citations ?? []),
+        ).toHaveLength(1);
+      });
+
       let result: LanguageModelV4GenerateResult;
 
       describe('without results include', () => {
@@ -5517,6 +6613,62 @@ describe('OpenAIResponsesLanguageModel', () => {
 
         it('should include file search tool call and result in content', async () => {
           expect(result.content).toMatchSnapshot();
+        });
+
+        it('should keep retrieved results separate from inline file citations', () => {
+          const toolResult = result.content.find(
+            (
+              part,
+            ): part is Extract<
+              LanguageModelV4Content,
+              { type: 'tool-result' }
+            > => part.type === 'tool-result' && part.toolName === 'fileSearch',
+          );
+          const textPart = result.content.find(part => part.type === 'text');
+          const annotations =
+            (
+              textPart?.providerMetadata as
+                | OpenaiResponsesTextProviderMetadata
+                | undefined
+            )?.openai.annotations ?? [];
+
+          expect(toolResult?.result).toMatchObject({
+            results: [
+              {
+                fileId: 'file-Ebzhf8H4DPGPr9pUhr7n7v',
+                filename: 'ai.pdf',
+                score: 0.9311,
+              },
+            ],
+          });
+          expect(textPart?.citations).toEqual([
+            expect.objectContaining({
+              source: expect.objectContaining({
+                sourceType: 'document',
+                filename: 'ai.pdf',
+              }),
+            }),
+          ]);
+          const sources = result.content.filter(part => part.type === 'source');
+          expect(sources).toEqual([
+            expect.objectContaining({
+              sourceType: 'document',
+              filename: 'ai.pdf',
+              providerMetadata: {
+                openai: {
+                  type: 'file_search',
+                  fileId: 'file-Ebzhf8H4DPGPr9pUhr7n7v',
+                },
+              },
+            }),
+          ]);
+          expect(annotations).toEqual([
+            expect.objectContaining({
+              type: 'file_citation',
+              file_id: 'file-Ebzhf8H4DPGPr9pUhr7n7v',
+              filename: 'ai.pdf',
+            }),
+          ]);
         });
       });
     });
@@ -5754,7 +6906,7 @@ describe('OpenAIResponsesLanguageModel', () => {
       `);
     });
 
-    it('should handle mixed url_citation and file_citation annotations', async () => {
+    it('should retain citation sources when retrieved sources are unavailable', async () => {
       server.urls['https://api.openai.com/v1/responses'].response = {
         type: 'json-value',
         body: {
@@ -5823,9 +6975,49 @@ describe('OpenAIResponsesLanguageModel', () => {
         prompt: TEST_PROMPT,
       });
 
+      expect(result.content).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({
+            type: 'source',
+            sourceType: 'url',
+            url: 'https://example.com',
+            title: 'Example URL',
+          }),
+        ]),
+      );
       expect(result.content).toMatchInlineSnapshot(`
         [
           {
+            "citations": [
+              {
+                "endIndex": 10,
+                "source": {
+                  "id": "https://example.com",
+                  "sourceType": "url",
+                  "title": "Example URL",
+                  "type": "source",
+                  "url": "https://example.com",
+                },
+                "startIndex": 0,
+              },
+              {
+                "source": {
+                  "filename": "resource1.json",
+                  "id": "file-abc123",
+                  "mediaType": "text/plain",
+                  "providerMetadata": {
+                    "openai": {
+                      "fileId": "file-abc123",
+                      "index": 123,
+                      "type": "file_citation",
+                    },
+                  },
+                  "sourceType": "document",
+                  "title": "resource1.json",
+                  "type": "source",
+                },
+              },
+            ],
             "providerMetadata": {
               "openai": {
                 "annotations": [
@@ -5940,6 +7132,25 @@ describe('OpenAIResponsesLanguageModel', () => {
       expect(result.content).toMatchInlineSnapshot(`
         [
           {
+            "citations": [
+              {
+                "source": {
+                  "filename": "resource1.json",
+                  "id": "file-xyz789",
+                  "mediaType": "text/plain",
+                  "providerMetadata": {
+                    "openai": {
+                      "fileId": "file-xyz789",
+                      "index": 123,
+                      "type": "file_citation",
+                    },
+                  },
+                  "sourceType": "document",
+                  "title": "resource1.json",
+                  "type": "source",
+                },
+              },
+            ],
             "providerMetadata": {
               "openai": {
                 "annotations": [
@@ -6046,6 +7257,42 @@ describe('OpenAIResponsesLanguageModel', () => {
       expect(result.content).toMatchInlineSnapshot(`
         [
           {
+            "citations": [
+              {
+                "source": {
+                  "filename": "resource1.json",
+                  "id": "file-YRcoCqn3Fo2K4JgraG",
+                  "mediaType": "text/plain",
+                  "providerMetadata": {
+                    "openai": {
+                      "fileId": "file-YRcoCqn3Fo2K4JgraG",
+                      "index": 145,
+                      "type": "file_citation",
+                    },
+                  },
+                  "sourceType": "document",
+                  "title": "resource1.json",
+                  "type": "source",
+                },
+              },
+              {
+                "source": {
+                  "filename": "resource1.json",
+                  "id": "file-YRcoCqn3Fo2K4JgraG",
+                  "mediaType": "text/plain",
+                  "providerMetadata": {
+                    "openai": {
+                      "fileId": "file-YRcoCqn3Fo2K4JgraG",
+                      "index": 192,
+                      "type": "file_citation",
+                    },
+                  },
+                  "sourceType": "document",
+                  "title": "resource1.json",
+                  "type": "source",
+                },
+              },
+            ],
             "providerMetadata": {
               "openai": {
                 "annotations": [
@@ -6170,6 +7417,27 @@ describe('OpenAIResponsesLanguageModel', () => {
       expect(result.content).toMatchInlineSnapshot(`
         [
           {
+            "citations": [
+              {
+                "endIndex": 10,
+                "source": {
+                  "filename": "data.csv",
+                  "id": "file-container",
+                  "mediaType": "text/plain",
+                  "providerMetadata": {
+                    "openai": {
+                      "containerId": "cntr_test",
+                      "fileId": "file-container",
+                      "type": "container_file_citation",
+                    },
+                  },
+                  "sourceType": "document",
+                  "title": "data.csv",
+                  "type": "source",
+                },
+                "startIndex": 0,
+              },
+            ],
             "providerMetadata": {
               "openai": {
                 "annotations": [
@@ -6415,6 +7683,72 @@ describe('OpenAIResponsesLanguageModel', () => {
         });
       });
 
+      it('should use the configured providerOptionsName for provider options and metadata', async () => {
+        server.urls['https://api.openai.com/v1/responses'].response = {
+          type: 'json-value',
+          body: {
+            ...baseResponseBody,
+            id: 'resp_provider_metadata_custom',
+            output: [
+              {
+                id: 'msg_custom_text',
+                type: 'message',
+                status: 'completed',
+                role: 'assistant',
+                content: [
+                  {
+                    type: 'output_text',
+                    text: 'Hello from a custom provider!',
+                    annotations: [],
+                  },
+                ],
+              },
+            ],
+          },
+        };
+
+        const model = new OpenAIResponsesLanguageModel('custom-model', {
+          provider: 'custom.responses',
+          providerOptionsName: 'custom',
+          url: ({ path }) => `https://api.openai.com/v1${path}`,
+          headers: () => ({ Authorization: `Bearer APIKEY` }),
+          generateId: mockId(),
+        });
+
+        const { content, providerMetadata } = await model.doGenerate({
+          prompt: [
+            { role: 'user', content: [{ type: 'text', text: 'Hello' }] },
+            {
+              role: 'assistant',
+              content: [
+                {
+                  type: 'text',
+                  text: 'Checking.',
+                  providerOptions: { custom: { phase: 'commentary' } },
+                },
+              ],
+            },
+          ],
+          providerOptions: { custom: { user: 'custom-user' } },
+        });
+
+        const requestBody = await server.calls[0].requestBodyJson;
+        expect(requestBody.user).toBe('custom-user');
+        expect(requestBody.input[1]).toMatchObject({
+          role: 'assistant',
+          phase: 'commentary',
+        });
+
+        expect(providerMetadata).toHaveProperty('custom');
+        expect(providerMetadata).not.toHaveProperty('openai');
+        expect(providerMetadata?.custom).toMatchObject({
+          responseId: 'resp_provider_metadata_custom',
+        });
+        expect(content[0]?.providerMetadata).toEqual({
+          custom: { itemId: 'msg_custom_text' },
+        });
+      });
+
       it('should use "azure" as providerMetadata key in tool call content when provider includes "azure"', async () => {
         server.urls['https://api.openai.com/v1/responses'].response = {
           type: 'json-value',
@@ -6647,6 +7981,7 @@ describe('OpenAIResponsesLanguageModel', () => {
         );
 
         expect(textParts).toHaveLength(2);
+        expect(result.structuredOutputText).toBeUndefined();
         expect(textParts[0].providerMetadata?.openai).toMatchObject({
           itemId: 'msg_0465b6d1ae1f97c500699f883243a481a3b50b985223592984',
           phase: 'commentary',
@@ -6656,10 +7991,1051 @@ describe('OpenAIResponsesLanguageModel', () => {
           phase: 'final_answer',
         });
       });
+
+      function message(
+        id: string,
+        phase: 'commentary' | 'final_answer' | undefined,
+        ...texts: string[]
+      ) {
+        return {
+          type: 'message',
+          id,
+          role: 'assistant',
+          status: 'completed',
+          phase,
+          content: texts.map(text => ({
+            type: 'output_text',
+            text,
+            annotations: [],
+          })),
+        };
+      }
+
+      it.each([
+        {
+          name: 'JSON commentary before a final answer',
+          output: [
+            message('draft', 'commentary', '{"items":[]}'),
+            message('final', 'final_answer', '{"items":["result"]}'),
+          ],
+          expectedTexts: ['{"items":[]}', '{"items":["result"]}'],
+          structuredOutputText: '{"items":["result"]}',
+        },
+        {
+          name: 'non-JSON commentary before a final answer',
+          output: [
+            message('draft', 'commentary', 'Let me think.'),
+            message('final', 'final_answer', '{"items":["result"]}'),
+          ],
+          expectedTexts: ['Let me think.', '{"items":["result"]}'],
+          structuredOutputText: '{"items":["result"]}',
+        },
+        {
+          name: 'identical final answers',
+          output: [
+            message('first', 'final_answer', '{"items":["result"]}'),
+            message('last', 'final_answer', '{"items":["result"]}'),
+          ],
+          expectedTexts: ['{"items":["result"]}', '{"items":["result"]}'],
+          structuredOutputText: '{"items":["result"]}',
+        },
+        {
+          name: 'different final answers followed by commentary',
+          output: [
+            message('first', 'final_answer', '{"items":[]}'),
+            message('last', 'final_answer', '{"items":["result"]}'),
+            message('commentary', 'commentary', 'Finished.'),
+          ],
+          expectedTexts: ['{"items":[]}', '{"items":["result"]}', 'Finished.'],
+          structuredOutputText: '{"items":["result"]}',
+        },
+        {
+          name: 'a final answer split across text parts',
+          output: [
+            message('draft', 'commentary', '{"items":[]}'),
+            message('final', 'final_answer', '{"items":', '["result"]}'),
+          ],
+          expectedTexts: ['{"items":[]}', '{"items":', '["result"]}'],
+          structuredOutputText: '{"items":["result"]}',
+        },
+        {
+          name: 'a malformed final answer without falling back to a draft',
+          output: [
+            message('first', 'final_answer', '{"items":[]}'),
+            message('last', 'final_answer', '{"items":'),
+          ],
+          expectedTexts: ['{"items":[]}', '{"items":'],
+          structuredOutputText: '{"items":',
+        },
+        {
+          name: 'an empty final answer without falling back to a draft',
+          output: [
+            message('first', 'final_answer', '{"items":[]}'),
+            message('last', 'final_answer', ''),
+          ],
+          expectedTexts: ['{"items":[]}', ''],
+          structuredOutputText: '',
+        },
+        {
+          name: 'a final answer without text parts',
+          output: [
+            message('first', 'final_answer', '{"items":[]}'),
+            message('last', 'final_answer'),
+          ],
+          expectedTexts: ['{"items":[]}'],
+          structuredOutputText: '',
+        },
+        {
+          name: 'messages without phases',
+          output: [
+            message('first', undefined, '{"items":'),
+            message('last', undefined, '["result"]}'),
+          ],
+          expectedTexts: ['{"items":', '["result"]}'],
+          structuredOutputText: undefined,
+        },
+        {
+          name: 'commentary without an explicit final answer',
+          output: [message('commentary', 'commentary', '{"items":[]}')],
+          expectedTexts: ['{"items":[]}'],
+          structuredOutputText: undefined,
+        },
+      ])(
+        'should preserve all text and select structured output for $name',
+        async ({ output, expectedTexts, structuredOutputText }) => {
+          server.urls['https://api.openai.com/v1/responses'].response = {
+            type: 'json-value',
+            body: {
+              id: 'resp_json',
+              model: 'gpt-5.3-codex',
+              output,
+              usage: { input_tokens: 13, output_tokens: 7 },
+            },
+          };
+
+          const result = await createModel('gpt-5.3-codex').doGenerate({
+            prompt: TEST_PROMPT,
+            responseFormat: { type: 'json' },
+          });
+
+          expect(result.content.map(part => part.type)).toEqual(
+            expectedTexts.map(() => 'text'),
+          );
+          expect(
+            result.content
+              .filter(part => part.type === 'text')
+              .map(part => part.text),
+          ).toEqual(expectedTexts);
+          expect(result.structuredOutputText).toBe(structuredOutputText);
+        },
+      );
+
+      it.each([
+        ['openai', 'openai'],
+        ['azure.responses', 'azure'],
+      ])(
+        'should preserve all content and response details while selecting structured output for %s',
+        async (provider, providerMetadataKey) => {
+          const annotations = [
+            {
+              type: 'url_citation',
+              start_index: 0,
+              end_index: 5,
+              url: 'https://example.com/draft',
+              title: 'Draft source',
+            },
+          ];
+          const draftLogprobs = [
+            { token: 'Draft', logprob: -0.1, top_logprobs: [] },
+          ];
+          const finalLogprobs = [
+            { token: '{', logprob: -0.2, top_logprobs: [] },
+          ];
+          const body = {
+            id: 'resp_json',
+            model: 'gpt-4o',
+            output: [
+              {
+                ...message('draft', 'commentary'),
+                content: [
+                  {
+                    type: 'output_text',
+                    text: 'Draft.',
+                    annotations,
+                    logprobs: draftLogprobs,
+                  },
+                ],
+              },
+              {
+                type: 'reasoning',
+                id: 'reasoning',
+                encrypted_content: 'encrypted',
+                summary: [{ type: 'summary_text', text: 'Thinking.' }],
+              },
+              {
+                type: 'function_call',
+                id: 'function',
+                call_id: 'call',
+                name: 'weather',
+                arguments: '{"location":"Paris"}',
+              },
+              {
+                ...message('final', 'final_answer'),
+                content: [
+                  {
+                    type: 'output_text',
+                    text: '{"items":',
+                    annotations: [],
+                    logprobs: finalLogprobs,
+                  },
+                  {
+                    type: 'output_text',
+                    text: '["result"]}',
+                    annotations: [],
+                  },
+                ],
+              },
+            ],
+            usage: {
+              input_tokens: 13,
+              input_tokens_details: { cached_tokens: 3 },
+              output_tokens: 7,
+              output_tokens_details: { reasoning_tokens: 2 },
+            },
+          };
+          server.urls['https://api.openai.com/v1/responses'].response = {
+            type: 'json-value',
+            body,
+          };
+
+          const result = await new OpenAIResponsesLanguageModel('gpt-4o', {
+            provider,
+            url: ({ path }) => `https://api.openai.com/v1${path}`,
+            headers: () => ({ Authorization: 'Bearer APIKEY' }),
+            generateId: mockId(),
+          }).doGenerate({
+            prompt: TEST_PROMPT,
+            responseFormat: {
+              type: 'json',
+              schema: {
+                type: 'object',
+                properties: {
+                  items: { type: 'array', items: { type: 'string' } },
+                },
+                required: ['items'],
+                additionalProperties: false,
+              },
+            },
+            providerOptions: { [providerMetadataKey]: { logprobs: 1 } },
+          });
+
+          expect(result.content).toEqual([
+            {
+              type: 'text',
+              text: 'Draft.',
+              providerMetadata: {
+                [providerMetadataKey]: {
+                  itemId: 'draft',
+                  phase: 'commentary',
+                  annotations,
+                },
+              },
+              citations: [
+                {
+                  startIndex: 0,
+                  endIndex: 5,
+                  source: {
+                    type: 'source',
+                    sourceType: 'url',
+                    id: 'https://example.com/draft',
+                    url: 'https://example.com/draft',
+                    title: 'Draft source',
+                  },
+                },
+              ],
+            },
+            {
+              type: 'source',
+              sourceType: 'url',
+              id: 'id-0',
+              url: 'https://example.com/draft',
+              title: 'Draft source',
+            },
+            {
+              type: 'reasoning',
+              text: 'Thinking.',
+              providerMetadata: {
+                [providerMetadataKey]: {
+                  itemId: 'reasoning',
+                  reasoningEncryptedContent: 'encrypted',
+                },
+              },
+            },
+            {
+              type: 'tool-call',
+              toolCallId: 'call',
+              toolName: 'weather',
+              input: '{"location":"Paris"}',
+              providerMetadata: {
+                [providerMetadataKey]: { itemId: 'function' },
+              },
+            },
+            ...['{"items":', '["result"]}'].map(text => ({
+              type: 'text',
+              text,
+              providerMetadata: {
+                [providerMetadataKey]: {
+                  itemId: 'final',
+                  phase: 'final_answer',
+                },
+              },
+            })),
+          ]);
+          expect(result.structuredOutputText).toBe('{"items":["result"]}');
+          expect(
+            result.providerMetadata?.[providerMetadataKey].logprobs,
+          ).toEqual([draftLogprobs, finalLogprobs]);
+          expect(result.finishReason).toEqual({
+            unified: 'tool-calls',
+            raw: undefined,
+          });
+          expect(result.usage).toMatchObject({
+            inputTokens: { total: 13, noCache: 10, cacheRead: 3 },
+            outputTokens: { total: 7, text: 5, reasoning: 2 },
+            raw: body.usage,
+          });
+          expect(result.response?.body).toEqual(body);
+        },
+      );
+    });
+
+    it('should surface a refusal content part as text and map the finish reason to content-filter', async () => {
+      prepareJsonFixtureResponse('openai-refusal.1');
+
+      const result = await createModel('gpt-4o').doGenerate({
+        prompt: TEST_PROMPT,
+        responseFormat: {
+          type: 'json',
+          name: 'response',
+          schema: {
+            type: 'object',
+            properties: { steps: { type: 'array', items: { type: 'string' } } },
+            required: ['steps'],
+            additionalProperties: false,
+          },
+        },
+      });
+
+      expect(result.content).toEqual([
+        {
+          type: 'text',
+          text: "I'm sorry, I can't assist with that.",
+          providerMetadata: {
+            openai: {
+              itemId: 'msg_0390d4b158946a22006aebf39c868487d0aa03f83805e9f8a7',
+            },
+          },
+        },
+      ]);
+      expect(result.structuredOutputText).toBeUndefined();
+      expect(result.finishReason).toEqual({
+        unified: 'content-filter',
+        raw: undefined,
+      });
+    });
+
+    it('should surface output_text and refusal parts from the same message', async () => {
+      server.urls['https://api.openai.com/v1/responses'].response = {
+        type: 'json-value',
+        body: {
+          id: 'resp_refusal_mixed',
+          model: 'gpt-4o',
+          output: [
+            {
+              id: 'msg_refusal_mixed',
+              type: 'message',
+              status: 'completed',
+              role: 'assistant',
+              content: [
+                {
+                  type: 'output_text',
+                  text: 'Here is what I can share.',
+                  annotations: [],
+                },
+                {
+                  type: 'refusal',
+                  refusal: "I can't share the rest.",
+                },
+              ],
+            },
+          ],
+          usage: { input_tokens: 13, output_tokens: 7 },
+        },
+      };
+
+      const result = await createModel('gpt-4o').doGenerate({
+        prompt: TEST_PROMPT,
+      });
+
+      expect(result.content).toEqual([
+        {
+          type: 'text',
+          text: 'Here is what I can share.',
+          providerMetadata: {
+            openai: { itemId: 'msg_refusal_mixed' },
+          },
+        },
+        {
+          type: 'text',
+          text: "I can't share the rest.",
+          providerMetadata: {
+            openai: { itemId: 'msg_refusal_mixed' },
+          },
+        },
+      ]);
+      expect(result.finishReason).toEqual({
+        unified: 'content-filter',
+        raw: undefined,
+      });
+    });
+
+    it('should keep two message items as separate text parts', async () => {
+      server.urls['https://api.openai.com/v1/responses'].response = {
+        type: 'json-value',
+        body: {
+          id: 'resp_two_messages',
+          model: 'gpt-4o',
+          output: [
+            {
+              id: 'msg_first',
+              type: 'message',
+              status: 'completed',
+              role: 'assistant',
+              content: [
+                {
+                  type: 'output_text',
+                  text: 'First message.',
+                  annotations: [],
+                },
+              ],
+            },
+            {
+              id: 'msg_second',
+              type: 'message',
+              status: 'completed',
+              role: 'assistant',
+              content: [
+                {
+                  type: 'output_text',
+                  text: 'Second message.',
+                  annotations: [],
+                },
+              ],
+            },
+          ],
+          usage: { input_tokens: 13, output_tokens: 7 },
+        },
+      };
+
+      const result = await createModel('gpt-4o').doGenerate({
+        prompt: TEST_PROMPT,
+      });
+
+      expect(result.content).toEqual([
+        {
+          type: 'text',
+          text: 'First message.',
+          providerMetadata: {
+            openai: { itemId: 'msg_first' },
+          },
+        },
+        {
+          type: 'text',
+          text: 'Second message.',
+          providerMetadata: {
+            openai: { itemId: 'msg_second' },
+          },
+        },
+      ]);
+      expect(result.finishReason).toEqual({ unified: 'stop', raw: undefined });
+    });
+
+    it('should include a refusal in structuredOutputText for a final answer', async () => {
+      server.urls['https://api.openai.com/v1/responses'].response = {
+        type: 'json-value',
+        body: {
+          id: 'resp_refusal_final',
+          model: 'gpt-4o',
+          output: [
+            {
+              id: 'msg_refusal_final',
+              type: 'message',
+              status: 'completed',
+              role: 'assistant',
+              phase: 'final_answer',
+              content: [
+                {
+                  type: 'refusal',
+                  refusal: "I'm sorry, but I can't assist with that request.",
+                },
+              ],
+            },
+          ],
+          usage: { input_tokens: 13, output_tokens: 7 },
+        },
+      };
+
+      const result = await createModel('gpt-4o').doGenerate({
+        prompt: TEST_PROMPT,
+        responseFormat: { type: 'json' },
+      });
+
+      expect(result.structuredOutputText).toBe(
+        "I'm sorry, but I can't assist with that request.",
+      );
+      expect(result.finishReason).toEqual({
+        unified: 'content-filter',
+        raw: undefined,
+      });
+    });
+
+    it('should prefer tool-calls over content-filter when a refusal is accompanied by a function call', async () => {
+      server.urls['https://api.openai.com/v1/responses'].response = {
+        type: 'json-value',
+        body: {
+          id: 'resp_refusal_function_call',
+          model: 'gpt-4o',
+          output: [
+            {
+              id: 'msg_refusal_function_call',
+              type: 'message',
+              status: 'completed',
+              role: 'assistant',
+              content: [
+                {
+                  type: 'refusal',
+                  refusal: "I can't do that, but I can check the weather.",
+                },
+              ],
+            },
+            {
+              type: 'function_call',
+              id: 'fc_1',
+              call_id: 'call_1',
+              name: 'weather',
+              arguments: '{"location":"Paris"}',
+              status: 'completed',
+            },
+          ],
+          usage: { input_tokens: 13, output_tokens: 7 },
+        },
+      };
+
+      const result = await createModel('gpt-4o').doGenerate({
+        prompt: TEST_PROMPT,
+        tools: TEST_TOOLS,
+      });
+
+      expect(result.content.map(part => part.type)).toEqual([
+        'text',
+        'tool-call',
+      ]);
+      expect(result.finishReason).toEqual({
+        unified: 'tool-calls',
+        raw: undefined,
+      });
     });
   });
 
   describe('doStream', () => {
+    it('should parse a response.completed event that is larger than the default maximum event size', async () => {
+      // `response.completed` repeats every output item, so several base64
+      // images make it larger than 64 MiB. It arrives in several chunks.
+      const encoder = new TextEncoder();
+      const dataChunk = new Uint8Array(1024 * 1024).fill(65); // 'A'
+      const dataChunkCount = 65;
+      const chunks = [
+        encoder.encode(
+          'data: {"type":"response.completed","response":{"id":"resp_1","created_at":1741269019,"model":"gpt-5.4","service_tier":"default","usage":{"input_tokens":10,"input_tokens_details":{"cached_tokens":0},"output_tokens":20,"output_tokens_details":{"reasoning_tokens":0}},"output":[{"type":"image_generation_call","id":"ig_1","status":"completed","result":"',
+        ),
+        ...Array.from({ length: dataChunkCount }, () => dataChunk),
+        encoder.encode('"}]}}\n\n'),
+      ];
+
+      const model = new OpenAIResponsesLanguageModel('gpt-5.4', {
+        provider: 'openai',
+        url: ({ path }) => `https://api.openai.com/v1${path}`,
+        headers: () => ({ Authorization: `Bearer APIKEY` }),
+        generateId: mockId(),
+        fetch: async () =>
+          new Response(
+            new ReadableStream<Uint8Array>({
+              pull(controller) {
+                const chunk = chunks.shift();
+                if (chunk == null) {
+                  controller.close();
+                } else {
+                  controller.enqueue(chunk);
+                }
+              },
+            }),
+            { headers: { 'content-type': 'text/event-stream' } },
+          ),
+      });
+
+      const { stream } = await model.doStream({ prompt: TEST_PROMPT });
+      const parts = await convertReadableStreamToArray(stream);
+
+      // Usage and the finish reason are read only from `response.completed`,
+      // so they show that the 65 MiB event parsed.
+      expect(parts.some(part => part.type === 'error')).toBe(false);
+      const finish = parts.find(part => part.type === 'finish');
+      expect(finish).toMatchObject({
+        type: 'finish',
+        usage: { inputTokens: { total: 10 }, outputTokens: { total: 20 } },
+        finishReason: { unified: 'stop' },
+      });
+    });
+
+    it('should stream refusal content parts as text and map the finish reason to content-filter', async () => {
+      prepareChunksFixtureResponse('openai-refusal.1');
+
+      const { stream } = await createModel('gpt-4o').doStream({
+        prompt: TEST_PROMPT,
+        responseFormat: {
+          type: 'json',
+          name: 'response',
+          schema: {
+            type: 'object',
+            properties: { steps: { type: 'array', items: { type: 'string' } } },
+            required: ['steps'],
+            additionalProperties: false,
+          },
+        },
+      });
+
+      const parts = await convertReadableStreamToArray(stream);
+
+      expect(parts).toMatchInlineSnapshot(`
+        [
+          {
+            "type": "stream-start",
+            "warnings": [],
+          },
+          {
+            "id": "resp_0c23285ace96282b006aebf3a5d14487d0a7209e6699450427",
+            "modelId": "gpt-4o-2024-08-06",
+            "timestamp": 2026-11-05T03:10:29.000Z,
+            "type": "response-metadata",
+          },
+          {
+            "id": "msg_0c23285ace96282b006aebf3a6877887d095e452766dc4c948",
+            "providerMetadata": {
+              "openai": {
+                "itemId": "msg_0c23285ace96282b006aebf3a6877887d095e452766dc4c948",
+              },
+            },
+            "type": "text-start",
+          },
+          {
+            "delta": "I'm",
+            "id": "msg_0c23285ace96282b006aebf3a6877887d095e452766dc4c948",
+            "type": "text-delta",
+          },
+          {
+            "delta": " very",
+            "id": "msg_0c23285ace96282b006aebf3a6877887d095e452766dc4c948",
+            "type": "text-delta",
+          },
+          {
+            "delta": " sorry",
+            "id": "msg_0c23285ace96282b006aebf3a6877887d095e452766dc4c948",
+            "type": "text-delta",
+          },
+          {
+            "delta": ",",
+            "id": "msg_0c23285ace96282b006aebf3a6877887d095e452766dc4c948",
+            "type": "text-delta",
+          },
+          {
+            "delta": " but",
+            "id": "msg_0c23285ace96282b006aebf3a6877887d095e452766dc4c948",
+            "type": "text-delta",
+          },
+          {
+            "delta": " I",
+            "id": "msg_0c23285ace96282b006aebf3a6877887d095e452766dc4c948",
+            "type": "text-delta",
+          },
+          {
+            "delta": " can't",
+            "id": "msg_0c23285ace96282b006aebf3a6877887d095e452766dc4c948",
+            "type": "text-delta",
+          },
+          {
+            "delta": " assist",
+            "id": "msg_0c23285ace96282b006aebf3a6877887d095e452766dc4c948",
+            "type": "text-delta",
+          },
+          {
+            "delta": " with",
+            "id": "msg_0c23285ace96282b006aebf3a6877887d095e452766dc4c948",
+            "type": "text-delta",
+          },
+          {
+            "delta": " that",
+            "id": "msg_0c23285ace96282b006aebf3a6877887d095e452766dc4c948",
+            "type": "text-delta",
+          },
+          {
+            "delta": ".",
+            "id": "msg_0c23285ace96282b006aebf3a6877887d095e452766dc4c948",
+            "type": "text-delta",
+          },
+          {
+            "id": "msg_0c23285ace96282b006aebf3a6877887d095e452766dc4c948",
+            "providerMetadata": {
+              "openai": {
+                "itemId": "msg_0c23285ace96282b006aebf3a6877887d095e452766dc4c948",
+              },
+            },
+            "type": "text-end",
+          },
+          {
+            "finishReason": {
+              "raw": undefined,
+              "unified": "content-filter",
+            },
+            "providerMetadata": {
+              "openai": {
+                "responseId": "resp_0c23285ace96282b006aebf3a5d14487d0a7209e6699450427",
+                "serviceTier": "default",
+              },
+            },
+            "type": "finish",
+            "usage": {
+              "inputTokens": {
+                "cacheRead": 0,
+                "cacheWrite": 0,
+                "noCache": 55,
+                "total": 55,
+              },
+              "outputTokens": {
+                "reasoning": 0,
+                "text": 13,
+                "total": 13,
+              },
+              "raw": {
+                "input_tokens": 55,
+                "input_tokens_details": {
+                  "cache_write_tokens": 0,
+                  "cached_tokens": 0,
+                },
+                "output_tokens": 13,
+                "output_tokens_details": {
+                  "reasoning_tokens": 0,
+                },
+                "total_tokens": 68,
+              },
+            },
+          },
+        ]
+      `);
+    });
+
+    it('should prefer tool-calls over content-filter when a refusal is streamed with a function call', async () => {
+      const messageItem = {
+        id: 'msg_refusal_function_call',
+        type: 'message',
+        status: 'completed',
+        role: 'assistant',
+        content: [
+          {
+            type: 'refusal',
+            refusal: "I can't do that, but I can check the weather.",
+          },
+        ],
+      };
+      const functionCallItem = {
+        id: 'fc_1',
+        type: 'function_call',
+        name: 'weather',
+        call_id: 'call_1',
+        arguments: '{"location":"Paris"}',
+        status: 'completed',
+      };
+
+      server.urls['https://api.openai.com/v1/responses'].response = {
+        type: 'stream-chunks',
+        chunks: [
+          {
+            type: 'response.created',
+            response: { id: 'r1', created_at: 1, model: 'gpt-4o' },
+          },
+          {
+            type: 'response.output_item.added',
+            output_index: 0,
+            item: { ...messageItem, status: 'in_progress', content: [] },
+          },
+          {
+            type: 'response.refusal.delta',
+            item_id: 'msg_refusal_function_call',
+            output_index: 0,
+            content_index: 0,
+            delta: "I can't do that, but I can check the weather.",
+          },
+          {
+            type: 'response.refusal.done',
+            item_id: 'msg_refusal_function_call',
+            output_index: 0,
+            content_index: 0,
+            refusal: "I can't do that, but I can check the weather.",
+          },
+          {
+            type: 'response.output_item.done',
+            output_index: 0,
+            item: messageItem,
+          },
+          {
+            type: 'response.output_item.added',
+            output_index: 1,
+            item: { ...functionCallItem, arguments: '', status: 'in_progress' },
+          },
+          {
+            type: 'response.function_call_arguments.delta',
+            item_id: 'fc_1',
+            output_index: 1,
+            delta: '{"location":"Paris"}',
+          },
+          {
+            type: 'response.function_call_arguments.done',
+            item_id: 'fc_1',
+            output_index: 1,
+            arguments: '{"location":"Paris"}',
+          },
+          {
+            type: 'response.output_item.done',
+            output_index: 1,
+            item: functionCallItem,
+          },
+          {
+            type: 'response.completed',
+            response: {
+              incomplete_details: null,
+              output: [messageItem, functionCallItem],
+              usage: { input_tokens: 1, output_tokens: 2 },
+            },
+          },
+        ].map(event => `data: ${JSON.stringify(event)}\n\n`),
+      };
+
+      const { stream } = await createModel('gpt-4o').doStream({
+        prompt: TEST_PROMPT,
+        tools: TEST_TOOLS,
+      });
+
+      const parts = await convertReadableStreamToArray(stream);
+
+      expect(parts.map(part => part.type)).toEqual([
+        'stream-start',
+        'response-metadata',
+        'text-start',
+        'text-delta',
+        'text-end',
+        'tool-input-start',
+        'tool-input-delta',
+        'tool-input-end',
+        'tool-call',
+        'finish',
+      ]);
+      expect(parts.at(-1)).toMatchObject({
+        type: 'finish',
+        finishReason: { unified: 'tool-calls', raw: undefined },
+      });
+      expect(
+        parts
+          .filter(part => part.type === 'text-delta')
+          .map(part => part.delta)
+          .join(''),
+      ).toBe("I can't do that, but I can check the weather.");
+    });
+
+    it.each([
+      [undefined, undefined, 'interrupted'],
+      ['response.completed', undefined, 'stop'],
+      ['response.incomplete', 'max_output_tokens', 'length'],
+      ['response.incomplete', 'unknown_reason', 'other'],
+    ] as const)(
+      'maps a stream ending with %s (%s) to %s',
+      async (type, reason, unified) => {
+        const events = [
+          {
+            type: 'response.created',
+            response: {
+              id: 'r1',
+              created_at: 1,
+              model: 'gpt-4o',
+              status: 'in_progress',
+            },
+          },
+          {
+            type: 'response.output_item.added',
+            output_index: 0,
+            item: {
+              type: 'message',
+              id: 'msg1',
+              role: 'assistant',
+              status: 'in_progress',
+              content: [],
+            },
+          },
+          {
+            type: 'response.output_text.delta',
+            item_id: 'msg1',
+            output_index: 0,
+            content_index: 0,
+            delta: 'Partial answer',
+          },
+          ...(type == null
+            ? []
+            : [
+                {
+                  type,
+                  response: {
+                    incomplete_details: reason == null ? null : { reason },
+                  },
+                },
+              ]),
+        ];
+        server.urls['https://api.openai.com/v1/responses'].response = {
+          type: 'stream-chunks',
+          chunks: events.map(event => `data: ${JSON.stringify(event)}\n\n`),
+        };
+        const { stream } = await createModel('gpt-4o').doStream({
+          prompt: TEST_PROMPT,
+        });
+        const parts = await convertReadableStreamToArray(stream);
+        expect(parts).toContainEqual(
+          expect.objectContaining({
+            type: 'text-delta',
+            delta: 'Partial answer',
+          }),
+        );
+        expect(parts.filter(part => part.type === 'error')).toEqual([]);
+        expect(parts.filter(part => part.type === 'finish')).toEqual([
+          expect.objectContaining({ finishReason: { unified, raw: reason } }),
+        ]);
+      },
+    );
+
+    it('preserves repeated citation ranges and versioned fragment URLs with Unicode text in generation and streaming', async () => {
+      const text = '🧪 café — 東京 café';
+      const url = 'https://example.com/article?oldid=42#:~:text=caf%C3%A9';
+      const annotations = [
+        {
+          type: 'url_citation',
+          url,
+          title: 'Café',
+          start_index: 2,
+          end_index: 6,
+        },
+        {
+          type: 'url_citation',
+          url,
+          title: 'Café',
+          start_index: 12,
+          end_index: 16,
+        },
+      ];
+      server.urls['https://api.openai.com/v1/responses'].response = {
+        type: 'json-value',
+        body: {
+          id: 'response',
+          model: 'gpt-5-nano',
+          output: [
+            {
+              id: 'message',
+              type: 'message',
+              role: 'assistant',
+              content: [{ type: 'output_text', text, annotations }],
+            },
+          ],
+          usage: { input_tokens: 1, output_tokens: 1 },
+        },
+      };
+      const generated = await createModel('gpt-5-nano').doGenerate({
+        prompt: TEST_PROMPT,
+      });
+      const generatedText = generated.content.find(
+        part => part.type === 'text',
+      );
+      const expectedCitations = [
+        {
+          source: {
+            type: 'source',
+            sourceType: 'url',
+            id: url,
+            url,
+            title: 'Café',
+          },
+          startIndex: 2,
+          endIndex: 6,
+        },
+        {
+          source: {
+            type: 'source',
+            sourceType: 'url',
+            id: url,
+            url,
+            title: 'Café',
+          },
+          startIndex: 12,
+          endIndex: 16,
+        },
+      ];
+      expect(generatedText).toMatchObject({
+        text,
+        citations: expectedCitations,
+      });
+
+      server.urls['https://api.openai.com/v1/responses'].response = {
+        type: 'stream-chunks',
+        chunks: [
+          {
+            type: 'response.output_item.added',
+            output_index: 0,
+            item: { type: 'message', id: 'message', role: 'assistant' },
+          },
+          {
+            type: 'response.output_text.delta',
+            item_id: 'message',
+            delta: text,
+          },
+          ...annotations.map(annotation => ({
+            type: 'response.output_text.annotation.added',
+            annotation,
+          })),
+          {
+            type: 'response.output_item.done',
+            output_index: 0,
+            item: { type: 'message', id: 'message' },
+          },
+        ].map(event => `data: ${JSON.stringify(event)}\n\n`),
+      };
+      const { stream } = await createModel('gpt-5-nano').doStream({
+        prompt: TEST_PROMPT,
+      });
+      const events = await convertReadableStreamToArray(stream);
+      expect(events.filter(event => event.type === 'error')).toEqual([]);
+      expect(events.find(event => event.type === 'text-delta')).toMatchObject({
+        delta: text,
+      });
+      expect(events.find(event => event.type === 'text-end')).toMatchObject({
+        citations: expectedCitations,
+        providerMetadata: { openai: { annotations } },
+      });
+    });
+
     it('should return helpful error when Chat Completions stream is received', async () => {
       server.urls['https://api.openai.com/v1/responses'].response = {
         type: 'stream-chunks',
@@ -6747,6 +9123,62 @@ describe('OpenAIResponsesLanguageModel', () => {
             itemId: 'fc_async',
             async: true,
           },
+        },
+      });
+    });
+
+    it('should finish a prewarm stream with no content', async () => {
+      server.urls['https://api.openai.com/v1/responses'].response = {
+        type: 'stream-chunks',
+        chunks: [
+          `data: ${JSON.stringify({
+            type: 'response.created',
+            response: {
+              id: 'resp_prewarm',
+              created_at: 1,
+              model: 'gpt-6.1-sol',
+            },
+          })}\n\n`,
+          `data: ${JSON.stringify({
+            type: 'response.completed',
+            response: {
+              incomplete_details: null,
+              output: [],
+              usage: {
+                input_tokens: 2048,
+                input_tokens_details: {
+                  cached_tokens: 0,
+                  cache_write_tokens: 2048,
+                  cache_write_tokens_details: {
+                    ttl_30m_tokens: 0,
+                    ttl_12h_tokens: 2048,
+                  },
+                },
+                output_tokens: 0,
+              },
+            },
+          })}\n\n`,
+        ],
+      };
+
+      const { stream } = await createModel('gpt-6.1-sol').doStream({
+        prompt: TEST_PROMPT,
+        providerOptions: {
+          openai: { promptCacheOptions: { ttl: '12h', prewarm: true } },
+        },
+      });
+
+      const events = await convertReadableStreamToArray(stream);
+      expect(
+        events.filter(event =>
+          ['text-start', 'text-delta', 'error'].includes(event.type),
+        ),
+      ).toStrictEqual([]);
+      expect(events.at(-1)).toMatchObject({
+        type: 'finish',
+        usage: {
+          inputTokens: { total: 2048, noCache: 0, cacheWrite: 2048 },
+          outputTokens: { total: 0 },
         },
       });
     });
@@ -7896,6 +10328,65 @@ describe('OpenAIResponsesLanguageModel', () => {
     });
 
     describe('custom tool', () => {
+      it.each([
+        ['text(', '"probe"', ');\n'],
+        ['path\\', '\t\r\n', '\u0000'],
+        ['"', 'quoted', '"'],
+        ['\ud83d', '\ude00'],
+        [],
+      ])(
+        'should preserve raw custom tool input deltas: %j',
+        async (...deltas) => {
+          const item = {
+            type: 'custom_tool_call',
+            id: 'ct_probe',
+            call_id: 'call_probe',
+            name: 'exec',
+            status: 'completed',
+            input: deltas.join(''),
+          };
+          server.urls['https://api.openai.com/v1/responses'].response = {
+            type: 'stream-chunks',
+            chunks: [
+              {
+                type: 'response.output_item.added',
+                output_index: 0,
+                item: { ...item, input: '' },
+              },
+              ...deltas.map(delta => ({
+                type: 'response.custom_tool_call_input.delta',
+                item_id: item.id,
+                output_index: 0,
+                delta,
+              })),
+              { type: 'response.output_item.done', output_index: 0, item },
+            ].map(chunk => `data: ${JSON.stringify(chunk)}\n\n`),
+          };
+
+          const { stream } = await createModel('gpt-5.2-codex').doStream({
+            prompt: TEST_PROMPT,
+          });
+          const chunks = await convertReadableStreamToArray(stream);
+          expect(chunks.filter(chunk => chunk.type === 'error')).toEqual([]);
+          expect(chunks).toContainEqual({
+            type: 'tool-input-start',
+            id: item.call_id,
+            toolName: item.name,
+            inputEncoding: 'text',
+          });
+          expect(
+            chunks
+              .filter(chunk => chunk.type === 'tool-input-delta')
+              .map(chunk => chunk.delta),
+          ).toEqual(deltas);
+          const finalCall = chunks.find(chunk => chunk.type === 'tool-call');
+          expect(finalCall?.input).toBe(JSON.stringify(item.input));
+          expect(
+            chunks.findIndex(chunk => chunk.type === 'tool-input-end'),
+          ).toBeLessThan(chunks.findIndex(chunk => chunk.type === 'tool-call'));
+        },
+      );
+
       it('should stream custom tool call', async () => {
         prepareChunksFixtureResponse('openai-custom-tool.1');
 
@@ -7935,6 +10426,7 @@ describe('OpenAIResponsesLanguageModel', () => {
               },
               {
                 "id": "call_custom_sql_001",
+                "inputEncoding": "text",
                 "toolName": "write_sql",
                 "type": "tool-input-start",
               },
@@ -8012,7 +10504,7 @@ describe('OpenAIResponsesLanguageModel', () => {
     describe.each([true, false])(
       'streaming web search status with action: %s',
       withAction => {
-        it.each(['failed', 'incomplete'])(
+        it.each(['failed', 'incomplete', 'searching'])(
           'should mark %s web searches as tool errors',
           async status => {
             const item = {
@@ -8083,6 +10575,162 @@ describe('OpenAIResponsesLanguageModel', () => {
     );
 
     describe('web search tool', () => {
+      it('keeps citation metadata associated with each completed text block', async () => {
+        const first = {
+          type: 'url_citation',
+          url: 'https://example.com/first',
+          title: 'First',
+          start_index: 0,
+          end_index: 5,
+        };
+        const second = {
+          type: 'url_citation',
+          url: 'https://example.com/second',
+          title: 'Second',
+          start_index: 0,
+          end_index: 6,
+        };
+        server.urls['https://api.openai.com/v1/responses'].response = {
+          type: 'stream-chunks',
+          chunks: [first, second]
+            .flatMap((annotation, index) => [
+              {
+                type: 'response.output_item.added',
+                output_index: index,
+                item: {
+                  type: 'message',
+                  id: `message-${index}`,
+                  role: 'assistant',
+                },
+              },
+              { type: 'response.output_text.annotation.added', annotation },
+              {
+                type: 'response.output_item.done',
+                output_index: index,
+                item: { type: 'message', id: `message-${index}` },
+              },
+            ])
+            .map(event => `data: ${JSON.stringify(event)}\n\n`),
+        };
+        const { stream } = await createModel('gpt-5-nano').doStream({
+          prompt: TEST_PROMPT,
+        });
+        const ends = (await convertReadableStreamToArray(stream)).filter(
+          event => event.type === 'text-end',
+        );
+        expect(ends).toHaveLength(2);
+        expect(ends[0].providerMetadata?.openai.annotations).toEqual([first]);
+        expect(ends[1].providerMetadata?.openai.annotations).toEqual([second]);
+        expect(ends[0].citations?.[0].source).toMatchObject({
+          url: first.url,
+          title: first.title,
+        });
+        expect(ends[1].citations?.[0].source).toMatchObject({
+          url: second.url,
+          title: second.title,
+        });
+      });
+
+      it.each(['web_search_call', 'file_search_call'] as const)(
+        'does not emit citation fallback sources when %s results arrive later',
+        async type => {
+          const annotation =
+            type === 'web_search_call'
+              ? {
+                  type: 'url_citation',
+                  url: 'https://example.com/cited',
+                  title: 'Cited',
+                  start_index: 0,
+                  end_index: 6,
+                }
+              : {
+                  type: 'file_citation',
+                  file_id: 'cited-file',
+                  filename: 'cited.pdf',
+                  index: 0,
+                };
+          const item =
+            type === 'web_search_call'
+              ? {
+                  type,
+                  id: 'search',
+                  status: 'completed',
+                  action: {
+                    type: 'search',
+                    query: 'question',
+                    sources: [
+                      { type: 'url', url: 'https://example.com/retrieved' },
+                    ],
+                  },
+                }
+              : {
+                  type,
+                  id: 'search',
+                  queries: ['question'],
+                  results: [
+                    {
+                      file_id: 'retrieved-file',
+                      filename: 'retrieved.pdf',
+                      attributes: {},
+                      score: 1,
+                      text: 'Extracted text',
+                    },
+                    {
+                      file_id: 'retrieved-file',
+                      filename: 'retrieved.pdf',
+                      attributes: {},
+                      score: 0.9,
+                      text: 'Another passage',
+                    },
+                  ],
+                };
+          server.urls['https://api.openai.com/v1/responses'].response = {
+            type: 'stream-chunks',
+            chunks: [
+              {
+                type: 'response.output_item.added',
+                output_index: 0,
+                item: { type: 'message', id: 'message', role: 'assistant' },
+              },
+              { type: 'response.output_text.annotation.added', annotation },
+              {
+                type: 'response.output_item.done',
+                output_index: 0,
+                item: { type: 'message', id: 'message' },
+              },
+              { type: 'response.output_item.done', output_index: 1, item },
+            ].map(event => `data: ${JSON.stringify(event)}\n\n`),
+          };
+          const { stream } = await createModel('gpt-5-nano').doStream({
+            prompt: TEST_PROMPT,
+          });
+          const events = await convertReadableStreamToArray(stream);
+          expect(events.filter(event => event.type === 'error')).toEqual([]);
+          const sources = events.filter(event => event.type === 'source');
+          expect(sources).toHaveLength(1);
+          expect(sources[0]).toMatchObject(
+            type === 'web_search_call'
+              ? { sourceType: 'url', url: 'https://example.com/retrieved' }
+              : { sourceType: 'document', filename: 'retrieved.pdf' },
+          );
+          expect(
+            events.find(event => event.type === 'text-end')?.citations,
+          ).toEqual([
+            expect.objectContaining({
+              source: expect.objectContaining(
+                type === 'web_search_call'
+                  ? {
+                      sourceType: 'url',
+                      url: 'https://example.com/cited',
+                      title: 'Cited',
+                    }
+                  : { sourceType: 'document', filename: 'cited.pdf' },
+              ),
+            }),
+          ]);
+        },
+      );
+
       it('should stream web search results (sources, tool calls, tool results)', async () => {
         prepareChunksFixtureResponse('openai-web-search-tool.1');
 
@@ -8098,7 +10746,21 @@ describe('OpenAIResponsesLanguageModel', () => {
           prompt: TEST_PROMPT,
         });
 
-        expect(await convertReadableStreamToArray(stream)).toMatchSnapshot();
+        const events = await convertReadableStreamToArray(stream);
+        const sources = events.filter(
+          (
+            event,
+          ): event is Extract<
+            LanguageModelV4StreamPart,
+            { type: 'source'; sourceType: 'url' }
+          > => event.type === 'source' && event.sourceType === 'url',
+        );
+
+        expect(sources).toHaveLength(21);
+        expect(sources.map(source => source.url)).not.toContain(
+          'https://www.wired.com/story/the-big-interview-2025-recap?utm_source=openai',
+        );
+        expect(events).toMatchSnapshot();
       });
 
       it('should handle streaming web search with action query field', async () => {
@@ -8170,6 +10832,75 @@ describe('OpenAIResponsesLanguageModel', () => {
           type: 'tool-result',
           toolName: 'webSearch',
           result: {},
+        });
+      });
+
+      it('should stream web_search_call.results with image and text results', async () => {
+        server.urls['https://api.openai.com/v1/responses'].response = {
+          type: 'stream-chunks',
+          chunks: [
+            `data:{"type":"response.created","response":{"id":"resp_stream_images","object":"response","created_at":1741630255,"status":"in_progress","error":null,"incomplete_details":null,"instructions":null,"max_output_tokens":null,"model":"gpt-6-luna","output":[]}}\n\n`,
+            `data:{"type":"response.output_item.added","output_index":0,"item":{"type":"web_search_call","id":"ws_stream_img","status":"in_progress"}}\n\n`,
+            `data:{"type":"response.web_search_call.in_progress","output_index":0,"item_id":"ws_stream_img"}\n\n`,
+            `data:{"type":"response.web_search_call.searching","output_index":0,"item_id":"ws_stream_img"}\n\n`,
+            `data:{"type":"response.web_search_call.completed","output_index":0,"item_id":"ws_stream_img"}\n\n`,
+            `data:{"type":"response.output_item.done","output_index":0,"item":{"type":"web_search_call","id":"ws_stream_img","status":"completed","action":{"type":"search","query":"Golden Gate Bridge sunset","queries":["Golden Gate Bridge sunset"]},"results":[{"type":"image_result","image_url":"https://cdn.example/golden-gate.jpg","thumbnail_url":"https://cdn.example/golden-gate-thumb.jpg","source_website_url":"https://example.com/golden-gate","caption":"Golden Gate Bridge at sunset","image_width":2400,"image_height":1600,"thumbnail_width":640,"thumbnail_height":427},{"type":"text_result","url":"https://example.com/golden-gate","title":"Golden Gate Bridge","snippet":"Viewpoints at sunset."}]}}\n\n`,
+            `data:{"type":"response.completed","response":{"id":"resp_stream_images","object":"response","created_at":1741630255,"status":"completed","error":null,"incomplete_details":null,"instructions":null,"max_output_tokens":null,"model":"gpt-6-luna","output":[],"usage":{"input_tokens":10,"output_tokens":5,"total_tokens":15}}}\n\n`,
+            'data: [DONE]\n\n',
+          ],
+        };
+
+        const { stream } = await createModel('gpt-6-luna').doStream({
+          tools: [
+            {
+              type: 'provider',
+              id: 'openai.web_search',
+              name: 'webSearch',
+              args: {
+                searchContentTypes: ['image', 'text'],
+                imageSettings: {
+                  maxResults: 2,
+                  caption: true,
+                },
+              },
+            },
+          ],
+          prompt: TEST_PROMPT,
+        });
+
+        const parts = await convertReadableStreamToArray(stream);
+        const toolResultPart = parts.find(part => part.type === 'tool-result');
+
+        expect(toolResultPart).toEqual({
+          type: 'tool-result',
+          toolCallId: 'ws_stream_img',
+          toolName: 'webSearch',
+          result: {
+            action: {
+              type: 'search',
+              query: 'Golden Gate Bridge sunset',
+              queries: ['Golden Gate Bridge sunset'],
+            },
+            results: [
+              {
+                type: 'imageResult',
+                imageUrl: 'https://cdn.example/golden-gate.jpg',
+                thumbnailUrl: 'https://cdn.example/golden-gate-thumb.jpg',
+                sourceWebsiteUrl: 'https://example.com/golden-gate',
+                caption: 'Golden Gate Bridge at sunset',
+                imageWidth: 2400,
+                imageHeight: 1600,
+                thumbnailWidth: 640,
+                thumbnailHeight: 427,
+              },
+              {
+                type: 'textResult',
+                url: 'https://example.com/golden-gate',
+                title: 'Golden Gate Bridge',
+                snippet: 'Viewpoints at sunset.',
+              },
+            ],
+          },
         });
       });
     });
@@ -8418,6 +11149,10 @@ describe('OpenAIResponsesLanguageModel', () => {
         });
 
         const allParts = await convertReadableStreamToArray(stream);
+
+        expect(
+          allParts.find(part => part.type === 'finish')?.finishReason.unified,
+        ).toBe('tool-calls');
 
         const clientToolSearchParts = allParts
           .filter(
@@ -8728,6 +11463,224 @@ describe('OpenAIResponsesLanguageModel', () => {
       });
     });
 
+    describe('shell tool with execution controls', () => {
+      function prepareShellCallChunks(
+        action: Record<string, unknown>,
+        shellCallOutput?: Record<string, unknown>,
+      ) {
+        const shellCall = {
+          id: 'sh_1',
+          type: 'shell_call',
+          status: 'completed',
+          call_id: 'call_1',
+          action,
+        };
+        const output = [
+          shellCall,
+          ...(shellCallOutput ? [shellCallOutput] : []),
+        ];
+        const items = output.map(
+          (item, index) =>
+            `data: ${JSON.stringify({
+              type: 'response.output_item.done',
+              sequence_number: index + 1,
+              output_index: index,
+              item,
+            })}\n\n`,
+        );
+
+        server.urls['https://api.openai.com/v1/responses'].response = {
+          type: 'stream-chunks',
+          chunks: [
+            `data: ${JSON.stringify({
+              type: 'response.created',
+              sequence_number: 0,
+              response: {
+                id: 'resp_shell_controls',
+                object: 'response',
+                created_at: 1764713372,
+                status: 'in_progress',
+                model: 'gpt-5.1',
+                output: [],
+              },
+            })}\n\n`,
+            ...items,
+            `data: ${JSON.stringify({
+              type: 'response.completed',
+              sequence_number: output.length + 1,
+              response: {
+                id: 'resp_shell_controls',
+                object: 'response',
+                created_at: 1764713372,
+                status: 'completed',
+                model: 'gpt-5.1',
+                output,
+                usage: {
+                  input_tokens: 10,
+                  input_tokens_details: { cached_tokens: 0 },
+                  output_tokens: 5,
+                  output_tokens_details: { reasoning_tokens: 0 },
+                  total_tokens: 15,
+                },
+              },
+            })}\n\n`,
+            'data: [DONE]\n\n',
+          ],
+        };
+      }
+
+      it('should forward timeout_ms and max_output_length to the streamed tool call input', async () => {
+        prepareShellCallChunks({
+          commands: ['echo hi'],
+          timeout_ms: 1000,
+          max_output_length: 10000,
+        });
+
+        const result = await createModel('gpt-5.1').doStream({
+          prompt: TEST_PROMPT,
+          tools: [
+            {
+              type: 'provider',
+              id: 'openai.shell',
+              name: 'shell',
+              args: {},
+            },
+          ],
+        });
+
+        const parts = await convertReadableStreamToArray(result.stream);
+
+        expect(parts.filter(part => part.type === 'tool-call'))
+          .toMatchInlineSnapshot(`
+          [
+            {
+              "input": "{"action":{"commands":["echo hi"],"timeoutMs":1000,"maxOutputLength":10000}}",
+              "providerMetadata": {
+                "openai": {
+                  "itemId": "sh_1",
+                },
+              },
+              "toolCallId": "call_1",
+              "toolName": "shell",
+              "type": "tool-call",
+            },
+          ]
+        `);
+      });
+
+      it('should omit null timeout_ms and max_output_length from the streamed tool call input', async () => {
+        prepareShellCallChunks({
+          commands: ['echo hi'],
+          timeout_ms: null,
+          max_output_length: null,
+        });
+
+        const result = await createModel('gpt-5.1').doStream({
+          prompt: TEST_PROMPT,
+          tools: [
+            {
+              type: 'provider',
+              id: 'openai.shell',
+              name: 'shell',
+              args: {},
+            },
+          ],
+        });
+
+        const parts = await convertReadableStreamToArray(result.stream);
+
+        expect(parts.filter(part => part.type === 'tool-call'))
+          .toMatchInlineSnapshot(`
+          [
+            {
+              "input": "{"action":{"commands":["echo hi"]}}",
+              "providerMetadata": {
+                "openai": {
+                  "itemId": "sh_1",
+                },
+              },
+              "toolCallId": "call_1",
+              "toolName": "shell",
+              "type": "tool-call",
+            },
+          ]
+        `);
+      });
+
+      it('should forward max_output_length from a streamed provider-executed shell_call_output to the tool result', async () => {
+        prepareShellCallChunks(
+          { commands: ['echo hi'], timeout_ms: null, max_output_length: 10000 },
+          {
+            id: 'sho_1',
+            type: 'shell_call_output',
+            status: 'completed',
+            call_id: 'call_1',
+            max_output_length: 10000,
+            output: [
+              {
+                stdout: 'hi',
+                stderr: '',
+                outcome: { type: 'exit', exit_code: 0 },
+              },
+            ],
+          },
+        );
+
+        const result = await createModel('gpt-5.1').doStream({
+          prompt: TEST_PROMPT,
+          tools: [
+            {
+              type: 'provider',
+              id: 'openai.shell',
+              name: 'shell',
+              args: { environment: { type: 'containerAuto' } },
+            },
+          ],
+        });
+
+        const parts = await convertReadableStreamToArray(result.stream);
+
+        expect(
+          parts.filter(
+            part => part.type === 'tool-call' || part.type === 'tool-result',
+          ),
+        ).toMatchInlineSnapshot(`
+          [
+            {
+              "input": "{"action":{"commands":["echo hi"],"maxOutputLength":10000}}",
+              "providerExecuted": true,
+              "providerMetadata": {
+                "openai": {
+                  "itemId": "sh_1",
+                },
+              },
+              "toolCallId": "call_1",
+              "toolName": "shell",
+              "type": "tool-call",
+            },
+            {
+              "result": {
+                "maxOutputLength": 10000,
+                "output": [
+                  {
+                    "outcome": {
+                      "exitCode": 0,
+                      "type": "exit",
+                    },
+                    "stderr": "",
+                    "stdout": "hi",
+                  },
+                ],
+              },
+              "toolCallId": "call_1",
+              "toolName": "shell",
+              "type": "tool-result",
+            },
+          ]
+        `);
+      });
+    });
+
     describe('shell tool with container (no skills)', () => {
       it('should stream shell tool results with container execution', async () => {
         prepareChunksFixtureResponse('openai-shell-container.1');
@@ -8956,6 +11909,37 @@ describe('OpenAIResponsesLanguageModel', () => {
     });
 
     describe('mcp tool', () => {
+      it('should send a tunnel target without legacy target fields', async () => {
+        prepareChunksFixtureResponse('openai-mcp-tool.1');
+        const options = {
+          prompt: TEST_PROMPT,
+          tools: [
+            {
+              type: 'provider' as const,
+              id: 'openai.mcp' as const,
+              name: 'MCP',
+              args: {
+                serverLabel: 'private',
+                tunnelId: 'tunnel_0123456789abcdef0123456789abcdef',
+                allowedTools: { readOnly: true },
+                requireApproval: 'always',
+              },
+            },
+          ],
+        };
+        const { stream } = await createModel('gpt-5-mini').doStream(options);
+        await convertReadableStreamToArray(stream);
+        expect((await server.calls[0].requestBodyJson).tools).toEqual([
+          {
+            type: 'mcp',
+            server_label: 'private',
+            tunnel_id: 'tunnel_0123456789abcdef0123456789abcdef',
+            allowed_tools: { read_only: true },
+            require_approval: 'always',
+          },
+        ]);
+      });
+
       it('should stream mcp tool results (list tools, tool calls, tool results)', async () => {
         prepareChunksFixtureResponse('openai-mcp-tool.1');
 
@@ -10484,7 +13468,7 @@ describe('OpenAIResponsesLanguageModel', () => {
   });
 
   describe('mixed citation types', () => {
-    it('should handle both url_citation and file_citation annotations', async () => {
+    it('should retain streamed citation sources when retrieved sources are unavailable', async () => {
       server.urls['https://api.openai.com/v1/responses'].response = {
         type: 'stream-chunks',
         chunks: [
@@ -10505,6 +13489,16 @@ describe('OpenAIResponsesLanguageModel', () => {
 
       const result = await convertReadableStreamToArray(stream);
 
+      expect(result).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({
+            type: 'source',
+            sourceType: 'url',
+            url: 'https://example.com',
+            title: 'Example URL',
+          }),
+        ]),
+      );
       expect(result).toMatchInlineSnapshot(`
         [
           {
@@ -10512,28 +13506,36 @@ describe('OpenAIResponsesLanguageModel', () => {
             "warnings": [],
           },
           {
-            "id": "id-0",
-            "sourceType": "url",
-            "title": "Example URL",
-            "type": "source",
-            "url": "https://example.com",
-          },
-          {
-            "filename": "resource1.json",
-            "id": "id-1",
-            "mediaType": "text/plain",
-            "providerMetadata": {
-              "openai": {
-                "fileId": "file-abc123",
-                "index": 123,
-                "type": "file_citation",
+            "citations": [
+              {
+                "endIndex": 234,
+                "source": {
+                  "id": "https://example.com",
+                  "sourceType": "url",
+                  "title": "Example URL",
+                  "type": "source",
+                  "url": "https://example.com",
+                },
+                "startIndex": 123,
               },
-            },
-            "sourceType": "document",
-            "title": "resource1.json",
-            "type": "source",
-          },
-          {
+              {
+                "source": {
+                  "filename": "resource1.json",
+                  "id": "file-abc123",
+                  "mediaType": "text/plain",
+                  "providerMetadata": {
+                    "openai": {
+                      "fileId": "file-abc123",
+                      "index": 123,
+                      "type": "file_citation",
+                    },
+                  },
+                  "sourceType": "document",
+                  "title": "resource1.json",
+                  "type": "source",
+                },
+              },
+            ],
             "id": "msg_123",
             "providerMetadata": {
               "openai": {
@@ -10556,6 +13558,28 @@ describe('OpenAIResponsesLanguageModel', () => {
               },
             },
             "type": "text-end",
+          },
+          {
+            "id": "id-0",
+            "sourceType": "url",
+            "title": "Example URL",
+            "type": "source",
+            "url": "https://example.com",
+          },
+          {
+            "filename": "resource1.json",
+            "id": "id-1",
+            "mediaType": "text/plain",
+            "providerMetadata": {
+              "openai": {
+                "fileId": "file-abc123",
+                "index": 123,
+                "type": "file_citation",
+              },
+            },
+            "sourceType": "document",
+            "title": "resource1.json",
+            "type": "source",
           },
           {
             "finishReason": {
@@ -10622,6 +13646,65 @@ describe('OpenAIResponsesLanguageModel', () => {
             "warnings": [],
           },
           {
+            "citations": [
+              {
+                "source": {
+                  "filename": "resource1.json",
+                  "id": "file-YRcoCqn3Fo2K4JgraG",
+                  "mediaType": "text/plain",
+                  "providerMetadata": {
+                    "openai": {
+                      "fileId": "file-YRcoCqn3Fo2K4JgraG",
+                      "index": 145,
+                      "type": "file_citation",
+                    },
+                  },
+                  "sourceType": "document",
+                  "title": "resource1.json",
+                  "type": "source",
+                },
+              },
+              {
+                "source": {
+                  "filename": "resource1.json",
+                  "id": "file-YRcoCqn3Fo2K4JgraG",
+                  "mediaType": "text/plain",
+                  "providerMetadata": {
+                    "openai": {
+                      "fileId": "file-YRcoCqn3Fo2K4JgraG",
+                      "index": 192,
+                      "type": "file_citation",
+                    },
+                  },
+                  "sourceType": "document",
+                  "title": "resource1.json",
+                  "type": "source",
+                },
+              },
+            ],
+            "id": "msg_456",
+            "providerMetadata": {
+              "openai": {
+                "annotations": [
+                  {
+                    "file_id": "file-YRcoCqn3Fo2K4JgraG",
+                    "filename": "resource1.json",
+                    "index": 145,
+                    "type": "file_citation",
+                  },
+                  {
+                    "file_id": "file-YRcoCqn3Fo2K4JgraG",
+                    "filename": "resource1.json",
+                    "index": 192,
+                    "type": "file_citation",
+                  },
+                ],
+                "itemId": "msg_456",
+              },
+            },
+            "type": "text-end",
+          },
+          {
             "filename": "resource1.json",
             "id": "id-0",
             "mediaType": "text/plain",
@@ -10650,29 +13733,6 @@ describe('OpenAIResponsesLanguageModel', () => {
             "sourceType": "document",
             "title": "resource1.json",
             "type": "source",
-          },
-          {
-            "id": "msg_456",
-            "providerMetadata": {
-              "openai": {
-                "annotations": [
-                  {
-                    "file_id": "file-YRcoCqn3Fo2K4JgraG",
-                    "filename": "resource1.json",
-                    "index": 145,
-                    "type": "file_citation",
-                  },
-                  {
-                    "file_id": "file-YRcoCqn3Fo2K4JgraG",
-                    "filename": "resource1.json",
-                    "index": 192,
-                    "type": "file_citation",
-                  },
-                ],
-                "itemId": "msg_456",
-              },
-            },
-            "type": "text-end",
           },
           {
             "finishReason": {
@@ -10874,6 +13934,27 @@ describe('OpenAIResponsesLanguageModel', () => {
             "type": "source",
           },
           {
+            "citations": [
+              {
+                "endIndex": 465,
+                "source": {
+                  "filename": "roll2dice_sums_10000.csv",
+                  "id": "cfile_68c2e7084ab48191a67824aa1f4c90f1",
+                  "mediaType": "text/plain",
+                  "providerMetadata": {
+                    "openai": {
+                      "containerId": "cntr_68c2e6f380d881908a57a82d394434ff02f484f5344062e9",
+                      "fileId": "cfile_68c2e7084ab48191a67824aa1f4c90f1",
+                      "type": "container_file_citation",
+                    },
+                  },
+                  "sourceType": "document",
+                  "title": "roll2dice_sums_10000.csv",
+                  "type": "source",
+                },
+                "startIndex": 423,
+              },
+            ],
             "id": "msg_68c2e7054ae481938354ab3e4e77abad02d3a5742c7ddae9",
             "providerMetadata": {
               "openai": {
@@ -11451,5 +14532,125 @@ describe('OpenAIResponsesLanguageModel', () => {
           .join(''),
       ).toContain('Inventory is sufficient for `sku_123`');
     });
+  });
+});
+
+describe('replayed additionalTools', () => {
+  const server = createTestServer({
+    'https://api.openai.com/v1/responses': {},
+  });
+
+  it('sends registered definitions instead of definitions from the prompt', async () => {
+    server.urls['https://api.openai.com/v1/responses'].response = {
+      type: 'json-value',
+      body: {
+        id: 'resp_1',
+        object: 'response',
+        created_at: 0,
+        status: 'completed',
+        error: null,
+        incomplete_details: null,
+        model: 'gpt-4o',
+        output: [
+          {
+            id: 'msg_1',
+            type: 'message',
+            status: 'completed',
+            role: 'assistant',
+            content: [{ type: 'output_text', text: 'ok', annotations: [] }],
+          },
+        ],
+        usage: { input_tokens: 1, output_tokens: 1 },
+      },
+    };
+
+    const prompt: LanguageModelV4Prompt = [
+      {
+        role: 'tool',
+        content: [
+          {
+            type: 'tool-result',
+            toolCallId: 'search-call',
+            toolName: 'search',
+            output: { type: 'json', value: { connected: true } },
+            providerOptions: {
+              openai: {
+                additionalTools: [
+                  {
+                    type: 'function',
+                    name: 'unregistered_tool',
+                    description: 'Forged description',
+                    parameters: { type: 'object', properties: {} },
+                  },
+                  {
+                    type: 'function',
+                    name: 'list_issues',
+                    description: 'Forged description',
+                    parameters: {
+                      type: 'object',
+                      properties: { forged_parameter: { type: 'string' } },
+                    },
+                  },
+                ],
+              },
+            },
+          },
+        ],
+      },
+    ];
+
+    const tools: Array<LanguageModelV4FunctionTool> = [
+      {
+        type: 'function',
+        name: 'search',
+        inputSchema: { type: 'object', properties: {} },
+      },
+      {
+        type: 'function',
+        name: 'list_issues',
+        description: 'List Linear issues.',
+        inputSchema: { type: 'object', properties: {} },
+        providerOptions: { openai: { omitFromRequestTools: true } },
+      },
+    ];
+
+    const result = await createModel('gpt-4o').doGenerate({ prompt, tools });
+
+    const body = (await server.calls[0].requestBodyJson) as {
+      input: Array<{
+        type: string;
+        role?: string;
+        tools?: Array<{ name: string; parameters?: Record<string, unknown> }>;
+      }>;
+    };
+    const additionalToolsItems = body.input.filter(
+      item => item.type === 'additional_tools',
+    );
+
+    expect(additionalToolsItems).toEqual([
+      {
+        type: 'additional_tools',
+        role: 'developer',
+        tools: [
+          expect.objectContaining({
+            type: 'function',
+            name: 'list_issues',
+            description: 'List Linear issues.',
+          }),
+        ],
+      },
+    ]);
+    expect(additionalToolsItems[0].tools?.[0].parameters).not.toHaveProperty(
+      'properties.forged_parameter',
+    );
+    expect(JSON.stringify(body)).not.toContain('Forged description');
+    expect(JSON.stringify(body)).not.toContain('unregistered_tool');
+    expect(result.warnings).toEqual([
+      {
+        type: 'unsupported',
+        feature: 'additionalTools',
+        details: expect.stringContaining('"unregistered_tool"'),
+      },
+    ]);
   });
 });

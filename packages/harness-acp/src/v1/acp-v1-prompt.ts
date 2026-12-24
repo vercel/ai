@@ -2,77 +2,76 @@ import {
   HarnessCapabilityUnsupportedError,
   type HarnessV1Prompt,
 } from '@ai-sdk/harness';
+import { extractHarnessPromptContent } from '@ai-sdk/harness/utils';
 import { z } from 'zod/v4';
 
-export const acpTextContentBlockSchema = z.object({
-  type: z.literal('text'),
-  text: z.string(),
-});
+export const acpContentBlockSchema = z.discriminatedUnion('type', [
+  z.object({
+    type: z.literal('text'),
+    text: z.string(),
+  }),
+  z.object({
+    type: z.literal('image'),
+    data: z.string(),
+    mimeType: z.string(),
+  }),
+]);
 
-export type ACPTextContentBlock = z.infer<typeof acpTextContentBlockSchema>;
+export type ACPContentBlock = z.infer<typeof acpContentBlockSchema>;
 
-export function convertHarnessPromptToACPTextBlocks({
+export function convertHarnessPromptToACPContentBlocks({
   prompt,
   harnessId,
 }: {
   prompt: HarnessV1Prompt;
   harnessId: string;
-}): ACPTextContentBlock[] {
+}): ACPContentBlock[] {
   if (typeof prompt === 'string') {
     return [{ type: 'text', text: prompt }];
   }
   if (typeof prompt.content === 'string') {
     return [{ type: 'text', text: prompt.content }];
   }
+  if (prompt.content.every(part => part.type === 'text')) {
+    return prompt.content.map(part => ({ type: 'text', text: part.text }));
+  }
 
-  const content: ACPTextContentBlock[] = [];
-  for (const part of prompt.content) {
-    if (part.type === 'text') {
-      content.push({ type: 'text', text: part.text });
-      continue;
-    }
-    if (part.type === 'image') {
-      throw unsupportedPromptContent({
-        harnessId,
-        category: 'image content',
-      });
-    }
-    if (part.type === 'file') {
-      const mediaCategory = part.mediaType.toLowerCase().split('/', 1)[0];
-      if (mediaCategory === 'image') {
-        throw unsupportedPromptContent({
-          harnessId,
-          category: 'image content',
-        });
+  try {
+    const extractedContent = extractHarnessPromptContent({ prompt });
+    const content = extractedContent as Exclude<
+      typeof extractedContent,
+      string
+    >;
+    return content.map(part => {
+      switch (part.type) {
+        case 'text':
+          return { type: 'text', text: part.text };
+        case 'image':
+          return { type: 'image', data: part.data, mimeType: part.mediaType };
+        case 'image-url':
+          throw new HarnessCapabilityUnsupportedError({
+            harnessId,
+            message: `Harness '${harnessId}' does not support remote image URLs in user messages. Pass inline images as bytes, base64 strings, or data URLs.`,
+          });
       }
-      if (mediaCategory === 'audio') {
-        throw unsupportedPromptContent({
-          harnessId,
-          category: 'audio content',
-        });
-      }
-      throw unsupportedPromptContent({
-        harnessId,
-        category: `embedded resource content with media type ${JSON.stringify(part.mediaType)}`,
-      });
-    }
-    throw unsupportedPromptContent({
+    });
+  } catch (cause) {
+    if (!HarnessCapabilityUnsupportedError.isInstance(cause)) throw cause;
+    throw new HarnessCapabilityUnsupportedError({
       harnessId,
-      category: `content parts of type ${JSON.stringify(
-        (part as { readonly type?: unknown }).type,
-      )}`,
+      message: cause.message,
+      cause,
     });
   }
-  return content;
 }
 
 export function prependACPInstructionGuidance({
   prompt,
   instructions,
 }: {
-  prompt: ReadonlyArray<ACPTextContentBlock>;
+  prompt: ReadonlyArray<ACPContentBlock>;
   instructions: string | undefined;
-}): ACPTextContentBlock[] {
+}): ACPContentBlock[] {
   const hasInstructions = instructions != null && instructions.length > 0;
   if (!hasInstructions) return [...prompt];
 
@@ -84,19 +83,4 @@ export function prependACPInstructionGuidance({
   lines.push('</session-guidance>');
 
   return [{ type: 'text', text: lines.join('\n') }, ...prompt];
-}
-
-function unsupportedPromptContent({
-  harnessId,
-  category,
-}: {
-  harnessId: string;
-  category: string;
-}): HarnessCapabilityUnsupportedError {
-  return new HarnessCapabilityUnsupportedError({
-    harnessId,
-    message:
-      `The ${harnessId} ACP harness supports only portable text prompts and does not support ${category}. ` +
-      'Pass a string or a user message whose content contains only text parts.',
-  });
 }

@@ -2,6 +2,7 @@ import {
   experimental_toolCaller,
   tool,
   type Context,
+  type ToolSet,
 } from '@ai-sdk/provider-utils';
 import { describe, expectTypeOf, it } from 'vitest';
 import { z } from 'zod/v4';
@@ -17,10 +18,58 @@ import { MockLanguageModelV4 } from '../test/mock-language-model-v4';
 import type { AsyncIterableStream } from '../util/async-iterable-stream';
 import type { DeepPartial } from '../util/deep-partial';
 import type { AgentCallParameters, AgentStreamParameters } from './agent';
-import { ToolLoopAgent } from './tool-loop-agent';
+import {
+  ToolLoopAgent,
+  type ToolLoopAgentCallExtensions,
+} from './tool-loop-agent';
 import type { ToolLoopAgentSettings } from './tool-loop-agent-settings';
 
 describe('ToolLoopAgent', () => {
+  describe('settings', () => {
+    it('should expose the settings as read-only', () => {
+      const agent = new ToolLoopAgent({ model: new MockLanguageModelV4() });
+
+      expectTypeOf(agent.settings).toEqualTypeOf<
+        Readonly<ToolLoopAgentSettings>
+      >();
+    });
+  });
+
+  describe('subclassing', () => {
+    it('should support subclasses and instanceof narrowing', () => {
+      const tools = {
+        weather: tool({ inputSchema: z.object({ city: z.string() }) }),
+      };
+      class CustomAgent extends ToolLoopAgent {}
+      class WeatherAgent extends ToolLoopAgent<never, typeof tools> {}
+      class NamedAgent<TOOLS extends ToolSet> extends ToolLoopAgent<
+        never,
+        TOOLS
+      > {
+        constructor(
+          readonly name: string,
+          settings: ToolLoopAgentSettings<never, TOOLS>,
+        ) {
+          super(settings);
+        }
+      }
+
+      const model = new MockLanguageModelV4();
+      expectTypeOf(new CustomAgent({ model })).toExtend<ToolLoopAgent>();
+      expectTypeOf(new WeatherAgent({ model, tools }).tools).toEqualTypeOf<
+        typeof tools
+      >();
+      expectTypeOf(
+        new NamedAgent('named', { model, tools }).tools,
+      ).toEqualTypeOf<typeof tools>();
+
+      const agent: unknown = new CustomAgent({ model });
+      if (agent instanceof ToolLoopAgent) {
+        expectTypeOf(agent.id).toEqualTypeOf<string | undefined>();
+      }
+    });
+  });
+
   describe('onFinish callback type compatibility', () => {
     it('should allow StreamTextOnFinishCallback where ToolLoopAgentOnFinishCallback is expected', () => {
       const streamTextCallback: GenerateTextOnEndCallback<
@@ -49,6 +98,17 @@ describe('ToolLoopAgent', () => {
   });
 
   describe('generate', () => {
+    it('should accept toolCallConcurrency in settings and prepareCall', () => {
+      new ToolLoopAgent({
+        model: new MockLanguageModelV4(),
+        toolCallConcurrency: 1,
+        prepareCall: options => ({
+          ...options,
+          toolCallConcurrency: 2,
+        }),
+      });
+    });
+
     it('should accept include', async () => {
       new ToolLoopAgent({
         model: new MockLanguageModelV4(),
@@ -74,7 +134,8 @@ describe('ToolLoopAgent', () => {
       });
 
       expectTypeOf<Parameters<typeof agent.generate>[0]>().toEqualTypeOf<
-        AgentCallParameters<{ callOption: string }>
+        AgentCallParameters<{ callOption: string }> &
+          ToolLoopAgentCallExtensions
       >();
     });
 
@@ -84,7 +145,7 @@ describe('ToolLoopAgent', () => {
       });
 
       expectTypeOf<Parameters<typeof agent.generate>[0]>().toEqualTypeOf<
-        AgentCallParameters<never>
+        AgentCallParameters<never> & ToolLoopAgentCallExtensions
       >();
     });
 
@@ -312,7 +373,8 @@ describe('ToolLoopAgent', () => {
       });
 
       expectTypeOf<Parameters<typeof agent.stream>[0]>().toEqualTypeOf<
-        AgentStreamParameters<{ callOption: string }, {}>
+        AgentStreamParameters<{ callOption: string }, {}> &
+          ToolLoopAgentCallExtensions
       >();
     });
 
@@ -322,7 +384,7 @@ describe('ToolLoopAgent', () => {
       });
 
       expectTypeOf<Parameters<typeof agent.stream>[0]>().toEqualTypeOf<
-        AgentStreamParameters<never, {}>
+        AgentStreamParameters<never, {}> & ToolLoopAgentCallExtensions
       >();
     });
 

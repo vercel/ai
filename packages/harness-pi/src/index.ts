@@ -1,12 +1,4 @@
-import { createPi } from './pi-harness';
-
-/**
- * Default `pi` harness instance with no overrides — suitable for the common
- * case where Pi's defaults are fine. Equivalent to `createPi()`.
- */
-export const pi = createPi();
-
-export { createPi } from './pi-harness';
-export { VERSION } from './version';
+export { createPi, pi } from './pi-harness';
 export type { PiHarnessSettings } from './pi-harness';
-export type { PiAuthenticationMode, PiCredentialStore } from './pi-auth';
+export type { PiCacheRetention } from './pi-model-runtime';
+export { VERSION } from './version';
