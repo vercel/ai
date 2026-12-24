@@ -106,6 +106,11 @@ You can use the following optional settings to customize the ByteDance provider 
   You can use it as a middleware to intercept requests,
   or to provide a custom fetch implementation for e.g. testing.
 
+## Model Capabilities
+
+Use `byteDanceModelCapabilities(modelId)` from `@ai-sdk/bytedance` to look up a model's
+declared capabilities and provider options, grouped by endpoint.
+
 ## Image Models
 
 You can create ByteDance Seedream image models using the `.image()` factory method.
@@ -282,6 +287,13 @@ const { video } = await generateVideo({
 
 console.log(video.url);
 ```
+
+<Note>
+  Pass `resolution` as the output's pixel dimensions. The provider maps
+  ModelArk's documented output sizes to its resolution levels, for example
+  `1920x1080` to `1080p` and `3840x2160` to `4k`, and sends any other value
+  unchanged.
+</Note>
 
 ### Image-to-Video
 
@@ -474,7 +486,7 @@ type them with `ByteDanceVideoModelOptions`.
 - **generateAudio** _boolean_
 
   Whether to generate synchronized audio for the video. Supported by Seedance
-  1.5 Pro and Seedance 2.0.
+  1.5 Pro and Seedance 2.0 and later.
 
 - **cameraFixed** _boolean_
 
@@ -490,7 +502,15 @@ type them with `ByteDanceVideoModelOptions`.
 
 - **draft** _boolean_
 
-  Enable draft sample mode for low-cost preview generation. Only supported by Seedance 1.5 Pro. Generates a 480p preview video for rapid iteration before committing to a full-quality generation.
+  Enable draft sample mode for low-cost preview generation. Supported by Seedance 1.5 Pro and Seedance 2.5. Generates a 480p preview video for rapid iteration before committing to a full-quality generation.
+
+- **outputFormat** _'mp4' | 'mov'_
+
+  Container format of the generated video. Defaults to `mp4`. Supported by Seedance 2.5 and later. A `mov` result is returned with the `video/quicktime` media type.
+
+- **omniReferenceTaskType** _'auto' | 'reference' | 'edit' | 'extend'_
+
+  Task type for a request with reference images, videos, or audio. Supported by Seedance 2.5 and later. With `edit` or `extend`, the API validates the task's constraints when the task is created rather than after it starts: both require at least one reference video and `aspectRatio: 'adaptive'`, and `edit` also requires `duration: -1`.
 
 #### Image Input Options
 
@@ -509,11 +529,11 @@ type them with `ByteDanceVideoModelOptions`.
 
 - **referenceVideos** _string[]_
 
-  Array of reference video URLs (up to 3 videos, max 15 seconds each) for reference-guided video generation. The model uses the referenced videos to guide style, motion, or composition. Supported by Seedance 2.0.
+  Array of reference video URLs for reference-guided video generation. The model uses the referenced videos to guide style, motion, or composition. Seedance 2.0 accepts up to 3 videos of up to 15 seconds each; Seedance 2.5 and 2.6 accept up to 10, with a total length of up to 30 seconds.
 
 - **referenceAudio** _string[]_
 
-  Array of reference audio URLs (up to 3, max 15 seconds each) for audio-guided video generation. The model uses the referenced audio as background music or synchronized sound. Supports data URIs (e.g., `data:audio/wav;base64,...`). Supported by Seedance 2.0.
+  Array of reference audio URLs for audio-guided video generation. The model uses the referenced audio as background music or synchronized sound. Supports data URIs (e.g., `data:audio/wav;base64,...`). Seedance 2.0 accepts up to 3 clips of up to 15 seconds each; Seedance 2.5 and 2.6 accept up to 10, with a total length of up to 30 seconds.
 
 #### Polling Options
 
@@ -541,19 +561,66 @@ const { video } = await generateVideo({
   minutes, so raise `poll.timeoutMs` above the 10 minute default for long jobs.
 </Note>
 
+### Video Provider Metadata
+
+ByteDance video results include `providerMetadata.bytedance`:
+
+- **taskId** _string_
+
+  ID of the ModelArk generation task.
+
+- **usage** _object_
+
+  Token usage reported by the API: `completion_tokens`.
+
+- **lastFrameUrl** _string_
+
+  URL of the last frame of the generated video, when `returnLastFrame` is
+  enabled and the API returns it.
+
+- **resolution** _string_
+
+  Resolution of the rendered video (for example `720p`), when reported by the
+  API. It can differ from the requested resolution: when no resolution is sent,
+  or `null` is passed through `providerOptions`, the model renders at its
+  default.
+
+- **ratio** _string_
+
+  Aspect ratio of the rendered video, when reported by the API.
+
+- **duration** _number_
+
+  Duration of the rendered video in seconds, when reported by the API.
+
+- **resolvedInputs** _object_
+
+  The inputs in the request that was actually sent, which can differ from what
+  was passed: `frameImages` drop reference inputs, `inputReferences` replace
+  `referenceImages` and `referenceVideos`, and a raw `content` provider option
+  replaces the generated content.
+  - **videoCount** _number_ — number of video inputs (`video_url` entries) sent.
+
+  Omitted when the status of an operation started by an earlier version of
+  `@ai-sdk/bytedance` is checked with `experimental_getVideoStatus`.
+
 ### Video Model Capabilities
 
 {/* model-capabilities:bytedance-video:start */}
 
-| Model                               | Name                    | Capabilities                                                                                                                                     | Image Input                                            | First Frame                                            | Last Frame                                                      | Reference Images                                           | Reference Video                     | Audio                                                  | Aspect Ratio | Resolution | Duration  | FPS       | Seed      |
-| ----------------------------------- | ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------ | ------------------------------------------------------ | --------------------------------------------------------------- | ---------------------------------------------------------- | ----------------------------------- | ------------------------------------------------------ | ------------ | ---------- | --------- | --------- | --------- |
-| `dreamina-seedance-2-0-fast-260128` | Seedance 2.0 Fast       | T2V, I2V, reference videos (up to 3), reference audio (up to 3), audio-video sync. Optimized for speed. Duration: 4-15s. Resolution: 480p, 720p. | Conditional: Requires an image-capable Seedance model. | Conditional: Requires an image-capable Seedance model. | Conditional: Requires a model supporting first and last frames. | Conditional: Requires a model supporting reference images. | Conditional: Requires Seedance 2.0. | Conditional: Requires an audio-capable Seedance model. | <Check />    | <Check />  | <Check /> | <Cross /> | <Check /> |
-| `dreamina-seedance-2-0-260128`      | Seedance 2.0            | T2V, I2V, reference videos (up to 3), reference audio (up to 3), audio-video sync. Duration: 4-15s. Resolution: 480p, 720p.                      | Conditional: Requires an image-capable Seedance model. | Conditional: Requires an image-capable Seedance model. | Conditional: Requires a model supporting first and last frames. | Conditional: Requires a model supporting reference images. | Conditional: Requires Seedance 2.0. | Conditional: Requires an audio-capable Seedance model. | <Check />    | <Check />  | <Check /> | <Cross /> | <Check /> |
-| `seedance-1-5-pro-251215`           | Seedance 1.5 Pro        | T2V, I2V (first frame), I2V (first+last frame), audio-video sync, draft mode. Duration: 4-12s. Resolution: 480p, 720p, 1080p.                    | Conditional: Requires an image-capable Seedance model. | Conditional: Requires an image-capable Seedance model. | Conditional: Requires a model supporting first and last frames. | Conditional: Requires a model supporting reference images. | Conditional: Requires Seedance 2.0. | Conditional: Requires an audio-capable Seedance model. | <Check />    | <Check />  | <Check /> | <Cross /> | <Check /> |
-| `seedance-1-0-pro-250528`           | Seedance 1.0 Pro        | T2V, I2V (first frame), I2V (first+last frame). Duration: 2-12s. Resolution: 480p, 720p, 1080p.                                                  | Conditional: Requires an image-capable Seedance model. | Conditional: Requires an image-capable Seedance model. | Conditional: Requires a model supporting first and last frames. | Conditional: Requires a model supporting reference images. | Conditional: Requires Seedance 2.0. | Conditional: Requires an audio-capable Seedance model. | <Check />    | <Check />  | <Check /> | <Cross /> | <Check /> |
-| `seedance-1-0-pro-fast-251015`      | Seedance 1.0 Pro Fast   | T2V, I2V (first frame). Optimized for speed and cost. Duration: 2-12s.                                                                           | Conditional: Requires an image-capable Seedance model. | Conditional: Requires an image-capable Seedance model. | Conditional: Requires a model supporting first and last frames. | Conditional: Requires a model supporting reference images. | Conditional: Requires Seedance 2.0. | Conditional: Requires an audio-capable Seedance model. | <Check />    | <Check />  | <Check /> | <Cross /> | <Check /> |
-| `seedance-1-0-lite-t2v-250428`      | Seedance 1.0 Lite (T2V) | Text-to-video only. Duration: 2-12s. Resolution: 480p, 720p, 1080p.                                                                              | Conditional: Requires an image-capable Seedance model. | Conditional: Requires an image-capable Seedance model. | Conditional: Requires a model supporting first and last frames. | Conditional: Requires a model supporting reference images. | Conditional: Requires Seedance 2.0. | Conditional: Requires an audio-capable Seedance model. | <Check />    | <Check />  | <Check /> | <Cross /> | <Check /> |
-| `seedance-1-0-lite-i2v-250428`      | Seedance 1.0 Lite (I2V) | I2V (first frame), I2V (first+last frame), multi-reference images (1-4). Duration: 2-12s. Resolution: 480p, 720p.                                | Conditional: Requires an image-capable Seedance model. | Conditional: Requires an image-capable Seedance model. | Conditional: Requires a model supporting first and last frames. | Conditional: Requires a model supporting reference images. | Conditional: Requires Seedance 2.0. | Conditional: Requires an audio-capable Seedance model. | <Check />    | <Check />  | <Check /> | <Cross /> | <Check /> |
+| Model                                | Name                    | Capabilities                                                                                                                                                                                                                         | Image Input                                            | First Frame                                            | Last Frame                                                      | Reference Images                                           | Reference Video                              | Audio                                                  | Aspect Ratio | Resolution | Duration  | FPS       | Seed      |
+| ------------------------------------ | ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------ | ------------------------------------------------------ | --------------------------------------------------------------- | ---------------------------------------------------------- | -------------------------------------------- | ------------------------------------------------------ | ------------ | ---------- | --------- | --------- | --------- |
+| `dreamina-seedance-2-6-261215`       | Seedance 2.6            | T2V, I2V (first frame), I2V (first+last frame), reference images (up to 30), videos (up to 10), and audio (up to 10), video editing and extension, audio-video sync. Duration: 4-30s. Resolution: 720p, 1080p, 4k.                   | Conditional: Requires an image-capable Seedance model. | Conditional: Requires an image-capable Seedance model. | Conditional: Requires a model supporting first and last frames. | Conditional: Requires a model supporting reference images. | Conditional: Requires Seedance 2.0 or later. | Conditional: Requires an audio-capable Seedance model. | <Check />    | <Check />  | <Check /> | <Cross /> | <Check /> |
+| `dreamina-seedance-2-5-260628`       | Seedance 2.5            | T2V, I2V (first frame), I2V (first+last frame), reference images (up to 30), videos (up to 10), and audio (up to 10), video editing and extension, audio-video sync, draft mode. Duration: 4-30s. Resolution: 480p, 720p, 1080p, 4k. | Conditional: Requires an image-capable Seedance model. | Conditional: Requires an image-capable Seedance model. | Conditional: Requires a model supporting first and last frames. | Conditional: Requires a model supporting reference images. | Conditional: Requires Seedance 2.0 or later. | Conditional: Requires an audio-capable Seedance model. | <Check />    | <Check />  | <Check /> | <Cross /> | <Check /> |
+| `dreamina-seedance-2-5-flash-261115` | Seedance 2.5 Flash      | T2V, I2V (first frame), I2V (first+last frame), reference images (up to 10), videos (up to 5), and audio (up to 5), video editing and extension, audio-video sync. Duration: 4-30s. Resolution: 480p, 720p.                          | Conditional: Requires an image-capable Seedance model. | Conditional: Requires an image-capable Seedance model. | Conditional: Requires a model supporting first and last frames. | Conditional: Requires a model supporting reference images. | Conditional: Requires Seedance 2.0 or later. | Conditional: Requires an audio-capable Seedance model. | <Check />    | <Check />  | <Check /> | <Cross /> | <Check /> |
+| `dreamina-seedance-2-0-mini-260615`  | Seedance 2.0 Mini       | T2V, I2V, reference videos (up to 3), reference audio (up to 3), audio-video sync. Duration: 4-15s. Resolution: 480p, 720p.                                                                                                          | Conditional: Requires an image-capable Seedance model. | Conditional: Requires an image-capable Seedance model. | Conditional: Requires a model supporting first and last frames. | Conditional: Requires a model supporting reference images. | Conditional: Requires Seedance 2.0 or later. | Conditional: Requires an audio-capable Seedance model. | <Check />    | <Check />  | <Check /> | <Cross /> | <Check /> |
+| `dreamina-seedance-2-0-fast-260128`  | Seedance 2.0 Fast       | T2V, I2V, reference videos (up to 3), reference audio (up to 3), audio-video sync. Optimized for speed. Duration: 4-15s. Resolution: 480p, 720p.                                                                                     | Conditional: Requires an image-capable Seedance model. | Conditional: Requires an image-capable Seedance model. | Conditional: Requires a model supporting first and last frames. | Conditional: Requires a model supporting reference images. | Conditional: Requires Seedance 2.0 or later. | Conditional: Requires an audio-capable Seedance model. | <Check />    | <Check />  | <Check /> | <Cross /> | <Check /> |
+| `dreamina-seedance-2-0-260128`       | Seedance 2.0            | T2V, I2V, reference videos (up to 3), reference audio (up to 3), audio-video sync. Duration: 4-15s. Resolution: 480p, 720p, 1080p, 4k.                                                                                               | Conditional: Requires an image-capable Seedance model. | Conditional: Requires an image-capable Seedance model. | Conditional: Requires a model supporting first and last frames. | Conditional: Requires a model supporting reference images. | Conditional: Requires Seedance 2.0 or later. | Conditional: Requires an audio-capable Seedance model. | <Check />    | <Check />  | <Check /> | <Cross /> | <Check /> |
+| `seedance-1-5-pro-251215`            | Seedance 1.5 Pro        | T2V, I2V (first frame), I2V (first+last frame), audio-video sync, draft mode. Duration: 4-12s. Resolution: 480p, 720p, 1080p.                                                                                                        | Conditional: Requires an image-capable Seedance model. | Conditional: Requires an image-capable Seedance model. | Conditional: Requires a model supporting first and last frames. | Conditional: Requires a model supporting reference images. | Conditional: Requires Seedance 2.0 or later. | Conditional: Requires an audio-capable Seedance model. | <Check />    | <Check />  | <Check /> | <Cross /> | <Check /> |
+| `seedance-1-0-pro-250528`            | Seedance 1.0 Pro        | T2V, I2V (first frame), I2V (first+last frame). Duration: 2-12s. Resolution: 480p, 720p, 1080p.                                                                                                                                      | Conditional: Requires an image-capable Seedance model. | Conditional: Requires an image-capable Seedance model. | Conditional: Requires a model supporting first and last frames. | Conditional: Requires a model supporting reference images. | Conditional: Requires Seedance 2.0 or later. | Conditional: Requires an audio-capable Seedance model. | <Check />    | <Check />  | <Check /> | <Cross /> | <Check /> |
+| `seedance-1-0-pro-fast-251015`       | Seedance 1.0 Pro Fast   | T2V, I2V (first frame). Optimized for speed and cost. Duration: 2-12s.                                                                                                                                                               | Conditional: Requires an image-capable Seedance model. | Conditional: Requires an image-capable Seedance model. | Conditional: Requires a model supporting first and last frames. | Conditional: Requires a model supporting reference images. | Conditional: Requires Seedance 2.0 or later. | Conditional: Requires an audio-capable Seedance model. | <Check />    | <Check />  | <Check /> | <Cross /> | <Check /> |
+| `seedance-1-0-lite-t2v-250428`       | Seedance 1.0 Lite (T2V) | Text-to-video only. Duration: 2-12s. Resolution: 480p, 720p, 1080p.                                                                                                                                                                  | Conditional: Requires an image-capable Seedance model. | Conditional: Requires an image-capable Seedance model. | Conditional: Requires a model supporting first and last frames. | Conditional: Requires a model supporting reference images. | Conditional: Requires Seedance 2.0 or later. | Conditional: Requires an audio-capable Seedance model. | <Check />    | <Check />  | <Check /> | <Cross /> | <Check /> |
+| `seedance-1-0-lite-i2v-250428`       | Seedance 1.0 Lite (I2V) | I2V (first frame), I2V (first+last frame), multi-reference images (1-4). Duration: 2-12s. Resolution: 480p, 720p.                                                                                                                    | Conditional: Requires an image-capable Seedance model. | Conditional: Requires an image-capable Seedance model. | Conditional: Requires a model supporting first and last frames. | Conditional: Requires a model supporting reference images. | Conditional: Requires Seedance 2.0 or later. | Conditional: Requires an audio-capable Seedance model. | <Check />    | <Check />  | <Check /> | <Cross /> | <Check /> |
 
 {/* model-capabilities:bytedance-video:end */}
 
@@ -586,6 +653,8 @@ The following option definitions are generated from the provider catalog.
 | video     | `returnLastFrame`           | returnLastFrame                                                                                                                                                                                                   |
 | video     | `serviceTier`               | serviceTier                                                                                                                                                                                                       |
 | video     | `draft`                     | draft                                                                                                                                                                                                             |
+| video     | `omniReferenceTaskType`     | Task type for an omni reference request (`auto`, `reference`, `edit`, or `extend`). Seedance 2.5 and later only.                                                                                                  |
+| video     | `outputFormat`              | Container format of the generated video (`mp4` or `mov`). Seedance 2.5 and later only.                                                                                                                            |
 | video     | `lastFrameImage`            | lastFrameImage                                                                                                                                                                                                    |
 | video     | `referenceImages`           | referenceImages                                                                                                                                                                                                   |
 | video     | `referenceVideos`           | referenceVideos                                                                                                                                                                                                   |

@@ -40,6 +40,7 @@ describe('createCursor', () => {
         "args": [
           "--disable-auto-update",
           "--disable-project-configs",
+          "--trust",
           "acp",
         ],
         "authentication": undefined,
@@ -137,8 +138,13 @@ describe('createCursor', () => {
       path: 'model',
     });
     expect(settings.clientCapabilities).toEqual({
-      _meta: { parameterizedModelPicker: true },
+      subagents: true,
+      _meta: {
+        parameterizedModelPicker: true,
+        subagents: true,
+      },
     });
+    expect(settings.customExtensionMethods).toEqual(['cursor/task']);
   });
 
   it('forwards user-configurable settings', () => {

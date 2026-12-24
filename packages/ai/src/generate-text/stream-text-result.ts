@@ -4,6 +4,7 @@ import type {
   Context,
   IdGenerator,
   ToolSet,
+  ToolResultPart,
   UserModelMessage,
 } from '@ai-sdk/provider-utils';
 import type { ServerResponse } from 'node:http';
@@ -612,8 +613,16 @@ export type TextStreamStartStepPart = {
   warnings: CallWarning[];
 };
 
+export type TextStreamResetStepPart = {
+  type: 'reset-step';
+};
+
 export type TextStreamFinishStepPart = {
   type: 'finish-step';
+  /** Acknowledgements sent to the model for tools that are still running. */
+  runningToolResults?: ToolResultPart[];
+  /** Client tool calls from earlier steps whose results arrived in this step. */
+  lateToolCallIds?: string[];
   response: Omit<LanguageModelResponseMetadata, 'messages' | 'body'>;
   usage: LanguageModelUsage;
   performance: StepResultPerformance;
@@ -680,6 +689,7 @@ export type TextStreamPart<TOOLS extends ToolSet> =
   | TextStreamToolApprovalResponsePart<TOOLS>
   | TextStreamSteeringMessagePart
   | TextStreamStartStepPart
+  | TextStreamResetStepPart
   | TextStreamFinishStepPart
   | TextStreamStartPart
   | TextStreamFinishPart

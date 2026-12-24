@@ -8,7 +8,6 @@ import type {
 import type {
   createVercelNetworkSandboxSessionFromNativeSandbox,
   createVercelSandboxSessionFromNativeSandbox,
-  VercelNativeSandboxSession,
   VercelNetworkSandboxSessionCreateOptions,
   VercelNetworkSandboxSessionResumeOptions,
 } from './vercel-sandbox';
@@ -64,19 +63,22 @@ expectTypeOf<Awaited<typeof restrictedWritable>['stdin']>().toEqualTypeOf<
 type Options = VercelNetworkSandboxSessionCreateOptions;
 
 expectTypeOf<{
-  runtime: 'node24';
+  image: 'vercel/sandbox/node:24';
   ports: number[];
   template: HarnessV1SandboxTemplate;
   abortSignal: AbortSignal;
 }>().toExtend<Options>();
 expectTypeOf<{
-  runtime: 'node24';
+  image: 'vercel/sandbox/node:24';
   template: HarnessV1SandboxTemplate | undefined;
   templateName: string;
 }>().toExtend<Options>();
 expectTypeOf<{ templateName: number }>().not.toExtend<Options>();
 expectTypeOf<{ image: string; signal: AbortSignal }>().toExtend<Options>();
-expectTypeOf<{ sandboxId: string; runtime: 'node24' }>().toExtend<Options>();
+expectTypeOf<{
+  sandboxId: string;
+  image: 'vercel/sandbox/universal';
+}>().toExtend<Options>();
 expectTypeOf<{
   source: { type: 'git'; url: string; revision: string };
   ports: number[];
@@ -86,12 +88,10 @@ expectTypeOf<{
   template: HarnessV1SandboxTemplate;
   ports: number[];
 }>().toExtend<Options>();
-expectTypeOf<{ sandbox: VercelNativeSandboxSession }>().not.toExtend<Options>();
 expectTypeOf<{
   source: { type: 'snapshot'; snapshotId: string };
-  runtime: 'node24';
+  image: 'vercel/sandbox/node:24';
 }>().not.toExtend<Options>();
-expectTypeOf<{ image: string; runtime: 'node24' }>().not.toExtend<Options>();
 
 type ResumeOptions = VercelNetworkSandboxSessionResumeOptions;
 expectTypeOf<{

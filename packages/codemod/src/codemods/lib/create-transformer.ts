@@ -16,7 +16,7 @@ export interface TransformContext {
   /**
    * The root collection of the AST.
    */
-  root: Collection<any>;
+  root: Collection;
 
   /**
    * Codemods should set this to true if they make any changes to the AST.

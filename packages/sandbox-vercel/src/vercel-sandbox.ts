@@ -23,15 +23,8 @@ const TEMPLATE_VERSION = 3;
 
 export type VercelNativeSandboxSession = Sandbox;
 
-type VercelSandboxCreationSettings = VercelSandboxCreateParams & {
-  sandbox?: never;
+type VercelCreationSettings = VercelSandboxCreateParams & {
   name?: string;
-};
-
-type VercelCreationSettings = DistributiveOmit<
-  VercelSandboxCreationSettings,
-  'sandbox'
-> & {
   /**
    * Name of the reusable template. Defaults to a name derived from the
    * template's identity and the sandbox source. A template that already
@@ -41,9 +34,7 @@ type VercelCreationSettings = DistributiveOmit<
   templateName?: string;
 };
 export type VercelNetworkSandboxSessionCreateOptions = Prettify<
-  HarnessV1SandboxSessionCreateOptions<VercelCreationSettings> & {
-    sandbox?: never;
-  }
+  HarnessV1SandboxSessionCreateOptions<VercelCreationSettings>
 >;
 
 type VercelLookupSettings = DistributiveOmit<
@@ -60,10 +51,8 @@ export type VercelNetworkSandboxSessionResumeOptions = Prettify<
 
 export {
   DEFAULT_SANDBOX_TIMEOUT_MS,
-  DEFAULT_SANDBOX_RUNTIME,
   VERCEL_PROVIDER_ID,
   getSandboxLookupParams,
-  hasExplicitSandboxEnvironment,
   pollForTemplateSnapshot,
   withVercelSandboxAuthenticationError,
 } from './utils';
@@ -72,19 +61,8 @@ export type { BaseCreateSandboxParams } from './utils';
 export async function createVercelNetworkSandboxSession(
   options: VercelNetworkSandboxSessionCreateOptions = {},
 ): Promise<HarnessV1NetworkSandboxSession> {
-  if ('sandbox' in options) {
-    throw new Error(
-      'createVercelNetworkSandboxSession: use createVercelNetworkSandboxSessionFromNativeSandbox for an existing sandbox.',
-    );
-  }
-  const {
-    template,
-    templateName,
-    abortSignal,
-    sandboxId,
-    sandbox: _sandbox,
-    ...nativeOptions
-  } = options;
+  const { template, templateName, abortSignal, sandboxId, ...nativeOptions } =
+    options;
   const effectiveSignal = abortSignal ?? nativeOptions.signal;
   effectiveSignal?.throwIfAborted();
   const { name, ...creationOptions } = nativeOptions;
@@ -111,12 +89,18 @@ export async function createVercelNetworkSandboxSession(
     return createVercelNetworkSandboxSessionFromNativeSandbox(sandbox);
   }
 
+  const architectureSelection =
+    'architecture' in baseParams && baseParams.architecture != null
+      ? { architecture: baseParams.architecture }
+      : {};
   const selection =
     'source' in baseParams && baseParams.source != null
       ? baseParams.source
       : 'image' in baseParams && baseParams.image != null
-        ? { image: baseParams.image }
-        : { runtime: baseParams.runtime };
+        ? { image: baseParams.image, ...architectureSelection }
+        : 'runtime' in baseParams && baseParams.runtime != null
+          ? { runtime: baseParams.runtime }
+          : { default: true, ...architectureSelection };
   const material = JSON.stringify([
     TEMPLATE_VERSION,
     template.identity,
@@ -191,6 +175,5 @@ export function createVercelNetworkSandboxSessionFromNativeSandbox(
 ): HarnessV1NetworkSandboxSession {
   return new VercelNetworkSandboxSession({
     sandbox: nativeSandbox,
-    ownsLifecycle: true,
   });
 }

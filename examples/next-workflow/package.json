@@ -3,10 +3,11 @@
   "version": "0.0.0",
   "private": true,
   "scripts": {
-    "dev": "next dev",
-    "build": "next build",
+    "dev": "next dev --webpack",
+    "build": "next build --webpack",
     "start": "next start",
-    "lint": "ultracite check"
+    "lint": "ultracite check",
+    "lint:types": "cd ../.. && oxlint --type-aware examples/next-workflow"
   },
   "dependencies": {
     "@ai-sdk/anthropic": "workspace:*",
@@ -16,7 +17,7 @@
     "@ai-sdk/react": "workspace:*",
     "@ai-sdk/workflow": "workspace:*",
     "ai": "workspace:*",
-    "next": "^16.4.6",
+    "next": "^16.5.3",
     "react": "^18.3.1",
     "react-dom": "^18.3.1",
     "workflow": "5.1.0",
@@ -29,6 +30,6 @@
     "autoprefixer": "^10.5.0",
     "postcss": "^8.5.14",
     "tailwindcss": "^3.4.19",
-    "typescript": "6.0.3"
+    "typescript": "7.1.2"
   }
 }

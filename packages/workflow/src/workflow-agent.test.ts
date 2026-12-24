@@ -16,6 +16,7 @@ import {
   tool,
   type Experimental_SandboxSession as SandboxSession,
   type StepResult,
+  type ToolExecutionOptions,
   type ToolSet,
 } from 'ai';
 import { signToolApproval } from 'ai/internal';
@@ -33,6 +34,7 @@ import type {
   PrepareStepCallback,
   ToolCallRepairFunction,
 } from './workflow-agent.js';
+import { withoutDeliveryFields } from './test/stream-delivery-fields.js';
 
 // Mock the modelCallIterator
 vi.mock('./model-call-iterator.js', () => ({
@@ -543,14 +545,18 @@ describe('WorkflowAgent', () => {
           value: `Error: ${errorMessage}`,
         },
       });
-      expect(write.mock.calls.map(([chunk]) => chunk)).toContainEqual({
+      expect(
+        write.mock.calls.map(([chunk]) => withoutDeliveryFields(chunk)),
+      ).toContainEqual({
         type: 'tool-error',
         toolCallId: 'test-call-id',
         toolName: 'testTool',
         input: '{}',
         error: `Error: ${errorMessage}`,
       });
-      expect(write.mock.calls.map(([chunk]) => chunk)).not.toContainEqual(
+      expect(
+        write.mock.calls.map(([chunk]) => withoutDeliveryFields(chunk)),
+      ).not.toContainEqual(
         expect.objectContaining({
           type: 'tool-result',
           toolCallId: 'test-call-id',
@@ -712,7 +718,9 @@ describe('WorkflowAgent', () => {
         input: toolInput,
         output: rawToolResult,
       });
-      expect(write.mock.calls.map(([chunk]) => chunk)).toContainEqual(
+      expect(
+        write.mock.calls.map(([chunk]) => withoutDeliveryFields(chunk)),
+      ).toContainEqual(
         expect.objectContaining({
           type: 'tool-result',
           toolCallId: 'test-call-id',
@@ -1140,7 +1148,9 @@ describe('WorkflowAgent', () => {
           value: 'Search failed: Rate limit exceeded',
         },
       });
-      expect(write.mock.calls.map(([chunk]) => chunk)).toContainEqual({
+      expect(
+        write.mock.calls.map(([chunk]) => withoutDeliveryFields(chunk)),
+      ).toContainEqual({
         type: 'tool-error',
         toolCallId: 'provider-call-id',
         toolName: 'WebSearch',
@@ -1248,7 +1258,7 @@ describe('WorkflowAgent', () => {
       const writes: any[] = [];
       const mockWritable = new WritableStream({
         write: chunk => {
-          writes.push(chunk);
+          writes.push(withoutDeliveryFields(chunk));
         },
         close: vi.fn(),
       });
@@ -1515,7 +1525,7 @@ describe('WorkflowAgent', () => {
       const writtenChunks: unknown[] = [];
       const mockWritable = new WritableStream({
         write: chunk => {
-          writtenChunks.push(chunk);
+          writtenChunks.push(withoutDeliveryFields(chunk));
         },
         close: vi.fn(),
       });
@@ -1632,7 +1642,7 @@ describe('WorkflowAgent', () => {
       const writtenChunks: unknown[] = [];
       const mockWritable = new WritableStream({
         write: chunk => {
-          writtenChunks.push(chunk);
+          writtenChunks.push(withoutDeliveryFields(chunk));
         },
         close: vi.fn(),
       });
@@ -1719,7 +1729,7 @@ describe('WorkflowAgent', () => {
       const writtenChunks: unknown[] = [];
       const mockWritable = new WritableStream({
         write: chunk => {
-          writtenChunks.push(chunk);
+          writtenChunks.push(withoutDeliveryFields(chunk));
         },
         close: vi.fn(),
       });
@@ -2423,6 +2433,119 @@ describe('WorkflowAgent', () => {
         (messagesPerRound[0] as unknown[]).length,
       );
     });
+
+    describe('includeMessagesInToolExecution', () => {
+      const conversationMessages: LanguageModelV4Prompt = [
+        {
+          role: 'user',
+          content: [{ type: 'text', text: 'What is the weather?' }],
+        },
+        {
+          role: 'assistant',
+          content: [
+            {
+              type: 'tool-call',
+              toolCallId: 'test-call-id',
+              toolName: 'testTool',
+              input: { query: 'weather' },
+            },
+          ],
+        },
+      ];
+
+      async function runToolCall({
+        agentSetting,
+        callSetting,
+      }: {
+        agentSetting?: boolean;
+        callSetting?: boolean;
+      }) {
+        const received: { options?: ToolExecutionOptions<any> } = {};
+        const onToolExecutionStart = vi.fn();
+        const agent = new WorkflowAgent({
+          model: createMockModel(),
+          tools: {
+            testTool: {
+              description: 'A test tool',
+              inputSchema: z.object({ query: z.string() }),
+              execute: async (_input, options) => {
+                received.options = options;
+                return { result: 'success' };
+              },
+            },
+          } satisfies ToolSet,
+          ...(agentSetting === undefined
+            ? {}
+            : { includeMessagesInToolExecution: agentSetting }),
+        });
+
+        const { modelCallIterator } = await import('./model-call-iterator.js');
+        vi.mocked(modelCallIterator).mockReturnValue({
+          next: vi
+            .fn()
+            .mockResolvedValueOnce({
+              done: false,
+              value: {
+                toolCalls: [
+                  {
+                    toolCallId: 'test-call-id',
+                    toolName: 'testTool',
+                    input: '{"query":"weather"}',
+                  } as LanguageModelV4ToolCall,
+                ],
+                messages: conversationMessages,
+              },
+            })
+            .mockResolvedValueOnce({ done: true, value: [] }),
+        } as unknown as MockIterator);
+
+        await agent.stream({
+          messages: [{ role: 'user', content: 'What is the weather?' }],
+          onToolExecutionStart,
+          ...(callSetting === undefined
+            ? {}
+            : { includeMessagesInToolExecution: callSetting }),
+        });
+
+        return { options: received.options, onToolExecutionStart };
+      }
+
+      it('passes the conversation by default', async () => {
+        const { options } = await runToolCall({});
+
+        expect(options?.messages).toEqual(conversationMessages.slice(0, -1));
+      });
+
+      it('passes no messages to tools when disabled on the agent', async () => {
+        const { options, onToolExecutionStart } = await runToolCall({
+          agentSetting: false,
+        });
+
+        expect(options?.messages).toEqual([]);
+        expect(options?.toolCallId).toBe('test-call-id');
+        // Callbacks run in the workflow and still receive the conversation.
+        expect(onToolExecutionStart).toHaveBeenCalledWith(
+          expect.objectContaining({
+            messages: conversationMessages.slice(0, -1),
+          }),
+        );
+      });
+
+      it('passes no messages to tools when disabled for a call', async () => {
+        const { options } = await runToolCall({ callSetting: false });
+
+        expect(options?.messages).toEqual([]);
+      });
+
+      it('lets a call override the agent setting', async () => {
+        const { options } = await runToolCall({
+          agentSetting: false,
+          callSetting: true,
+        });
+
+        expect(options?.messages).toEqual(conversationMessages.slice(0, -1));
+      });
+    });
   });
 
   describe('generation settings', () => {
@@ -2681,7 +2804,7 @@ describe('WorkflowAgent', () => {
       const agent = new WorkflowAgent({
         model: mockModel,
         tools: {},
-        stopWhen: stopWhenFn as any,
+        stopWhen: stopWhenFn,
       });
 
       const mockWritable = new WritableStream({
@@ -2716,7 +2839,7 @@ describe('WorkflowAgent', () => {
       const agent = new WorkflowAgent({
         model: mockModel,
         tools: {},
-        stopWhen: constructorStopWhen as any,
+        stopWhen: constructorStopWhen,
       });
 
       const mockWritable = new WritableStream({
@@ -3968,7 +4091,7 @@ describe('WorkflowAgent', () => {
       const closeFn = vi.fn();
       const mockWritable = new WritableStream({
         write: chunk => {
-          writtenChunks.push(chunk);
+          writtenChunks.push(withoutDeliveryFields(chunk));
         },
         close: closeFn,
       });
@@ -4012,7 +4135,7 @@ describe('WorkflowAgent', () => {
       const writtenChunks: unknown[] = [];
       const mockWritable = new WritableStream({
         write: chunk => {
-          writtenChunks.push(chunk);
+          writtenChunks.push(withoutDeliveryFields(chunk));
         },
         close: vi.fn(),
       });
@@ -4631,7 +4754,9 @@ describe('WorkflowAgent', () => {
           value: 'model sees: weather summary',
         },
       });
-      expect(write.mock.calls.map(([chunk]) => chunk)).toContainEqual(
+      expect(
+        write.mock.calls.map(([chunk]) => withoutDeliveryFields(chunk)),
+      ).toContainEqual(
         expect.objectContaining({
           type: 'tool-result',
           toolCallId: 'call-1',
@@ -4789,7 +4914,9 @@ describe('WorkflowAgent', () => {
             : [],
         ),
       ).toHaveLength(1);
-      expect(write.mock.calls.map(([chunk]) => chunk)).toContainEqual({
+      expect(
+        write.mock.calls.map(([chunk]) => withoutDeliveryFields(chunk)),
+      ).toContainEqual({
         type: 'tool-output-denied',
         toolCallId: 'call-1',
       });
@@ -4846,7 +4973,7 @@ describe('WorkflowAgent', () => {
         if (message.role !== 'tool' || !Array.isArray(message.content)) {
           continue;
         }
-        for (const part of message.content as any[]) {
+        for (const part of message.content) {
           if (part.type === 'tool-approval-response') {
             responses.push({
               approvalId: part.approvalId,

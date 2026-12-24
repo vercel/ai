@@ -20,7 +20,7 @@ export function AudioPlayer({
   audioRef,
 }: {
   animationKey: number;
-  audioRef: RefObject<HTMLAudioElement>;
+  audioRef: RefObject<HTMLAudioElement | null>;
 }) {
   const [isPlaying, setIsPlaying] = useState(false);
   const [currentTime, setCurrentTime] = useState(0);

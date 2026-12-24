@@ -117,6 +117,12 @@ export type ACPHarnessSettings<
    */
   readonly nonTextContentTypes?: ACPV1Settings['nonTextContentTypes'];
   readonly askUserQuestions?: TAskUserQuestions;
+  /**
+   * Custom ACP extension methods sent as agent-to-client JSON-RPC requests
+   * that the bridge forwards as `raw` stream parts and answers with `{}`
+   * instead of JSON-RPC method-not-found errors.
+   */
+  readonly customExtensionMethods?: ACPV1Settings['customExtensionMethods'];
   readonly permissionModeMapping?: ACPV1Settings['permissionModeMapping'];
   /**
    * Paths relative to the session working directory (files or directories)
@@ -146,7 +152,7 @@ const acpBridgeCoordsSchema = z.object({
 });
 
 const acpResumeStateSchema = z.object({
-  agentIdentity: z.string(),
+  agentIdentity: z.string().optional(),
   authenticationProfile: z
     .object({
       digest: z.string(),

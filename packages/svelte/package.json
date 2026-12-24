@@ -1,6 +1,6 @@
 {
   "name": "@ai-sdk/svelte",
-  "version": "5.0.181",
+  "version": "5.0.210",
   "license": "Apache-2.0",
   "scripts": {
     "build": "pnpm prepack",
@@ -9,8 +9,12 @@
     "prepare": "echo ''",
     "prepack": "pnpm clean && svelte-package --input=src && publint",
     "type-check": "svelte-check --tsconfig ./tsconfig.json",
+    "lint:types": "cd ../.. && oxlint --type-aware packages/svelte",
     "type-check:watch": "svelte-check --tsconfig ./tsconfig.json --watch",
     "test": "vitest --run",
+    "test:node22": "node ../../tools/with-node.mjs 22 pnpm test",
+    "test:node24": "node ../../tools/with-node.mjs 24 pnpm test",
+    "test:node26": "node ../../tools/with-node.mjs 26 pnpm test",
     "test:update": "vitest --run -u",
     "test:watch": "vitest",
     "clean": "del-cli dist"
@@ -52,9 +56,9 @@
   },
   "devDependencies": {
     "@ai-sdk/test-server": "workspace:*",
-    "@sveltejs/package": "^2.5.7",
+    "@sveltejs/package": "^3.0.3",
     "@sveltejs/vite-plugin-svelte": "^6.2.4",
-    "@testing-library/jest-dom": "^6.9.1",
+    "@testing-library/jest-dom": "^7.0.1",
     "@testing-library/svelte": "^5.3.1",
     "@types/node": "22.19.19",
     "@vercel/ai-tsconfig": "workspace:*",

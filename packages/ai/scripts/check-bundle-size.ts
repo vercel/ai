@@ -16,13 +16,42 @@ import { join } from 'path';
 // Extraction telemetry adds ~2.5 KiB.
 // The bundled Gateway Live model and continuous client-secret sessions add ~6 KiB.
 // Per-call warning callbacks and prompt warnings in step warnings add ~1 KiB.
-const LIMIT = 675 * 1024;
+// The Gateway Tako Contents tool adds ~4 KiB.
+// tokenUsage adds ~1 KiB to all exports (0 KiB to generateText/tool).
+// Summary message compaction helpers add ~0.7 KiB to all exports (0 KiB to generateText/tool).
+// Exchange grouping and splitMessages add ~2.3 KiB to all exports (0 KiB to generateText/tool).
+// mapToolResults adds ~0.7 KiB to all exports (0 KiB to generateText/tool).
+// validateModelMessages adds ~8.5 KiB to all exports (0 KiB to generateText/tool).
+// Built dist/index.js probes guard pure-barrel chunk splitting (including 0 KiB Zod for zero-Zod exports).
+// Splitting runtime validation from JSON Schema conversion adds ~0.85 KiB
+// to all exports while removing ~38 KiB from DefaultChatTransport.
+// Frozen global/sticky URL pattern handling in provider-utils pushed browser to ~696.01 KiB;
+// bumped to the next 5 KiB step.
+// Async client tool execution adds ~4 KiB to all exports.
+const BROWSER_LIMIT = 705 * 1024;
+const TOOL_LIMIT = 8 * 1024;
+
+/*
+ * Stopgap limit bump to accommodate the remaining `@vercel/oidc` v6.0.4 bundle
+ * size overhead (~63 KiB in Node single-file bundles after dropping its bundled
+ * `zod` copy of ~92 KiB, ~10.5 KiB in browser bundles). Monitor upstream
+ * `@vercel/oidc` releases for further bundle size reductions and lower these
+ * limits again when possible.
+ */
+// verifyGatewayWebhook and GatewayWebhookVerificationError add ~3 KiB to all exports (0 KiB to generateText/tool).
+const NODE_LIMIT = 773 * 1024;
+// Async execution retains concurrency slots across steps and handles cancellation.
+// Gateway Live model and catalog entries pushed node generateText to ~380.13 KiB.
+const NODE_GENERATE_TEXT_LIMIT = 385 * 1024;
+const BROWSER_GENERATE_TEXT_LIMIT = 315 * 1024;
 
 interface BundleResult {
   size: number;
   path: string;
   condition: string;
   limit: number;
+  zodBytes?: number;
+  maxZodBytes?: number;
 }
 
 async function bundleForNode(
@@ -65,10 +94,10 @@ async function bundleForNode(
     condition: label,
     limit:
       entry === 'tool'
-        ? 8 * 1024
+        ? TOOL_LIMIT
         : entry === 'generateText'
-          ? 310 * 1024
-          : LIMIT,
+          ? NODE_GENERATE_TEXT_LIMIT
+          : NODE_LIMIT,
   };
 }
 
@@ -113,10 +142,76 @@ async function bundleForBrowser(
     condition: label,
     limit:
       entry === 'tool'
-        ? 8 * 1024
+        ? TOOL_LIMIT
         : entry === 'generateText'
-          ? 298 * 1024
-          : LIMIT,
+          ? BROWSER_GENERATE_TEXT_LIMIT
+          : BROWSER_LIMIT,
+  };
+}
+
+async function bundleDistForBrowser(
+  entry:
+    | 'wrapLanguageModel'
+    | 'validateModelMessages'
+    | 'createUIMessageStreamResponse'
+    | 'DefaultChatTransport'
+    | 'tool'
+    | 'generateText'
+    | 'ui:isToolUIPart'
+    | 'ui:DefaultChatTransport'
+    | 'ui:*',
+  limit: number,
+  maxZodBytes?: number,
+): Promise<BundleResult> {
+  const label = `dist-browser-${entry.replace(/[:*]/g, m => (m === '*' ? 'all' : '-'))}`;
+  const outfile = join(process.cwd(), 'dist-bundle-check', `${label}.js`);
+  const metafile = join(
+    process.cwd(),
+    'dist-bundle-check',
+    `${label}-meta.json`,
+  );
+
+  const contents = entry.startsWith('ui:')
+    ? entry === 'ui:*'
+      ? `export * from './dist/ui/index.js';`
+      : `export { ${entry.slice(3)} } from './dist/ui/index.js';`
+    : `export { ${entry} } from './dist/index.js';`;
+
+  const result = await build({
+    stdin: {
+      contents,
+      resolveDir: process.cwd(),
+      loader: 'js' as const,
+    },
+    bundle: true,
+    platform: 'browser',
+    target: 'es2022',
+    format: 'esm',
+    outfile,
+    metafile: true,
+    minify: true,
+    treeShaking: true,
+    conditions: ['browser'],
+    external: ['arktype', 'effect', '@valibot/to-json-schema'],
+  });
+  writeFileSync(metafile, JSON.stringify(result.metafile, null, 2));
+
+  const output = Object.values(result.metafile.outputs)[0];
+  let zodBytes = 0;
+  for (const [file, info] of Object.entries(output.inputs)) {
+    if (file.replace(/\\/g, '/').includes('/zod/')) {
+      zodBytes += info.bytesInOutput;
+    }
+  }
+
+  const size = statSync(outfile).size;
+  return {
+    size,
+    path: outfile,
+    condition: label,
+    limit,
+    zodBytes,
+    maxZodBytes,
   };
 }
 
@@ -125,12 +220,19 @@ function formatSize(bytes: number): string {
 }
 
 function checkSize(result: BundleResult, limit: number): boolean {
-  const passed = result.size <= limit;
+  const sizePassed = result.size <= limit;
+  const zodPassed =
+    result.maxZodBytes == null || (result.zodBytes ?? 0) <= result.maxZodBytes;
+  const passed = sizePassed && zodPassed;
   const status = passed ? '✅' : '❌';
   const percentage = ((result.size / limit) * 100).toFixed(1);
+  const zodNote =
+    result.maxZodBytes != null
+      ? ` [zod: ${formatSize(result.zodBytes ?? 0)} / ${formatSize(result.maxZodBytes)}]`
+      : '';
 
   console.log(
-    `${status} ${result.condition.padEnd(10)} ${formatSize(result.size).padEnd(12)} (${percentage}% of ${formatSize(limit)} limit)`,
+    `${status} ${result.condition.padEnd(44)} ${formatSize(result.size).padEnd(12)} (${percentage}% of ${formatSize(limit)} limit)${zodNote}`,
   );
 
   return passed;
@@ -147,6 +249,15 @@ async function main() {
       bundleForBrowser('generateText'),
       bundleForNode('tool'),
       bundleForBrowser('tool'),
+      bundleDistForBrowser('wrapLanguageModel', 16 * 1024, 0),
+      bundleDistForBrowser('validateModelMessages', 16 * 1024, 0),
+      bundleDistForBrowser('createUIMessageStreamResponse', 8 * 1024, 0),
+      bundleDistForBrowser('DefaultChatTransport', 60 * 1024, 36 * 1024),
+      bundleDistForBrowser('ui:isToolUIPart', 4 * 1024, 0),
+      bundleDistForBrowser('ui:DefaultChatTransport', 60 * 1024, 36 * 1024),
+      bundleDistForBrowser('ui:*', 135 * 1024, 40 * 1024),
+      bundleDistForBrowser('tool', TOOL_LIMIT, 0),
+      bundleDistForBrowser('generateText', BROWSER_GENERATE_TEXT_LIMIT),
     ]);
 
     console.log('Bundle sizes:');

@@ -22,6 +22,7 @@ const config: NextConfig = {
     // cores, and ~29 concurrent prerender workers OOM the container during
     // "Generating static pages". Local 12-core builds peak fine at 11.
     cpus: 8,
+    turbopackDetectGlobalVirtualStore: true,
   },
   images: {
     remotePatterns: [

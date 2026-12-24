@@ -15,8 +15,6 @@ import {
   type HarnessV1ResumeSessionState,
   type HarnessV1Session,
   type HarnessV1StreamPart,
-  harnessStateDirectoryPath,
-  harnessSessionDataDirectoryPath,
 } from '@ai-sdk/harness';
 import {
   applyCredentialForwarding,
@@ -31,6 +29,8 @@ import {
   extractHarnessPromptContent,
   forwardBridgeProcessStream,
   getRestrictedSandboxSession,
+  harnessSessionDataDirectoryPath,
+  harnessStateDirectoryPath,
   resolveBridgeEndpoint,
   resolveBridgePort,
   resolveSandboxHomeDir,
@@ -720,9 +720,23 @@ function createSession({
         abortSignal: promptOpts.abortSignal,
       });
 
+      const extractedPrompt = extractHarnessPromptContent({
+        prompt: promptOpts.prompt,
+      });
+      if (
+        Array.isArray(extractedPrompt) &&
+        extractedPrompt.some(part => part.type === 'image-url')
+      ) {
+        throw new HarnessCapabilityUnsupportedError({
+          harnessId: 'deepagents',
+          message:
+            "Harness 'deepagents' does not support remote image URLs in user messages. Pass inline images as bytes, base64 strings, or data URLs.",
+        });
+      }
+
       channel.send({
         type: 'start',
-        prompt: extractHarnessPromptContent({ prompt: promptOpts.prompt }),
+        prompt: extractedPrompt,
         ...(promptOpts.instructions
           ? { instructions: promptOpts.instructions }
           : {}),

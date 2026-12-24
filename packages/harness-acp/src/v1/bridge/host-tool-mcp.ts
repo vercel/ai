@@ -3,6 +3,7 @@ import { readFile } from 'node:fs/promises';
 import { env } from 'node:process';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import type { HarnessV1BridgeToolWire } from '@ai-sdk/harness';
+import { isRecord } from '@ai-sdk/harness/bridge';
 import {
   createHostToolMCPServer,
   type HostToolMCPInvocationResult,
@@ -124,6 +125,7 @@ async function readToolCatalog({
   path: string;
 }): Promise<ReadonlyArray<HarnessV1BridgeToolWire>> {
   const text = await readFile(path, 'utf8');
+  // oxlint-disable-next-line ai-sdk/no-direct-json-parse -- `provider-utils` cannot be imported in the bridge; written by this bridge and validated below.
   const value = await new Response(text, {
     headers: { 'content-type': 'application/json' },
   }).json();
@@ -190,8 +192,4 @@ function requireEnvironmentVariable({ name }: { name: string }): string {
     throw new Error(`Missing ${name}.`);
   }
   return value;
-}
-
-function isRecord(value: unknown): value is Readonly<Record<string, unknown>> {
-  return value != null && typeof value === 'object' && !Array.isArray(value);
 }

@@ -19,7 +19,6 @@ run(async () => {
     },
   });
   const sandboxSession = await createVercelNetworkSandboxSession({
-    runtime: 'node24',
     template: await agent.getSandboxTemplate(),
   });
   let session: HarnessAgentSession | undefined;
@@ -31,7 +30,9 @@ run(async () => {
     });
     console.log(result.text);
   } finally {
-    await session?.destroy();
+    if (session && 'destroy' in session) {
+      await session.destroy();
+    }
     await sandboxSession.destroy();
   }
 });
