@@ -4884,6 +4884,13 @@ describe('ClaudeCodeDrive', () => {
     const { context, submissions, notify } = createContext({
       submissions: [prompt({ id: 'p1', text: 'Run background task.' })],
     });
+    let resolveParked: (() => void) | undefined;
+    const parkedAfterResult = new Promise<void>(resolve => {
+      resolveParked = resolve;
+    });
+    vi.mocked(context.finishStep).mockImplementation(async () => {
+      resolveParked?.();
+    });
     let pushMessage: ((msg: SDKMessage | null) => void) | undefined;
     const queue: Array<SDKMessage | null> = [];
     const enqueue = (msg: SDKMessage | null) => {
@@ -4942,7 +4949,7 @@ describe('ClaudeCodeDrive', () => {
     }
     enqueue(result());
 
-    await Promise.resolve();
+    await parkedAfterResult;
     submissions.push({
       type: 'submission',
       id: 'c1',
@@ -4960,6 +4967,8 @@ describe('ClaudeCodeDrive', () => {
 
     await runPromise;
 
+    expect(queryMock).toHaveBeenCalledTimes(1);
+    expect(context.finishStep).toHaveBeenCalledTimes(1);
     expect(context.finishTurn).toHaveBeenCalledTimes(1);
     expect(context.finishTurn).toHaveBeenCalledWith(
       expect.objectContaining({
