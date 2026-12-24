@@ -55,13 +55,34 @@ const OUTPUT_FORMATS: Record<
 };
 
 // The API names languages in full, so ISO 639-1 codes are translated.
+// `assemblyai-tts-1-1` speaks all of these; `assemblyai-tts-1` speaks only
+// de, en, es, fr, it, and pt, and the API refuses the others for it.
 const LANGUAGES: Record<string, string> = {
+  af: 'afrikaans',
+  ar: 'arabic',
+  ca: 'catalan',
+  da: 'danish',
   de: 'german',
   en: 'english',
   es: 'spanish',
+  fi: 'finnish',
   fr: 'french',
+  he: 'hebrew',
+  hi: 'hindi',
   it: 'italian',
+  ja: 'japanese',
+  ko: 'korean',
+  nl: 'dutch',
+  no: 'norwegian',
   pt: 'portuguese',
+  ro: 'romanian',
+  ru: 'russian',
+  sv: 'swedish',
+  tr: 'turkish',
+  ur: 'urdu',
+  vi: 'vietnamese',
+  yue: 'cantonese',
+  zh: 'chinese',
 };
 
 /**
