@@ -217,7 +217,20 @@ const videoMediaTypeSignatures = [
   },
   {
     mediaType: 'video/x-msvideo' as const,
-    bytesPrefix: [0x52, 0x49, 0x46, 0x46], // RIFF (AVI)
+    bytesPrefix: [
+      0x52,
+      0x49,
+      0x46,
+      0x46, // "RIFF"
+      null,
+      null,
+      null,
+      null, // file size (variable)
+      0x41,
+      0x56,
+      0x49,
+      0x20, // "AVI "
+    ],
   },
 ] as const;
 

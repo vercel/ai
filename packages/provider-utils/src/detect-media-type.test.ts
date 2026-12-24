@@ -806,6 +806,27 @@ describe('detectMediaType signature matching', () => {
     });
   });
 
+  describe('AVI', () => {
+    it.each([
+      ['AVI ', 'video/x-msvideo', 'video/x-msvideo'],
+      ['WAVE', 'audio/wav', undefined],
+      ['WEBP', 'image/webp', undefined],
+      ['AVI0', undefined, undefined],
+    ])('checks the RIFF form type "%s"', (form, expected, video) => {
+      const bytes = new TextEncoder().encode('RIFF\x34\x12\0\0' + form);
+      for (const data of [bytes, convertUint8ArrayToBase64(bytes)]) {
+        expect(detectMediaType({ data, topLevelType: 'video' })).toBe(video);
+        expect(detectMediaType({ data })).toBe(expected);
+      }
+    });
+
+    it('does not identify a bare RIFF prefix as AVI', () => {
+      const data = new TextEncoder().encode('RIFF');
+      expect(detectMediaType({ data })).toBeUndefined();
+      expect(detectMediaType({ data, topLevelType: 'video' })).toBeUndefined();
+    });
+  });
+
   describe('error cases', () => {
     it('should return undefined for unknown image formats', () => {
       const unknownBytes = new Uint8Array([0x00, 0x01, 0x02, 0x03]);
