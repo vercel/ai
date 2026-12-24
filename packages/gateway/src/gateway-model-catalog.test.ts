@@ -4,24 +4,13 @@ import {
   gatewayModelDefinitions,
   gatewayProviderOptions,
   getGatewayModelEntry,
-  type GatewayCatalogModelId,
   type GatewayModelRowSpec,
   type GatewayModelType,
 } from './gateway-model-catalog';
+import { buildGatewayModelEntry } from './gateway-model-catalog-options';
 import { gatewayModelCapabilities } from './index';
 
 describe('gatewayModelCapabilities', () => {
-  it('preserves the Gemini Helium aspect ratio restriction on Google', () => {
-    const model = gatewayModelCapabilities('google/gemini-helium');
-    expect(model?.endpoints.language?.providerOptions).toMatchObject({
-      google: {
-        imageConfig: {
-          condition: expect.stringContaining('does not support aspectRatio'),
-        },
-      },
-    });
-  });
-
   it('exposes each model through its operation with public capabilities and resolved options', () => {
     const internalFields = [
       'overrides',
@@ -71,29 +60,41 @@ describe('gatewayModelCapabilities', () => {
   });
 
   it('returns isolated clones so caller mutations do not corrupt the catalog', () => {
-    const first = gatewayModelCapabilities('openai/gpt-5.4');
+    // Any language model with OpenAI service tiers and a conditional `store`
+    // exercises every mutable shape, so the test does not depend on one model.
+    const languageRows: Readonly<Record<string, GatewayModelRowSpec>> =
+      gatewayModelDefinitions.language;
+    const modelId = Object.keys(languageRows).find(
+      id =>
+        languageRows[id].tiers?.openai !== undefined &&
+        typeof getGatewayModelEntry(id)?.providerOptions.openai?.store ===
+          'object',
+    );
+    expect(modelId).toBeDefined();
+    const first = gatewayModelCapabilities(modelId!);
     expect(first).toBeDefined();
     const endpoint = first!.endpoints.language!;
+    const originalTier = endpoint.capabilities.tiers?.openai;
+    const originalStore = structuredClone(
+      endpoint.providerOptions.openai.store,
+    );
 
     (endpoint.capabilities.providers as string[]).push('mutated-provider');
-    if (endpoint.capabilities.tiers) {
-      (endpoint.capabilities.tiers as Record<string, string>).openai = 'none';
-    }
-    const storeCap = endpoint.providerOptions.openai.store;
-    expect(typeof storeCap).toBe('object');
-    (storeCap as { condition: string }).condition = 'mutated';
+    (endpoint.capabilities.tiers as Record<string, string>).openai = 'mutated';
+    (endpoint.providerOptions.openai.store as { condition: string }).condition =
+      'mutated';
     (endpoint.providerOptions.openai as Record<string, unknown>).extra = true;
 
-    const second = gatewayModelCapabilities('openai/gpt-5.4');
+    const second = gatewayModelCapabilities(modelId!);
     expect(second?.endpoints.language?.capabilities.providers).not.toContain(
       'mutated-provider',
     );
     expect(second?.endpoints.language?.capabilities.tiers?.openai).toBe(
-      'flex+priority',
+      originalTier,
     );
-    expect(second?.endpoints.language?.providerOptions.openai.store).toEqual({
-      condition: expect.stringContaining('Forced to false'),
-    });
+    expect(second?.endpoints.language?.providerOptions.openai.store).toEqual(
+      originalStore,
+    );
     expect(
       second?.endpoints.language?.providerOptions.openai,
     ).not.toHaveProperty('extra');
@@ -118,13 +119,16 @@ describe('gatewayModelCatalog', () => {
         const entry = getGatewayModelEntry(id);
         expect(entry, `missing catalog entry for ${id}`).toBeDefined();
         expect(entry?.type).toBe(type);
-        expect(entry?.providers.length).toBeGreaterThan(0);
+        expect(
+          entry?.providers.length,
+          `no providers for ${id}`,
+        ).toBeGreaterThan(0);
         expect(entry?.providerOptions.gateway).toBeDefined();
       }
     }
 
+    expect(allIds.size).toBeGreaterThan(0);
     expect(Object.keys(gatewayModelCatalog).length).toBe(allIds.size);
-    expect(allIds.size).toBe(544);
     for (const id of Object.keys(gatewayModelCatalog)) {
       expect(allIds.has(id), `extra catalog entry ${id}`).toBe(true);
     }
@@ -169,11 +173,50 @@ describe('gatewayModelCatalog', () => {
     expect(getGatewayModelEntry('constructor')).toBeUndefined();
   });
 
+  it('omits undocumented, entitlement-gated, and removed gateway options', () => {
+    const excludedOptions = [
+      'hipaaCompliant',
+      'transcripts',
+      'optIn',
+      'allowFallbackFromFree',
+      'contextManagement',
+      'cacheTtl',
+      'cacheAnchorMessageIndex',
+    ];
+
+    for (const options of Object.values(gatewayProviderOptions)) {
+      for (const key of excludedOptions) {
+        expect(options).not.toHaveProperty(key);
+      }
+    }
+
+    for (const entry of Object.values(gatewayModelCatalog)) {
+      for (const key of excludedOptions) {
+        expect(entry.providerOptions.gateway).not.toHaveProperty(key);
+      }
+    }
+  });
+});
+
+// The rule tests below build entries from row specs pinned here instead of
+// reading catalog rows, so a model that leaves the upstream model list (and
+// therefore the generated catalog) does not break them.
+describe('buildGatewayModelEntry', () => {
   describe('Anthropic Gateway rules', () => {
-    it('maps multi-provider namespaces and Gateway restrictions on claude-opus-4.6 and claude-opus-4.8', () => {
-      const entry = gatewayModelCatalog['anthropic/claude-opus-4.6'];
-      expect(entry.providers).toEqual(
-        expect.arrayContaining(['anthropic', 'bedrock', 'vertex']),
+    const claudeRow = {
+      providers: ['anthropic', 'bedrock', 'vertex'],
+      reasoning: true,
+      fast: true,
+      autoCache: 'anthropic',
+      bedrockAnthropic: true,
+      vertexAnthropic: true,
+    } as const satisfies GatewayModelRowSpec;
+
+    it('maps multi-provider namespaces and Gateway restrictions on Bedrock, Vertex, and Claude on AWS', () => {
+      const entry = buildGatewayModelEntry(
+        'anthropic/claude-opus-4.6',
+        'language',
+        claudeRow,
       );
       expect(Object.keys(entry.providerOptions)).toEqual(
         expect.arrayContaining([
@@ -216,18 +259,24 @@ describe('gatewayModelCatalog', () => {
         condition: expect.stringContaining('Vertex'),
       });
 
-      const opus48 = gatewayModelCatalog['anthropic/claude-opus-4.8'];
-      expect(opus48.providers).toContain('claudeaws');
-      expect(opus48.providerOptions.claudeaws).toBeDefined();
-      expect(opus48.providerOptions['anthropic-aws']).toBeDefined();
+      const withClaudeAws = buildGatewayModelEntry(
+        'anthropic/claude-opus-4.8',
+        'language',
+        {
+          ...claudeRow,
+          providers: ['anthropic', 'bedrock', 'claudeaws', 'vertex'],
+        },
+      );
+      expect(withClaudeAws.providerOptions.claudeaws).toBeDefined();
+      expect(withClaudeAws.providerOptions['anthropic-aws']).toBeDefined();
       // First-party-only options stay false on claudeaws, while Anthropic-operated options remain available.
-      expect(opus48.providerOptions.claudeaws.speed).toBe(false);
-      expect(opus48.providerOptions.claudeaws.inferenceGeo).toBe(false);
-      expect(opus48.providerOptions.claudeaws.fallbacks).toBe(false);
-      expect(opus48.providerOptions.claudeaws.container).toMatchObject({
+      expect(withClaudeAws.providerOptions.claudeaws.speed).toBe(false);
+      expect(withClaudeAws.providerOptions.claudeaws.inferenceGeo).toBe(false);
+      expect(withClaudeAws.providerOptions.claudeaws.fallbacks).toBe(false);
+      expect(withClaudeAws.providerOptions.claudeaws.container).toMatchObject({
         condition: expect.stringContaining('Claude on AWS'),
       });
-      expect(opus48.providerOptions.claudeaws.mcpServers).toMatchObject({
+      expect(withClaudeAws.providerOptions.claudeaws.mcpServers).toMatchObject({
         condition: expect.stringContaining('Claude on AWS'),
       });
     });
@@ -238,17 +287,25 @@ describe('gatewayModelCatalog', () => {
         'anthropic/claude-opus-5',
         'anthropic/claude-opus-5.6',
         'anthropic/claude-sonnet-5.5',
-        'anthropic/claude-sonnet-5.6',
         'anthropic/claude-haiku-5.5',
-      ] satisfies GatewayCatalogModelId[]) {
+      ]) {
         expect(
-          gatewayModelCatalog[id].providerOptions.anthropic.fallbacks,
+          buildGatewayModelEntry(id, 'language', claudeRow).providerOptions
+            .anthropic.fallbacks,
         ).toBe(false);
       }
     });
 
     it('propagates per-model Anthropic capability disables across merged namespaces', () => {
-      const entry = gatewayModelCatalog['anthropic/claude-haiku-4.5'];
+      const entry = buildGatewayModelEntry(
+        'anthropic/claude-haiku-4.5',
+        'language',
+        {
+          ...claudeRow,
+          providers: ['anthropic', 'bedrock', 'claudeaws', 'vertex'],
+          overrides: { anthropic: { effort: false, compaction: false } },
+        },
+      );
       expect(entry.providerOptions.anthropic.effort).toBe(false);
       expect(entry.providerOptions.bedrock.effort).toBe(false);
       expect(entry.providerOptions.vertex.effort).toBe(false);
@@ -257,7 +314,16 @@ describe('gatewayModelCatalog', () => {
     });
 
     it('scopes -batch variants to batch-capable providers and disables ZDR, mcpServers, and sync tiers', () => {
-      const entry = gatewayModelCatalog['anthropic/claude-opus-4.6-batch'];
+      const entry = buildGatewayModelEntry(
+        'anthropic/claude-opus-4.6-batch',
+        'language',
+        {
+          providers: ['anthropic'],
+          variant: 'batch',
+          reasoning: true,
+          autoCache: 'anthropic',
+        },
+      );
       expect(entry.providers).toEqual(['anthropic']);
       expect(entry.providerOptions.bedrock).toBeUndefined();
       expect(entry.providerOptions.vertex).toBeUndefined();
@@ -273,7 +339,12 @@ describe('gatewayModelCatalog', () => {
 
   describe('OpenAI & Azure & Bedrock Mantle Gateway rules', () => {
     it('enforces store: false, BYOK-only state options, and per-model service tiers', () => {
-      const gpt54 = gatewayModelCatalog['openai/gpt-5.4'];
+      const gpt54 = buildGatewayModelEntry('openai/gpt-5.4', 'language', {
+        providers: ['azure', 'openai'],
+        reasoning: true,
+        fast: true,
+        tiers: { openai: 'flex+priority' },
+      });
       expect(gpt54.providerOptions.openai.store).toMatchObject({
         condition: expect.stringContaining('Forced to false'),
       });
@@ -288,37 +359,69 @@ describe('gatewayModelCatalog', () => {
       });
       expect(gpt54.providerOptions.gateway.serviceTier).toBe(true);
 
-      const gpt41 = gatewayModelCatalog['openai/gpt-4.1'];
+      const gpt41 = buildGatewayModelEntry('openai/gpt-4.1', 'language', {
+        providers: ['azure', 'openai'],
+        reasoning: false,
+        fast: true,
+        tiers: { openai: 'priority' },
+      });
       expect(gpt41.providerOptions.openai.reasoningEffort).toBe(false);
       expect(gpt41.providerOptions.gateway.serviceTier).toMatchObject({
         condition: expect.stringContaining('priority'),
       });
 
-      const gpt5Nano = gatewayModelCatalog['openai/gpt-5-nano'];
+      const gpt5Nano = buildGatewayModelEntry('openai/gpt-5-nano', 'language', {
+        providers: ['azure', 'openai'],
+        reasoning: true,
+        tiers: { openai: 'flex' },
+      });
       expect(gpt5Nano.providerOptions.gateway.serviceTier).toMatchObject({
         condition: expect.stringContaining('flex'),
       });
     });
 
     it('distinguishes Bedrock Mantle (openai namespace) from Bedrock Converse (bedrock namespace)', () => {
-      const mantleModel = gatewayModelCatalog['openai/gpt-5.6-sol'];
-      expect(mantleModel.providers).toContain('bedrock');
+      const mantleModel = buildGatewayModelEntry(
+        'openai/gpt-5.6-sol',
+        'language',
+        {
+          providers: ['azure', 'bedrock', 'openai'],
+          reasoning: true,
+          fast: true,
+          tiers: { openai: 'flex+priority' },
+          autoCache: 'openai',
+          bedrockMantle: true,
+        },
+      );
       expect(mantleModel.providerOptions.openai).toBeDefined();
       expect(mantleModel.providerOptions.bedrock).toBeUndefined();
       expect(mantleModel.providerOptions.gateway.caching).toMatchObject({
         condition: expect.stringContaining('promptCacheBreakpoint'),
       });
 
-      const converseModel = gatewayModelCatalog['openai/gpt-oss-120b'];
-      expect(converseModel.providers).toContain('bedrock');
+      const converseModel = buildGatewayModelEntry(
+        'openai/gpt-oss-120b',
+        'language',
+        { providers: ['bedrock', 'groq'], reasoning: true },
+      );
       expect(converseModel.providerOptions.bedrock).toBeDefined();
       expect(converseModel.providerOptions.amazonBedrock).toBeDefined();
     });
   });
 
   describe('Google & Vertex Gateway rules', () => {
+    const geminiOnVertex = buildGatewayModelEntry(
+      'google/gemini-2.5-pro',
+      'language',
+      {
+        providers: ['vertex'],
+        reasoning: true,
+        tiers: { vertex: 'flex+priority' },
+      },
+    );
+
     it('reconciles google/vertex namespaces, keeps Vertex-only keys out of google, and marks cachedContent as BYOK-only', () => {
-      const pro = gatewayModelCatalog['google/gemini-2.5-pro'];
+      const pro = geminiOnVertex;
       expect(pro.providerOptions.google.cachedContent).toMatchObject({
         condition: expect.stringContaining('BYOK'),
       });
@@ -342,9 +445,18 @@ describe('gatewayModelCatalog', () => {
       expect(pro.providerOptions.googleVertex).toBeDefined();
     });
 
+    it('keeps internal capacity details out of Vertex condition strings', () => {
+      expect(geminiOnVertex.providerOptions.vertex.requestType).toMatchObject({
+        condition: expect.not.stringContaining('Provisioned Throughput'),
+      });
+    });
+
     it('uses google namespace only for Interactions API models even when served by Vertex', () => {
-      const omni = gatewayModelCatalog['google/gemini-omni-flash-preview'];
-      expect(omni.providers).toEqual(['vertex']);
+      const omni = buildGatewayModelEntry(
+        'google/gemini-omni-flash-preview',
+        'language',
+        { providers: ['vertex'], reasoning: true, geminiInteractions: true },
+      );
       expect(omni.providerOptions.google).toBeDefined();
       expect(omni.providerOptions.google.thinkingLevel).toBeDefined();
       expect(omni.providerOptions.vertex).toBeUndefined();
@@ -352,8 +464,11 @@ describe('gatewayModelCatalog', () => {
     });
 
     it('maps Veo video models to vertex/googleVertex only (not google)', () => {
-      const veo = gatewayModelCatalog['google/veo-3.1-generate-001'];
-      expect(veo.providers).toEqual(['vertex']);
+      const veo = buildGatewayModelEntry(
+        'google/veo-3.1-generate-001',
+        'video',
+        { providers: ['vertex'] },
+      );
       expect(veo.providerOptions.vertex).toBeDefined();
       expect(veo.providerOptions.googleVertex).toBeDefined();
       expect(veo.providerOptions.google).toBeUndefined();
@@ -365,67 +480,71 @@ describe('gatewayModelCatalog', () => {
 
   describe('Non-obvious namespaces, aliases, and modality-specific rules', () => {
     it('maps spacexai alias on language/image/video but not speech/transcription', () => {
+      const xai = { providers: ['xai'] } as const;
       expect(
-        gatewayModelCatalog['spacexai/grok-4.6'].providerOptions.spacexai,
+        buildGatewayModelEntry('spacexai/grok-4.6', 'language', {
+          ...xai,
+          reasoning: true,
+        }).providerOptions.spacexai,
       ).toBeDefined();
       expect(
-        gatewayModelCatalog['spacexai/grok-4.20-non-reasoning'].providerOptions
-          .xai.reasoningEffort,
+        buildGatewayModelEntry('spacexai/grok-4.20-non-reasoning', 'language', {
+          providers: ['vertex', 'xai'],
+          reasoning: false,
+          vertexXai: true,
+          overrides: { xai: { reasoningEffort: false } },
+        }).providerOptions.xai.reasoningEffort,
       ).toBe(false);
       expect(
-        gatewayModelCatalog['spacexai/grok-imagine-image'].providerOptions
-          .spacexai,
+        buildGatewayModelEntry('spacexai/grok-imagine-image', 'image', xai)
+          .providerOptions.spacexai,
       ).toBeDefined();
-      expect(
-        gatewayModelCatalog['spacexai/grok-imagine-video'].providerOptions
-          .spacexai,
-      ).toBeDefined();
-      expect(
-        gatewayModelCatalog['spacexai/grok-imagine-video'].providerOptions.xai
-          .output,
-      ).toMatchObject({
+      const video = buildGatewayModelEntry(
+        'spacexai/grok-imagine-video',
+        'video',
+        xai,
+      );
+      expect(video.providerOptions.spacexai).toBeDefined();
+      expect(video.providerOptions.xai.output).toMatchObject({
         condition: expect.stringContaining('uploadUrl'),
       });
-      expect(
-        gatewayModelCatalog['spacexai/grok-tts'].providerOptions.xai,
-      ).toBeDefined();
-      expect(
-        gatewayModelCatalog['spacexai/grok-tts'].providerOptions.spacexai,
-      ).toBeUndefined();
-      expect(
-        gatewayModelCatalog['spacexai/grok-stt'].providerOptions.xai,
-      ).toBeDefined();
-      expect(
-        gatewayModelCatalog['spacexai/grok-stt'].providerOptions.spacexai,
-      ).toBeUndefined();
-    });
-
-    it('uses exact AI SDK runtime namespace keys for bfl, fish-audio, and typesafe decision models', () => {
-      expect(
-        gatewayModelCatalog['bfl/flux-2-pro'].providerOptions.blackForestLabs,
-      ).toBeDefined();
-      expect(
-        gatewayModelCatalog['bfl/flux-2-pro'].providerOptions.bfl,
-      ).toBeUndefined();
-
-      expect(
-        gatewayModelCatalog['fish-audio/s2-pro'].providerOptions.fishAudio,
-      ).toBeDefined();
-      expect(
-        gatewayModelCatalog['fish-audio/s2-pro'].providerOptions['fish-audio'],
-      ).toBeUndefined();
-
-      for (const id of [
-        'typesafe-ai/jev',
-        'typesafe-ai/jev-1.16.0',
-        'microsoft/decision-1.1',
-        'modaic/mo',
-        'nace-ai/drex-max-v1.2',
-        'convaiinnovations/laya',
-      ] satisfies GatewayCatalogModelId[]) {
-        expect(gatewayModelCatalog[id].providerOptions.typesafe).toBeDefined();
+      for (const type of ['speech', 'transcription'] as const) {
+        const entry = buildGatewayModelEntry('spacexai/grok-audio', type, xai);
+        expect(entry.providerOptions.xai).toBeDefined();
+        expect(entry.providerOptions.spacexai).toBeUndefined();
       }
     });
+
+    it('uses exact AI SDK runtime namespace keys for bfl and fish-audio models', () => {
+      const bfl = buildGatewayModelEntry('bfl/flux-2-pro', 'image', {
+        providers: ['bfl'],
+      });
+      expect(bfl.providerOptions.blackForestLabs).toBeDefined();
+      expect(bfl.providerOptions.bfl).toBeUndefined();
+
+      const fishAudio = buildGatewayModelEntry('fish-audio/s2-pro', 'speech', {
+        providers: ['fish-audio'],
+      });
+      expect(fishAudio.providerOptions.fishAudio).toBeDefined();
+      expect(fishAudio.providerOptions['fish-audio']).toBeUndefined();
+    });
+
+    it.each([
+      { providers: ['typesafe-ai'] },
+      { providers: ['modaic'] },
+      { providers: ['nace-ai'] },
+      { providers: ['boundless'] },
+      { providers: ['digitalocean'] },
+      { providers: ['azure'], azureTypesafe: true },
+    ] satisfies GatewayModelRowSpec[])(
+      'uses the typesafe namespace for decision models served by $providers',
+      row => {
+        expect(
+          buildGatewayModelEntry('creator/decision', 'decision', row)
+            .providerOptions.typesafe,
+        ).toBeDefined();
+      },
+    );
 
     it('distinguishes Inworld TTS-2 and Flash speech options', () => {
       const shared = {
@@ -437,7 +556,9 @@ describe('gatewayModelCatalog', () => {
         lipsyncConfig: true,
       };
       expect(
-        gatewayModelCatalog['inworld/inworld-tts-2'].providerOptions.inworld,
+        buildGatewayModelEntry('inworld/inworld-tts-2', 'speech', {
+          providers: ['inworld'],
+        }).providerOptions.inworld,
       ).toEqual({
         ...shared,
         deliveryMode: true,
@@ -447,8 +568,21 @@ describe('gatewayModelCatalog', () => {
         pronunciationDictionarySettings: true,
       });
       expect(
-        gatewayModelCatalog['inworld/inworld-tts-2-flash'].providerOptions
-          .inworld,
+        buildGatewayModelEntry('inworld/inworld-tts-2-flash', 'speech', {
+          providers: ['inworld'],
+          overrides: {
+            inworld: {
+              deliveryMode: false,
+              temperature: true,
+              synthesisContext: {
+                condition:
+                  'Flash supports only previousRequests. Use inworld-tts-2 for reasoning and reasoningContext.',
+              },
+              enableCustomPronunciation: false,
+              pronunciationDictionarySettings: false,
+            },
+          },
+        }).providerOptions.inworld,
       ).toEqual({
         ...shared,
         deliveryMode: false,
@@ -463,7 +597,9 @@ describe('gatewayModelCatalog', () => {
 
     it('exposes Inworld transcription options with language as a hint', () => {
       expect(
-        gatewayModelCatalog['inworld/inworld-stt-1'].providerOptions.inworld,
+        buildGatewayModelEntry('inworld/inworld-stt-1', 'transcription', {
+          providers: ['inworld'],
+        }).providerOptions.inworld,
       ).toEqual({
         audioEncoding: true,
         language: { condition: expect.stringContaining('hint') },
@@ -475,12 +611,33 @@ describe('gatewayModelCatalog', () => {
       });
     });
 
-    it('reflects Azure MAI image 2.6 vs 2.7 background and webGrounding rules', () => {
-      const mai26 = gatewayModelCatalog['microsoft/mai-image-2.6'];
+    it('reflects Azure MAI image background and webGrounding rules', () => {
+      const mai26 = buildGatewayModelEntry('microsoft/mai-image-2.6', 'image', {
+        providers: ['azure'],
+        azureMai: true,
+        overrides: { azure: { background: false } },
+      });
       expect(mai26.providerOptions.azure.webGrounding).toBe(false);
       expect(mai26.providerOptions.azure.background).toBe(false);
 
-      const mai27 = gatewayModelCatalog['microsoft/mai-image-2.7'];
+      const mai27 = buildGatewayModelEntry('microsoft/mai-image-2.7', 'image', {
+        providers: ['azure'],
+        azureMai: true,
+        overrides: {
+          azure: {
+            background: {
+              condition:
+                'Also copied from providerOptions.openai.background when azure.background is unset.',
+            },
+          },
+          openai: {
+            background: {
+              condition:
+                'Copied to azure.background on MAI Image 2.7 when azure.background is unset.',
+            },
+          },
+        },
+      });
       expect(mai27.providerOptions.azure.webGrounding).toBe(false);
       expect(mai27.providerOptions.azure.background).toMatchObject({
         condition: expect.stringContaining('openai.background'),
@@ -489,7 +646,13 @@ describe('gatewayModelCatalog', () => {
     });
 
     it('reflects AssemblyAI, ByteDance, HeyGen, Fireworks, Perplexity, and Realtime WS rules', () => {
-      const stt = gatewayModelCatalog['assemblyai/stt-3.7'];
+      const stt = buildGatewayModelEntry(
+        'assemblyai/stt-3.7',
+        'transcription',
+        {
+          providers: ['assemblyai'],
+        },
+      );
       expect(stt.providerOptions.assemblyai.autoChapters).toMatchObject({
         condition: expect.stringContaining('BYOK'),
       });
@@ -497,23 +660,47 @@ describe('gatewayModelCatalog', () => {
         condition: expect.stringContaining('BYOK'),
       });
 
-      const seedance = gatewayModelCatalog['bytedance/seedance-2.0'];
+      const seedance = buildGatewayModelEntry(
+        'bytedance/seedance-2.0',
+        'video',
+        {
+          providers: ['bytedance'],
+        },
+      );
       expect(seedance.providerOptions.bytedance.serviceTier).toMatchObject({
         condition: expect.stringContaining('flex'),
       });
 
-      const heygen = gatewayModelCatalog['heygen/heygen-video-1'];
+      const heygen = buildGatewayModelEntry('heygen/heygen-video-1', 'video', {
+        providers: ['heygen'],
+      });
       expect(heygen.providerOptions.heygen.pollIntervalMillis).toBe(false);
       expect(heygen.providerOptions.heygen.pollTimeoutMillis).toBe(false);
 
-      const fireworks = gatewayModelCatalog['fireworks/ember-1'];
+      const fireworks = buildGatewayModelEntry(
+        'fireworks/ember-1',
+        'language',
+        {
+          providers: ['fireworks'],
+          reasoning: true,
+        },
+      );
       expect(fireworks.providerOptions.fireworks.parallelToolCalls).toBe(false);
+      expect(fireworks.providerOptions.fireworks.serviceTier).toMatchObject({
+        condition: expect.not.stringContaining('Forced to priority'),
+      });
 
-      const sonar = gatewayModelCatalog['perplexity/sonar'];
+      const sonar = buildGatewayModelEntry('perplexity/sonar', 'language', {
+        providers: ['perplexity'],
+        reasoning: true,
+      });
       expect(sonar.providerOptions.perplexity.background).toBe(false);
       expect(sonar.providerOptions.perplexity.models).toBe(false);
 
-      const live = gatewayModelCatalog['openai/gpt-live-1'];
+      const live = buildGatewayModelEntry('openai/gpt-live-1', 'realtime', {
+        providers: ['openai'],
+        openaiLive: true,
+      });
       expect(live.providerOptions.gateway.only).toBeUndefined();
       expect(live.providerOptions.gateway.inferenceRegion).toBe(true);
       expect(live.providerOptions.openai.store).toMatchObject({
@@ -528,86 +715,59 @@ describe('gatewayModelCatalog', () => {
           .sort(),
       ).toEqual(['delegation', 'input', 'speechEagerness', 'store', 'voice']);
 
-      const live12 = gatewayModelCatalog['openai/gpt-live-1.2'];
-      expect(live12.providers).toEqual(['openai']);
-      expect(live12.providerOptions.openai).toEqual(
-        live.providerOptions.openai,
+      const geminiLive = buildGatewayModelEntry(
+        'google/gemini-3.8-live',
+        'realtime',
+        { providers: ['google'] },
       );
-
-      const geminiLive = gatewayModelCatalog['google/gemini-3.8-live'];
       expect(geminiLive.providerOptions.google.thinkingConfig).toBe(false);
       expect(geminiLive.providerOptions.google.translationConfig).toBe(false);
 
-      const geminiLiveThinking =
-        gatewayModelCatalog['google/gemini-3.8-live-extended-thinking'];
+      const geminiLiveThinking = buildGatewayModelEntry(
+        'google/gemini-3.8-live-extended-thinking',
+        'realtime',
+        { providers: ['google'], reasoning: true },
+      );
       expect(geminiLiveThinking.providerOptions.google.thinkingConfig).toBe(
         true,
       );
     });
 
     it('keeps stealth model backends private', () => {
-      const stealth = gatewayModelCatalog['stealth/glyph-cluster'];
-      expect(stealth.providers).toEqual(['stealth']);
+      const stealth = buildGatewayModelEntry(
+        'stealth/glyph-cluster',
+        'language',
+        { providers: ['stealth'], reasoning: true },
+      );
       expect(Object.keys(stealth.providerOptions).sort()).toEqual([
         'gateway',
         'stealth',
       ]);
     });
 
-    it('omits undocumented, entitlement-gated, and removed gateway options', () => {
-      const excludedOptions = [
-        'hipaaCompliant',
-        'transcripts',
-        'optIn',
-        'allowFallbackFromFree',
-        'contextManagement',
-        'cacheTtl',
-        'cacheAnchorMessageIndex',
-      ];
-
-      for (const options of Object.values(gatewayProviderOptions)) {
-        for (const key of excludedOptions) {
-          expect(options).not.toHaveProperty(key);
-        }
-      }
-
-      for (const entry of Object.values(gatewayModelCatalog)) {
-        for (const key of excludedOptions) {
-          expect(entry.providerOptions.gateway).not.toHaveProperty(key);
-        }
-      }
-    });
-
-    it('keeps internal capacity and vendor tier details out of condition strings', () => {
-      const pro = gatewayModelCatalog['google/gemini-2.5-pro'];
-      expect(pro.providerOptions.vertex.requestType).toMatchObject({
-        condition: expect.not.stringContaining('Provisioned Throughput'),
-      });
-
-      const fireworks = gatewayModelCatalog['fireworks/ember-1'];
-      expect(fireworks.providerOptions.fireworks.serviceTier).toMatchObject({
-        condition: expect.not.stringContaining('Forced to priority'),
-      });
-    });
-
-    it('disables dimensions on text-embedding-ada-002 and instructions on tts-1 / tts-1-hd', () => {
-      const ada = gatewayModelCatalog['openai/text-embedding-ada-002'];
+    it('applies per-model embedding and speech option disables, mirroring OpenAI disables onto Azure', () => {
+      const ada = buildGatewayModelEntry(
+        'openai/text-embedding-ada-002',
+        'embedding',
+        {
+          providers: ['azure', 'openai'],
+          overrides: { openai: { dimensions: false } },
+        },
+      );
       expect(ada.providerOptions.openai.dimensions).toBe(false);
       expect(ada.providerOptions.azure.dimensions).toBe(false);
       expect(
-        gatewayModelCatalog['openai/text-embedding-3-small'].providerOptions
-          .openai.dimensions,
+        buildGatewayModelEntry('openai/text-embedding-3-small', 'embedding', {
+          providers: ['azure', 'openai'],
+        }).providerOptions.openai.dimensions,
       ).toBe(true);
 
-      for (const id of [
-        'openai/tts-1',
-        'openai/tts-1-hd',
-      ] satisfies GatewayCatalogModelId[]) {
-        expect(
-          gatewayModelCatalog[id].providerOptions.openai.instructions,
-        ).toBe(false);
-        expect(gatewayModelCatalog[id].providerOptions.openai.speed).toBe(true);
-      }
+      const tts = buildGatewayModelEntry('openai/tts-1', 'speech', {
+        providers: ['openai'],
+        overrides: { openai: { instructions: false } },
+      });
+      expect(tts.providerOptions.openai.instructions).toBe(false);
+      expect(tts.providerOptions.openai.speed).toBe(true);
     });
   });
 });

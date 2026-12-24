@@ -10,6 +10,7 @@ import {
 } from '../src/gateway-model-catalog';
 
 const API_URL = 'https://ai-gateway.vercel.sh/v1/models';
+const REQUEST_TIMEOUT_MS = 30_000;
 const OUTPUT_PATH = path.join(
   path.dirname(fileURLToPath(import.meta.url)),
   '..',
@@ -20,18 +21,28 @@ const OUTPUT_PATH = path.join(
 const modelSchema = z4.object({
   id: z4.string(),
   type: z4.string(),
+  tags: z4.array(z4.string()).nullish(),
 });
 
 const modelsResponseSchema = z4.object({
   data: z4.array(modelSchema),
 });
 
+const endpointsResponseSchema = z4.object({
+  data: z4.object({
+    endpoints: z4.array(z4.object({ provider_name: z4.string() })),
+  }),
+});
+
+type Model = z4.infer<typeof modelSchema>;
 type ModelsResponse = z4.infer<typeof modelsResponseSchema>;
 
 async function fetchModels(): Promise<ModelsResponse> {
   console.log('Fetching models from', API_URL);
 
-  const response = await fetch(API_URL);
+  const response = await fetch(API_URL, {
+    signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+  });
   if (!response.ok) {
     throw new Error(
       `Failed to fetch models: HTTP ${response.status} from ${API_URL}`,
@@ -41,6 +52,51 @@ async function fetchModels(): Promise<ModelsResponse> {
   const data = await response.json();
 
   return modelsResponseSchema.parse(data);
+}
+
+/**
+ * Builds the catalog row for a model the catalog does not list yet, from the
+ * providers its public endpoints list. Returns `undefined` when the model has
+ * no listed endpoints (for example `-batch` aliases), because its serving
+ * providers are then unknown and a row without providers is invalid.
+ */
+async function fetchNewModelRow(
+  model: Model,
+  type: GatewayModelType,
+): Promise<GatewayModelRowSpec | undefined> {
+  const url = `${API_URL}/${model.id}/endpoints`;
+  const response = await fetch(url, {
+    signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+  });
+  if (response.status === 404) {
+    return undefined;
+  }
+  if (!response.ok) {
+    throw new Error(
+      `Failed to fetch endpoints: HTTP ${response.status} from ${url}`,
+    );
+  }
+
+  const { data } = endpointsResponseSchema.parse(await response.json());
+  const providers = new Set(data.endpoints.map(e => e.provider_name));
+  if (providers.size === 0) {
+    return undefined;
+  }
+
+  // Endpoints name Claude on Vertex `vertexAnthropic`; catalog rows key it as
+  // the `vertex` provider with the `vertexAnthropic` flag.
+  const vertexAnthropic = providers.delete('vertexAnthropic');
+  if (vertexAnthropic) {
+    providers.add('vertex');
+  }
+
+  return {
+    providers: [...providers].sort(),
+    ...(type === 'language'
+      ? { reasoning: model.tags?.includes('reasoning') === true }
+      : {}),
+    ...(vertexAnthropic ? { vertexAnthropic: true } : {}),
+  };
 }
 
 const BEGIN_DEFINITIONS_MARKER = '// BEGIN GENERATED GATEWAY MODEL DEFINITIONS';
@@ -105,7 +161,7 @@ function generateCatalogFile(
 
 async function main() {
   const response = await fetchModels();
-  const modelsByType: Record<string, string[]> = {};
+  const modelsByType: Record<string, Model[]> = {};
 
   for (const model of response.data) {
     // Gateway's catalog migrates evaluation models to decision one at a time.
@@ -117,7 +173,7 @@ async function main() {
     if (!modelsByType[type]) {
       modelsByType[type] = [];
     }
-    modelsByType[type].push(model.id);
+    modelsByType[type].push(model);
   }
 
   if (Object.keys(modelsByType).length > 0) {
@@ -129,15 +185,31 @@ async function main() {
       Readonly<Record<string, GatewayModelRowSpec>>
     > = { ...existingDefs };
 
-    for (const [type, ids] of Object.entries(modelsByType)) {
+    const skippedIds: string[] = [];
+    for (const [type, models] of Object.entries(modelsByType)) {
       const prevForType = existingDefs[type as GatewayModelType] ?? {};
       const nextForType: Record<string, GatewayModelRowSpec> = {};
-      for (const id of ids) {
-        nextForType[id] = Object.hasOwn(prevForType, id)
-          ? prevForType[id]
-          : { providers: [] };
+      for (const model of models) {
+        if (Object.hasOwn(prevForType, model.id)) {
+          nextForType[model.id] = prevForType[model.id];
+          continue;
+        }
+        const row = await fetchNewModelRow(model, type as GatewayModelType);
+        if (row) {
+          nextForType[model.id] = row;
+        } else {
+          skippedIds.push(model.id);
+        }
       }
       mergedByType[type] = nextForType;
+    }
+
+    if (skippedIds.length > 0) {
+      // Emitted as a GitHub Actions annotation so the run summary lists the
+      // models that still need a hand-written catalog row.
+      console.warn(
+        `::warning::Skipped models without listed endpoints; add their catalog rows by hand: ${skippedIds.join(', ')}`,
+      );
     }
 
     let existingContent: string | undefined;
