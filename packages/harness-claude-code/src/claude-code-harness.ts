@@ -3,7 +3,7 @@ import type { Settings } from '@anthropic-ai/claude-agent-sdk';
 import { CLAUDE_CODE_AUTHENTICATION } from './claude-code-auth';
 import { CLAUDE_CODE_BOOTSTRAP } from './claude-code-binary';
 import { CLAUDE_CODE_BUILTIN_TOOLS } from './claude-code-builtin-tools';
-import { ClaudeCodeDrive } from './claude-code-drive';
+import { ClaudeCodeDrive, resolveBackgroundTasks } from './claude-code-drive';
 
 const CLAUDE_CODE_HARNESS_ID = 'claude-code' as const;
 
@@ -12,6 +12,27 @@ const CLAUDE_CODE_HARNESS_ID = 'claude-code' as const;
  * option.
  */
 export type ClaudeCodeManagedSettings = Settings;
+
+/**
+ * Configuration for Claude Code background tasks (`Bash` with
+ * `run_in_background` and background `Agent` subagents).
+ */
+export type ClaudeCodeBackgroundTasksConfig =
+  | boolean
+  | {
+      /**
+       * Whether Claude Code background tasks are enabled. Defaults to `false`.
+       */
+      readonly enabled: boolean;
+
+      /**
+       * Maximum time in milliseconds to wait for active non-ambient background
+       * tasks to settle after a model response completes. Defaults to 600_000
+       * (10 minutes). Pass `Infinity` to disable the adapter-side wait ceiling
+       * and rely solely on host abort signals.
+       */
+      readonly waitMs?: number;
+    };
 
 /**
  * Configuration for Claude Code's classifier-based `auto` permission mode.
@@ -168,13 +189,14 @@ export type ClaudeCodeHarnessSettings = {
    * Enables Claude Code background tasks (`Bash` with `run_in_background` and
    * background `Agent` subagents).
    *
-   * Defaults to `false`, which sets `CLAUDE_CODE_DISABLE_BACKGROUND_TASKS=1`
-   * on the sandbox process because background tasks do not survive drive
-   * boundaries durably. When `true`, the drive stays open while non-ambient
-   * background tasks are running so they can finish and deliver their
+   * Accepts a boolean or `{ enabled, waitMs }`. Defaults to `false`, which sets
+   * `CLAUDE_CODE_DISABLE_BACKGROUND_TASKS=1` on the sandbox process because
+   * background tasks do not survive drive boundaries durably. When enabled, the
+   * drive stays open while non-ambient background tasks are running (up to
+   * `waitMs`, defaulting to 10 minutes) so they can finish and deliver their
    * `task_notification` results within the same turn.
    */
-  readonly backgroundTasks?: boolean;
+  readonly backgroundTasks?: ClaudeCodeBackgroundTasksConfig;
 
   /**
    * Additional environment variables for the Claude Code process in the
@@ -335,7 +357,7 @@ export function createClaudeCode(
   const excludeDynamicSections = settings?.excludeDynamicSections;
   const agentProgressSummaries = settings?.agentProgressSummaries;
   const forwardSubagentText = settings?.forwardSubagentText;
-  const backgroundTasks = settings?.backgroundTasks;
+  const backgroundTasks = resolveBackgroundTasks(settings?.backgroundTasks);
   const env = settings?.env !== undefined ? { ...settings.env } : undefined;
   const managedSettings =
     settings?.managedSettings !== undefined

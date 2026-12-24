@@ -53,7 +53,10 @@ import {
 import { randomUUID } from 'node:crypto';
 import { prepareClaudeCodeSandboxAuth } from './claude-code-auth';
 import { getClaudeCodeExecutablePath } from './claude-code-binary';
-import type { ClaudeCodeAgentDefinition } from './claude-code-harness';
+import type {
+  ClaudeCodeAgentDefinition,
+  ClaudeCodeBackgroundTasksConfig,
+} from './claude-code-harness';
 import {
   CLAUDE_CODE_NATIVE_QUESTION_TOOL_NAME,
   toClaudeCodeNativeBuiltinToolName,
@@ -287,6 +290,18 @@ const PARALLEL_APPROVAL_REASON =
   'This tool call requires user approval and cannot be deferred alongside other tool calls. Retry this tool call on its own in the next step.';
 
 /**
+ * Default maximum time in milliseconds to wait for active non-ambient
+ * background tasks to settle between model responses (10 minutes, matching
+ * Claude Code's `CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS`).
+ */
+const DEFAULT_BACKGROUND_TASKS_WAIT_MS = 600_000;
+
+/**
+ * Maximum delay accepted by Node.js `setTimeout` (signed 32-bit integer max).
+ */
+const MAX_BACKGROUND_WAIT_TIMEOUT_MS = 2_147_483_647;
+
+/**
  * How long Claude Code gets to stop after an interrupt before its process is
  * killed, in milliseconds.
  */
@@ -396,7 +411,7 @@ export type ClaudeCodeDriveOptions = {
    * Enables Claude Code background tasks and keeps the drive open while
    * non-ambient background tasks are running. Defaults to `false`.
    */
-  backgroundTasks?: boolean;
+  backgroundTasks?: ClaudeCodeBackgroundTasksConfig;
 
   /**
    * Additional environment variables for the sandbox `claude` process.
@@ -431,6 +446,52 @@ type NormalizedClaudeCodeAutoMode = {
 };
 
 /**
+ * Normalized background-tasks configuration held by `ClaudeCodeDrive`.
+ */
+export type NormalizedClaudeCodeBackgroundTasks = {
+  /**
+   * Whether Claude Code background tasks are enabled.
+   */
+  readonly enabled: boolean;
+
+  /**
+   * Maximum time in milliseconds to wait for active non-ambient background
+   * tasks to settle between model responses.
+   */
+  readonly waitMs: number;
+};
+
+/**
+ * Normalizes and validates `backgroundTasks` configuration.
+ */
+export function resolveBackgroundTasks(
+  config?: ClaudeCodeBackgroundTasksConfig,
+): NormalizedClaudeCodeBackgroundTasks {
+  if (typeof config === 'boolean') {
+    return {
+      enabled: config,
+      waitMs: DEFAULT_BACKGROUND_TASKS_WAIT_MS,
+    };
+  }
+  if (config != null) {
+    const waitMs = config.waitMs ?? DEFAULT_BACKGROUND_TASKS_WAIT_MS;
+    if (typeof waitMs !== 'number' || Number.isNaN(waitMs) || waitMs <= 0) {
+      throw new RangeError(
+        `Invalid backgroundTasks.waitMs (${String(waitMs)}): expected a positive number or Infinity.`,
+      );
+    }
+    return {
+      enabled: config.enabled === true,
+      waitMs,
+    };
+  }
+  return {
+    enabled: false,
+    waitMs: DEFAULT_BACKGROUND_TASKS_WAIT_MS,
+  };
+}
+
+/**
  * Drives one Claude Code session. Claude Code runs its own agent loop in the
  * sandbox, so its model calls and built-in tools happen inside its process:
  * the drive streams its output through `unsafeEmit()`, gates its built-in
@@ -460,7 +521,7 @@ export class ClaudeCodeDrive {
 
   private readonly forwardSubagentText: boolean | undefined;
 
-  private readonly backgroundTasks: boolean;
+  private readonly backgroundTasks: NormalizedClaudeCodeBackgroundTasks;
 
   private readonly env: Readonly<Record<string, string>> | undefined;
 
@@ -489,6 +550,8 @@ export class ClaudeCodeDrive {
   private currentTurnKey: string | undefined;
 
   private liveBackgroundTasks: LiveBackgroundTask[] = [];
+
+  private backgroundWaitTimedOut = false;
 
   private killedTasksReport: Promise<void> = Promise.resolve();
 
@@ -583,7 +646,7 @@ export class ClaudeCodeDrive {
     this.excludeDynamicSections = options.excludeDynamicSections;
     this.agentProgressSummaries = options.agentProgressSummaries;
     this.forwardSubagentText = options.forwardSubagentText;
-    this.backgroundTasks = options.backgroundTasks === true;
+    this.backgroundTasks = resolveBackgroundTasks(options.backgroundTasks);
     this.env = options.env != null ? { ...options.env } : undefined;
     this.managedSettings =
       options.managedSettings != null
@@ -661,10 +724,12 @@ export class ClaudeCodeDrive {
     | 'yielded'
     | 'cancelled'
     | 'suspended'
+    | 'background_wait_timeout'
     | 'closed' {
     if (this.context.yieldAbortSignal.aborted) return 'yielded';
     if (this.cancelled) return 'cancelled';
     if (this.suspended) return 'suspended';
+    if (this.backgroundWaitTimedOut) return 'background_wait_timeout';
     return 'closed';
   }
 
@@ -1161,9 +1226,9 @@ export class ClaudeCodeDrive {
      */
     const environment: Record<string, string> = Object.assign(
       Object.create(null),
-      !this.backgroundTasks
+      !this.backgroundTasks.enabled
         ? { CLAUDE_CODE_DISABLE_BACKGROUND_TASKS: '1' }
-        : undefined,
+        : { CLAUDE_CODE_EMIT_SESSION_STATE_EVENTS: '1' },
       this.env,
       authEnvironment,
       { CLAUDE_CODE_USE_POWERSHELL_TOOL: '0' },
@@ -1215,6 +1280,7 @@ export class ClaudeCodeDrive {
     this.input = input;
     this.currentTurnKey = turnKey;
     this.liveBackgroundTasks = [];
+    this.backgroundWaitTimedOut = false;
 
     const stepToolUseIds = new Set<string>();
     const endTurnHostToolNames = getEndTurnHostToolNames({
@@ -1389,6 +1455,54 @@ export class ClaudeCodeDrive {
       await finishOpenStep();
     };
 
+    let sessionState: 'idle' | 'running' | 'requires_action' | undefined;
+    let waitingForBackgroundIdle = false;
+    let pendingFinishReason: HarnessV2FinishReason | undefined;
+    let backgroundWaitTimer: ReturnType<typeof setTimeout> | undefined;
+
+    const clearBackgroundWaitTimer = () => {
+      if (backgroundWaitTimer != null) {
+        clearTimeout(backgroundWaitTimer);
+        backgroundWaitTimer = undefined;
+      }
+    };
+
+    const armBackgroundWaitTimer = () => {
+      clearBackgroundWaitTimer();
+      if (
+        !this.backgroundTasks.enabled ||
+        this.backgroundTasks.waitMs === Infinity ||
+        this.halted ||
+        this.cancelled ||
+        this.suspended
+      ) {
+        return;
+      }
+      backgroundWaitTimer = setTimeout(
+        () => {
+          backgroundWaitTimer = undefined;
+          this.backgroundWaitTimedOut = true;
+          claudeQuery.close();
+        },
+        Math.min(this.backgroundTasks.waitMs, MAX_BACKGROUND_WAIT_TIMEOUT_MS),
+      );
+      backgroundWaitTimer.unref?.();
+    };
+
+    const tryFinishSettledTurn = async (options: {
+      finishReason: HarnessV2FinishReason;
+    }): Promise<boolean> => {
+      this.acceptingSteers = false;
+      await this.steerDeliveries;
+      if ([...this.pushedSteers.values()].some(started => !started)) {
+        this.acceptingSteers = true;
+        return false;
+      }
+      await finishOpenStep(options.finishReason);
+      await this.finishTurn({ turn, finishReason: options.finishReason });
+      return true;
+    };
+
     let onStart = options.onStart;
     this.acceptingSteers = true;
     this.steerDeliveries = this.steerDeliveries
@@ -1400,6 +1514,39 @@ export class ClaudeCodeDrive {
         this.trackSteer({ message });
         this.trackBackgroundTasks({ message });
         await this.recordSessionId({ turnKey, message });
+        if (
+          this.backgroundTasks.enabled &&
+          message.type === 'system' &&
+          message.subtype === 'session_state_changed'
+        ) {
+          sessionState = message.state;
+          if (message.state === 'requires_action') {
+            clearBackgroundWaitTimer();
+          } else if (message.state === 'running' && waitingForBackgroundIdle) {
+            armBackgroundWaitTimer();
+          } else if (
+            message.state === 'idle' &&
+            waitingForBackgroundIdle &&
+            this.liveBackgroundTasks.length === 0
+          ) {
+            clearBackgroundWaitTimer();
+            waitingForBackgroundIdle = false;
+            const finished = await tryFinishSettledTurn({
+              finishReason: pendingFinishReason ?? {
+                unified: 'stop',
+                raw: undefined,
+              },
+            });
+            if (finished) return;
+          }
+        }
+        if (
+          (message.type === 'assistant' || message.type === 'stream_event') &&
+          message.parent_tool_use_id == null
+        ) {
+          waitingForBackgroundIdle = false;
+          clearBackgroundWaitTimer();
+        }
         if (
           message.type === 'system' &&
           message.subtype === 'task_started' &&
@@ -1608,18 +1755,6 @@ export class ClaudeCodeDrive {
 
         if ((message.queued_turn_count ?? 0) > 0) continue;
 
-        if (this.backgroundTasks && this.liveBackgroundTasks.length > 0) {
-          await finishOpenStep();
-          continue;
-        }
-
-        this.acceptingSteers = false;
-        await this.steerDeliveries;
-        if ([...this.pushedSteers.values()].some(started => !started)) {
-          this.acceptingSteers = true;
-          continue;
-        }
-
         /*
          * A turn that ends with a call of the structured output tool stops
          * with its output, though Claude Code reports a tool use. Likewise,
@@ -1633,6 +1768,27 @@ export class ClaudeCodeDrive {
             : endedTurnByHostTool
               ? { unified: 'stop', raw: step?.stopReason }
               : toHarnessFinishReason(step?.stopReason);
+
+        if (
+          this.backgroundTasks.enabled &&
+          (this.liveBackgroundTasks.length > 0 || sessionState === 'running')
+        ) {
+          await finishOpenStep();
+          pendingFinishReason = finishReason;
+          waitingForBackgroundIdle = true;
+          armBackgroundWaitTimer();
+          continue;
+        }
+
+        clearBackgroundWaitTimer();
+        const finished = await tryFinishSettledTurn({ finishReason });
+        if (finished) return;
+      }
+      if (this.backgroundWaitTimedOut && !this.halted && !this.cancelled) {
+        const finishReason = pendingFinishReason ?? {
+          unified: 'stop',
+          raw: undefined,
+        };
         await finishOpenStep(finishReason);
         await this.finishTurn({ turn, finishReason });
         return;
@@ -1654,10 +1810,21 @@ export class ClaudeCodeDrive {
         });
         return;
       }
+      if (this.backgroundWaitTimedOut) {
+        const finishReason = pendingFinishReason ?? {
+          unified: 'stop',
+          raw: undefined,
+        };
+        await finishOpenStep(finishReason);
+        await this.finishTurn({ turn, finishReason });
+        return;
+      }
       if (!this.suspended) throw error;
       await finishOpenStep();
     } finally {
+      clearBackgroundWaitTimer();
       await this.reportKilledBackgroundTasks();
+      this.backgroundWaitTimedOut = false;
       this.currentTurnKey = undefined;
       await mcp?.runtime.close();
       this.process = undefined;
@@ -2249,7 +2416,7 @@ export class ClaudeCodeDrive {
    * emits a `background_tasks_changed` level snapshot.
    */
   private trackBackgroundTasks(options: { message: SDKMessage }): void {
-    if (!this.backgroundTasks) return;
+    if (!this.backgroundTasks.enabled) return;
     const { message } = options;
     if (
       message.type !== 'system' ||

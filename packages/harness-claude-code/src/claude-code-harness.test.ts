@@ -7,15 +7,19 @@ const { driveConstructorMock, driveRunMock } = vi.hoisted(() => ({
   driveRunMock: vi.fn(async () => {}),
 }));
 
-vi.mock('./claude-code-drive', () => ({
-  ClaudeCodeDrive: class MockClaudeCodeDrive {
-    constructor(options: unknown) {
-      driveConstructorMock(options);
-    }
+vi.mock('./claude-code-drive', async importOriginal => {
+  const actual = (await importOriginal()) as Record<string, unknown>;
+  return {
+    ...actual,
+    ClaudeCodeDrive: class MockClaudeCodeDrive {
+      constructor(options: unknown) {
+        driveConstructorMock(options);
+      }
 
-    run = driveRunMock;
-  },
-}));
+      run = driveRunMock;
+    },
+  };
+});
 
 describe('createClaudeCode', () => {
   beforeEach(() => {
@@ -69,7 +73,7 @@ describe('createClaudeCode', () => {
       excludeDynamicSections: true,
       agentProgressSummaries: true,
       forwardSubagentText: true,
-      backgroundTasks: true,
+      backgroundTasks: { enabled: true, waitMs: 600_000 },
       env: { DEPLOYMENT_ENV: 'staging' },
       managedSettings: {
         permissions: { deny: ['Bash(rm -rf *)'] },
@@ -200,5 +204,51 @@ describe('createClaudeCode', () => {
         autoMode: { enabled: false },
       }),
     );
+  });
+
+  test('normalizes backgroundTasks boolean and object forms', async () => {
+    const context = {} as HarnessV2DriveContext;
+
+    await createClaudeCode({
+      backgroundTasks: { enabled: true, waitMs: 30_000 },
+    }).drive({ sessionId: 'session-1', context });
+    expect(driveConstructorMock).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        backgroundTasks: { enabled: true, waitMs: 30_000 },
+      }),
+    );
+
+    await createClaudeCode({
+      backgroundTasks: { enabled: true, waitMs: Infinity },
+    }).drive({ sessionId: 'session-2', context });
+    expect(driveConstructorMock).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        backgroundTasks: { enabled: true, waitMs: Infinity },
+      }),
+    );
+
+    await createClaudeCode({ backgroundTasks: false }).drive({
+      sessionId: 'session-3',
+      context,
+    });
+    expect(driveConstructorMock).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        backgroundTasks: { enabled: false, waitMs: 600_000 },
+      }),
+    );
+  });
+
+  test('rejects non-positive or NaN backgroundTasks.waitMs', () => {
+    expect(() =>
+      createClaudeCode({ backgroundTasks: { enabled: true, waitMs: 0 } }),
+    ).toThrow(RangeError);
+    expect(() =>
+      createClaudeCode({ backgroundTasks: { enabled: true, waitMs: -100 } }),
+    ).toThrow(RangeError);
+    expect(() =>
+      createClaudeCode({
+        backgroundTasks: { enabled: true, waitMs: Number.NaN },
+      }),
+    ).toThrow(RangeError);
   });
 });

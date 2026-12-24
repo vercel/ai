@@ -3947,6 +3947,7 @@ describe('ClaudeCodeDrive', () => {
     expect(
       seenOptions?.env?.CLAUDE_CODE_DISABLE_BACKGROUND_TASKS,
     ).toBeUndefined();
+    expect(seenOptions?.env?.CLAUDE_CODE_EMIT_SESSION_STATE_EVENTS).toBe('1');
   });
 
   test('always disables the PowerShell tool via disallowedTools and CLAUDE_CODE_USE_POWERSHELL_TOOL=0', async () => {
@@ -4420,6 +4421,338 @@ describe('ClaudeCodeDrive', () => {
         event => event.type === 'harness:claude-code-background-tasks-killed',
       ),
     ).toHaveLength(1);
+  });
+
+  test('waits for session_state_changed idle when a background task finishes before the initial result', async () => {
+    const { context, emitted } = createContext({
+      submissions: [prompt({ id: 'p1', text: 'Run quick background task.' })],
+    });
+    scriptQuery(async function* () {
+      yield sessionMessage('session-1');
+      yield {
+        type: 'system',
+        subtype: 'session_state_changed',
+        state: 'running',
+        uuid: '00000000-0000-0000-0000-000000000010',
+        session_id: 'session-1',
+      };
+      yield {
+        type: 'system',
+        subtype: 'background_tasks_changed',
+        tasks: [],
+        uuid: '00000000-0000-0000-0000-000000000011',
+        session_id: 'session-1',
+      };
+      yield* textResponse('Started task.');
+      yield result();
+
+      yield* textResponse('Task output: BG_DONE.');
+      yield result({ origin: { kind: 'task-notification' } });
+      yield {
+        type: 'system',
+        subtype: 'session_state_changed',
+        state: 'idle',
+        uuid: '00000000-0000-0000-0000-000000000012',
+        session_id: 'session-1',
+      };
+    });
+
+    await new ClaudeCodeDrive({
+      context,
+      sessionId: 'session-1',
+      backgroundTasks: true,
+    }).run();
+
+    const text = emitted
+      .filter(part => part.type === 'text-delta')
+      .map(part => part.delta)
+      .join('');
+    expect(text).toContain('Started task.');
+    expect(text).toContain('Task output: BG_DONE.');
+    expect(context.finishStep).toHaveBeenCalledTimes(2);
+    expect(context.finishTurn).toHaveBeenCalledTimes(1);
+    expect(context.finishTurn).toHaveBeenCalledWith(
+      expect.objectContaining({
+        finishReason: { unified: 'stop', raw: 'end_turn' },
+      }),
+    );
+  });
+
+  test('resets session_state_changed tracking per query so a later query without state events finishes on result', async () => {
+    const { context, submissions } = createContext({
+      submissions: [prompt({ id: 'p1', text: 'First turn.' })],
+    });
+    const originalFinishTurn = context.finishTurn;
+    let queuedSecondPrompt = false;
+    context.finishTurn = vi.fn(async input => {
+      await originalFinishTurn(input);
+      if (!queuedSecondPrompt) {
+        queuedSecondPrompt = true;
+        submissions.push(prompt({ id: 'p2', text: 'Second turn.' }));
+      }
+    });
+    scriptQuery(async function* () {
+      yield sessionMessage('session-1');
+      yield {
+        type: 'system',
+        subtype: 'session_state_changed',
+        state: 'running',
+        uuid: '00000000-0000-0000-0000-000000000020',
+        session_id: 'session-1',
+      };
+      yield* textResponse('First answer.');
+      yield result();
+      yield {
+        type: 'system',
+        subtype: 'session_state_changed',
+        state: 'idle',
+        uuid: '00000000-0000-0000-0000-000000000021',
+        session_id: 'session-1',
+      };
+    });
+    scriptQuery(async function* () {
+      yield sessionMessage('session-1');
+      yield* textResponse('Second answer without state events.');
+      yield result();
+    });
+
+    await new ClaudeCodeDrive({
+      context,
+      sessionId: 'session-1',
+      backgroundTasks: true,
+    }).run();
+
+    expect(queryMock).toHaveBeenCalledTimes(2);
+    expect(context.finishTurn).toHaveBeenCalledTimes(2);
+  });
+
+  test('settles turn cleanly and reports killed tasks when backgroundTasks.waitMs expires', async () => {
+    vi.useFakeTimers();
+    try {
+      const { context, emitted, adapterEvents } = createContext({
+        submissions: [prompt({ id: 'p1', text: 'Run long task.' })],
+      });
+      let unblockClose: (() => void) | undefined;
+      const closed = new Promise<void>(resolve => {
+        unblockClose = resolve;
+      });
+      queryMock.mockImplementationOnce(() => {
+        const iterator = (async function* () {
+          yield sessionMessage('session-1');
+          yield {
+            type: 'system',
+            subtype: 'background_tasks_changed',
+            tasks: [
+              {
+                task_id: 'task-slow',
+                task_type: 'local_bash',
+                description: 'Long test suite',
+              },
+            ],
+            uuid: '00000000-0000-0000-0000-000000000030',
+            session_id: 'session-1',
+          } as SDKMessage;
+          yield* textResponse('Running long suite.');
+          yield result();
+          yield {
+            type: 'stream_event',
+            event: {
+              type: 'content_block_delta',
+              index: 0,
+              delta: { type: 'text_delta', text: 'subagent chatter' },
+            },
+            parent_tool_use_id: 'toolu_subagent',
+            session_id: 'session-1',
+          } as SDKMessage;
+          await closed;
+        })();
+        return Object.assign(iterator, {
+          interrupt: vi.fn(async () => {}),
+          close: vi.fn(() => {
+            unblockClose?.();
+          }),
+        });
+      });
+
+      const runPromise = new ClaudeCodeDrive({
+        context,
+        sessionId: 'session-1',
+        backgroundTasks: { enabled: true, waitMs: 5_000 },
+      }).run();
+
+      await vi.advanceTimersByTimeAsync(5_000);
+      await runPromise;
+
+      expect(context.finishTurn).toHaveBeenCalledTimes(1);
+      expect(context.finishTurn).toHaveBeenCalledWith(
+        expect.objectContaining({
+          finishReason: { unified: 'stop', raw: 'end_turn' },
+        }),
+      );
+      expect(
+        vi.mocked(context.finishTurn).mock.calls[0]?.[0],
+      ).not.toHaveProperty('error');
+      expect(
+        emitted.filter(
+          part =>
+            part.type === 'raw' &&
+            (part.rawValue as { subtype?: string })?.subtype ===
+              'background_tasks_killed',
+        ),
+      ).toEqual([
+        {
+          type: 'raw',
+          rawValue: {
+            type: 'system',
+            subtype: 'background_tasks_killed',
+            reason: 'background_wait_timeout',
+            tasks: [
+              {
+                task_id: 'task-slow',
+                task_type: 'local_bash',
+                description: 'Long test suite',
+              },
+            ],
+          },
+        },
+      ]);
+      expect(
+        adapterEvents.find(
+          event => event.type === 'harness:claude-code-background-tasks-killed',
+        )?.data,
+      ).toEqual(
+        expect.objectContaining({
+          reason: 'background_wait_timeout',
+        }),
+      );
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  test('disarms waitMs on requires_action and main-thread follow-up streaming', async () => {
+    vi.useFakeTimers();
+    try {
+      const { context, emitted } = createContext({
+        submissions: [prompt({ id: 'p1', text: 'Run background agent.' })],
+      });
+      let pushMessage: ((msg: SDKMessage | null) => void) | undefined;
+      const queue: Array<SDKMessage | null> = [];
+      const enqueue = (msg: SDKMessage | null) => {
+        if (pushMessage != null) {
+          const resolve = pushMessage;
+          pushMessage = undefined;
+          resolve(msg);
+        } else {
+          queue.push(msg);
+        }
+      };
+      const nextMessage = () =>
+        queue.length > 0
+          ? Promise.resolve(queue.shift()!)
+          : new Promise<SDKMessage | null>(resolve => {
+              pushMessage = resolve;
+            });
+
+      queryMock.mockImplementationOnce(() => {
+        const iterator = (async function* () {
+          while (true) {
+            const msg = await nextMessage();
+            if (msg == null) return;
+            yield msg;
+          }
+        })();
+        return Object.assign(iterator, {
+          interrupt: vi.fn(async () => {}),
+          close: vi.fn(() => enqueue(null)),
+        });
+      });
+
+      const runPromise = new ClaudeCodeDrive({
+        context,
+        sessionId: 'session-1',
+        backgroundTasks: { enabled: true, waitMs: 5_000 },
+      }).run();
+
+      enqueue(sessionMessage('session-1'));
+      enqueue({
+        type: 'system',
+        subtype: 'session_state_changed',
+        state: 'running',
+        uuid: '00000000-0000-0000-0000-000000000040',
+        session_id: 'session-1',
+      } as SDKMessage);
+      enqueue({
+        type: 'system',
+        subtype: 'background_tasks_changed',
+        tasks: [
+          {
+            task_id: 'agent-1',
+            task_type: 'local_agent',
+            description: 'Background agent',
+          },
+        ],
+        uuid: '00000000-0000-0000-0000-000000000041',
+        session_id: 'session-1',
+      } as SDKMessage);
+      for (const msg of textResponse('Launched background agent.')) {
+        enqueue(msg);
+      }
+      enqueue(result());
+
+      await vi.advanceTimersByTimeAsync(2_500);
+      enqueue({
+        type: 'system',
+        subtype: 'session_state_changed',
+        state: 'requires_action',
+        uuid: '00000000-0000-0000-0000-000000000042',
+        session_id: 'session-1',
+      } as SDKMessage);
+      await vi.advanceTimersByTimeAsync(10_000);
+      expect(context.finishTurn).not.toHaveBeenCalled();
+
+      enqueue({
+        type: 'system',
+        subtype: 'session_state_changed',
+        state: 'running',
+        uuid: '00000000-0000-0000-0000-000000000043',
+        session_id: 'session-1',
+      } as SDKMessage);
+      await vi.advanceTimersByTimeAsync(2_000);
+
+      for (const msg of textResponse('Background agent finished.')) {
+        enqueue(msg);
+      }
+      await vi.advanceTimersByTimeAsync(10_000);
+      expect(context.finishTurn).not.toHaveBeenCalled();
+
+      enqueue({
+        type: 'system',
+        subtype: 'background_tasks_changed',
+        tasks: [],
+        uuid: '00000000-0000-0000-0000-000000000044',
+        session_id: 'session-1',
+      } as SDKMessage);
+      enqueue(result({ origin: { kind: 'task-notification' } }));
+      enqueue({
+        type: 'system',
+        subtype: 'session_state_changed',
+        state: 'idle',
+        uuid: '00000000-0000-0000-0000-000000000045',
+        session_id: 'session-1',
+      } as SDKMessage);
+
+      await runPromise;
+
+      const text = emitted
+        .filter(part => part.type === 'text-delta')
+        .map(part => part.delta)
+        .join('');
+      expect(text).toContain('Background agent finished.');
+      expect(context.finishTurn).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   test('attaches parentToolUseId harnessMetadata to subagent host and built-in tool calls from task_started', async () => {
