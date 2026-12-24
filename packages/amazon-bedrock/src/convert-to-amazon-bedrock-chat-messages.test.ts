@@ -443,6 +443,8 @@ describe('user messages', () => {
       `${'a'.repeat(201)}.txt`,
       '.txt',
       'report (final) [v2]_draft.txt',
+      'Smith & Co invoice.txt',
+      'notes _ draft.txt',
     ];
 
     const { messages } = await convertToAmazonBedrockChatMessages([
@@ -476,6 +478,8 @@ describe('user messages', () => {
       'a'.repeat(200),
       'document-2',
       'report (final) [v2]draft',
+      'Smith Co invoice',
+      'notes draft',
     ]);
   });
 
