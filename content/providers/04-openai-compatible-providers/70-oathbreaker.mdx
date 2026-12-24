@@ -5,7 +5,7 @@ description: Use the Oathbreaker OpenAI compatible API with the AI SDK.
 
 # Oathbreaker Provider
 
-[Oathbreaker](https://oathbreaker.ai) serves abliterated versions of open-weight models, including GLM-5.3, DeepSeek V4.1 Flash, Kimi K3.1 Pro and Qwen4-35B-A3B, through an OpenAI-compatible Chat Completions API. You can use it with the AI SDK through the `@ai-sdk/openai-compatible` module.
+[Oathbreaker](https://oathbreaker.ai) serves abliterated versions of open-weight models, including GLM-5.4, GLM-5.3, DeepSeek V4.1 Flash, Kimi K3.1 Pro and Qwen4-35B-A3B, through an OpenAI-compatible Chat Completions API. You can use it with the AI SDK through the `@ai-sdk/openai-compatible` module.
 
 <Note type="warning">
   Abliterated models have had their refusal behavior weakened. Review outputs
@@ -53,6 +53,7 @@ const model = oathbreaker('oathbreaker-glm-5.3-flash');
 
 | Model ID                               | Model                                         | Max output tokens |
 | -------------------------------------- | --------------------------------------------- | ----------------- |
+| `oathbreaker-glm-5.4`                  | GLM-5.4 Abliterated                           | 32,768            |
 | `oathbreaker-glm-5.3`                  | GLM-5.3 Abliterated                           | 32,768            |
 | `oathbreaker-glm-5.3-flash`            | GLM-5.3 Flash Abliterated                     | 32,768            |
 | `oathbreaker-deepseek-v4.1-flash`      | DeepSeek V4.1 Flash Abliterated               | 32,768            |
@@ -61,7 +62,7 @@ const model = oathbreaker('oathbreaker-glm-5.3-flash');
 | `oathbreaker-kimi-k3.1-pro`            | Kimi K3.1 Pro Abliterated                     | 24,576            |
 | `oathbreaker-qwen4-35b-a3b`            | Qwen4-35B-A3B Abliterated                     | 24,576            |
 
-All models support tool calling. Every model except \oathbreaker-glm-5.3` accepts inline base64 data-URL image input (PNG, JPEG, WebP, or GIF, up to 64 images and 4 MiB per request; remote image URLs are refused); `oathbreaker-glm-5.3` is text-only.`. Reasoning tokens count toward `maxOutputTokens`, which defaults to 8,192 when you don't set it. See the [API reference](https://oathbreaker.ai/docs) or `GET https://oathbreaker.ai/v1/models` for current model IDs and context limits, and [pricing](https://oathbreaker.ai/pricing) for current rates.
+All models support tool calling. Every model except `oathbreaker-glm-5.3` accepts images as inline base64 data URLs (PNG, JPEG, WebP or GIF, up to 64 images and 4 MiB per request). Reasoning tokens count toward `maxOutputTokens`, which defaults to 8,192 when you don't set it. See the [API reference](https://oathbreaker.ai/docs) or `GET https://oathbreaker.ai/v1/models` for current model IDs and context limits, and [pricing](https://oathbreaker.ai/pricing) for current rates.
 
 ### Example
 
@@ -118,7 +119,7 @@ console.log(await result.usage);
 
 ### Reasoning Effort
 
-If you don't set `reasoning`, GLM-5.3 and Kimi K3.1 Pro run at high effort on requests without tools and at low effort on requests with tools; the other models use their own default. Use the `reasoning` option to choose the effort:
+If you don't set `reasoning`, GLM-5.4, GLM-5.3 and Kimi K3.1 Pro run at high effort on requests without tools and at low effort on requests with tools; the other models use their own default. Use the `reasoning` option to choose the effort:
 
 ```ts
 const { text } = await generateText({
@@ -166,7 +167,7 @@ const { text } = await generateText({
 
 Oathbreaker rejects a request that contains an unsupported top-level field with HTTP 400 before any credit is reserved. These AI SDK settings are supported: `maxOutputTokens`, `temperature`, `topP`, `reasoning`, `tools`, `toolChoice` and structured outputs.
 
-Don't set `stopSequences`, `seed`, `frequencyPenalty` or `presencePenalty`, or the `user` and `textVerbosity` provider options, because each adds a field Oathbreaker rejects. `topK` is not sent to OpenAI-compatible providers. Audio and non-image file inputs are not supported; pass images as inline base64 data URLs on the six image-capable models.
+Don't set `stopSequences`, `seed`, `frequencyPenalty` or `presencePenalty`, or the `user` and `textVerbosity` provider options, because each adds a field Oathbreaker rejects. `topK` is not sent to OpenAI-compatible providers. Pass images as inline base64 data URLs; remote image URLs, audio and other file inputs are not supported.
 
 If you receive HTTP 429, reduce the number of concurrent requests.
 
