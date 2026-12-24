@@ -5,7 +5,7 @@ description: Use bf16.ai OpenAI-compatible 1M-context models with the AI SDK.
 
 # bf16.ai Provider
 
-[bf16.ai](https://bf16.ai) is a serverless LLM inference gateway serving 1M-context open-weight models — including DeepSeek V4.1 Flash, GLM-5.3, GLM-5.3 Flash, and Kimi K3.1 Pro — with prompt caching, tool calling, structured outputs, and strict Zero Data Retention (ZDR). You can use its Chat Completions endpoint with the AI SDK through the `@ai-sdk/openai-compatible` module.
+[bf16.ai](https://bf16.ai) is a serverless LLM inference gateway serving 1M-context open-weight models — including DeepSeek V4.1 Flash, Qwen4 35B-A3B, GLM-5.3, GLM-5.3 Flash, GLM-5.4, and Kimi K3.1 Pro — with prompt caching, tool calling, structured outputs, and Zero Data Retention (ZDR). You can use its Chat Completions endpoint with the AI SDK through the `@ai-sdk/openai-compatible` module.
 
 ## Setup
 
@@ -24,12 +24,12 @@ export BF16_API_KEY=your-api-key
 Create a bf16.ai provider instance with `createOpenAICompatible`:
 
 ```ts
-import { createOpenAICompatible } from "@ai-sdk/openai-compatible";
+import { createOpenAICompatible } from '@ai-sdk/openai-compatible';
 
 const bf16 = createOpenAICompatible({
-  name: "bf16",
+  name: 'bf16',
   apiKey: process.env.BF16_API_KEY,
-  baseURL: "https://api.bf16.ai/v1",
+  baseURL: 'https://api.bf16.ai/v1',
 });
 ```
 
@@ -38,7 +38,7 @@ const bf16 = createOpenAICompatible({
 Create a language model by passing a model ID from the [bf16.ai model catalog](https://bf16.ai/models) (or a smart router alias such as `bf16/auto:coding`) to the provider instance:
 
 ```ts
-const model = bf16("deepseek/deepseek-v4.1-flash-uncensored-fast");
+const model = bf16('deepseek/deepseek-v4.1-flash-uncensored-fast');
 ```
 
 ### Generate Text
@@ -46,19 +46,19 @@ const model = bf16("deepseek/deepseek-v4.1-flash-uncensored-fast");
 Use `generateText` to generate text with a bf16.ai model:
 
 ```ts
-import { createOpenAICompatible } from "@ai-sdk/openai-compatible";
-import { generateText } from "ai";
+import { createOpenAICompatible } from '@ai-sdk/openai-compatible';
+import { generateText } from 'ai';
 
 const bf16 = createOpenAICompatible({
-  name: "bf16",
+  name: 'bf16',
   apiKey: process.env.BF16_API_KEY,
-  baseURL: "https://api.bf16.ai/v1",
+  baseURL: 'https://api.bf16.ai/v1',
 });
 
 const { text } = await generateText({
-  model: bf16("deepseek/deepseek-v4.1-flash-uncensored-fast"),
+  model: bf16('deepseek/deepseek-v4.1-flash-uncensored-fast'),
   prompt:
-    "Explain how prompt caching reduces coding-agent latency in two sentences.",
+    'Explain how prompt caching reduces coding-agent latency in two sentences.',
 });
 
 console.log(text);
@@ -69,19 +69,19 @@ console.log(text);
 Use `streamText` to stream responses as they are generated:
 
 ```ts
-import { createOpenAICompatible } from "@ai-sdk/openai-compatible";
-import { streamText } from "ai";
+import { createOpenAICompatible } from '@ai-sdk/openai-compatible';
+import { streamText } from 'ai';
 
 const bf16 = createOpenAICompatible({
-  name: "bf16",
+  name: 'bf16',
   apiKey: process.env.BF16_API_KEY,
-  baseURL: "https://api.bf16.ai/v1",
+  baseURL: 'https://api.bf16.ai/v1',
 });
 
 const result = streamText({
-  model: bf16("zai-org/glm-5.3-uncensored"),
+  model: bf16('zai-org/glm-5.3-uncensored'),
   prompt:
-    "Write a TypeScript helper that retries a fetch call with exponential backoff.",
+    'Write a TypeScript helper that retries a fetch call with exponential backoff.',
 });
 
 for await (const textPart of result.textStream) {
@@ -95,14 +95,17 @@ This integration connects to bf16.ai's OpenAI-compatible Chat Completions endpoi
 
 | Model ID                                       | Context Window | Capabilities                   |
 | ---------------------------------------------- | -------------- | ------------------------------ |
-| `deepseek/deepseek-v4.1-flash-uncensored-fast` | 1M tokens      | Vision, Tools, Reasoning, JSON |
 | `deepseek/deepseek-v4.1-flash-uncensored`      | 1M tokens      | Vision, Tools, Reasoning, JSON |
-| `bf16/deepseek-v4.1-flash-1017-exl3-2.5bpw`    | 524K tokens    | Vision, Tools, Reasoning, JSON |
+| `deepseek/deepseek-v4.1-flash-uncensored-fast` | 1M tokens      | Vision, Tools, Reasoning, JSON |
+| `qwen/qwen4-35b-a3b-uncensored`                | 1M tokens      | Vision, Tools, Reasoning, JSON |
 | `zai-org/glm-5.3-flash-uncensored`             | 1M tokens      | Vision, Tools, Reasoning, JSON |
 | `zai-org/glm-5.3-uncensored`                   | 1M tokens      | Tools, Reasoning, JSON         |
+| `zai-org/glm-5.4-uncensored`                   | 1M tokens      | Vision, Tools, Reasoning, JSON |
 | `moonshotai/kimi-k3.1-pro-uncensored`          | 1M tokens      | Vision, Tools, Reasoning, JSON |
 
-You can also query the live public [`GET /v1/models`](https://api.bf16.ai/v1/models) endpoint for up-to-date model IDs, capabilities, and per-token pricing.
+Note: GLM-5.4 (`zai-org/glm-5.4-uncensored`) output is slower than GLM-5.3 (`zai-org/glm-5.3-uncensored`).
+
+The model catalog changes over time. Query the live public [`GET /v1/models`](https://api.bf16.ai/v1/models) endpoint for current model IDs and capabilities, and [`pricing.json`](https://bf16.ai/pricing.json) for current per-token pricing.
 
 ## Resources
 
