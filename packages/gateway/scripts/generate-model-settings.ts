@@ -129,7 +129,10 @@ function formatSummary({
       "**New rows derived from public endpoints.** Check them for fields public data can't supply: `autoCache`, `tiers`, `bedrockMantle`, `variant`/`fast`, `overrides`.",
       [...derived]
         .sort((a, b) => a.id.localeCompare(b.id))
-        .map(({ id, providers }) => `${code(id)}: ${providers.join(', ')}`),
+        .map(
+          ({ id, providers }) =>
+            `${code(id)}: ${providers.map(code).join(', ')}`,
+        ),
     ),
     section('**New router rows**, no options advertised:', sorted(routers)),
     section(

@@ -3345,7 +3345,11 @@ function cloneProviderOptions(
   return cloned;
 }
 
-/** Returns the declared capabilities and resolved options for a Gateway model. */
+/**
+ * Returns the declared capabilities and resolved options for a Gateway model.
+ * Router models such as `vercel/auto` choose the model per request, so they
+ * list no providers and no per-model options; `gateway` options still apply.
+ */
 export function gatewayModelCapabilities(
   modelId: GatewayCatalogModelId | (string & {}),
 ) {

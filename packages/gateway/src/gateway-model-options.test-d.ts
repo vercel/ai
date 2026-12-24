@@ -8,7 +8,8 @@ import type {
   GatewayModelOptions,
   GatewayModelOptionsForRows,
 } from './gateway-model-options';
-import { gateway } from './index';
+import type { GatewayProviderOptions } from './gateway-provider-options';
+import { gateway, type GatewayKnownLiveModelId } from './index';
 
 // Rows for the models these tests name. A model resolves from its catalog row
 // while it is listed and from the row pinned here once it has been removed, so
@@ -189,12 +190,32 @@ it('resolves each factory against its own model type', () => {
   >().toEqualTypeOf<
     GatewayModelOptions<'transcription', ListedId<'transcription'>>
   >();
-  // A call, not an instantiation expression: one realtime overload only
-  // accepts Live model IDs.
+  // Calls, not instantiation expressions: one realtime overload only accepts
+  // Live model IDs, and Live model IDs select it.
   const realtime = gateway.experimental_realtime('' as ListedId<'realtime'>);
   expectTypeOf<
     NonNullable<(typeof realtime)['~providerOptions']>
   >().toEqualTypeOf<GatewayModelOptions<'realtime', ListedId<'realtime'>>>();
+  const live = gateway.experimental_realtime('' as GatewayKnownLiveModelId);
+  expectTypeOf<NonNullable<(typeof live)['~providerOptions']>>().toEqualTypeOf<
+    GatewayModelOptions<'realtime', GatewayKnownLiveModelId>
+  >();
+});
+
+it('keeps the open gateway options for router models', () => {
+  type Rows = {
+    'creator/router': {
+      readonly providers: readonly [];
+      readonly router: true;
+    };
+    'creator/model': { readonly providers: readonly [] };
+  };
+  expectTypeOf<
+    GatewayModelOptionsForRows<'language', Rows, 'creator/router'>
+  >().toEqualTypeOf<{ gateway?: GatewayProviderOptions }>();
+  expectTypeOf<
+    GatewayModelOptionsForRows<'language', Rows, 'creator/model'>
+  >().not.toEqualTypeOf<{ gateway?: GatewayProviderOptions }>();
 });
 
 it('suggests the gateway and upstream options of the selected model', () => {

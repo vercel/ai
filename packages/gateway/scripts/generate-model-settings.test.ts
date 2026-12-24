@@ -169,7 +169,7 @@ it('writes a summary of derived, router, skipped, and removed rows when a path i
     expect.anything(),
   );
   const sections = [
-    "**New rows derived from public endpoints.** Check them for fields public data can't supply: `autoCache`, `tiers`, `bedrockMantle`, `variant`/`fast`, `overrides`.\n\n- `creator/extract`: creator, deepinfra",
+    "**New rows derived from public endpoints.** Check them for fields public data can't supply: `autoCache`, `tiers`, `bedrockMantle`, `variant`/`fast`, `overrides`.\n\n- `creator/extract`: `creator`, `deepinfra`",
     '**New router rows**, no options advertised:\n\n- `creator/router`',
     '**Skipped**, no listed endpoints (add these rows by hand):\n\n- `creator/extract-batch`',
     ...(removedIds.length > 0

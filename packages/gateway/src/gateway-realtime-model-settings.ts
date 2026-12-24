@@ -9,8 +9,7 @@ export type GatewayRealtimeModelId =
  * the realtime API unless `{ api: 'live' }` is passed.
  *
  * Not typed against the generated catalog IDs, so a retired model does not
- * break type-checking. A unit test keeps this list in sync with the catalog's
- * Live rows.
+ * break type-checking.
  */
 export const gatewayLiveModelIds = [
   'openai/gpt-live-1',
