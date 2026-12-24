@@ -333,7 +333,7 @@ export function createClineRemoteOps(
           )} ]; then echo "__CLINE_FIND_NOT_FOUND__"; exit 2; fi`,
           `if [ -d ${shellQuote(target)} ]; then find ${shellQuote(
             target,
-          )} -type f -print; else printf '%s\\n' ${shellQuote(target)}; fi`,
+          )} \\( -name .git -o -name node_modules \\) -prune -o -type f -print; else printf '%s\\n' ${shellQuote(target)}; fi`,
         ].join('; '),
       });
 

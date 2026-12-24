@@ -325,6 +325,13 @@ describe('glob', () => {
     const { sandbox } = createFakeSandbox({ run });
     const ops = createClineRemoteOps({ sandbox, workDir: WORK_DIR });
     expect(await ops.glob('**/*.ts')).toEqual(['src/index.ts']);
+    expect(run).toHaveBeenCalledWith(
+      expect.objectContaining({
+        command: expect.stringContaining(
+          '\\( -name .git -o -name node_modules \\) -prune -o -type f -print',
+        ),
+      }),
+    );
   });
 
   it('errors when the search path is missing', async () => {
