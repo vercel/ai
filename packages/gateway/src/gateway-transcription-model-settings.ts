@@ -1,6 +1,9 @@
 export type GatewayTranscriptionModelId =
   | 'assemblyai/stt-3.7'
+  | 'assemblyai/stt-3.7-realtime'
+  | 'assemblyai/stt-3.7-realtime-agent'
   | 'assemblyai/universal-2'
+  | 'assemblyai/universal-3.6-pro-realtime'
   | 'deepgram/flux-general-en'
   | 'deepgram/flux-general-multi'
   | 'deepgram/nova-3'
@@ -14,6 +17,7 @@ export type GatewayTranscriptionModelId =
   | 'google/gemini-transcribe-1'
   | 'google/gemini-transcribe-live-1'
   | 'inworld/inworld-stt-1'
+  | 'inworld/inworld-stt-1.5'
   | 'microsoft/mai-transcribe-2'
   | 'microsoft/mai-transcribe-2-streaming'
   | 'microsoft/mai-transcribe-2.5'
