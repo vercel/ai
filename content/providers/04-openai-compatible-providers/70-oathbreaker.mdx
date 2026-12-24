@@ -167,7 +167,7 @@ const { text } = await generateText({
 
 Oathbreaker rejects a request that contains an unsupported top-level field with HTTP 400 before any credit is reserved. These AI SDK settings are supported: `maxOutputTokens`, `temperature`, `topP`, `reasoning`, `tools`, `toolChoice` and structured outputs.
 
-Don't set `stopSequences`, `seed`, `frequencyPenalty` or `presencePenalty`, or the `user` and `textVerbosity` provider options, because each adds a field Oathbreaker rejects. `topK` is not sent to OpenAI-compatible providers. Pass images as inline base64 data URLs; remote image URLs, audio and other file inputs are not supported.
+Don't set `stopSequences`, `frequencyPenalty` or `presencePenalty`, or the `textVerbosity` provider option, because each adds a field Oathbreaker rejects. `topK` is not sent to OpenAI-compatible providers. Pass images as inline base64 data URLs; remote image URLs, audio and other file inputs are not supported.
 
 If you receive HTTP 429, reduce the number of concurrent requests.
 
