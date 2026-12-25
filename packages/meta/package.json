@@ -1,6 +1,6 @@
 {
   "name": "@ai-sdk/meta",
-  "version": "3.0.1",
+  "version": "3.0.10",
   "type": "module",
   "license": "Apache-2.0",
   "sideEffects": false,
@@ -46,18 +46,17 @@
     }
   },
   "dependencies": {
-    "@ai-sdk/openai": "workspace:*",
+    "@ai-sdk/open-responses": "workspace:*",
     "@ai-sdk/provider": "workspace:*",
     "@ai-sdk/provider-utils": "workspace:*"
   },
   "devDependencies": {
     "@ai-sdk/test-server": "workspace:*",
     "@types/node": "22.19.19",
-    "@typescript/native": "npm:typescript@7.0.2",
     "@vercel/ai-tsconfig": "workspace:*",
     "@vercel/ai-tsdown-config": "workspace:*",
-    "tsdown": "^0.23.0",
-    "typescript": "npm:@typescript/typescript6@6.0.2",
+    "tsdown": "^0.23.10",
+    "typescript": "7.1.2",
     "zod": "4.6.7"
   },
   "peerDependencies": {

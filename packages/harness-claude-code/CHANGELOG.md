@@ -1,5 +1,178 @@
 # @ai-sdk/harness-claude-code
 
+## 2.0.14
+
+### Patch Changes
+
+- Updated dependencies [60bb696]
+  - @ai-sdk/harness@2.0.14
+
+## 2.0.13
+
+### Patch Changes
+
+- c8bde59: feat(harness): clean up `HarnessV2` spec to always use `harnessOptions` instead of `providerOptions` except for the case where it's actually referring to provider options
+- a98b71e: feat(harness-claude-code): support fallback model via `createClaudeCode({ fallbackModel })`
+- f171a5c: feat(harness-claude-code): support passing custom managed settings via `createClaudeCode({ managedSettings })`
+- d052a47: fix(harness-claude-code): disable builtin `PowerShell` tool because it cannot safely be governed given POSIX differences
+- aceff90: feat(harness-claude-code): support custom agent definitions via `createClaudeCode({ agents })`
+- 41acb58: feat(harness-claude-code): expose subagent tool call parent IDs on `harnessMetadata` (`providerMetadata` in consumer layer)
+- Updated dependencies [b6942d3]
+- Updated dependencies [c8bde59]
+- Updated dependencies [8a7fb48]
+- Updated dependencies [05831f1]
+- Updated dependencies [3698fd5]
+- Updated dependencies [b6942d3]
+- Updated dependencies [41acb58]
+- Updated dependencies [314f47b]
+  - @ai-sdk/provider-utils@5.0.99
+  - @ai-sdk/mcp@2.0.122
+  - @ai-sdk/harness@2.0.13
+
+## 2.0.12
+
+### Patch Changes
+
+- d2f44df: feat(harness-claude-code): support tools that end the agent turn via `providerOptions.claudeCode.endTurn`
+- Updated dependencies [d2f44df]
+- Updated dependencies [c3e7b1f]
+  - @ai-sdk/harness@2.0.12
+
+## 2.0.11
+
+### Patch Changes
+
+- 54e9a8e: fix(harness-claude-code): add opt-in adapter setting for background tasks, and keep the drive alive when waiting for background tasks
+- 7996f65: fix(harness): support `image-url` inputs in adapters where supported
+- 35592d9: chore(harness): update underlying harness SDKs to their latest versions
+- Updated dependencies [7996f65]
+  - @ai-sdk/harness@2.0.11
+
+## 2.0.10
+
+### Patch Changes
+
+- 724e42c: feat(harness): support passing `providerOptions` to `HarnessAgent` to control AI SDK provider-specific behavior where supported by the underlying harness
+- Updated dependencies [03e8ce9]
+- Updated dependencies [0bf00e9]
+- Updated dependencies [e6fb597]
+- Updated dependencies [9bd9af3]
+- Updated dependencies [e933b34]
+- Updated dependencies [724e42c]
+- Updated dependencies [07cec96]
+  - @ai-sdk/harness@2.0.10
+  - @ai-sdk/provider-utils@5.0.98
+  - @ai-sdk/mcp@2.0.121
+
+## 2.0.9
+
+### Patch Changes
+
+- Updated dependencies [2e0941a]
+- Updated dependencies [645ac88]
+- Updated dependencies [714111f]
+- Updated dependencies [b3496db]
+- Updated dependencies [e281018]
+  - @ai-sdk/mcp@2.0.120
+  - @ai-sdk/provider-utils@5.0.97
+  - @ai-sdk/harness@2.0.9
+
+## 2.0.8
+
+### Patch Changes
+
+- 8dd6b7c: Quote skill descriptions when writing YAML frontmatter and disable Claude Code skill shell expansion so skills cannot bypass built-in tool approval policies.
+- Updated dependencies [8dd6b7c]
+  - @ai-sdk/harness@2.0.8
+
+## 2.0.7
+
+### Patch Changes
+
+- fd62755: fix(harness-claude-code): harden credential brokering to only match specific routes
+- Updated dependencies [fd62755]
+- Updated dependencies [86fbde9]
+  - @ai-sdk/harness@2.0.7
+
+## 2.0.6
+
+### Patch Changes
+
+- f64dc5e: feat(harness-claude-code): support lazy-loading MCP server tools when the MCP server is configured with `deferLoading`
+- Updated dependencies [d4d07c1]
+- Updated dependencies [13b0b61]
+- Updated dependencies [38a108e]
+- Updated dependencies [20df747]
+  - @ai-sdk/provider-utils@5.0.96
+  - @ai-sdk/harness@2.0.6
+  - @ai-sdk/mcp@2.0.119
+
+## 2.0.5
+
+### Patch Changes
+
+- 4ed66cc: fix(harness-claude-code): restore support for `apiKeyHelper` and fix ignoring `CLAUDE_CONFIG_DIR`
+- Updated dependencies [4ed66cc]
+  - @ai-sdk/harness@2.0.5
+
+## 2.0.4
+
+### Patch Changes
+
+- af9e86f: fix(harness-claude-code): finish interrupted step after recovering pending host tools
+- 8a7d2c5: fix(harness-claude-code): support marking messages as synthetic and client-composed, and mark the adapter's own synthetic messages as such
+- 9089f6f: fix(harness-claude-code): fix macOS Keychain credential lookup and write-back
+- Updated dependencies [af18c7a]
+  - @ai-sdk/harness@2.0.4
+
+## 2.0.3
+
+### Patch Changes
+
+- Updated dependencies [afb8e01]
+  - @ai-sdk/provider@4.0.43
+  - @ai-sdk/harness@2.0.3
+  - @ai-sdk/mcp@2.0.118
+  - @ai-sdk/provider-utils@5.0.95
+
+## 2.0.2
+
+### Patch Changes
+
+- Updated dependencies [a31efcf]
+- Updated dependencies [35f1d45]
+- Updated dependencies [e531299]
+  - @ai-sdk/harness@2.0.2
+
+## 2.0.1
+
+### Patch Changes
+
+- @ai-sdk/harness@2.0.1
+
+## 2.0.0
+
+### Major Changes
+
+- 759022f: feat(harness): migrate adapter to new `HarnessV2` specification and support durable execution
+
+### Patch Changes
+
+- Updated dependencies [759022f]
+- Updated dependencies [ea7d695]
+- Updated dependencies [759022f]
+- Updated dependencies [759022f]
+  - @ai-sdk/provider-utils@5.0.94
+  - @ai-sdk/provider@4.0.42
+  - @ai-sdk/harness@2.0.0
+  - @ai-sdk/mcp@2.0.117
+
+## 1.0.215
+
+### Patch Changes
+
+- @ai-sdk/harness@1.0.211
+
 ## 1.0.214
 
 ### Patch Changes

@@ -23,6 +23,7 @@ import {
   getModelCapabilities,
 } from './anthropic-language-model';
 import type { AnthropicTextProviderMetadata } from './anthropic-provider-metadata';
+import { anthropicModelCapabilities } from './anthropic-model-catalog';
 import { createAnthropic } from './anthropic-provider';
 
 vi.mock('./version', () => ({
@@ -42,6 +43,578 @@ const model = provider('claude-3-haiku-20240307');
 describe('AnthropicLanguageModel', () => {
   const server = createTestServer({
     'https://api.anthropic.com/v1/messages': {},
+  });
+
+  describe('MCP connector versions', () => {
+    const beta = 'mcp-client-2026-11-21';
+    const connection = {
+      type: 'url',
+      name: 'echo',
+      url: 'https://example.com/mcp',
+    };
+    const mcpServers = [
+      { ...connection, toolConfiguration: { allowedTools: ['chart'] } },
+    ];
+    const toolset = {
+      type: 'mcp_toolset',
+      mcp_server_name: 'echo',
+      default_config: { enabled: false },
+      configs: { chart: { enabled: true } },
+    };
+    const content = [
+      { type: 'text', text: 'Revenue' },
+      {
+        type: 'image',
+        source: { type: 'base64', media_type: 'image/png', data: 'aW1hZ2U=' },
+      },
+    ];
+    const blocks = [
+      {
+        type: 'mcp_tool_use',
+        id: 'mcptoolu_1',
+        name: 'chart',
+        input: {},
+        server_name: 'echo',
+      },
+      {
+        type: 'mcp_tool_result',
+        tool_use_id: 'mcptoolu_1',
+        is_error: false,
+        content,
+      },
+    ];
+    const message = {
+      id: 'msg_1',
+      role: 'assistant',
+      type: 'message',
+      model: 'claude-sonnet-5-5',
+      usage: { input_tokens: 1, output_tokens: 1 },
+      stop_reason: 'end_turn',
+    };
+
+    const listing = {
+      type: 'mcp_tool_listing',
+      mcp_server_name: connection.name,
+      tools: [
+        {
+          name: 'chart',
+          description: 'Draw a chart',
+          input_schema: {
+            type: 'object',
+            properties: {
+              values: { type: 'array', items: { type: 'number' } },
+            },
+          },
+        },
+      ],
+    };
+    const listingPart = {
+      type: 'custom' as const,
+      kind: 'anthropic.mcp_tool_listing' as const,
+      providerMetadata: { anthropic: listing },
+    };
+    const listingOptions = {
+      prompt: TEST_PROMPT,
+      providerOptions: { anthropic: { mcpServers, anthropicBeta: [beta] } },
+    };
+
+    it('preserves an MCP tool listing before the tool call and result', async () => {
+      server.urls['https://api.anthropic.com/v1/messages'].response = {
+        type: 'json-value',
+        body: { ...message, content: [listing, ...blocks] },
+      };
+
+      const result = await model.doGenerate(listingOptions);
+      expect(result.content).toEqual([
+        listingPart,
+        expect.objectContaining({ type: 'tool-call', toolName: 'chart' }),
+        expect.objectContaining({ type: 'tool-result', result: content }),
+      ]);
+    });
+
+    it('streams each MCP tool listing in server order', async () => {
+      const second = { ...listing, mcp_server_name: 'second', tools: [] };
+      const events = [
+        {
+          type: 'message_start',
+          message: { ...message, content: [], stop_reason: null },
+        },
+        ...[listing, second].flatMap((content_block, index) => [
+          { type: 'content_block_start', index, content_block },
+          { type: 'content_block_stop', index },
+        ]),
+        {
+          type: 'message_delta',
+          delta: { stop_reason: 'end_turn' },
+          usage: { output_tokens: 1 },
+        },
+        { type: 'message_stop' },
+      ];
+      server.urls['https://api.anthropic.com/v1/messages'].response = {
+        type: 'stream-chunks',
+        chunks: events.map(event => `data: ${JSON.stringify(event)}\n\n`),
+      };
+
+      const result = await model.doStream({
+        prompt: TEST_PROMPT,
+        providerOptions: {
+          anthropic: {
+            mcpServers: [...mcpServers, { ...connection, name: 'second' }],
+            anthropicBeta: [beta],
+          },
+        },
+      });
+      const parts = await convertReadableStreamToArray(result.stream);
+      expect(parts.filter(part => part.type === 'error')).toEqual([]);
+      expect(
+        parts.filter(
+          part => part.type === 'custom' && part.kind === listingPart.kind,
+        ),
+      ).toEqual([
+        listingPart,
+        { ...listingPart, providerMetadata: { anthropic: second } },
+      ]);
+    });
+
+    it('replays the complete MCP tool listing on the next turn', async () => {
+      prepareJsonFixtureResponse('anthropic-text');
+      await model.doGenerate({
+        ...listingOptions,
+        prompt: [
+          ...TEST_PROMPT,
+          {
+            role: 'assistant',
+            content: [
+              {
+                type: 'custom',
+                kind: listingPart.kind,
+                providerOptions: listingPart.providerMetadata,
+              },
+              { type: 'text', text: 'I can draw charts.' },
+            ],
+          },
+          ...TEST_PROMPT,
+        ],
+      });
+
+      expect(
+        (await server.calls[0].requestBodyJson).messages[1].content,
+      ).toEqual([listing, { type: 'text', text: 'I can draw charts.' }]);
+    });
+
+    it('warns and skips malformed MCP tool listing metadata', async () => {
+      prepareJsonFixtureResponse('anthropic-text');
+      const result = await model.doGenerate({
+        ...listingOptions,
+        prompt: [
+          ...TEST_PROMPT,
+          {
+            role: 'assistant',
+            content: [
+              {
+                type: 'custom',
+                kind: listingPart.kind,
+                providerOptions: { anthropic: { type: 'mcp_tool_listing' } },
+              },
+              { type: 'text', text: 'Hello' },
+            ],
+          },
+          ...TEST_PROMPT,
+        ],
+      });
+      expect(result.warnings).toContainEqual({
+        type: 'other',
+        message: 'Invalid Anthropic MCP tool listing metadata.',
+      });
+      expect(
+        (await server.calls[0].requestBodyJson).messages[1].content,
+      ).toEqual([{ type: 'text', text: 'Hello' }]);
+    });
+
+    it('preserves image results and replays them with a single connector beta', async () => {
+      server.urls['https://api.anthropic.com/v1/messages'].response = {
+        type: 'json-value',
+        body: { ...message, content: blocks },
+      };
+      const result = await model.doGenerate({
+        prompt: [
+          ...TEST_PROMPT,
+          {
+            role: 'assistant',
+            content: [
+              {
+                type: 'tool-call',
+                toolName: 'chart',
+                toolCallId: 'mcptoolu_1',
+                input: {},
+                providerExecuted: true,
+                providerOptions: {
+                  anthropic: { type: 'mcp-tool-use', serverName: 'echo' },
+                },
+              },
+              {
+                type: 'tool-result',
+                toolName: 'chart',
+                toolCallId: 'mcptoolu_1',
+                output: { type: 'json', value: content },
+              },
+            ],
+          },
+          ...TEST_PROMPT,
+        ],
+        headers: { 'Anthropic-Beta': 'other-beta, ' + beta },
+        providerOptions: { anthropic: { mcpServers } },
+      });
+      expect(result.content[1]).toMatchObject({
+        type: 'tool-result',
+        result: content,
+      });
+      expect(
+        server.calls[0].requestHeaders['anthropic-beta'].split(',').sort(),
+      ).toEqual([beta, 'other-beta']);
+      const body = await server.calls[0].requestBodyJson;
+      expect(body.mcp_servers).toEqual([connection]);
+      expect(body.tools).toEqual([toolset]);
+      expect(body.messages[1].content[1]).toEqual(blocks[1]);
+    });
+
+    it('streams mixed text and image results with the provider beta option', async () => {
+      const events = [
+        {
+          type: 'message_start',
+          message: { ...message, content: [], stop_reason: null },
+        },
+        ...blocks.flatMap((block, index) => [
+          { type: 'content_block_start', index, content_block: block },
+          { type: 'content_block_stop', index },
+        ]),
+        {
+          type: 'message_delta',
+          delta: { stop_reason: 'end_turn' },
+          usage: { output_tokens: 1 },
+        },
+        { type: 'message_stop' },
+      ];
+      server.urls['https://api.anthropic.com/v1/messages'].response = {
+        type: 'stream-chunks',
+        chunks: events.map(event => 'data: ' + JSON.stringify(event) + '\n\n'),
+      };
+      const result = await model.doStream({
+        prompt: TEST_PROMPT,
+        providerOptions: { anthropic: { mcpServers, anthropicBeta: [beta] } },
+      });
+      const parts = await convertReadableStreamToArray(result.stream);
+      expect(parts.filter(p => p.type === 'error')).toEqual([]);
+      expect(parts.find(p => p.type === 'tool-result')).toMatchObject({
+        result: content,
+      });
+      expect(server.calls[0].requestHeaders['anthropic-beta']).toBe(beta);
+      expect((await server.calls[0].requestBodyJson).tools).toEqual([toolset]);
+    });
+
+    it('preserves local tools and does not enable disabled or empty allowlists', async () => {
+      prepareJsonFixtureResponse('anthropic-mcp.1');
+      await model.doGenerate({
+        prompt: TEST_PROMPT,
+        headers: { 'anthropic-beta': 'mcp-client-2025-11-20' },
+        tools: [
+          { type: 'function', name: 'local', inputSchema: { type: 'object' } },
+        ],
+        providerOptions: {
+          anthropic: {
+            mcpServers: [
+              {
+                ...connection,
+                toolConfiguration: { enabled: false, allowedTools: ['chart'] },
+              },
+              {
+                ...connection,
+                name: 'empty',
+                toolConfiguration: { allowedTools: [] },
+              },
+              { ...connection, name: 'all' },
+            ],
+          },
+        },
+      });
+      const body = await server.calls[0].requestBodyJson;
+      expect(body.tools).toEqual([
+        expect.objectContaining({ name: 'local' }),
+        {
+          type: 'mcp_toolset',
+          mcp_server_name: 'echo',
+          default_config: { enabled: false },
+        },
+        {
+          type: 'mcp_toolset',
+          mcp_server_name: 'empty',
+          default_config: { enabled: false },
+        },
+        { type: 'mcp_toolset', mcp_server_name: 'all' },
+      ]);
+    });
+
+    it('keeps the JSON fallback from re-enabling allowlisted MCP tools', async () => {
+      prepareJsonFixtureResponse('anthropic-json-tool.1');
+      await model.doGenerate({
+        prompt: TEST_PROMPT,
+        toolChoice: { type: 'none' },
+        responseFormat: { type: 'json', schema: { type: 'object' } },
+        providerOptions: {
+          anthropic: {
+            mcpServers,
+            anthropicBeta: [beta],
+            structuredOutputMode: 'jsonTool',
+          },
+        },
+      });
+      expect((await server.calls[0].requestBodyJson).tools).toContainEqual({
+        type: 'mcp_toolset',
+        mcp_server_name: 'echo',
+        default_config: { enabled: false },
+      });
+    });
+
+    it.each(['allowlist', 'disabled', 'none'] as const)(
+      'rejects a restricted MCP toolset on thread continuation (%s)',
+      async restriction => {
+        await expect(
+          provider('claude-opus-5-5').doGenerate({
+            prompt: TEST_PROMPT,
+            toolChoice: restriction === 'none' ? { type: 'none' } : undefined,
+            providerOptions: {
+              anthropic: {
+                thread: { type: 'continue', previousMessageId: 'msg_previous' },
+                anthropicBeta: [beta],
+                mcpServers: [
+                  {
+                    ...connection,
+                    ...(restriction === 'allowlist'
+                      ? { toolConfiguration: { allowedTools: ['chart'] } }
+                      : restriction === 'disabled'
+                        ? { toolConfiguration: { enabled: false } }
+                        : {}),
+                  },
+                ],
+              },
+            },
+          }),
+        ).rejects.toThrow('MCP tool restrictions');
+        expect(server.calls).toHaveLength(0);
+      },
+    );
+
+    it('keeps the legacy shape for an explicit legacy beta', async () => {
+      prepareJsonFixtureResponse('anthropic-mcp.1');
+      await model.doGenerate({
+        prompt: TEST_PROMPT,
+        providerOptions: {
+          anthropic: {
+            mcpServers,
+            anthropicBeta: ['mcp-client-2025-04-04'],
+          },
+        },
+      });
+      const body = await server.calls[0].requestBodyJson;
+      expect(body.mcp_servers).toEqual([
+        { ...connection, tool_configuration: { allowed_tools: ['chart'] } },
+      ]);
+      expect(body.tools).toBeUndefined();
+    });
+
+    it('disables modern MCP tools for toolChoice none without a JSON fallback', async () => {
+      prepareJsonFixtureResponse('anthropic-mcp.1');
+      await model.doGenerate({
+        prompt: TEST_PROMPT,
+        toolChoice: { type: 'none' },
+        providerOptions: {
+          anthropic: {
+            mcpServers,
+            anthropicBeta: [beta],
+          },
+        },
+      });
+      expect((await server.calls[0].requestBodyJson).tools).toEqual([
+        {
+          type: 'mcp_toolset',
+          mcp_server_name: 'echo',
+          default_config: { enabled: false },
+        },
+      ]);
+    });
+
+    it('rejects conflicting connector versions before sending a request', async () => {
+      await expect(
+        model.doGenerate({
+          prompt: TEST_PROMPT,
+          headers: { 'anthropic-beta': beta },
+          providerOptions: {
+            anthropic: { mcpServers, anthropicBeta: ['mcp-client-2025-04-04'] },
+          },
+        }),
+      ).rejects.toThrow('MCP connector');
+      expect(server.calls).toHaveLength(0);
+    });
+  });
+
+  describe('async tools', () => {
+    const wait = {
+      type: 'provider',
+      id: 'anthropic.wait_20261101',
+      name: 'wait',
+      args: { maxWaitSeconds: 30 },
+    } as const;
+    const prompt: LanguageModelV4Prompt = [
+      ...TEST_PROMPT,
+      {
+        role: 'assistant',
+        content: [
+          { type: 'tool-call', toolName: 'build', toolCallId: 'a', input: {} },
+        ],
+      },
+      {
+        role: 'tool',
+        content: [
+          {
+            type: 'tool-result',
+            toolName: 'build',
+            toolCallId: 'a',
+            output: { type: 'text', value: 'Building' },
+            providerOptions: { anthropic: { status: 'running' } },
+          },
+        ],
+      },
+    ];
+
+    it('sends the wait tool and running result without is_error', async () => {
+      prepareJsonFixtureResponse('anthropic-text');
+      await provider('claude-opus-4-8').doGenerate({
+        prompt,
+        tools: [
+          { type: 'function', name: 'build', inputSchema: { type: 'object' } },
+          wait,
+        ],
+      });
+      const body = await server.calls[0].requestBodyJson;
+      expect(body.tools[1]).toEqual({
+        type: 'wait_20261101',
+        name: 'wait',
+        max_wait_seconds: 30,
+      });
+      expect(body.messages[2].content).toEqual([
+        {
+          type: 'tool_result',
+          tool_use_id: 'a',
+          status: 'running',
+          content: 'Building',
+        },
+      ]);
+    });
+
+    it('keeps wait alongside a selected async function when forced choice falls back', async () => {
+      prepareJsonFixtureResponse('anthropic-text');
+      await provider('claude-opus-5-5').doGenerate({
+        prompt: TEST_PROMPT,
+        tools: [
+          {
+            type: 'function',
+            name: 'build',
+            inputSchema: { type: 'object' },
+            providerOptions: { anthropic: { async: true } },
+          },
+          { type: 'function', name: 'other', inputSchema: { type: 'object' } },
+          wait,
+        ],
+        toolChoice: { type: 'tool', toolName: 'build' },
+      });
+      expect(await server.calls[0].requestBodyJson).toMatchObject({
+        tools: [{ name: 'build' }, { type: 'wait_20261101' }],
+        tool_choice: { type: 'auto' },
+      });
+    });
+
+    it('replaces a running result when an empty turn leaves both results in one message', async () => {
+      prepareJsonFixtureResponse('anthropic-text');
+      await provider('claude-opus-4-8').doGenerate({
+        prompt: [
+          ...prompt,
+          { role: 'assistant', content: [{ type: 'text', text: '' }] },
+          {
+            role: 'tool',
+            content: [
+              {
+                type: 'tool-result',
+                toolName: 'build',
+                toolCallId: 'a',
+                output: { type: 'text', value: 'Done' },
+              },
+            ],
+          },
+        ],
+        tools: [
+          { type: 'function', name: 'build', inputSchema: { type: 'object' } },
+          wait,
+        ],
+      });
+      expect(
+        (await server.calls[0].requestBodyJson).messages[2].content,
+      ).toEqual([{ type: 'tool_result', tool_use_id: 'a', content: 'Done' }]);
+    });
+
+    it.each([
+      { choice: { type: 'none' } as const, expected: [{ name: 'json' }] },
+      {
+        choice: { type: 'tool', toolName: 'build' } as const,
+        expected: [
+          { name: 'build' },
+          { type: 'wait_20261101' },
+          { name: 'json' },
+        ],
+      },
+    ])(
+      'keeps wait only when JSON mode retains async tools ($choice.type)',
+      async ({ choice, expected }) => {
+        prepareJsonFixtureResponse('anthropic-text');
+        await provider('claude-opus-4-8').doGenerate({
+          prompt: TEST_PROMPT,
+          tools: [
+            {
+              type: 'function',
+              name: 'build',
+              inputSchema: { type: 'object' },
+              providerOptions: { anthropic: { async: true } },
+            },
+            wait,
+          ],
+          toolChoice: choice,
+          responseFormat: { type: 'json', schema: { type: 'object' } },
+          providerOptions: { anthropic: { structuredOutputMode: 'jsonTool' } },
+        });
+        expect((await server.calls[0].requestBodyJson).tools).toMatchObject(
+          expected,
+        );
+      },
+    );
+
+    it('requires the wait tool for a running call', async () => {
+      await expect(
+        provider('claude-opus-4-8').doGenerate({ prompt }),
+      ).rejects.toThrow('wait_20261101');
+    });
+
+    it('checks model support before sending a request', async () => {
+      expect(
+        anthropicModelCapabilities('claude-opus-4-8')?.endpoints.messages
+          .capabilities.tools.async,
+      ).toBe(true);
+      await expect(
+        provider('claude-opus-4-7').doGenerate({
+          prompt: TEST_PROMPT,
+          tools: [wait],
+        }),
+      ).rejects.toThrow('does not support async tools');
+      expect(server.calls).toHaveLength(0);
+    });
   });
 
   function prepareJsonFixtureResponse(filename: string) {
@@ -8390,6 +8963,73 @@ describe('AnthropicLanguageModel', () => {
   });
 
   describe('doStream', () => {
+    it.each(['', '{"city":'])(
+      'reports a tool input cut off at max_tokens (%s)',
+      async partial => {
+        const events = [
+          {
+            type: 'message_start',
+            message: {
+              id: 'msg-1',
+              type: 'message',
+              role: 'assistant',
+              content: [],
+              model: 'claude-3-haiku-20240307',
+              stop_reason: null,
+              usage: { input_tokens: 1, output_tokens: 1 },
+            },
+          },
+          {
+            type: 'content_block_start',
+            index: 0,
+            content_block: {
+              type: 'tool_use',
+              id: 'call-1',
+              name: 'weather',
+              input: {},
+            },
+          },
+          {
+            type: 'content_block_delta',
+            index: 0,
+            delta: { type: 'input_json_delta', partial_json: partial },
+          },
+          {
+            type: 'message_delta',
+            delta: { stop_reason: 'max_tokens', stop_sequence: null },
+            usage: { output_tokens: 5 },
+          },
+          { type: 'message_stop' },
+        ];
+        server.urls['https://api.anthropic.com/v1/messages'].response = {
+          type: 'stream-chunks',
+          chunks: events.map(event => `data: ${JSON.stringify(event)}\n\n`),
+        };
+        const { stream } = await model.doStream({ prompt: TEST_PROMPT });
+        const parts = await convertReadableStreamToArray(stream);
+        expect(
+          parts.filter(
+            part =>
+              part.type === 'tool-input-end' ||
+              part.type === 'tool-call' ||
+              part.type === 'finish',
+          ),
+        ).toMatchObject([
+          { type: 'tool-input-end', id: 'call-1' },
+          {
+            type: 'tool-call',
+            toolCallId: 'call-1',
+            toolName: 'weather',
+            input: partial || '{}',
+          },
+          {
+            type: 'finish',
+            finishReason: { unified: 'length', raw: 'max_tokens' },
+          },
+        ]);
+      },
+    );
+
     it.each([
       'empty',
       'metadata-only',
@@ -14900,49 +15540,56 @@ describe('mid-conversation tool changes', () => {
     );
   });
 
-  it('should warn and ignore computer tools added by value', async () => {
-    prepareJsonFixtureResponse('anthropic-text');
+  it.each([
+    {
+      id: 'anthropic.computer_20251124',
+      name: 'computer',
+      args: { displayWidthPx: 1024, displayHeightPx: 768 },
+    },
+    { id: 'anthropic.wait_20261101', name: 'wait', args: {} },
+  ])(
+    'should warn and ignore $name added by value',
+    async ({ id, name, args }) => {
+      prepareJsonFixtureResponse('anthropic-text');
 
-    const { warnings } = await provider('claude-opus-4-8').doGenerate({
-      prompt: [
-        { role: 'user', content: [{ type: 'text', text: 'Say OK.' }] },
-        {
-          role: 'system',
-          content: '',
-          providerOptions: {
-            anthropic: {
-              toolChanges: [
-                {
-                  type: 'tool_addition',
-                  tool: {
-                    type: 'provider',
-                    id: 'anthropic.computer_20251124',
-                    name: 'computer',
-                    args: {
-                      displayWidthPx: 1024,
-                      displayHeightPx: 768,
+      const { warnings } = await provider('claude-opus-4-8').doGenerate({
+        prompt: [
+          { role: 'user', content: [{ type: 'text', text: 'Say OK.' }] },
+          {
+            role: 'system',
+            content: '',
+            providerOptions: {
+              anthropic: {
+                toolChanges: [
+                  {
+                    type: 'tool_addition',
+                    tool: {
+                      type: 'provider',
+                      id,
+                      name,
+                      args,
                     },
                   },
-                },
-              ],
+                ],
+              },
             },
           },
-        },
-      ],
-    });
+        ],
+      });
 
-    const requestBody = await server.calls[0].requestBodyJson;
-    expect(requestBody.messages).toHaveLength(1);
-    expect(
-      server.calls[0].requestHeaders['anthropic-beta'] ?? '',
-    ).not.toContain('inline-tools-2026-09-15');
-    expect(warnings).toContainEqual(
-      expect.objectContaining({
-        type: 'other',
-        message: expect.stringContaining('cannot be added by value'),
-      }),
-    );
-  });
+      const requestBody = await server.calls[0].requestBodyJson;
+      expect(requestBody.messages).toHaveLength(1);
+      expect(
+        server.calls[0].requestHeaders['anthropic-beta'] ?? '',
+      ).not.toContain('inline-tools-2026-09-15');
+      expect(warnings).toContainEqual(
+        expect.objectContaining({
+          type: 'other',
+          message: expect.stringContaining('cannot be added by value'),
+        }),
+      );
+    },
+  );
 
   it('should keep the response name of a declared computer toolset when an inline computer tool is ignored', async () => {
     server.urls['https://api.anthropic.com/v1/messages'].response = {

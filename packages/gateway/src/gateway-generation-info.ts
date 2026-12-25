@@ -1,7 +1,5 @@
 import {
-  createJsonErrorResponseHandler,
   createJsonResponseHandler,
-  getErrorMessage,
   getFromApi,
   lazySchema,
   resolve,
@@ -10,6 +8,7 @@ import {
 import { z } from './zod';
 import { asGatewayError } from './errors';
 import type { GatewayConfig } from './gateway-config';
+import { gatewayFailedResponseHandler } from './gateway-failed-response-handler';
 
 export interface GatewayGenerationInfoParams {
   /** The generation ID to look up (format: gen_<ulid>) */
@@ -79,10 +78,7 @@ export class GatewayGenerationInfoFetcher {
         successfulResponseHandler: createJsonResponseHandler(
           gatewayGenerationInfoResponseSchema,
         ),
-        failedResponseHandler: createJsonErrorResponseHandler({
-          errorSchema: z.any(),
-          errorToMessage: data => getErrorMessage(data) ?? 'unknown error',
-        }),
+        failedResponseHandler: gatewayFailedResponseHandler,
         fetch: this.config.fetch,
       });
 

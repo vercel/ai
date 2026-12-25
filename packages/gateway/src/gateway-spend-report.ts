@@ -1,7 +1,5 @@
 import {
-  createJsonErrorResponseHandler,
   createJsonResponseHandler,
-  getErrorMessage,
   getFromApi,
   lazySchema,
   resolve,
@@ -10,6 +8,7 @@ import {
 import { z } from './zod';
 import { asGatewayError } from './errors';
 import type { GatewayConfig } from './gateway-config';
+import { gatewayFailedResponseHandler } from './gateway-failed-response-handler';
 
 export interface GatewaySpendReportParams {
   /** Start date in YYYY-MM-DD format (inclusive) */
@@ -114,10 +113,7 @@ export class GatewaySpendReport {
         successfulResponseHandler: createJsonResponseHandler(
           gatewaySpendReportResponseSchema,
         ),
-        failedResponseHandler: createJsonErrorResponseHandler({
-          errorSchema: z.any(),
-          errorToMessage: data => getErrorMessage(data) ?? 'unknown error',
-        }),
+        failedResponseHandler: gatewayFailedResponseHandler,
         fetch: this.config.fetch,
       });
 

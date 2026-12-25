@@ -15,7 +15,6 @@ import {
   type InferSchema,
   combineHeaders,
   convertImageModelFileToDataUri,
-  createJsonErrorResponseHandler,
   createJsonResponseHandler,
   getFromApi,
   parseProviderOptions,
@@ -23,7 +22,10 @@ import {
 } from '@ai-sdk/provider-utils';
 import { z } from 'zod/v4';
 import type { FalConfig } from './fal-config';
-import { falErrorDataSchema, falFailedResponseHandler } from './fal-error';
+import {
+  falFailedResponseHandler,
+  falQueueFailedResponseHandler,
+} from './fal-error';
 import {
   falVideoModelOptionsSchema,
   type FalVideoModelOptions,
@@ -285,22 +287,7 @@ export class FalVideoModel implements VideoModelV4 {
       credentialedOrigin: submitUrl,
       trustedOrigin: submitUrl,
       headers: combineHeaders(await resolve(this.config.headers), headers),
-      failedResponseHandler: async ({ response, url, requestBodyValues }) => {
-        const body = await response.clone().json();
-
-        if (body.detail === 'Request is still in progress') {
-          return {
-            value: new Error('Request is still in progress'),
-            rawValue: body,
-            responseHeaders: {},
-          };
-        }
-
-        return createJsonErrorResponseHandler({
-          errorSchema: falErrorDataSchema,
-          errorToMessage: data => data.error.message,
-        })({ response, url, requestBodyValues });
-      },
+      failedResponseHandler: falQueueFailedResponseHandler,
       successfulResponseHandler: createJsonResponseHandler(
         falVideoResponseSchema,
       ),

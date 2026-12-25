@@ -93,6 +93,7 @@ function parseSerializableRecord({
   variable: string;
 }): Readonly<Record<string, ACPSerializableValue>> {
   try {
+    // oxlint-disable-next-line ai-sdk/no-direct-json-parse -- importing `@ai-sdk/provider-utils` would leave an import of `@ai-sdk/provider` in the bundle, which cannot be resolved at runtime.
     const result = serializableRecordSchema.safeParse(JSON.parse(serialized));
     if (result.success) return result.data;
   } catch {}

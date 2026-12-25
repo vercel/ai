@@ -40,6 +40,15 @@ export function createDeepAgentsRequestTransformations({
           'x-api-key': environment.ANTHROPIC_API_KEY,
         },
       }),
+      createCredentialRequestTransformation({
+        matchUrl,
+        matchHeaders: {
+          Authorization: `Bearer ${sandboxEnvironment.ANTHROPIC_API_KEY}`,
+        },
+        transformHeaders: {
+          Authorization: `Bearer ${environment.ANTHROPIC_API_KEY}`,
+        },
+      }),
     );
   }
 

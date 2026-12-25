@@ -1,6 +1,6 @@
 {
   "name": "@ai-sdk/harness-cline",
-  "version": "1.0.138",
+  "version": "1.0.154",
   "type": "module",
   "license": "Apache-2.0",
   "sideEffects": false,
@@ -42,19 +42,18 @@
     "@ai-sdk/harness": "workspace:*",
     "@ai-sdk/provider": "workspace:*",
     "@ai-sdk/provider-utils": "workspace:*",
-    "@cline/agents": "^0.2.2",
-    "@cline/core": "^0.2.2"
+    "@cline/agents": "^0.2.3",
+    "@cline/core": "^0.2.3"
   },
   "peerDependencies": {
     "zod": "^3.25.76 || ^4.1.8"
   },
   "devDependencies": {
     "@types/node": "22.19.19",
-    "@typescript/native": "npm:typescript@7.0.2",
     "@vercel/ai-tsconfig": "workspace:*",
     "@vercel/ai-tsdown-config": "workspace:*",
-    "tsdown": "^0.23.0",
-    "typescript": "npm:@typescript/typescript6@6.0.2",
+    "tsdown": "^0.23.10",
+    "typescript": "7.1.2",
     "zod": "4.6.7"
   },
   "engines": {

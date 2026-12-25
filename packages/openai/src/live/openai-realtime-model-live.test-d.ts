@@ -62,3 +62,12 @@ it('supports only client delegation with optional native RTC permissions', () =>
     };
   }>().toMatchTypeOf<OpenAIRealtimeModelLiveOptions>();
 });
+
+it('types speechEagerness as the three OpenAI reply-timing levels', () => {
+  expectTypeOf<
+    OpenAIRealtimeModelLiveOptions['speechEagerness']
+  >().toEqualTypeOf<'low' | 'medium' | 'high' | undefined>();
+  expectTypeOf<
+    'gpt-live-1' | 'gpt-live-1.1' | 'gpt-live-1.2'
+  >().toMatchTypeOf<OpenAIRealtimeModelLiveId>();
+});

@@ -1,6 +1,6 @@
 {
   "name": "@ai-sdk/azure",
-  "version": "4.0.143",
+  "version": "4.0.152",
   "description": "Azure OpenAI provider for the AI SDK — use Azure OpenAI models in TypeScript with typed structured outputs, streaming, tool loops, and agents.",
   "type": "module",
   "license": "Apache-2.0",
@@ -55,12 +55,10 @@
   "devDependencies": {
     "@ai-sdk/test-server": "workspace:*",
     "@types/node": "22.19.19",
-    "@typescript/native": "npm:typescript@7.0.2",
     "@vercel/ai-tsconfig": "workspace:*",
     "@vercel/ai-tsdown-config": "workspace:*",
-    "ai": "workspace:*",
-    "tsdown": "^0.23.0",
-    "typescript": "npm:@typescript/typescript6@6.0.2",
+    "tsdown": "^0.23.10",
+    "typescript": "7.1.2",
     "zod": "4.6.7"
   },
   "peerDependencies": {

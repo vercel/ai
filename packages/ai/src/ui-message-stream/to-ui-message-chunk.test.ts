@@ -437,6 +437,10 @@ describe('toUIMessageChunk', () => {
       toUIMessageChunk({ type: 'start-step', request: {}, warnings: [] }),
     ).toEqual({ type: 'start-step' });
 
+    expect(toUIMessageChunk({ type: 'reset-step' })).toEqual({
+      type: 'reset-step',
+    });
+
     expect(
       toUIMessageChunk({
         type: 'finish-step',
@@ -941,6 +945,24 @@ describe('toUIMessageChunk', () => {
         rawValue: { provider: 'raw' },
       }),
     ).toBeUndefined();
+  });
+
+  it('keeps providerExecuted: false and omits absent metadata', () => {
+    expect(
+      toUIMessageChunk<Tools>({
+        type: 'tool-result',
+        toolCallId: 'call-1',
+        toolName: 'staticTool',
+        input: { value: 'input' },
+        output: 'ok',
+        providerExecuted: false,
+      }),
+    ).toStrictEqual({
+      type: 'tool-output-available',
+      toolCallId: 'call-1',
+      output: 'ok',
+      providerExecuted: false,
+    });
   });
 
   it('throws for unknown part types', () => {

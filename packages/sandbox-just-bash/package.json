@@ -1,6 +1,6 @@
 {
   "name": "@ai-sdk/sandbox-just-bash",
-  "version": "1.0.210",
+  "version": "1.0.226",
   "type": "module",
   "license": "Apache-2.0",
   "sideEffects": false,
@@ -44,11 +44,10 @@
   },
   "devDependencies": {
     "@types/node": "22.19.19",
-    "@typescript/native": "npm:typescript@7.0.2",
     "@vercel/ai-tsconfig": "workspace:*",
     "@vercel/ai-tsdown-config": "workspace:*",
-    "tsdown": "^0.23.0",
-    "typescript": "npm:@typescript/typescript6@6.0.2"
+    "tsdown": "^0.23.10",
+    "typescript": "7.1.2"
   },
   "engines": {
     "node": ">=22"

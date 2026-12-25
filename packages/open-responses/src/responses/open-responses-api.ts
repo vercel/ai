@@ -54,6 +54,11 @@ export type ToolChoiceValueEnum = 'none' | 'auto' | 'required';
  */
 export type VerbosityEnum = 'low' | 'medium' | 'high';
 
+/**
+ * Labels an assistant message as intermediate commentary or final answer.
+ */
+export type MessagePhase = 'commentary' | 'final_answer';
+
 // ============================================================================
 // Content Types
 // ============================================================================
@@ -198,6 +203,7 @@ export type AssistantMessageItemParam = {
   type: 'message';
   role: 'assistant';
   content: string | Array<OutputTextContentParam | RefusalContentParam>;
+  phase?: MessagePhase | null;
   status?: string;
 };
 
@@ -436,8 +442,8 @@ export type InputTextContent = {
 export type OutputTextContent = {
   type: 'output_text';
   text: string;
-  annotations: Annotation[];
-  logprobs: LogProb[];
+  annotations?: Annotation[];
+  logprobs?: LogProb[];
 };
 
 /**
@@ -490,7 +496,8 @@ export type Message = {
   id: string;
   status: MessageStatus;
   role: 'user' | 'assistant' | 'system' | 'developer';
-  content: InputTextContent[];
+  content: Array<OutputTextContent | InputTextContent | RefusalContent>;
+  phase?: MessagePhase | null;
 };
 
 /**
@@ -1155,6 +1162,19 @@ export type ResponseOutputTextDoneEvent = {
   logprobs?: LogProb[];
 };
 
+/**
+ * Emitted when an annotation is added to output text.
+ */
+export type ResponseOutputTextAnnotationAddedEvent = {
+  type: 'response.output_text.annotation.added';
+  sequence_number: number;
+  item_id: string;
+  output_index: number;
+  content_index: number;
+  annotation_index: number;
+  annotation: Annotation;
+};
+
 // ----------------------------------------------------------------------------
 // Delta Events - Refusal
 // ----------------------------------------------------------------------------
@@ -1319,6 +1339,7 @@ export type OpenResponsesChunk =
   // Delta Events - Text Output
   | ResponseOutputTextDeltaEvent
   | ResponseOutputTextDoneEvent
+  | ResponseOutputTextAnnotationAddedEvent
   // Delta Events - Refusal
   | ResponseRefusalDeltaEvent
   | ResponseRefusalDoneEvent
