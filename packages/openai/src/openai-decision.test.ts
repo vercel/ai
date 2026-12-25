@@ -443,7 +443,15 @@ it('maps a captured live Decisions response including usage, confidence, and res
       requestsRefund: options.questions.refund,
     },
   });
-  expect(result.usage).toEqual({ inputTokens: 387, outputTokens: 3 });
+  expect(result.usage).toEqual({
+    inputTokens: 387,
+    outputTokens: 3,
+    inputTokenDetails: {
+      noCache: 387,
+      cacheRead: 0,
+      cacheWrite: 0,
+    },
+  });
   expect(result.providerMetadata).toEqual({
     openai: {
       confidence: { department: 1, severity: 1 },
@@ -472,7 +480,15 @@ it('preserves nonzero native cache and reasoning counts without changing aggrega
     output_tokens_details: { reasoning_tokens: 2 },
   };
   const result = await setup({ ...fixture, usage }).model.doDecide(options);
-  expect(result.usage).toEqual({ inputTokens: 387, outputTokens: 3 });
+  expect(result.usage).toEqual({
+    inputTokens: 387,
+    outputTokens: 3,
+    inputTokenDetails: {
+      noCache: 317,
+      cacheRead: 50,
+      cacheWrite: 20,
+    },
+  });
   expect(result.providerMetadata?.openai?.usage).toEqual(usage);
 });
 
