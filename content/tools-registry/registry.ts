@@ -1171,4 +1171,36 @@ console.log(text);`,
     websiteUrl: 'https://clawfetch.ai',
     npmUrl: 'https://www.npmjs.com/package/@clawfetch/ai-sdk',
   },
+  {
+    slug: 'importly',
+    name: 'Importly',
+    description:
+      'Turn any video or audio link into files, transcripts and metadata. Gives the model three tools: import a video or audio file (or just a clip) and get a download URL, get a transcript with per-segment timestamps (captions when the media has them, speech-to-text when it does not), or read a title, duration, chapters and other details. Works with YouTube, TikTok, X, Instagram, Vimeo, podcasts and 1,000+ other sites, including from servers and agent sandboxes where downloads usually get blocked.',
+    packageName: 'importly-ai-sdk',
+    tags: ['media', 'transcription', 'video', 'audio'],
+    apiKeyEnvName: 'IMPORTLY_API_KEY',
+    installCommand: {
+      pnpm: 'pnpm add importly-ai-sdk',
+      npm: 'npm install importly-ai-sdk',
+      yarn: 'yarn add importly-ai-sdk',
+      bun: 'bun add importly-ai-sdk',
+    },
+    codeExample: `import { generateText, isStepCount } from 'ai';
+import { importlyTools } from 'importly-ai-sdk';
+
+// Set IMPORTLY_API_KEY on the server; the tools call the API from there.
+const { text } = await generateText({
+  model: 'openai/gpt-5.1',
+  prompt:
+    'Transcribe https://www.youtube.com/watch?v=UNP03fDSj1U and summarize it in five bullet points.',
+  tools: importlyTools(), // importMedia, getTranscript, getMetadata
+  stopWhen: isStepCount(5),
+});
+
+console.log(text);`,
+    docsUrl: 'https://www.importly.io/docs/integrations/ai-sdk',
+    apiKeyUrl: 'https://www.importly.io/dashboard/api-key',
+    websiteUrl: 'https://www.importly.io',
+    npmUrl: 'https://www.npmjs.com/package/importly-ai-sdk',
+  },
 ];
