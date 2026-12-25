@@ -26,10 +26,22 @@ type State =
 // is assumed that the resulting JSON will be processed by a standard
 // JSON parser that will detect any invalid JSON.
 export function fixJson(input: string): string {
+  const fixer = createJsonFixer();
+  fixer.append(input);
+  return fixer.fix();
+}
+
+/**
+ * Creates a resumable version of `fixJson` for text that arrives in chunks.
+ * Each character is scanned once, when it is appended.
+ */
+export function createJsonFixer() {
   const stack: State[] = ['ROOT'];
+  let input = '';
   let lastValidIndex = -1;
   let literalStart: number | null = null;
   let unicodeEscapeDigits = 0;
+  let stringStart = -1;
 
   function isHexDigit(char: string) {
     return (
@@ -44,6 +56,7 @@ export function fixJson(input: string): string {
       switch (char) {
         case '"': {
           lastValidIndex = i;
+          stringStart = i;
           stack.pop();
           stack.push(swapState);
           stack.push('INSIDE_STRING');
@@ -133,8 +146,16 @@ export function fixJson(input: string): string {
     }
   }
 
-  for (let i = 0; i < input.length; i++) {
-    const char = input[i];
+  function append(chunk: string) {
+    const start = input.length;
+    input += chunk;
+
+    for (let offset = 0; offset < chunk.length; offset++) {
+      scan(chunk[offset], start + offset);
+    }
+  }
+
+  function scan(char: string, i: number) {
     const currentState = stack[stack.length - 1];
 
     switch (currentState) {
@@ -383,47 +404,76 @@ export function fixJson(input: string): string {
     }
   }
 
-  let result = input.slice(0, lastValidIndex + 1);
+  /** Closes everything that is still open after the last valid character. */
+  function fix(validInput = input.slice(0, lastValidIndex + 1)): string {
+    let result = validInput;
 
-  for (let i = stack.length - 1; i >= 0; i--) {
-    const state = stack[i];
+    for (let i = stack.length - 1; i >= 0; i--) {
+      const state = stack[i];
 
-    switch (state) {
-      case 'INSIDE_STRING': {
-        result += '"';
-        break;
-      }
+      switch (state) {
+        case 'INSIDE_STRING': {
+          result += '"';
+          break;
+        }
 
-      case 'INSIDE_OBJECT_KEY':
-      case 'INSIDE_OBJECT_AFTER_KEY':
-      case 'INSIDE_OBJECT_AFTER_COMMA':
-      case 'INSIDE_OBJECT_START':
-      case 'INSIDE_OBJECT_BEFORE_VALUE':
-      case 'INSIDE_OBJECT_AFTER_VALUE': {
-        result += '}';
-        break;
-      }
+        case 'INSIDE_OBJECT_KEY':
+        case 'INSIDE_OBJECT_AFTER_KEY':
+        case 'INSIDE_OBJECT_AFTER_COMMA':
+        case 'INSIDE_OBJECT_START':
+        case 'INSIDE_OBJECT_BEFORE_VALUE':
+        case 'INSIDE_OBJECT_AFTER_VALUE': {
+          result += '}';
+          break;
+        }
 
-      case 'INSIDE_ARRAY_START':
-      case 'INSIDE_ARRAY_AFTER_COMMA':
-      case 'INSIDE_ARRAY_AFTER_VALUE': {
-        result += ']';
-        break;
-      }
+        case 'INSIDE_ARRAY_START':
+        case 'INSIDE_ARRAY_AFTER_COMMA':
+        case 'INSIDE_ARRAY_AFTER_VALUE': {
+          result += ']';
+          break;
+        }
 
-      case 'INSIDE_LITERAL': {
-        const partialLiteral = input.substring(literalStart!, input.length);
+        case 'INSIDE_LITERAL': {
+          const partialLiteral = input.substring(literalStart!, input.length);
 
-        if ('true'.startsWith(partialLiteral)) {
-          result += 'true'.slice(partialLiteral.length);
-        } else if ('false'.startsWith(partialLiteral)) {
-          result += 'false'.slice(partialLiteral.length);
-        } else if ('null'.startsWith(partialLiteral)) {
-          result += 'null'.slice(partialLiteral.length);
+          if ('true'.startsWith(partialLiteral)) {
+            result += 'true'.slice(partialLiteral.length);
+          } else if ('false'.startsWith(partialLiteral)) {
+            result += 'false'.slice(partialLiteral.length);
+          } else if ('null'.startsWith(partialLiteral)) {
+            result += 'null'.slice(partialLiteral.length);
+          }
         }
       }
     }
+
+    return result;
   }
 
-  return result;
+  /**
+   * Whether a string, object, or array is still open. Such text cannot be
+   * valid JSON until it is repaired.
+   */
+  function isOpen(): boolean {
+    return stack.some(
+      state =>
+        state !== 'ROOT' &&
+        state !== 'FINISH' &&
+        state !== 'INSIDE_NUMBER' &&
+        state !== 'INSIDE_LITERAL',
+    );
+  }
+
+  /**
+   * The string value that is still open: `start` is the index of its opening
+   * quote, `end` the index after its last complete character.
+   */
+  function getOpenString(): { start: number; end: number } | undefined {
+    return stack.includes('INSIDE_STRING')
+      ? { start: stringStart, end: lastValidIndex + 1 }
+      : undefined;
+  }
+
+  return { append, fix, isOpen, getOpenString };
 }
