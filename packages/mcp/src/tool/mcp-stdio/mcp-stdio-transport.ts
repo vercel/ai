@@ -140,27 +140,41 @@ export class StdioMCPTransport implements MCPTransport {
 }
 
 class ReadBuffer {
-  private buffer?: Buffer;
+  // Chunks of the current incomplete line. Chunks before `scanned` have no
+  // newline, so each byte is copied and searched once.
+  private chunks: Buffer[] = [];
+  private scanned = 0;
 
   append(chunk: Buffer): void {
-    this.buffer = this.buffer ? Buffer.concat([this.buffer, chunk]) : chunk;
+    this.chunks.push(chunk);
   }
 
   readLine(): string | null {
-    if (!this.buffer) return null;
+    for (; this.scanned < this.chunks.length; this.scanned++) {
+      const chunk = this.chunks[this.scanned];
+      const index = chunk.indexOf(0x0a);
+      if (index === -1) {
+        continue;
+      }
 
-    const index = this.buffer.indexOf('\n');
-    if (index === -1) {
-      return null;
+      const line = Buffer.concat([
+        ...this.chunks.slice(0, this.scanned),
+        chunk.subarray(0, index),
+      ]).toString('utf8');
+      const rest = chunk.subarray(index + 1);
+      this.chunks = this.chunks.slice(this.scanned + 1);
+      if (rest.length > 0) {
+        this.chunks.unshift(rest);
+      }
+      this.scanned = 0;
+      return line;
     }
-
-    const line = this.buffer.toString('utf8', 0, index);
-    this.buffer = this.buffer.subarray(index + 1);
-    return line;
+    return null;
   }
 
   clear(): void {
-    this.buffer = undefined;
+    this.chunks = [];
+    this.scanned = 0;
   }
 }
 
