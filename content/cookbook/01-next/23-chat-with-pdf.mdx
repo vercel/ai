@@ -161,12 +161,16 @@ export default function Chat() {
 }
 ```
 
-The code uses the `useChat` hook which handles the file upload and message streaming. The `experimental_attachments` option allows you to send files alongside messages.
+The client reads each PDF as a data URL and passes it to `sendMessage` as a
+`file` part alongside the text part. On the server, `convertToModelMessages`
+converts these UI message parts for the model.
 
-Make sure to set up your environment variables with your Anthropic API key:
+The example's model string routes requests through
+[Vercel AI Gateway](/providers/ai-sdk-providers/ai-gateway). To run it locally,
+add your AI Gateway API key to `.env.local`:
 
 ```env filename=".env.local"
-ANTHROPIC_API_KEY=xxxxxxxxx
+AI_GATEWAY_API_KEY=xxxxxxxxx
 ```
 
 Now you can upload PDFs and ask questions about their contents. The LLM will analyze the PDF and provide relevant responses based on the document's content.
