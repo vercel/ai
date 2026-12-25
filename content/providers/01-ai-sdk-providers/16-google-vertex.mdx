@@ -187,7 +187,7 @@ const vertex = createVertex({
 });
 ```
 
-For Edge runtime authentication, you'll need to set these environment variables from your Google Default Application Credentials JSON file:
+For Edge runtime authentication, you'll need to set these environment variables from your Google Default Application Credentials JSON file, unless you pass `googleCredentials` or `generateAuthToken`:
 
 - `GOOGLE_CLIENT_EMAIL`
 - `GOOGLE_PRIVATE_KEY`
@@ -221,6 +221,10 @@ You can use the following optional settings to customize the provider instance:
 
   - **privateKeyId** _string_
     The private key ID from the service account JSON file (optional). Defaults to the contents of the `GOOGLE_PRIVATE_KEY_ID` environment variable.
+
+- **generateAuthToken** _() => Promise&lt;string&gt;_
+
+  Optional. A function that returns the Google Cloud access token to use. When set, it replaces the built-in token exchange, so `googleCredentials` and the service account environment variables are not needed. It is called each time the provider needs a token and the result is not cached, so cache the token in your function if needed.
 
 - **headers** _Resolvable&lt;Record&lt;string, string | undefined&gt;&gt;_
 
@@ -990,7 +994,7 @@ const vertexAnthropic = createVertexAnthropic({
 });
 ```
 
-For Edge runtime authentication, set these environment variables from your Google Default Application Credentials JSON file:
+For Edge runtime authentication, set these environment variables from your Google Default Application Credentials JSON file, unless you pass `googleCredentials` or `generateAuthToken`:
 
 - `GOOGLE_CLIENT_EMAIL`
 - `GOOGLE_PRIVATE_KEY`
@@ -1022,6 +1026,10 @@ You can use the following optional settings to customize the provider instance:
 
   - **privateKeyId** _string_
     The private key ID from the service account JSON file (optional). Defaults to the contents of the `GOOGLE_PRIVATE_KEY_ID` environment variable.
+
+- **generateAuthToken** _() => Promise&lt;string&gt;_
+
+  Optional. A function that returns the Google Cloud access token to use. When set, it replaces the built-in token exchange, so `googleCredentials` and the service account environment variables are not needed. It is called each time the provider needs a token and the result is not cached, so cache the token in your function if needed.
 
 - **headers** _Resolvable&lt;Record&lt;string, string | undefined&gt;&gt;_
 
@@ -1408,11 +1416,21 @@ const googleVertexXai = createGoogleVertexXai({
 });
 ```
 
-For Edge runtime authentication, set these environment variables:
+For Edge runtime authentication, set these environment variables, unless you pass `googleCredentials` or `generateAuthToken`:
 
 - `GOOGLE_CLIENT_EMAIL`
 - `GOOGLE_PRIVATE_KEY`
 - `GOOGLE_PRIVATE_KEY_ID` (optional)
+
+You can also pass these authentication settings to the provider instance:
+
+- **googleCredentials** _object_
+
+  Optional. The service account credentials (`clientEmail`, `privateKey`, and optionally `privateKeyId`). Defaults to the environment variables above.
+
+- **generateAuthToken** _() => Promise&lt;string&gt;_
+
+  Optional. A function that returns the Google Cloud access token to use. When set, it replaces the built-in token exchange, so `googleCredentials` and the service account environment variables are not needed. It is called each time the provider needs a token and the result is not cached, so cache the token in your function if needed.
 
 ### Language Models
 
@@ -1587,11 +1605,21 @@ const vertexMaas = createVertexMaas({
 });
 ```
 
-For Edge runtime authentication, set these environment variables:
+For Edge runtime authentication, set these environment variables, unless you pass `googleCredentials` or `generateAuthToken`:
 
 - `GOOGLE_CLIENT_EMAIL`
 - `GOOGLE_PRIVATE_KEY`
 - `GOOGLE_PRIVATE_KEY_ID` (optional)
+
+You can also pass these authentication settings to the provider instance:
+
+- **googleCredentials** _object_
+
+  Optional. The service account credentials (`clientEmail`, `privateKey`, and optionally `privateKeyId`). Defaults to the environment variables above.
+
+- **generateAuthToken** _() => Promise&lt;string&gt;_
+
+  Optional. A function that returns the Google Cloud access token to use. When set, it replaces the built-in token exchange, so `googleCredentials` and the service account environment variables are not needed. It is called each time the provider needs a token and the result is not cached, so cache the token in your function if needed.
 
 ### Language Models
 

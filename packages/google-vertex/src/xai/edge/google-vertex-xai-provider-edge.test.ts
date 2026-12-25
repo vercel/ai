@@ -181,4 +181,52 @@ describe('google-vertex-xai-provider-edge', () => {
     expect(googleVertexXai).toBeDefined();
     expect(typeof googleVertexXai).toBe('function');
   });
+
+  it('should use custom generateAuthToken and skip the default', async () => {
+    const customGenerate = vi
+      .fn()
+      .mockResolvedValueOnce('token-1')
+      .mockResolvedValueOnce('token-2');
+    const mockFetch = vi.fn().mockResolvedValue(new Response('{}'));
+
+    const provider = createGoogleVertexXai({
+      project: 'test-project',
+      googleCredentials: {
+        clientEmail: 'test@example.com',
+        privateKey: 'test-key',
+      },
+      generateAuthToken: customGenerate,
+      headers: { 'X-Custom': 'header-value' },
+      fetch: mockFetch,
+    });
+
+    const authFetch = (provider as any).fetch;
+    await authFetch('https://example.com/test', {});
+    await authFetch('https://example.com/test', {});
+
+    // called once per request, without caching the result:
+    expect(customGenerate).toHaveBeenCalledTimes(2);
+    expect(mockFetch.mock.calls.map(([, init]) => init.headers)).toEqual([
+      { 'X-Custom': 'header-value', Authorization: 'Bearer token-1' },
+      { 'X-Custom': 'header-value', Authorization: 'Bearer token-2' },
+    ]);
+    expect(generateAuthToken).not.toHaveBeenCalled();
+  });
+
+  it('should propagate errors from custom generateAuthToken', async () => {
+    const mockFetch = vi.fn();
+
+    const provider = createGoogleVertexXai({
+      project: 'test-project',
+      generateAuthToken: vi
+        .fn()
+        .mockRejectedValue(new Error('token mint failed')),
+      fetch: mockFetch,
+    });
+
+    await expect(
+      (provider as any).fetch('https://example.com/test', {}),
+    ).rejects.toThrow('token mint failed');
+    expect(mockFetch).not.toHaveBeenCalled();
+  });
 });

@@ -1,6 +1,6 @@
 import { resolve, type FetchFunction } from '@ai-sdk/provider-utils';
 import {
-  generateAuthToken,
+  generateAuthToken as defaultGenerateAuthToken,
   type GoogleCredentials,
 } from '../../edge/google-vertex-auth-edge';
 import {
@@ -17,6 +17,11 @@ export interface GoogleVertexXaiProviderSettings extends GoogleVertexXaiProvider
    * load the credentials.
    */
   googleCredentials?: GoogleCredentials;
+  /**
+   * Optional. Override the Bearer token generator. Defaults to OAuth exchange
+   * with `googleCredentials`.
+   */
+  generateAuthToken?: () => Promise<string>;
 }
 
 /**
@@ -29,8 +34,12 @@ export interface GoogleVertexXaiProviderSettings extends GoogleVertexXaiProvider
 export function createGoogleVertexXai(
   options: GoogleVertexXaiProviderSettings = {},
 ): GoogleVertexXaiProvider {
+  const generateAuthToken =
+    options.generateAuthToken ??
+    (() => defaultGenerateAuthToken(options.googleCredentials));
+
   const customFetch: FetchFunction = async (url, init) => {
-    const token = await generateAuthToken(options.googleCredentials);
+    const token = await generateAuthToken();
     const resolvedHeaders = await resolve(options.headers);
     const authHeaders = {
       ...resolvedHeaders,
