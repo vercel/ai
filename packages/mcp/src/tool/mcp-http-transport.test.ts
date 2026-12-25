@@ -1930,4 +1930,377 @@ describe('HttpMCPTransport', () => {
     ]);
     expect(onError).not.toHaveBeenCalled();
   });
+
+  describe('resuming SSE responses', () => {
+    const encoder = new TextEncoder();
+    const url = 'http://localhost:4000/mcp';
+    const request = {
+      jsonrpc: '2.0' as const,
+      id: 1,
+      method: 'tools/call',
+      params: { name: 'slow' },
+    };
+    const response = { jsonrpc: '2.0', id: 1, result: { ok: true } };
+    const responseEvent = `id: e2\ndata: ${JSON.stringify(response)}\n\n`;
+
+    function sseResponse(
+      events: string[],
+      { error }: { error?: Error } = {},
+    ): Response {
+      const chunks = [...events];
+      return new Response(
+        new ReadableStream<Uint8Array>({
+          // pull, so that an error comes after the events have been read
+          pull(controller) {
+            const event = chunks.shift();
+            if (event != null) {
+              controller.enqueue(encoder.encode(event));
+            } else if (error) {
+              controller.error(error);
+            } else {
+              controller.close();
+            }
+          },
+        }),
+        { headers: { 'content-type': 'text/event-stream' } },
+      );
+    }
+
+    function createFetch({
+      post,
+      resume = () => new Response(null, { status: 405 }),
+      listen = () => new Response(null, { status: 405 }),
+    }: {
+      post: () => Response;
+      resume?: () => Response;
+      listen?: () => Response;
+    }) {
+      return vi.fn(async (_url: RequestInfo | URL, init?: RequestInit) => {
+        if (init?.method === 'POST') return post();
+        const headers = init?.headers as Record<string, string>;
+        return headers['last-event-id'] ? resume() : listen();
+      });
+    }
+
+    function resumeHeaders(fetch: ReturnType<typeof createFetch>) {
+      return fetch.mock.calls
+        .map(([, init]) => init?.headers as Record<string, string>)
+        .filter(headers => headers['last-event-id'] != null);
+    }
+
+    async function sendRequest(
+      fetch: ReturnType<typeof createFetch>,
+      authProvider?: OAuthClientProvider,
+    ) {
+      const messages: unknown[] = [];
+      const onError = vi.fn();
+      transport = createLegacyHttpTransport({ url, fetch, authProvider });
+      transport.onmessage = message => messages.push(message);
+      transport.onerror = onError;
+      await transport.start();
+      await transport.send(request);
+      return { messages, onError };
+    }
+
+    it('should skip a priming event on an SSE response', async () => {
+      const fetch = createFetch({
+        post: () => sseResponse(['id: e1\ndata: \n\n', responseEvent]),
+      });
+
+      const { messages, onError } = await sendRequest(fetch);
+
+      await vi.waitFor(() => expect(messages).toEqual([response]));
+      expect(onError).not.toHaveBeenCalled();
+      expect(resumeHeaders(fetch)).toEqual([]);
+    });
+
+    it('should resume with Last-Event-ID after the retry delay when the server closes the connection', async () => {
+      const fetch = createFetch({
+        post: () => sseResponse(['id: e1\nretry: 3000\ndata: \n\n']),
+        resume: () => sseResponse([responseEvent]),
+      });
+
+      const { messages, onError } = await sendRequest(fetch);
+
+      await vi.advanceTimersByTimeAsync(2999);
+      expect(resumeHeaders(fetch)).toEqual([]);
+
+      await vi.advanceTimersByTimeAsync(1);
+      await vi.waitFor(() => expect(messages).toEqual([response]));
+      expect(resumeHeaders(fetch)).toMatchObject([
+        { accept: 'text/event-stream', 'last-event-id': 'e1' },
+      ]);
+      expect(onError).not.toHaveBeenCalled();
+    });
+
+    it('should resume with Last-Event-ID when the connection drops', async () => {
+      const fetch = createFetch({
+        post: () =>
+          sseResponse(['id: e1\ndata: \n\n'], {
+            error: new TypeError('terminated'),
+          }),
+        resume: () => sseResponse([responseEvent]),
+      });
+
+      const { messages, onError } = await sendRequest(fetch);
+
+      await vi.advanceTimersByTimeAsync(1000);
+      await vi.waitFor(() => expect(messages).toEqual([response]));
+      expect(resumeHeaders(fetch)).toMatchObject([{ 'last-event-id': 'e1' }]);
+      expect(onError).not.toHaveBeenCalled();
+    });
+
+    it('should end the request after the resume attempts fail', async () => {
+      const fetch = createFetch({
+        post: () => sseResponse(['id: e1\ndata: \n\n']),
+        resume: () => new Response(null, { status: 503 }),
+      });
+
+      const { messages } = await sendRequest(fetch);
+
+      await vi.advanceTimersByTimeAsync(1000 + 1500);
+      await vi.waitFor(() =>
+        expect(messages).toMatchObject([
+          { id: 1, error: { message: expect.stringContaining('SSE stream') } },
+        ]),
+      );
+      expect(resumeHeaders(fetch)).toHaveLength(2);
+    });
+
+    it('should end the request when resumed streams keep dropping', async () => {
+      const fetch = createFetch({
+        post: () => sseResponse(['id: e1\ndata: \n\n']),
+        resume: () => sseResponse([], { error: new TypeError('terminated') }),
+      });
+
+      const { messages } = await sendRequest(fetch);
+
+      await vi.advanceTimersByTimeAsync(60_000);
+      await vi.waitFor(() =>
+        expect(messages).toMatchObject([
+          { id: 1, error: { message: expect.stringContaining('SSE stream') } },
+        ]),
+      );
+      expect(resumeHeaders(fetch)).toHaveLength(2);
+    });
+
+    it('should count a resume response that is not SSE as failed', async () => {
+      const fetch = createFetch({
+        post: () => sseResponse(['id: e1\ndata: \n\n']),
+        resume: () => new Response('<html></html>', { status: 200 }),
+      });
+
+      const { messages } = await sendRequest(fetch);
+
+      await vi.advanceTimersByTimeAsync(60_000);
+      await vi.waitFor(() =>
+        expect(messages).toMatchObject([
+          { id: 1, error: { message: expect.stringContaining('SSE stream') } },
+        ]),
+      );
+      expect(resumeHeaders(fetch)).toHaveLength(2);
+    });
+
+    it('should stop resuming and expire the session on 404', async () => {
+      const onSessionExpired = vi.fn();
+      const fetch = createFetch({
+        post: () => {
+          const response = sseResponse(['id: e1\ndata: \n\n']);
+          response.headers.set('mcp-session-id', 's1');
+          return response;
+        },
+        resume: () => new Response(null, { status: 404 }),
+      });
+      const messages: unknown[] = [];
+      const onError = vi.fn();
+      transport = createLegacyHttpTransport({ url, fetch, onSessionExpired });
+      transport.onmessage = message => messages.push(message);
+      transport.onerror = onError;
+      await transport.start();
+      await transport.send(request);
+
+      await vi.advanceTimersByTimeAsync(60_000);
+      await vi.waitFor(() =>
+        expect(messages).toMatchObject([
+          { id: 1, error: { message: expect.stringContaining('SSE stream') } },
+        ]),
+      );
+      expect(resumeHeaders(fetch)).toHaveLength(1);
+      expect(onSessionExpired).toHaveBeenCalledWith('s1');
+      expect(onError).toHaveBeenCalledWith(
+        expect.objectContaining({ statusCode: 404 }),
+      );
+    });
+
+    it('should not resume after the transport is closed', async () => {
+      const fetch = createFetch({
+        post: () => sseResponse(['id: e1\nretry: 3000\ndata: \n\n']),
+        resume: () => sseResponse([responseEvent]),
+      });
+
+      const { messages, onError } = await sendRequest(fetch);
+
+      await vi.advanceTimersByTimeAsync(1000);
+      await transport.close();
+      await vi.advanceTimersByTimeAsync(5000);
+
+      expect(resumeHeaders(fetch)).toEqual([]);
+      expect(messages).toEqual([]);
+      expect(onError).not.toHaveBeenCalled();
+    });
+
+    it('should keep polling while resumed streams end without events', async () => {
+      let polls = 0;
+      const fetch = createFetch({
+        post: () => sseResponse(['id: e1\ndata: \n\n']),
+        resume: () =>
+          ++polls < 4 ? sseResponse([]) : sseResponse([responseEvent]),
+      });
+
+      const { messages, onError } = await sendRequest(fetch);
+
+      await vi.advanceTimersByTimeAsync(4 * 1000);
+      await vi.waitFor(() => expect(messages).toEqual([response]));
+      expect(resumeHeaders(fetch)).toHaveLength(4);
+      expect(onError).not.toHaveBeenCalled();
+    });
+
+    it('should refresh an expired access token when resuming', async () => {
+      let tokens: OAuthTokens = {
+        access_token: 'expired-token',
+        token_type: 'Bearer',
+        refresh_token: 'refresh-token',
+        authorization_server: 'http://localhost:4000/',
+        token_endpoint: 'http://localhost:4000/token',
+      };
+      const authProvider: OAuthClientProvider = {
+        tokens: async () => tokens,
+        saveTokens: async newTokens => {
+          tokens = newTokens;
+        },
+        redirectToAuthorization: vi.fn(),
+        saveCodeVerifier: vi.fn(),
+        codeVerifier: async () => 'verifier',
+        redirectUrl: 'http://localhost:4000/callback',
+        clientMetadata: { redirect_uris: ['http://localhost:4000/callback'] },
+        clientInformation: async () => ({ client_id: 'test-client' }),
+      };
+      const fetch = vi.fn(
+        async (input: RequestInfo | URL, init?: RequestInit) => {
+          const { pathname } = new URL(String(input));
+          if (pathname === '/.well-known/oauth-protected-resource') {
+            return Response.json({
+              resource: 'http://localhost:4000',
+              authorization_servers: ['http://localhost:4000'],
+            });
+          }
+          if (pathname === '/.well-known/oauth-authorization-server') {
+            return Response.json({
+              issuer: 'http://localhost:4000',
+              authorization_endpoint: 'http://localhost:4000/authorize',
+              token_endpoint: 'http://localhost:4000/token',
+              response_types_supported: ['code'],
+              code_challenge_methods_supported: ['S256'],
+              grant_types_supported: ['refresh_token'],
+              token_endpoint_auth_methods_supported: ['none'],
+            });
+          }
+          if (pathname === '/token') {
+            return Response.json({
+              access_token: 'fresh-token',
+              token_type: 'Bearer',
+              refresh_token: 'refresh-token-2',
+            });
+          }
+          if (init?.method === 'POST') {
+            return sseResponse(['id: e1\ndata: \n\n']);
+          }
+          const headers = init?.headers as Record<string, string>;
+          if (!headers['last-event-id']) {
+            return new Response(null, { status: 405 });
+          }
+          return headers.authorization === 'Bearer expired-token'
+            ? new Response(null, {
+                status: 401,
+                headers: {
+                  'www-authenticate':
+                    'Bearer resource_metadata="http://localhost:4000/.well-known/oauth-protected-resource"',
+                },
+              })
+            : sseResponse([responseEvent]);
+        },
+      );
+
+      const { messages, onError } = await sendRequest(fetch, authProvider);
+
+      await vi.advanceTimersByTimeAsync(1000);
+      await vi.waitFor(() => expect(messages).toEqual([response]));
+      expect(
+        resumeHeaders(fetch).map(headers => headers.authorization),
+      ).toEqual(['Bearer expired-token', 'Bearer fresh-token']);
+      expect(onError).not.toHaveBeenCalled();
+    });
+
+    it('should not resume an SSE response without an event ID', async () => {
+      const fetch = createFetch({
+        post: () => sseResponse(['data: \n\n']),
+      });
+
+      const { messages } = await sendRequest(fetch);
+
+      await vi.waitFor(() =>
+        expect(messages).toMatchObject([
+          { id: 1, error: { message: expect.stringContaining('SSE stream') } },
+        ]),
+      );
+      expect(resumeHeaders(fetch)).toEqual([]);
+    });
+
+    it('should not resume an SSE response on protocol 2026-07-28', async () => {
+      const messages: unknown[] = [];
+      const fetch = createFetch({
+        post: () => sseResponse(['id: e1\ndata: \n\n']),
+      });
+      transport = new HttpMCPTransport({
+        url,
+        initialProtocolVersion: LATEST_PROTOCOL_VERSION,
+        fetch,
+      });
+      transport.onmessage = message => messages.push(message);
+      await transport.start();
+      await transport.send(request);
+
+      await vi.waitFor(() =>
+        expect(messages).toMatchObject([
+          { id: 1, error: { message: expect.stringContaining('SSE stream') } },
+        ]),
+      );
+      expect(resumeHeaders(fetch)).toEqual([]);
+    });
+
+    it('should skip a priming event on the inbound SSE stream', async () => {
+      const notification = {
+        jsonrpc: '2.0',
+        method: 'notifications/tools/list_changed',
+      };
+      const messages: unknown[] = [];
+      const onError = vi.fn();
+      const fetch = createFetch({
+        post: () => sseResponse([responseEvent]),
+        listen: () =>
+          sseResponse([
+            'id: g1\ndata: \n\n',
+            `id: g2\ndata: ${JSON.stringify(notification)}\n\n`,
+          ]),
+      });
+      transport = createLegacyHttpTransport({ url, fetch });
+      transport.onmessage = message => messages.push(message);
+      transport.onerror = onError;
+
+      await transport.start();
+
+      await vi.waitFor(() => expect(messages).toEqual([notification]));
+      expect(onError).not.toHaveBeenCalled();
+    });
+  });
 });
