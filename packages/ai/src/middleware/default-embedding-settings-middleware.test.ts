@@ -9,6 +9,30 @@ const params: EmbeddingModelV4CallOptions = {
 
 const mockModel = new MockEmbeddingModelV4();
 
+describe('dimensions', () => {
+  it('should use default dimensions when param dimensions is undefined', async () => {
+    const middleware = defaultEmbeddingSettingsMiddleware({
+      settings: { dimensions: 512 },
+    });
+    const result = await middleware.transformParams!({
+      params: { ...params, dimensions: undefined },
+      model: mockModel,
+    });
+    expect(result.dimensions).toBe(512);
+  });
+
+  it('should prioritize param dimensions over default', async () => {
+    const middleware = defaultEmbeddingSettingsMiddleware({
+      settings: { dimensions: 512 },
+    });
+    const result = await middleware.transformParams!({
+      params: { ...params, dimensions: 256 },
+      model: mockModel,
+    });
+    expect(result.dimensions).toBe(256);
+  });
+});
+
 describe('headers', () => {
   it('should merge headers', async () => {
     const middleware = defaultEmbeddingSettingsMiddleware({
