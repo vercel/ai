@@ -47,6 +47,7 @@
     "@vercel/ai-tsdown-config": "workspace:*",
     "ai": "workspace:*",
     "tsdown": "^0.23.10",
+    "tsx": "4.23.12",
     "typescript": "7.1.2"
   },
   "peerDependencies": {
