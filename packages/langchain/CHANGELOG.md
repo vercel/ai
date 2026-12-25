@@ -1,5 +1,11 @@
 # @ai-sdk/langchain
 
+## 2.0.362
+
+### Patch Changes
+
+- ai@6.0.354
+
 ## 2.0.361
 
 ### Patch Changes
