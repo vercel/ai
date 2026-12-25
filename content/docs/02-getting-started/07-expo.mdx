@@ -28,7 +28,13 @@ Navigate to the newly created directory:
 
 <Snippet text="cd my-ai-app" />
 
-<Note>This guide requires Expo 52 or higher.</Note>
+<Note>
+  This guide requires Expo 52 or higher. The paths below use the default template's
+  [`src/` layout](https://docs.expo.dev/router/reference/src-directory/) (Expo 55
+  and later). If your project has a root-level `app/` directory instead, put
+  the routes there and place `utils.ts` in the directory mapped by your `@/*`
+  TypeScript alias.
+</Note>
 
 ### Install dependencies
 
@@ -64,9 +70,9 @@ Replace `xxxxxxxxx` with your actual Vercel AI Gateway API key.
 
 ## Create an API Route
 
-Create a route handler, `app/api/chat+api.ts` and add the following code:
+Create a route handler, `src/app/api/chat+api.ts` and add the following code:
 
-```tsx filename="app/api/chat+api.ts"
+```tsx filename="src/app/api/chat+api.ts"
 import {
   streamText,
   UIMessage,
@@ -154,9 +160,9 @@ Pick the approach that best matches how you want to manage providers across your
 
 Now that you have an API route that can query an LLM, it's time to set up your frontend. The AI SDK's [UI](/docs/ai-sdk-ui) package abstracts the complexity of a chat interface into one hook, [`useChat`](/docs/reference/ai-sdk-ui/use-chat).
 
-Update your root page (`app/(tabs)/index.tsx`) with the following code to show a list of chat messages and provide a user message input:
+Update your root page (`src/app/index.tsx`) with the following code to show a list of chat messages and provide a user message input:
 
-```tsx filename="app/(tabs)/index.tsx"
+```tsx filename="src/app/index.tsx"
 import { generateAPIUrl } from '@/utils';
 import { useChat } from '@ai-sdk/react';
 import { DefaultChatTransport } from 'ai';
@@ -238,9 +244,9 @@ The LLM's response is accessed through the message `parts` array. Each message c
 
 ### Create the API URL Generator
 
-Because you're using expo/fetch for streaming responses instead of the native fetch function, you'll need an API URL generator to ensure you are using the correct base url and format depending on the client environment (e.g. web or mobile). Create a new file called `utils.ts` in the root of your project and add the following code:
+Because you're using expo/fetch for streaming responses instead of the native fetch function, you'll need an API URL generator to ensure you are using the correct base url and format depending on the client environment (e.g. web or mobile). Create `src/utils.ts` and add the following code:
 
-```ts filename="utils.ts"
+```ts filename="src/utils.ts"
 import Constants from 'expo-constants';
 
 export const generateAPIUrl = (relativePath: string) => {
@@ -295,9 +301,9 @@ Let's enhance your chatbot by adding a simple weather tool.
 
 ### Update Your API route
 
-Modify your `app/api/chat+api.ts` file to include the new weather tool:
+Modify your `src/app/api/chat+api.ts` file to include the new weather tool:
 
-```tsx filename="app/api/chat+api.ts" highlight="9,18-32"
+```tsx filename="src/app/api/chat+api.ts" highlight="9,18-32"
 import {
   streamText,
   UIMessage,
@@ -369,9 +375,9 @@ Notice the blank response in the UI? This is because instead of generating a tex
 
 ### Update the UI
 
-To display the weather tool invocation in your UI, update your `app/(tabs)/index.tsx` file:
+To display the weather tool invocation in your UI, update your `src/app/index.tsx` file:
 
-```tsx filename="app/(tabs)/index.tsx" highlight="31-35"
+```tsx filename="src/app/index.tsx" highlight="31-35"
 import { generateAPIUrl } from '@/utils';
 import { useChat } from '@ai-sdk/react';
 import { DefaultChatTransport } from 'ai';
@@ -460,9 +466,9 @@ To solve this, you can enable multi-step tool calls using `stopWhen`. By default
 
 ### Update Your API Route
 
-Modify your `app/api/chat+api.ts` file to include the `stopWhen` condition:
+Modify your `src/app/api/chat+api.ts` file to include the `stopWhen` condition:
 
-```tsx filename="app/api/chat+api.ts" highlight="19"
+```tsx filename="src/app/api/chat+api.ts" highlight="19"
 import {
   streamText,
   UIMessage,
@@ -520,9 +526,9 @@ By setting `stopWhen: isStepCount(5)`, you're allowing the model to use up to 5 
 
 ### Add More Tools
 
-Update your `app/api/chat+api.ts` file to add a new tool to convert the temperature from Fahrenheit to Celsius:
+Update your `src/app/api/chat+api.ts` file to add a new tool to convert the temperature from Fahrenheit to Celsius:
 
-```tsx filename="app/api/chat+api.ts" highlight="34-47"
+```tsx filename="src/app/api/chat+api.ts" highlight="34-47"
 import {
   streamText,
   UIMessage,
@@ -590,9 +596,9 @@ export async function POST(req: Request) {
 
 ### Update the UI for the new tool
 
-To display the temperature conversion tool invocation in your UI, update your `app/(tabs)/index.tsx` file to handle the new tool part:
+To display the temperature conversion tool invocation in your UI, update your `src/app/index.tsx` file to handle the new tool part:
 
-```tsx filename="app/(tabs)/index.tsx" highlight="39-45"
+```tsx filename="src/app/index.tsx" highlight="39-45"
 import { generateAPIUrl } from '@/utils';
 import { useChat } from '@ai-sdk/react';
 import { DefaultChatTransport } from 'ai';
