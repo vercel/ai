@@ -1734,7 +1734,9 @@ export async function convertToAnthropicPrompt({
         if (anthropicContent.length > 0) {
           messages.push({
             role: 'assistant',
-            content: moveToolUseBlocksToEnd(anthropicContent),
+            content: moveToolUseBlocksToEnd(
+              filterBeforeFinalFallback(anthropicContent),
+            ),
           });
         }
 
@@ -1870,6 +1872,38 @@ function groupIntoBlocks(
   }
 
   return blocks;
+}
+
+function filterBeforeFinalFallback(
+  content: AnthropicAssistantMessage['content'],
+): AnthropicAssistantMessage['content'] {
+  const lastFallback = content.findLastIndex(part => part.type === 'fallback');
+  if (lastFallback === -1) {
+    return content;
+  }
+
+  // A server tool result can arrive after the fallback boundary.
+  const resultIds = new Set<string>();
+  for (const part of content) {
+    if ('tool_use_id' in part) {
+      resultIds.add(part.tool_use_id);
+    }
+  }
+
+  return content.filter((part, index) => {
+    if (index >= lastFallback) {
+      return true;
+    }
+    if (part.type === 'server_tool_use') {
+      return resultIds.has(part.id);
+    }
+    return ![
+      'thinking',
+      'redacted_thinking',
+      'connector_text',
+      'tool_use',
+    ].includes(part.type);
+  });
 }
 
 function moveToolUseBlocksToEnd(
