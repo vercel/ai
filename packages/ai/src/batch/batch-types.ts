@@ -8,6 +8,7 @@ import type {
   ProviderV4,
 } from '@ai-sdk/provider';
 import type {
+  Context,
   InferToolSetContext,
   ProviderOptions,
   ToolSet,
@@ -25,6 +26,9 @@ import type { GenerateImagePrompt } from '../generate-image/generate-image';
 import type { GeneratedFile } from '../generate-text/generated-file';
 import type { ImageModelResponseMetadata } from '../types/image-model-response-metadata';
 import type { Warning } from '../types/warning';
+import type { TelemetryOptions } from '../telemetry/telemetry-options';
+import type { Callback } from '../util/callback';
+import type { BatchEndEvent, BatchStartEvent } from './batch-events';
 
 /**
  * Provider or lower-level batch interface used for batch processing.
@@ -105,7 +109,22 @@ export type BatchRequest<
   | TextBatchRequest<ModelIds['text'] & string, TOOLS>
   | ImageBatchRequest<ModelIds['image'] & string>;
 
-type BatchCallOptions = {
+type BatchCallOptions<
+  OPERATION extends BatchStartEvent['operationId'],
+  RUNTIME_CONTEXT extends Context,
+> = {
+  /** Telemetry settings for this operation. */
+  telemetry?: TelemetryOptions<RUNTIME_CONTEXT>;
+  /** User-defined context for callbacks, excluded from telemetry by default. */
+  runtimeContext?: RUNTIME_CONTEXT;
+  /** Called before the batch operation starts. */
+  onStart?: Callback<
+    Extract<BatchStartEvent<RUNTIME_CONTEXT>, { operationId: OPERATION }>
+  >;
+  /** Called when the operation succeeds, after streaming for result retrieval. */
+  onEnd?: Callback<
+    Extract<BatchEndEvent<RUNTIME_CONTEXT>, { operationId: OPERATION }>
+  >;
   abortSignal?: AbortSignal;
   headers?: Record<string, string | undefined>;
   timeout?: number | { totalMs?: number };
@@ -117,6 +136,7 @@ type BatchCallOptions = {
 export type StartBatchOptions<
   TOOLS extends ToolSet = ToolSet,
   PROVIDER extends BatchProvider = BatchProvider,
+  RUNTIME_CONTEXT extends Context = Context,
 > = {
   /**
    * Provider used to process the batch. Defaults to the global provider, or
@@ -143,7 +163,7 @@ export type StartBatchOptions<
    * unsupported warning.
    */
   webhookUrl?: string;
-} & BatchCallOptions;
+} & BatchCallOptions<'ai.startBatch', RUNTIME_CONTEXT>;
 
 /**
  * The acknowledged batch and warnings produced while starting it.
@@ -155,11 +175,11 @@ export type StartBatchResult = Batch & {
 /**
  * Options for requesting cancellation of a batch.
  */
-export type CancelBatchOptions = {
+export type CancelBatchOptions<RUNTIME_CONTEXT extends Context = Context> = {
   provider?: BatchProvider;
   batch: BatchReference;
   providerOptions?: ProviderOptions;
-} & BatchCallOptions;
+} & BatchCallOptions<'ai.cancelBatch', RUNTIME_CONTEXT>;
 
 /**
  * Result of requesting cancellation of a batch.
@@ -171,13 +191,13 @@ export type CancelBatchResult = {
 /**
  * Options for listing batches.
  */
-export type ListBatchesOptions = {
+export type ListBatchesOptions<RUNTIME_CONTEXT extends Context = Context> = {
   provider?: BatchProvider;
   providerOptions?: ProviderOptions;
   limit?: number;
   cursor?: string;
   maxRetries?: number;
-} & BatchCallOptions;
+} & BatchCallOptions<'ai.listBatches', RUNTIME_CONTEXT>;
 
 /**
  * One page of listed batches.
@@ -189,9 +209,9 @@ export type ListBatchesResult = {
 };
 
 /**
- * Options for retrieving batch status.
+ * Shared settings for retrieving status or results.
  */
-export type GetBatchStatusOptions = {
+type GetBatchOptions = {
   /**
    * Provider used to access the batch. Defaults to the global provider, or
    * the Vercel AI Gateway when no global provider is configured.
@@ -200,7 +220,11 @@ export type GetBatchStatusOptions = {
   batch: BatchReference;
   providerOptions?: ProviderOptions;
   maxRetries?: number;
-} & BatchCallOptions;
+};
+
+/** Options for retrieving batch status. */
+export type GetBatchStatusOptions<RUNTIME_CONTEXT extends Context = Context> =
+  GetBatchOptions & BatchCallOptions<'ai.getBatchStatus', RUNTIME_CONTEXT>;
 
 /**
  * Options for retrieving batch results.
@@ -208,23 +232,25 @@ export type GetBatchStatusOptions = {
 export type GetBatchResultsOptions<
   TOOLS extends ToolSet = ToolSet,
   OUTPUT extends Output | undefined = undefined,
-> = GetBatchStatusOptions & {
-  /**
-   * Definitions for client tools that were provided to `startBatch` requests.
-   *
-   * The definitions are used only to validate and normalize returned tool
-   * calls. Their `execute` functions are never invoked.
-   */
-  tools?: TOOLS;
+  RUNTIME_CONTEXT extends Context = Context,
+> = GetBatchOptions &
+  BatchCallOptions<'ai.getBatchResults', RUNTIME_CONTEXT> & {
+    /**
+     * Definitions for client tools that were provided to `startBatch` requests.
+     *
+     * The definitions are used only to validate and normalize returned tool
+     * calls. Their `execute` functions are never invoked.
+     */
+    tools?: TOOLS;
 
-  /**
-   * The output specification that was provided to `startBatch` requests.
-   *
-   * When provided, the text of each successful item is parsed and validated
-   * with it. The item then has either `output` or `outputError`.
-   */
-  output?: OUTPUT;
-};
+    /**
+     * The output specification that was provided to `startBatch` requests.
+     *
+     * When provided, the text of each successful item is parsed and validated
+     * with it. The item then has either `output` or `outputError`.
+     */
+    output?: OUTPUT;
+  };
 
 /**
  * A normalized result for a successful text batch item.

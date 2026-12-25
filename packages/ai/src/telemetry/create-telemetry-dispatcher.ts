@@ -239,6 +239,10 @@ export function createTelemetryDispatcher({
     onEmbedEnd: mergeTelemetryCallback('onEmbedEnd'),
     onRerankStart: mergeTelemetryCallback('onRerankStart'),
     onRerankEnd: mergeTelemetryCallback('onRerankEnd'),
+    experimental_onBatchStart: mergeTelemetryCallback(
+      'experimental_onBatchStart',
+    ),
+    experimental_onBatchEnd: mergeTelemetryCallback('experimental_onBatchEnd'),
     experimental_onDecideStart: mergeTelemetryCallback(
       'experimental_onDecideStart',
       'experimental_onEvaluateStart',
