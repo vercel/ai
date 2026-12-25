@@ -168,8 +168,6 @@ export type GatewayModelId =
   | 'mixedbread/toast-1'
   | 'moonshotai/kimi-k2.5'
   | 'moonshotai/kimi-k2.6'
-  | 'moonshotai/kimi-k2.7-code'
-  | 'moonshotai/kimi-k2.7-code-highspeed'
   | 'moonshotai/kimi-k3'
   | 'moonshotai/kimi-k3-fast'
   | 'moonshotai/kimi-k3.1-pro'
