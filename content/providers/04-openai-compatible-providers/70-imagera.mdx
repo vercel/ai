@@ -1,0 +1,164 @@
+---
+title: Imagera
+description: Use the Imagera OpenAI compatible API with the AI SDK.
+---
+
+# Imagera Provider
+
+[Imagera](https://imagera.ai) is an AI studio for images, video and voice. Its [LLM API](https://imagera.ai/llm-api) serves more than 300 language models from different labs through one OpenAI-compatible Chat Completions endpoint, billed per token from a prepaid balance. You can use it with the AI SDK through the `@ai-sdk/openai-compatible` module.
+
+## Setup
+
+The Imagera provider is available via the `@ai-sdk/openai-compatible` module as it is compatible with the OpenAI API. You can install it with:
+
+<InstallPackages packages="@ai-sdk/openai-compatible" />
+
+Create an API key in the [Imagera console](https://platform.imagera.ai/keys) and set it as a server-side environment variable:
+
+```bash
+export IMAGERA_API_KEY=your-api-key
+```
+
+## Provider Instance
+
+To use Imagera, create a custom provider instance with the `createOpenAICompatible` function from `@ai-sdk/openai-compatible`:
+
+```ts
+import { createOpenAICompatible } from '@ai-sdk/openai-compatible';
+
+const imagera = createOpenAICompatible({
+  name: 'imagera',
+  apiKey: process.env.IMAGERA_API_KEY,
+  baseURL: 'https://api.imagera.ai/llm/v1',
+  includeUsage: true,
+  supportsStructuredOutputs: true,
+});
+```
+
+## Language Models
+
+The first argument is the model ID, written as `lab/model`:
+
+```ts
+const model = imagera('openai/gpt-6-luna');
+```
+
+The [model list](https://api.imagera.ai/llm/v1/models) is public and needs no key. Each entry has the context length, input kinds, prices per million tokens, and whether the model supports tools, vision, reasoning and structured output.
+
+### Generate Text
+
+You can use Imagera language models to generate text with the `generateText` function:
+
+```ts
+import { createOpenAICompatible } from '@ai-sdk/openai-compatible';
+import { generateText } from 'ai';
+
+const imagera = createOpenAICompatible({
+  name: 'imagera',
+  apiKey: process.env.IMAGERA_API_KEY,
+  baseURL: 'https://api.imagera.ai/llm/v1',
+});
+
+const { text } = await generateText({
+  model: imagera('openai/gpt-6-luna'),
+  prompt: 'Write a one-sentence product description for a folding bike.',
+});
+
+console.log(text);
+```
+
+<Note>
+  Set `maxOutputTokens` for longer answers. Without it a reply stops at 4,096
+  tokens, reasoning included. The most one reply can have is 32,000 tokens.
+</Note>
+
+### Stream Text
+
+Use the `streamText` function to stream the answer as it is written:
+
+```ts
+import { createOpenAICompatible } from '@ai-sdk/openai-compatible';
+import { streamText } from 'ai';
+
+const imagera = createOpenAICompatible({
+  name: 'imagera',
+  apiKey: process.env.IMAGERA_API_KEY,
+  baseURL: 'https://api.imagera.ai/llm/v1',
+  includeUsage: true,
+});
+
+const result = streamText({
+  model: imagera('anthropic/claude-sonnet-5.6'),
+  maxOutputTokens: 8000,
+  prompt: 'Write a 30-second video script about repairing old furniture.',
+});
+
+for await (const textPart of result.textStream) {
+  process.stdout.write(textPart);
+}
+
+console.log(await result.usage);
+```
+
+### Reasoning Effort
+
+Use the `reasoning` option with models that list `reasoning` in the model list:
+
+```ts
+import { createOpenAICompatible } from '@ai-sdk/openai-compatible';
+import { generateText } from 'ai';
+
+const imagera = createOpenAICompatible({
+  name: 'imagera',
+  apiKey: process.env.IMAGERA_API_KEY,
+  baseURL: 'https://api.imagera.ai/llm/v1',
+});
+
+const { text } = await generateText({
+  model: imagera('deepseek/deepseek-v4.1-flash'),
+  reasoning: 'high',
+  maxOutputTokens: 16000,
+  prompt: 'Plan a five-shot storyboard for a coffee ad.',
+});
+
+console.log(text);
+```
+
+If a model does not support the effort you ask for, the setting is dropped and the model uses its own default.
+
+### Tool Calling
+
+Tool calling works with the standard AI SDK APIs on models that list `tools`. Only tools that run in your own code are accepted. A request with a provider-executed tool, such as a hosted web search, returns a `400` error.
+
+### Private Mode
+
+Some models can also run on zero-retention hosts only. Pass `privacy` in the provider options:
+
+```ts
+import { createOpenAICompatible } from '@ai-sdk/openai-compatible';
+import { generateText } from 'ai';
+
+const imagera = createOpenAICompatible({
+  name: 'imagera',
+  apiKey: process.env.IMAGERA_API_KEY,
+  baseURL: 'https://api.imagera.ai/llm/v1',
+});
+
+const { text } = await generateText({
+  model: imagera('z-ai/glm-5.3-flash'),
+  providerOptions: {
+    imagera: { privacy: 'private' },
+  },
+  prompt: 'Summarize this contract clause in plain English: ...',
+});
+
+console.log(text);
+```
+
+Models that support it have `privacy_capable` set in the model list. A private call first passes a safety check on the same host, which is billed at its own rate. See the [API reference](https://api.imagera.ai/docs/llm-api.md) for those rates and for the errors a private call can return.
+
+## Additional Resources
+
+- [LLM API reference](https://api.imagera.ai/docs/llm-api.md)
+- [Models and prices](https://imagera.ai/llm-api)
+- [Imagera API documentation](https://platform.imagera.ai/docs)
