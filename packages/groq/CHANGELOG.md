@@ -1,5 +1,12 @@
 # @ai-sdk/groq
 
+## 2.0.67
+
+### Patch Changes
+
+- Updated dependencies [0797bb1]
+  - @ai-sdk/provider-utils@3.0.49
+
 ## 2.0.66
 
 ### Patch Changes

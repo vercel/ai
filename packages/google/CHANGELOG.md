@@ -1,5 +1,12 @@
 # @ai-sdk/google
 
+## 2.0.117
+
+### Patch Changes
+
+- Updated dependencies [0797bb1]
+  - @ai-sdk/provider-utils@3.0.49
+
 ## 2.0.116
 
 ### Patch Changes
