@@ -19,6 +19,16 @@ export type AmazonBedrockChatModelSettings = {
    * such as an application inference profile ARN.
    */
   modelFamily?: 'anthropic';
+
+  /**
+   * The underlying Bedrock model ID used for capability detection and request formatting.
+   *
+   * Specify this when using an application inference profile ARN so the request URL
+   * uses the ARN while model-specific behavior (e.g. Mistral tool ID normalization,
+   * Anthropic thinking, structured output) matches the underlying model.
+   * Takes precedence over `modelFamily` when both are provided.
+   */
+  modelId?: AmazonBedrockChatModelId;
 };
 
 /**
