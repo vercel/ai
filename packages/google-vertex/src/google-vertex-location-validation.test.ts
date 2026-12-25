@@ -2,6 +2,7 @@ import { describe, expect, it, afterEach, vi } from 'vitest';
 import { createGoogleVertex } from './google-vertex-provider-base';
 import { createGoogleVertexAnthropic } from './anthropic/google-vertex-anthropic-provider';
 import { createGoogleVertexMaas } from './maas/google-vertex-maas-provider';
+import { createGoogleVertexOpenAI } from './openai/google-vertex-openai-provider';
 
 afterEach(() => vi.unstubAllEnvs());
 
@@ -9,6 +10,7 @@ for (const [name, create] of [
   ['google', createGoogleVertex],
   ['anthropic', createGoogleVertexAnthropic],
   ['maas', createGoogleVertexMaas],
+  ['openai', createGoogleVertexOpenAI],
 ] as const) {
   describe(`${name} location validation`, () => {
     it.each([
