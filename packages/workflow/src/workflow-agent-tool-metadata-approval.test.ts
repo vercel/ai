@@ -252,6 +252,49 @@ describe.each<Mode>(['generate', 'stream'])(
 );
 
 describe('resumed approvals receive the server-defined tool fields', () => {
+  it('uses the default error when the server denies a client approval without a reason', async () => {
+    const execute = vi.fn(async () => 'deleted');
+    const tools: ToolSet = { deleteRecords: dynamicDeleteRecords(execute) };
+    const issued = await new WorkflowAgent<ToolSet>({
+      model: createAgentModel([toolCallResponse()]),
+      tools,
+      toolApproval: () => 'user-approval',
+    }).generate({ messages: prompt });
+
+    const resumed = await new WorkflowAgent<ToolSet>({
+      model: createAgentModel([textResponse('Done')]),
+      tools,
+      toolApproval: () => 'denied',
+    }).generate({
+      messages: [
+        ...prompt,
+        ...issued.responseMessages,
+        {
+          role: 'tool',
+          content: [
+            {
+              type: 'tool-approval-response',
+              approvalId: approvalIdOf(issued.steps),
+              approved: true,
+              reason: 'Client authorized this',
+            },
+          ],
+        },
+      ],
+    });
+
+    expect(execute).not.toHaveBeenCalled();
+    const results = resumed.responseMessages
+      .flatMap(message => (message.role === 'tool' ? message.content : []))
+      .filter(part => part.type === 'tool-result');
+    expect(results).toMatchObject([
+      {
+        toolCallId: 'call-1',
+        output: { type: 'error-text', value: 'Tool approval denied' },
+      },
+    ]);
+  });
+
   it('runs an approved dynamic call that the policy still requires approval for', async () => {
     const execute = vi.fn(async () => 'deleted');
     const tools: ToolSet = { deleteRecords: dynamicDeleteRecords(execute) };

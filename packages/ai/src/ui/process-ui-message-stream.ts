@@ -688,10 +688,10 @@ export function processUIMessageStream<UI_MESSAGE extends UIMessage>({
               const toolInvocation = getToolInvocationByApprovalId(
                 chunk.approvalId,
               );
-              const approval =
-                toolInvocation.approval == null
-                  ? { id: chunk.approvalId }
-                  : toolInvocation.approval;
+              // A new decision replaces the prior reason, including when the
+              // server denies a client approval without providing a reason.
+              const { reason: _previousReason, ...approval } =
+                toolInvocation.approval ?? {};
 
               toolInvocation.state = 'approval-responded';
               toolInvocation.approval = {
