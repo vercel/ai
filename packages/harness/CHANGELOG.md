@@ -1,5 +1,13 @@
 # @ai-sdk/harness
 
+## 2.0.15
+
+### Patch Changes
+
+- b8fbc9d: chore(harness): clarify check for deprecated tool approval config and remove obsolete TODO comment
+- Updated dependencies [5c62c90]
+  - ai@7.1.21
+
 ## 2.0.14
 
 ### Patch Changes

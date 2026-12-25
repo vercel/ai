@@ -1,5 +1,13 @@
 # @ai-sdk/harness-codex
 
+## 2.0.15
+
+### Patch Changes
+
+- 69ffb47: fix(harness-codex): fix `unified_exec` to not get re-enabled by the Codex SDK
+- Updated dependencies [b8fbc9d]
+  - @ai-sdk/harness@2.0.15
+
 ## 2.0.14
 
 ### Patch Changes

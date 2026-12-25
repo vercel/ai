@@ -1,5 +1,13 @@
 # @ai-sdk/harness-fx
 
+## 2.0.15
+
+### Patch Changes
+
+- fd41d96: chore(harness): update to latest underlying SDKs
+- Updated dependencies [b8fbc9d]
+  - @ai-sdk/harness@2.0.15
+
 ## 2.0.14
 
 ### Patch Changes

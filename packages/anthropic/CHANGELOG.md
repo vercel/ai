@@ -1,5 +1,12 @@
 # @ai-sdk/anthropic
 
+## 4.0.129
+
+### Patch Changes
+
+- 7e6a873: fix(anthropic): honor explicit MCP connector versions and preserve image blocks in tool results
+- 5c5b6c3: Preserve Anthropic MCP tool listings in generated, streamed, and batch responses so Claude can reuse the same tool definitions on subsequent turns.
+
 ## 4.0.128
 
 ### Patch Changes
