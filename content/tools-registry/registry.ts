@@ -1171,4 +1171,32 @@ console.log(text);`,
     websiteUrl: 'https://clawfetch.ai',
     npmUrl: 'https://www.npmjs.com/package/@clawfetch/ai-sdk',
   },
+  {
+    slug: 'carbium',
+    name: 'Carbium',
+    description:
+      'Solana tools for agents: live router quotes with USD values, token prices and lookup, and one unsigned transaction for the user to sign. These need no API key. A Carbium key adds wallet holdings and RPC reads. Holds no private key and sends nothing.',
+    packageName: '@carbium/ai-sdk',
+    tags: ['solana', 'defi', 'web3'],
+    installCommand: {
+      pnpm: 'pnpm add @carbium/ai-sdk',
+      npm: 'npm install @carbium/ai-sdk',
+      yarn: 'yarn add @carbium/ai-sdk',
+      bun: 'bun add @carbium/ai-sdk',
+    },
+    codeExample: `import { generateText, isStepCount } from 'ai';
+import { carbiumTools } from '@carbium/ai-sdk';
+
+const { text } = await generateText({
+  model: 'anthropic/claude-sonnet-5.6',
+  tools: carbiumTools(),
+  stopWhen: isStepCount(5),
+  prompt: 'How much USDC would 1 SOL get right now?',
+});
+
+console.log(text);`,
+    docsUrl: 'https://carbium.sh/sdk/ai-sdk',
+    websiteUrl: 'https://carbium.sh',
+    npmUrl: 'https://www.npmjs.com/package/@carbium/ai-sdk',
+  },
 ];
