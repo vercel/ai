@@ -227,11 +227,11 @@ export class LumaImageModel implements ImageModelV4 {
             message: `Image generation failed.`,
           });
       }
-      await delay(pollIntervalMillis);
+      await delay(pollIntervalMillis, { abortSignal });
     }
 
     throw new Error(
-      `Image generation timed out after ${this.maxPollAttempts} attempts.`,
+      `Image generation timed out after ${maxPollAttempts} attempts.`,
     );
   }
 

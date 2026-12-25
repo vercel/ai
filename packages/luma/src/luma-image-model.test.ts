@@ -1086,3 +1086,61 @@ describe('LumaImageModel', () => {
     });
   });
 });
+
+describe('LumaImageModel polling', () => {
+  const json = (body: unknown) =>
+    new Response(JSON.stringify(body), {
+      headers: { 'content-type': 'application/json' },
+    });
+
+  it('should stop waiting between polls when aborted', async () => {
+    const abortController = new AbortController();
+    const model = createBasicModel({
+      fetch: async (input, init) => {
+        init?.signal?.throwIfAborted();
+        if (init?.method === 'GET') {
+          setTimeout(() => abortController.abort(), 10);
+        }
+        return json({ id: 'test-generation-id', state: 'dreaming' });
+      },
+    });
+
+    await expect(
+      model.doGenerate({
+        prompt,
+        n: 1,
+        files: undefined,
+        mask: undefined,
+        size: undefined,
+        aspectRatio: undefined,
+        seed: undefined,
+        providerOptions: { luma: { pollIntervalMillis: 60_000 } },
+        abortSignal: abortController.signal,
+      }),
+    ).rejects.toMatchObject({
+      name: 'AbortError',
+      message: 'Delay was aborted',
+    });
+  });
+
+  it('should report the configured max poll attempts on timeout', async () => {
+    const model = createBasicModel({
+      fetch: async () => json({ id: 'test-generation-id', state: 'dreaming' }),
+    });
+
+    await expect(
+      model.doGenerate({
+        prompt,
+        n: 1,
+        files: undefined,
+        mask: undefined,
+        size: undefined,
+        aspectRatio: undefined,
+        seed: undefined,
+        providerOptions: {
+          luma: { pollIntervalMillis: 1, maxPollAttempts: 2 },
+        },
+      }),
+    ).rejects.toThrow('Image generation timed out after 2 attempts.');
+  });
+});
