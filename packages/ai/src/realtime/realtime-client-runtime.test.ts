@@ -605,6 +605,41 @@ describe('client-delegation runtime correctness', () => {
       expect(playback.sources[0].stop).toHaveBeenCalledTimes(1);
       expect(playback.sources[0].onended).toBeNull();
     });
+
+    it('reconciles the item offset after stopPlayback cancels scheduled audio', async () => {
+      const { session, playback } = await setup();
+      await audioDelta('answer', 1);
+      await audioDelta('answer', 1);
+      playback.currentTime = 0.5;
+      session.stopPlayback();
+
+      await audioDelta('answer', 1);
+      expect(playback.sources[2].start).toHaveBeenCalledWith(0.5);
+      playback.currentTime = 0.75;
+      await emit({ type: 'speech-started', raw: {} });
+      expect(socket().sent.at(-1)).toEqual({
+        type: 'conversation-item-truncate',
+        itemId: 'answer',
+        contentIndex: 0,
+        audioEndMs: 750,
+      });
+    });
+
+    it('clears the scheduled item offset when stopPlayback cancels audio before it starts', async () => {
+      const { session, playback } = await setup();
+      await audioDelta('answer', 1);
+      session.stopPlayback();
+
+      await audioDelta('answer', 1);
+      playback.currentTime = 0.25;
+      await emit({ type: 'speech-started', raw: {} });
+      expect(socket().sent.at(-1)).toEqual({
+        type: 'conversation-item-truncate',
+        itemId: 'answer',
+        contentIndex: 0,
+        audioEndMs: 250,
+      });
+    });
   });
 
   it('rejects a legacy playback budget before token or browser effects', async () => {

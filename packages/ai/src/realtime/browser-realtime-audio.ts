@@ -199,6 +199,35 @@ export class BrowserRealtimeAudio {
   stopPlayback(): void {
     this.playbackQueue = [];
 
+    if (this.scheduledItem != null) {
+      const now = this.playbackContext?.currentTime;
+      let unplayedSamples = 0;
+      for (const playback of this.activeSources.values()) {
+        if (playback.itemId !== this.scheduledItem.id) continue;
+        const renderedSamples =
+          now == null
+            ? 0
+            : Math.min(
+                playback.sampleCount,
+                Math.max(
+                  0,
+                  Math.floor(
+                    (now - playback.startTime) * this.playbackSampleRate,
+                  ),
+                ),
+              );
+        unplayedSamples += playback.sampleCount - renderedSamples;
+      }
+      const remainingSamples = Math.max(
+        0,
+        this.scheduledItem.samples - unplayedSamples,
+      );
+      this.scheduledItem =
+        remainingSamples > 0
+          ? { id: this.scheduledItem.id, samples: remainingSamples }
+          : undefined;
+    }
+
     for (const source of this.activeSources.keys()) {
       try {
         source.onended = null;
