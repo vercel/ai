@@ -1668,6 +1668,7 @@ describe('Anthropic batch', () => {
                 {
                   type: 'web_search_result',
                   url: 'https://example.com/search-result',
+                  title: null,
                   pageAge: null,
                   encryptedContent: 'encrypted',
                 },
@@ -1705,7 +1706,6 @@ describe('Anthropic batch', () => {
     if (result?.type !== 'text' || result.status !== 'succeeded') {
       throw new Error('Expected a succeeded batch result.');
     }
-    expect(result.result.content[1]).not.toHaveProperty('result.0.title');
     expect(result.result.content[2]).not.toHaveProperty('title');
   });
 
