@@ -2,6 +2,7 @@ import type { OpenAICompatibleLanguageModelChatOptions } from '@ai-sdk/openai-co
 import {
   NoSuchModelError,
   type ExtensibleProviderOptions,
+  type ImageModelV4,
   type LanguageModelV4,
   type ProviderV4,
   type WithProviderOptions,
@@ -17,6 +18,10 @@ import {
 import { GmicloudChatLanguageModel } from './gmicloud-chat-language-model';
 import type { GmicloudChatModelId } from './gmicloud-chat-options';
 import { gmicloudErrorStructure } from './gmicloud-error';
+import {
+  GmicloudImageModel,
+  gmicloudImageModelId,
+} from './gmicloud-image-model';
 import { VERSION } from './version';
 
 export interface GmicloudProviderSettings {
@@ -30,6 +35,11 @@ export interface GmicloudProviderSettings {
    * `https://api.gmi-serving.com/v1`.
    */
   baseURL?: string;
+  /**
+   * Base URL for image generation. Defaults to
+   * `https://console.gmicloud.ai/api/v1/ie/requestqueue/apikey`.
+   */
+  imageBaseURL?: string;
   /**
    * Custom headers to include in the requests.
    */
@@ -65,6 +75,11 @@ export interface GmicloudProvider extends ProviderV4 {
   chat(modelId: GmicloudChatModelId): GmicloudTypedLanguageModel;
 
   /**
+   * Creates a GMI Cloud model for text-to-image generation.
+   */
+  imageModel(modelId: string): ImageModelV4;
+
+  /**
    * @deprecated Use `embeddingModel` instead.
    */
   textEmbeddingModel(modelId: string): never;
@@ -76,6 +91,9 @@ export function createGmicloud(
   const baseURL = withoutTrailingSlash(
     options.baseURL ?? 'https://api.gmi-serving.com/v1',
   );
+  const imageBaseURL =
+    withoutTrailingSlash(options.imageBaseURL) ??
+    'https://console.gmicloud.ai/api/v1/ie/requestqueue/apikey';
   const getHeaders = () =>
     resolveWith(options.apiKey, apiKey =>
       withUserAgentSuffix(
@@ -114,7 +132,14 @@ export function createGmicloud(
   };
   provider.textEmbeddingModel = provider.embeddingModel;
   provider.imageModel = (modelId: string) => {
-    throw new NoSuchModelError({ modelId, modelType: 'imageModel' });
+    if (modelId !== gmicloudImageModelId) {
+      throw new NoSuchModelError({ modelId, modelType: 'imageModel' });
+    }
+    return new GmicloudImageModel(modelId, {
+      baseURL: imageBaseURL,
+      headers: getHeaders,
+      fetch: options.fetch,
+    });
   };
 
   return provider;

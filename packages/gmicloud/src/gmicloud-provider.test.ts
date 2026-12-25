@@ -70,7 +70,7 @@ describe('createGmicloud', () => {
     );
   });
 
-  it('throws NoSuchModelError for embedding and image models', () => {
+  it('throws NoSuchModelError for unsupported embedding and image model IDs', () => {
     const provider = createGmicloud();
     expect(() => provider.embeddingModel('model')).toThrow(/embeddingModel/);
     expect(() => provider.imageModel('model')).toThrow(/imageModel/);
