@@ -17,6 +17,7 @@ In this example, you will protect an API endpoint using [Upstash Redis](https://
 
 ```tsx filename='app/api/generate/route.ts'
 import {
+  convertToModelMessages,
   createUIMessageStreamResponse,
   streamText,
   toUIMessageStream,
@@ -49,7 +50,7 @@ export async function POST(req: NextRequest) {
 
   const result = streamText({
     model: __MODEL__,
-    messages,
+    messages: await convertToModelMessages(messages),
   });
 
   return createUIMessageStreamResponse({

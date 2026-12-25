@@ -72,6 +72,7 @@ On the backend, create a route handler that uses `streamText` and returns a `UIM
 
 ```ts filename="app/api/chat/route.ts"
 import {
+  convertToModelMessages,
   streamText,
   tool,
   createUIMessageStreamResponse,
@@ -85,7 +86,7 @@ export async function POST(req: Request) {
 
   const result = streamText({
     model: openai('gpt-6-astra'),
-    messages,
+    messages: await convertToModelMessages(messages),
     tools: {
       getWeatherInformation: tool({
         description: 'show the weather in a given city to the user',
@@ -116,8 +117,9 @@ To add a HITL step, you add an approval gate between the tool call and the tool 
 
 Add `needsApproval: true` to the tool definition. The tool keeps its `execute` function, but the SDK pauses execution until the user approves.
 
-```ts filename="app/api/chat/route.ts" highlight="20"
+```ts filename="app/api/chat/route.ts" highlight="21"
 import {
+  convertToModelMessages,
   streamText,
   tool,
   createUIMessageStreamResponse,
@@ -131,7 +133,7 @@ export async function POST(req: Request) {
 
   const result = streamText({
     model: openai('gpt-6-astra'),
-    messages,
+    messages: await convertToModelMessages(messages),
     tools: {
       getWeatherInformation: tool({
         description: 'show the weather in a given city to the user',
@@ -290,8 +292,9 @@ const { messages, addToolApprovalResponse } = useChat({
 
 You can make approval conditional based on the tool's input by providing an async function to `needsApproval`:
 
-```ts filename="app/api/chat/route.ts" highlight="23"
+```ts filename="app/api/chat/route.ts" highlight="24"
 import {
+  convertToModelMessages,
   streamText,
   tool,
   createUIMessageStreamResponse,
@@ -305,7 +308,7 @@ export async function POST(req: Request) {
 
   const result = streamText({
     model: openai('gpt-6-astra'),
-    messages,
+    messages: await convertToModelMessages(messages),
     tools: {
       processPayment: tool({
         description: 'Process a payment',
@@ -336,7 +339,7 @@ When a user denies a tool execution, the model receives the denial and can respo
 ```ts highlight="5-6"
 const result = streamText({
   model: openai('gpt-6-astra'),
-  messages,
+  messages: await convertToModelMessages(messages),
   instructions:
     'When a tool execution is not approved by the user, do not retry it. ' +
     'Inform the user that the action was not performed.',
