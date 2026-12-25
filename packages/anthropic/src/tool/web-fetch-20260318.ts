@@ -57,7 +57,7 @@ export const webFetch_20260318OutputSchema = lazySchema(() =>
 
 const webFetch_20260318InputSchema = lazySchema(() =>
   zodSchema(
-    z.object({
+    z.looseObject({
       url: z.string(),
     }),
   ),
