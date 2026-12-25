@@ -8,10 +8,9 @@ import { mergeObjects } from '../util/merge-objects';
 export function defaultEmbeddingSettingsMiddleware({
   settings,
 }: {
-  settings: Partial<{
-    headers?: EmbeddingModelV4CallOptions['headers'];
-    providerOptions?: EmbeddingModelV4CallOptions['providerOptions'];
-  }>;
+  settings: Partial<
+    Omit<EmbeddingModelV4CallOptions, 'values' | 'abortSignal'>
+  >;
 }): EmbeddingModelMiddleware {
   return {
     specificationVersion: 'v4',
