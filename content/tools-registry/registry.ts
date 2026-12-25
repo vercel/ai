@@ -1171,4 +1171,46 @@ console.log(text);`,
     websiteUrl: 'https://clawfetch.ai',
     npmUrl: 'https://www.npmjs.com/package/@clawfetch/ai-sdk',
   },
+  {
+    slug: 'serpbit',
+    name: 'Serpbit',
+    description:
+      "Google search and a stealth cloud browser for AI agents. The search tools read Google's own results pages: web search with the AI Overview, AI Mode answers with their sources, News, Shopping with every store's offer, Images, Videos, Maps and Autocomplete. The browser tools open pages that block bots in a real Chrome or Firefox on a residential connection, then click, type, take screenshots and solve CAPTCHAs, with a live view a person can take over.",
+    packageName: '@serpbit/ai-sdk',
+    tags: [
+      'search',
+      'web',
+      'news',
+      'shopping',
+      'maps',
+      'browser',
+      'browser-automation',
+    ],
+    apiKeyEnvName: 'SERPBIT_API_KEY',
+    installCommand: {
+      pnpm: 'pnpm add @serpbit/ai-sdk',
+      npm: 'npm install @serpbit/ai-sdk',
+      yarn: 'yarn add @serpbit/ai-sdk',
+      bun: 'bun add @serpbit/ai-sdk',
+    },
+    codeExample: `import { generateText, isStepCount } from 'ai';
+import { serpbitBrowserTools, serpbitTools } from '@serpbit/ai-sdk';
+
+const { text } = await generateText({
+  model: 'openai/gpt-5-mini',
+  prompt: 'Which air fryer do reviewers rate best this year? Open bestbuy.com search results for it and give the price.',
+  tools: {
+    ...serpbitTools({ tools: ['google_search'] }),
+    // A real browser for the pages that block plain requests
+    ...(await serpbitBrowserTools({ tools: ['browser_fetch'] })),
+  },
+  stopWhen: isStepCount(5),
+});
+
+console.log(text);`,
+    docsUrl: 'https://serpbit.com/docs/#ai-sdk',
+    apiKeyUrl: 'https://app.serpbit.com/keys',
+    websiteUrl: 'https://serpbit.com',
+    npmUrl: 'https://www.npmjs.com/package/@serpbit/ai-sdk',
+  },
 ];
