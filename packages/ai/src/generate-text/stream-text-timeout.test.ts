@@ -4,7 +4,10 @@ import {
   type LanguageModelV4Usage,
 } from '@ai-sdk/provider';
 import { delay, DelayedPromise } from '@ai-sdk/provider-utils';
-import { convertArrayToReadableStream } from '@ai-sdk/provider-utils/test';
+import {
+  convertArrayToReadableStream,
+  convertReadableStreamToArray,
+} from '@ai-sdk/provider-utils/test';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { z } from 'zod/v4';
 import { MockLanguageModelV4 } from '../test/mock-language-model-v4';
@@ -818,6 +821,85 @@ describe('streamText model output timeout boundaries', () => {
       expect(signal?.reason.message).toBe('Step timeout of 60ms exceeded');
     });
   }
+
+  // The first delta arms chunkMs. Only the update at 40 ms can keep the
+  // response alive until 80 ms. See #26789 for the token progress case.
+  it.each([
+    { name: 'silence', update: undefined, end: 'abort' },
+    {
+      name: 'a signature',
+      update: {
+        delta: '',
+        providerMetadata: { anthropic: { signature: 'sig' } },
+      },
+      end: 'abort',
+    },
+    {
+      name: 'token progress without text',
+      update: {
+        delta: '',
+        providerMetadata: { anthropic: { estimatedTokens: 128 } },
+      },
+      end: 'abort',
+    },
+    { name: 'more reasoning text', update: { delta: ' next' }, end: 'finish' },
+  ])(
+    'should $end after reasoning followed by $name with chunkMs',
+    async ({ update, end }) => {
+      const result = streamText({
+        model: new MockLanguageModelV4({
+          doStream: async ({ abortSignal }) => ({
+            stream: new ReadableStream<LanguageModelV4StreamPart>({
+              async start(controller) {
+                controller.enqueue({ type: 'reasoning-start', id: '0' });
+                controller.enqueue({
+                  type: 'reasoning-delta',
+                  id: '0',
+                  delta: 'Checking',
+                });
+                await delay(40, { abortSignal });
+                if (update) {
+                  controller.enqueue({
+                    type: 'reasoning-delta',
+                    id: '0',
+                    ...update,
+                  });
+                }
+                await delay(40, { abortSignal });
+                controller.enqueue({ type: 'reasoning-end', id: '0' });
+                controller.enqueue(finish);
+                controller.close();
+              },
+            }),
+          }),
+        }),
+        prompt: 'test',
+        timeout: { chunkMs: 50 },
+      });
+
+      const consuming = convertReadableStreamToArray(result.stream);
+      await vi.advanceTimersByTimeAsync(100);
+      const parts = await consuming;
+
+      if (update) {
+        const { delta, ...metadata } = update;
+        expect(
+          parts.filter(part => part.type === 'reasoning-delta')[1],
+        ).toMatchObject({
+          text: delta,
+          ...metadata,
+        });
+      }
+      expect(parts.at(-1)).toMatchObject(
+        end === 'abort'
+          ? {
+              type: 'abort',
+              reason: expect.stringContaining('Chunk timeout of 50ms exceeded'),
+            }
+          : { type: 'finish' },
+      );
+    },
+  );
 
   it('should keep chunkMs active during provider-executed tools without resetting on their results', async () => {
     let signal: AbortSignal | undefined;
