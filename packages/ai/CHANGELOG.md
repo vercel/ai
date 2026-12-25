@@ -1,5 +1,16 @@
 # ai
 
+## 7.1.21
+
+### Patch Changes
+
+- 5c62c90: fix(ai): keep raw input on new dynamic tool parts so input streaming can resume, and share static and dynamic tool part updates to reduce bundle size
+- Updated dependencies [359f0de]
+- Updated dependencies [731e76e]
+- Updated dependencies [f95e48f]
+- Updated dependencies [37d7414]
+  - @ai-sdk/gateway@4.0.181
+
 ## 7.1.20
 
 ### Patch Changes

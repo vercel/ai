@@ -1,5 +1,13 @@
 # @ai-sdk/harness-pi
 
+## 2.0.15
+
+### Patch Changes
+
+- 502094e: fix(harness-pi): fix unicode path substitution risk in `EditOperations` and `WriteOperations`
+- Updated dependencies [b8fbc9d]
+  - @ai-sdk/harness@2.0.15
+
 ## 2.0.14
 
 ### Patch Changes

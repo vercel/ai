@@ -1,5 +1,13 @@
 # @ai-sdk/meta
 
+## 3.0.11
+
+### Patch Changes
+
+- 2d84511: feat(meta): migrate Responses language model from `@ai-sdk/openai` to `@ai-sdk/open-responses` with Meta-native `meta.web_search` tool, full replay under `store: true`, and `temperature`/`topP` passthrough
+- Updated dependencies [127c573]
+  - @ai-sdk/open-responses@2.0.107
+
 ## 3.0.10
 
 ### Patch Changes
