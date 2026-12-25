@@ -247,4 +247,69 @@ describe('google-vertex-maas-provider-edge', () => {
       }),
     );
   });
+
+  it('should use custom generateAuthToken and skip the default', async () => {
+    const customGenerate = vi
+      .fn()
+      .mockResolvedValueOnce('token-1')
+      .mockResolvedValueOnce('token-2');
+    const mockFetch = vi.fn().mockResolvedValue(new Response('{}'));
+
+    const provider = createVertexMaas({
+      project: 'test-project',
+      googleCredentials: {
+        clientEmail: 'test@example.com',
+        privateKey: 'test-key',
+      },
+      generateAuthToken: customGenerate,
+      headers: { 'X-Custom': 'header-value' },
+      fetch: mockFetch,
+    });
+
+    const authFetch = (provider as any).fetch;
+    await authFetch('https://example.com/test', {});
+    await authFetch('https://example.com/test', {});
+
+    // called once per request, without caching the result:
+    expect(customGenerate).toHaveBeenCalledTimes(2);
+    expect(mockFetch.mock.calls.map(([, init]) => init.headers)).toEqual([
+      { 'X-Custom': 'header-value', Authorization: 'Bearer token-1' },
+      { 'X-Custom': 'header-value', Authorization: 'Bearer token-2' },
+    ]);
+    expect(generateAuthToken).not.toHaveBeenCalled();
+  });
+
+  it('should propagate errors from custom generateAuthToken', async () => {
+    const mockFetch = vi.fn();
+
+    const provider = createVertexMaas({
+      project: 'test-project',
+      generateAuthToken: vi
+        .fn()
+        .mockRejectedValue(new Error('token mint failed')),
+      fetch: mockFetch,
+    });
+
+    await expect(
+      (provider as any).fetch('https://example.com/test', {}),
+    ).rejects.toThrow('token mint failed');
+    expect(mockFetch).not.toHaveBeenCalled();
+  });
+
+  it('should not call custom generateAuthToken for other origins', async () => {
+    const customGenerate = vi.fn().mockResolvedValue('custom-token');
+    const mockFetch = vi.fn().mockResolvedValue(new Response('{}'));
+
+    const provider = createVertexMaas({
+      project: 'test-project',
+      generateAuthToken: customGenerate,
+      fetch: mockFetch,
+    });
+
+    await (provider as any).fetch('https://other.example/image.png', {});
+
+    expect(mockFetch).toHaveBeenCalledTimes(1);
+    expect(mockFetch.mock.calls[0][1].headers).toBeUndefined();
+    expect(customGenerate).not.toHaveBeenCalled();
+  });
 });
