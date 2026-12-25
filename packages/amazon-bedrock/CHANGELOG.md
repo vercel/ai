@@ -1,5 +1,13 @@
 # @ai-sdk/amazon-bedrock
 
+## 3.0.150
+
+### Patch Changes
+
+- Updated dependencies [0797bb1]
+  - @ai-sdk/provider-utils@3.0.49
+  - @ai-sdk/anthropic@2.0.119
+
 ## 3.0.149
 
 ### Patch Changes

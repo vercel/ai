@@ -1,5 +1,13 @@
 # @ai-sdk/moonshotai
 
+## 0.0.41
+
+### Patch Changes
+
+- Updated dependencies [0797bb1]
+  - @ai-sdk/provider-utils@3.0.49
+  - @ai-sdk/openai-compatible@1.0.66
+
 ## 0.0.40
 
 ### Patch Changes
