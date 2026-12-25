@@ -20,6 +20,7 @@ import * as logWarningsModule from '../logger/log-warnings';
 import { MockLanguageModelV4 } from '../test/mock-language-model-v4';
 import { createMockServerResponse } from '../test/mock-server-response';
 import type { AsyncIterableStream } from '../util/async-iterable-stream';
+import { createResolvablePromise } from '../util/create-resolvable-promise';
 import { streamObject } from './stream-object';
 import type { StreamObjectResult } from './stream-object-result';
 import {
@@ -993,6 +994,308 @@ describe('streamObject', () => {
         }
       });
 
+      it('should reject pending result promises and call onError when breaking out of partialObjectStream early', async () => {
+        let providerStreamCancelled = false;
+        const onError = vitest.fn();
+        const onStepFinish = vitest.fn();
+        const onFinish = vitest.fn();
+        const telemetryOnError = vitest.fn();
+        const telemetryOnEnd = vitest.fn();
+
+        const result = streamObject({
+          model: new MockLanguageModelV4({
+            doStream: async () => ({
+              stream: new ReadableStream({
+                start(controller) {
+                  controller.enqueue({ type: 'stream-start', warnings: [] });
+                  controller.enqueue({ type: 'text-start', id: '1' });
+                  controller.enqueue({
+                    type: 'text-delta',
+                    id: '1',
+                    delta: '{"content":"Hello',
+                  });
+                },
+                cancel() {
+                  providerStreamCancelled = true;
+                },
+              }),
+            }),
+          }),
+          schema: z.object({ content: z.string() }),
+          prompt: 'prompt',
+          telemetry: {
+            integrations: {
+              onError: telemetryOnError,
+              onEnd: telemetryOnEnd,
+            },
+          },
+          onError,
+          onStepFinish,
+          onFinish,
+        });
+
+        for await (const _ of result.partialObjectStream) {
+          break;
+        }
+
+        expect(providerStreamCancelled).toBe(true);
+        expect(onStepFinish).not.toHaveBeenCalled();
+        expect(onFinish).not.toHaveBeenCalled();
+        expect(telemetryOnEnd).not.toHaveBeenCalled();
+        expect(onError).toHaveBeenCalledOnce();
+        expect(onError.mock.calls[0][0].error).toMatchObject({
+          name: 'AbortError',
+          message: 'The stream was cancelled.',
+        });
+        expect(telemetryOnError).toHaveBeenCalledOnce();
+        expect(telemetryOnError.mock.calls[0][0].error).toBe(
+          onError.mock.calls[0][0].error,
+        );
+
+        const cancelError = onError.mock.calls[0][0].error;
+        await Promise.all(
+          [
+            result.object,
+            result.usage,
+            result.providerMetadata,
+            result.warnings,
+            result.response,
+            result.finishReason,
+          ].map(promise => expect(promise).rejects.toBe(cancelError)),
+        );
+        await expect(result.request).resolves.toStrictEqual({});
+      });
+
+      it('should reject pending result promises and call onError when textStream, fullStream, or elementStream is cancelled early', async () => {
+        for (const streamKind of ['textStream', 'fullStream'] as const) {
+          const onError = vitest.fn();
+          const onFinish = vitest.fn();
+
+          const result = streamObject({
+            model: new MockLanguageModelV4({
+              doStream: async () => ({
+                stream: new ReadableStream({
+                  start(controller) {
+                    controller.enqueue({ type: 'text-start', id: '1' });
+                    controller.enqueue({
+                      type: 'text-delta',
+                      id: '1',
+                      delta: '{"content":"Hello',
+                    });
+                  },
+                }),
+              }),
+            }),
+            schema: z.object({ content: z.string() }),
+            prompt: 'prompt',
+            onError,
+            onFinish,
+          });
+
+          const reader = result[streamKind].getReader();
+          await reader.read();
+          await reader.cancel();
+
+          expect(onError).toHaveBeenCalledOnce();
+          expect(onFinish).not.toHaveBeenCalled();
+          await expect(result.object).rejects.toMatchObject({
+            name: 'AbortError',
+            message: 'The stream was cancelled.',
+          });
+        }
+
+        const onArrayError = vitest.fn();
+        const onArrayFinish = vitest.fn();
+        const arrayResult = streamObject({
+          model: new MockLanguageModelV4({
+            doStream: async () => ({
+              stream: new ReadableStream({
+                start(controller) {
+                  controller.enqueue({ type: 'text-start', id: '1' });
+                  controller.enqueue({
+                    type: 'text-delta',
+                    id: '1',
+                    delta: '{"elements":[{"content":"one"},{"content":"two',
+                  });
+                },
+              }),
+            }),
+          }),
+          output: 'array',
+          schema: z.object({ content: z.string() }),
+          prompt: 'prompt',
+          onError: onArrayError,
+          onFinish: onArrayFinish,
+        });
+
+        for await (const element of arrayResult.elementStream) {
+          expect(element).toStrictEqual({ content: 'one' });
+          break;
+        }
+
+        expect(onArrayError).toHaveBeenCalledOnce();
+        expect(onArrayFinish).not.toHaveBeenCalled();
+        await expect(arrayResult.object).rejects.toMatchObject({
+          name: 'AbortError',
+          message: 'The stream was cancelled.',
+        });
+      });
+
+      it('should preserve a custom cancellation reason when cancelling a result stream reader', async () => {
+        const customReason = new Error('custom stop reason');
+        let providerCancelReason: unknown;
+        const onError = vitest.fn();
+        const onFinish = vitest.fn();
+
+        const result = streamObject({
+          model: new MockLanguageModelV4({
+            doStream: async () => ({
+              stream: new ReadableStream({
+                start(controller) {
+                  controller.enqueue({ type: 'text-start', id: '1' });
+                  controller.enqueue({
+                    type: 'text-delta',
+                    id: '1',
+                    delta: '{"content":"partial',
+                  });
+                },
+                cancel(reason) {
+                  providerCancelReason = reason;
+                },
+              }),
+            }),
+          }),
+          schema: z.object({ content: z.string() }),
+          prompt: 'prompt',
+          onError,
+          onFinish,
+        });
+
+        const reader = result.fullStream.getReader();
+        await reader.read();
+        await reader.cancel(customReason);
+
+        expect(providerCancelReason).toBe(customReason);
+        expect(onError).toHaveBeenCalledWith({ error: customReason });
+        expect(onFinish).not.toHaveBeenCalled();
+        await expect(result.object).rejects.toBe(customReason);
+      });
+
+      it('should not emit unhandled rejections when cancelling without awaiting result promises', async () => {
+        const unhandledRejections: unknown[] = [];
+        const onUnhandledRejection = (reason: unknown) => {
+          unhandledRejections.push(reason);
+        };
+
+        process.on('unhandledRejection', onUnhandledRejection);
+
+        try {
+          const result = streamObject({
+            model: new MockLanguageModelV4({
+              doStream: async () => ({
+                stream: new ReadableStream({
+                  start(controller) {
+                    controller.enqueue({ type: 'text-start', id: '1' });
+                    controller.enqueue({
+                      type: 'text-delta',
+                      id: '1',
+                      delta: '{"content":"partial',
+                    });
+                  },
+                }),
+              }),
+            }),
+            schema: z.object({ content: z.string() }),
+            prompt: 'prompt',
+            onError: () => {},
+          });
+
+          for await (const _ of result.partialObjectStream) {
+            break;
+          }
+
+          await new Promise(resolve => setTimeout(resolve, 0));
+          expect(unhandledRejections).toStrictEqual([]);
+        } finally {
+          process.off('unhandledRejection', onUnhandledRejection);
+        }
+      });
+
+      it('should isolate callback errors thrown in onError during stream cancellation', async () => {
+        const result = streamObject({
+          model: new MockLanguageModelV4({
+            doStream: async () => ({
+              stream: new ReadableStream({
+                start(controller) {
+                  controller.enqueue({ type: 'text-start', id: '1' });
+                  controller.enqueue({
+                    type: 'text-delta',
+                    id: '1',
+                    delta: '{"content":"partial',
+                  });
+                },
+              }),
+            }),
+          }),
+          schema: z.object({ content: z.string() }),
+          prompt: 'prompt',
+          onError() {
+            throw new Error('callback error');
+          },
+        });
+
+        for await (const _ of result.partialObjectStream) {
+          break;
+        }
+
+        await expect(result.object).rejects.toMatchObject({
+          name: 'AbortError',
+          message: 'The stream was cancelled.',
+        });
+      });
+
+      it('should keep resolved result promises and call onFinish when breaking on the finish part of fullStream', async () => {
+        const onError = vitest.fn();
+        const onFinish = vitest.fn();
+
+        const result = streamObject({
+          model: new MockLanguageModelV4({
+            doStream: async () => ({
+              stream: new ReadableStream({
+                start(controller) {
+                  controller.enqueue({ type: 'text-start', id: '1' });
+                  controller.enqueue({
+                    type: 'text-delta',
+                    id: '1',
+                    delta: '{"content":"done"}',
+                  });
+                  controller.enqueue({ type: 'text-end', id: '1' });
+                  controller.enqueue({
+                    type: 'finish',
+                    finishReason: { unified: 'stop', raw: 'stop' },
+                    usage: testUsage,
+                  });
+                },
+              }),
+            }),
+          }),
+          schema: z.object({ content: z.string() }),
+          prompt: 'prompt',
+          onError,
+          onFinish,
+        });
+
+        for await (const part of result.fullStream) {
+          if (part.type === 'finish') {
+            break;
+          }
+        }
+
+        await expect(result.object).resolves.toStrictEqual({ content: 'done' });
+        expect(onFinish).toHaveBeenCalledOnce();
+        expect(onError).not.toHaveBeenCalled();
+      });
+
       it('should reject pending result promises and report failure for an error stream part', async () => {
         const error = new Error('test error');
         const onError = vitest.fn();
@@ -1706,6 +2009,169 @@ describe('streamObject', () => {
   });
 
   describe('options.repairText', () => {
+    const createRepairModel = () =>
+      createTestModel({
+        response: { headers: { 'x-test': 'value' } },
+        stream: convertArrayToReadableStream([
+          { type: 'stream-start', warnings: [] },
+          {
+            type: 'response-metadata',
+            id: 'id-0',
+            modelId: 'mock-model-id',
+            timestamp: new Date(0),
+          },
+          { type: 'text-start', id: '1' },
+          {
+            type: 'text-delta',
+            id: '1',
+            delta: '{ "content": "repaired"',
+          },
+          { type: 'text-end', id: '1' },
+          {
+            type: 'finish',
+            finishReason: { unified: 'stop', raw: 'stop' },
+            usage: testUsage,
+            providerMetadata: { testProvider: { testKey: 'testValue' } },
+          },
+        ]),
+      });
+
+    it('should allow repairText to await finish metadata', async () => {
+      const onStepFinish = vitest.fn();
+      const onFinish = vitest.fn();
+      const onError = vitest.fn();
+      const result = streamObject({
+        model: createRepairModel(),
+        schema: z.object({ content: z.string() }),
+        prompt: 'prompt',
+        repairText: async ({ text }): Promise<string> => {
+          const [usage, providerMetadata, warnings, response, finishReason] =
+            await Promise.all([
+              result.usage,
+              result.providerMetadata,
+              result.warnings,
+              result.response,
+              result.finishReason,
+            ]);
+
+          expect(usage).toStrictEqual(asLanguageModelUsage(testUsage));
+          expect(providerMetadata).toStrictEqual({
+            testProvider: { testKey: 'testValue' },
+          });
+          expect(warnings).toStrictEqual([]);
+          expect(response).toStrictEqual({
+            id: 'id-0',
+            modelId: 'mock-model-id',
+            timestamp: new Date(0),
+            headers: { 'x-test': 'value' },
+          });
+          expect(finishReason).toBe('stop');
+          return text + '}';
+        },
+        onStepFinish,
+        onFinish,
+        onError,
+      });
+
+      await convertAsyncIterableToArray(result.fullStream);
+
+      await expect(result.object).resolves.toStrictEqual({
+        content: 'repaired',
+      });
+      expect(onStepFinish).toHaveBeenCalledOnce();
+      expect(onFinish).toHaveBeenCalledOnce();
+      expect(onFinish).toHaveBeenCalledWith(
+        expect.objectContaining({ object: { content: 'repaired' } }),
+      );
+      expect(onError).not.toHaveBeenCalled();
+    });
+
+    it('should preserve finish metadata when cancelled during repairText', async () => {
+      const repairStarted = createResolvablePromise<void>();
+      const repairGate = createResolvablePromise<void>();
+      const onError = vitest.fn();
+      const onStepFinish = vitest.fn();
+      const onFinish = vitest.fn();
+      const telemetryOnError = vitest.fn();
+      const telemetryOnEnd = vitest.fn();
+      const reason = new Error('cancel during repair');
+      const result = streamObject({
+        model: createRepairModel(),
+        schema: z.object({ content: z.string() }),
+        prompt: 'prompt',
+        repairText: async ({ text }) => {
+          repairStarted.resolve();
+          await repairGate.promise;
+          return text + '}';
+        },
+        onError,
+        onStepFinish,
+        onFinish,
+        telemetry: {
+          integrations: {
+            onError: telemetryOnError,
+            onEnd: telemetryOnEnd,
+          },
+        },
+      });
+
+      const reader = result.fullStream.getReader();
+      const consume = (async () => {
+        let done = false;
+        while (!done) {
+          ({ done } = await reader.read());
+        }
+      })();
+
+      try {
+        await repairStarted.promise;
+        const objectRejected = expect(result.object).rejects.toBe(reason);
+        await reader.cancel(reason);
+        await objectRejected;
+
+        await expect(result.usage).resolves.toStrictEqual(
+          asLanguageModelUsage(testUsage),
+        );
+        await expect(result.providerMetadata).resolves.toStrictEqual({
+          testProvider: { testKey: 'testValue' },
+        });
+        await expect(result.warnings).resolves.toStrictEqual([]);
+        await expect(result.response).resolves.toMatchObject({
+          id: 'id-0',
+          headers: { 'x-test': 'value' },
+        });
+        await expect(result.finishReason).resolves.toBe('stop');
+        await expect(result.request).resolves.toStrictEqual({});
+      } finally {
+        repairGate.resolve();
+        await consume;
+        reader.releaseLock();
+      }
+
+      await new Promise(resolve => setTimeout(resolve, 0));
+      expect(onError).toHaveBeenCalledExactlyOnceWith({ error: reason });
+      expect(telemetryOnError).toHaveBeenCalledOnce();
+      expect(onStepFinish).not.toHaveBeenCalled();
+      expect(onFinish).not.toHaveBeenCalled();
+      expect(telemetryOnEnd).not.toHaveBeenCalled();
+    });
+
+    it('should reject the object when repairText rejects without a reason', async () => {
+      const result = streamObject({
+        model: createRepairModel(),
+        schema: z.object({ content: z.string() }),
+        prompt: 'prompt',
+        repairText: vitest.fn().mockRejectedValue(undefined),
+      });
+
+      await convertAsyncIterableToArray(result.fullStream);
+
+      await expect(result.object).rejects.toBeUndefined();
+      await expect(result.usage).resolves.toStrictEqual(
+        asLanguageModelUsage(testUsage),
+      );
+    });
+
     it('should be able to repair a JSONParseError', async () => {
       const result = streamObject({
         model: new MockLanguageModelV4({
