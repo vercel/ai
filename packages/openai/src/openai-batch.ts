@@ -33,6 +33,7 @@ import {
   safeValidateTypes,
   zodSchema,
   type InferSchema,
+  serializeJsonBody,
 } from '@ai-sdk/provider-utils';
 import { z } from 'zod/v4';
 import {
@@ -207,7 +208,7 @@ export class OpenAIBatch implements BatchV4<OpenAIBatchModelIds> {
     assertTextBatchRequests(options.requests);
     validateSingleModel(options.requests);
 
-    const fileParts: string[] = [];
+    const fileParts: Array<string | Uint8Array<ArrayBuffer>> = [];
     const warnings: BatchV4StartResult['warnings'] =
       options.webhookUrl == null
         ? []
@@ -233,7 +234,7 @@ export class OpenAIBatch implements BatchV4<OpenAIBatchModelIds> {
       const preparedRequest = await this.prepareRequest(request);
 
       fileParts.push(
-        JSON.stringify({
+        serializeJsonBody({
           custom_id: request.id,
           method: 'POST',
           url: openaiBatchEndpoint,

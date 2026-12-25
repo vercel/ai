@@ -25,6 +25,7 @@ import {
   WORKFLOW_DESERIALIZE,
   type FetchFunction,
   type Resolvable,
+  serializeJsonBody,
 } from '@ai-sdk/provider-utils';
 import {
   typesafeDecisionResponseSchema,
@@ -270,7 +271,7 @@ export class DecisionTypeSafeAiModel implements DecisionModelV4 {
       formData = new FormData();
       formData.append(
         'request',
-        new Blob([JSON.stringify(body)], { type: 'application/json' }),
+        new Blob([serializeJsonBody(body)], { type: 'application/json' }),
         'request.json',
       );
       for (const { name, blob, filename } of imageParts) {

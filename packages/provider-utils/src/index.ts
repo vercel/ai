@@ -123,6 +123,10 @@ export {
   type Schema,
   type ValidationResult,
 } from './schema';
+export {
+  LARGE_JSON_BODY_THRESHOLD,
+  serializeJsonBody,
+} from './serialize-json-body';
 export { serializeModelOptions } from './serialize-model-options';
 export {
   cloneSerializableValue,
