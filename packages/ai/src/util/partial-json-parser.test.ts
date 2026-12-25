@@ -14,9 +14,12 @@ const documents = [
   'null',
   '{"__proto__":{"a":1},"b":2}',
   '{"constructor":{"prototype":{"a":1}}}',
+  // Object keys with escapes.
+  '{"say \\"hi\\"":"some text","b":{"c\\\\":[1,"d"]}}',
+  '{"a\\":[":1}',
   // The open string is not the last key of its object.
   '{"b":"same","1":"same but longer","b":"replaced value"}',
-  '{"files":[{"name":"a.ts","content":"const a = \\"x\\";\\n"},{"name":"b.ts","content":"open-string\\topen-string_"}]}',
+  '{"files":[{"name":"a.ts","content":"const a = \\"x\\";\\n"},{"name":"b.ts","content":"let b;\\n"}]}',
 ];
 
 const invalidDocuments = [
@@ -50,6 +53,24 @@ describe('createPartialJsonParser', () => {
       }
     },
   );
+
+  it('should only extend the open string when other values are equal to it', async () => {
+    const texts = [
+      '{"label":"\\u006fpen-string","0":"open-string"}',
+      '{"label":"\\u005f___","0":"________"}',
+      '{"0":"abcabc","label":"abcabc","1":"abcabc"}',
+    ];
+
+    for (const text of texts) {
+      const parser = createPartialJsonParser();
+
+      for (let end = 1; end <= text.length; end++) {
+        expect(await parser.append(text[end - 1])).toEqual(
+          await parsePartialJson(text.slice(0, end)),
+        );
+      }
+    }
+  });
 
   it('should return a new value for every chunk', async () => {
     const parser = createPartialJsonParser();

@@ -42,6 +42,11 @@ export function createJsonFixer() {
   let literalStart: number | null = null;
   let unicodeEscapeDigits = 0;
   let stringStart = -1;
+  // Exact nesting for valid JSON, unlike the states above, which do not
+  // recognize escapes in object keys.
+  let depth = 0;
+  let isQuoted = false;
+  let isEscaped = false;
 
   function isHexDigit(char: string) {
     return (
@@ -152,6 +157,22 @@ export function createJsonFixer() {
 
     for (let offset = 0; offset < chunk.length; offset++) {
       scan(chunk[offset], start + offset);
+      trackNesting(chunk[offset]);
+    }
+  }
+
+  function trackNesting(char: string) {
+    if (isEscaped) {
+      isEscaped = false;
+    } else if (isQuoted) {
+      isEscaped = char === '\\';
+      isQuoted = char !== '"';
+    } else if (char === '"') {
+      isQuoted = true;
+    } else if (char === '{' || char === '[') {
+      depth++;
+    } else if (char === '}' || char === ']') {
+      depth--;
     }
   }
 
@@ -456,13 +477,7 @@ export function createJsonFixer() {
    * valid JSON until it is repaired.
    */
   function isOpen(): boolean {
-    return stack.some(
-      state =>
-        state !== 'ROOT' &&
-        state !== 'FINISH' &&
-        state !== 'INSIDE_NUMBER' &&
-        state !== 'INSIDE_LITERAL',
-    );
+    return isQuoted || depth > 0;
   }
 
   /**

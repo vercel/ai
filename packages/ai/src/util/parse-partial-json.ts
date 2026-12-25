@@ -63,11 +63,8 @@ export function createPartialJsonParser(): PartialJsonParser {
     { start, end }: { start: number; end: number },
   ): Promise<JSONValue | undefined> {
     if (openString == null) {
-      let marker = 'open-string';
-      while (text.includes(marker)) {
-        marker += '_';
-      }
-
+      // Longer than the text so far, so no other value can be equal to it.
+      const marker = '_'.repeat(text.length + 1);
       const result = await safeParseJSON({
         text: fixer.fix(`${text.slice(0, start + 1)}${marker}`),
       });
@@ -114,7 +111,8 @@ export function createPartialJsonParser(): PartialJsonParser {
       text += chunk;
       fixer.append(chunk);
 
-      const currentString = fixer.getOpenString();
+      const isOpen = fixer.isOpen();
+      const currentString = isOpen ? fixer.getOpenString() : undefined;
 
       if (currentString != null && currentString.start === openStringStart) {
         const value = await continueString(chunk, currentString);
@@ -127,7 +125,7 @@ export function createPartialJsonParser(): PartialJsonParser {
       openString = undefined;
       openStringStart = undefined;
 
-      if (!fixer.isOpen()) {
+      if (!isOpen) {
         const result = await safeParseJSON({ text });
 
         if (result.success) {
