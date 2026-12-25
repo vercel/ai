@@ -929,6 +929,35 @@ console.log(text);`,
     npmUrl: 'https://www.npmjs.com/package/@cleave-protocol/ai-sdk',
   },
   {
+    slug: 'safetocall',
+    name: 'SafeToCall',
+    description:
+      'Read-only token and contract risk check an agent runs before it swaps, approves or deposits on EVM chains (Ethereum, Base, Arbitrum, Optimism, Polygon, BNB Chain). Tokens: simulated buy/sell (honeypot, taxes) and owner powers; any contract: recent proxy upgrades, queued timelock changes and who can change them. Returns no_flags_found / caution / stop with a reason and a not_checked list. Not an audit. Free rate-limited route by default, no API key needed.',
+    packageName: 'safetocall',
+    tags: ['web3', 'defi', 'security'],
+    installCommand: {
+      pnpm: 'pnpm add safetocall',
+      npm: 'npm install safetocall',
+      yarn: 'yarn add safetocall',
+      bun: 'bun add safetocall',
+    },
+    codeExample: `import { generateText, isStepCount } from 'ai';
+import { safeToCallTools } from 'safetocall/ai-sdk';
+
+const { text } = await generateText({
+  model: 'openai/gpt-5-mini',
+  prompt:
+    'Before approving 0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913 on Base (chain 8453), check it and tell me the verdict.',
+  tools: safeToCallTools(),
+  stopWhen: isStepCount(3),
+});
+
+console.log(text);`,
+    docsUrl: 'https://safetocall.xyz/docs/ai-sdk',
+    websiteUrl: 'https://safetocall.xyz',
+    npmUrl: 'https://www.npmjs.com/package/safetocall',
+  },
+  {
     slug: 'redis-agent-memory',
     name: 'Redis Agent Memory',
     description:
