@@ -1171,4 +1171,43 @@ console.log(text);`,
     websiteUrl: 'https://clawfetch.ai',
     npmUrl: 'https://www.npmjs.com/package/@clawfetch/ai-sdk',
   },
+  {
+    slug: 'toolcue',
+    name: 'toolcue',
+    description:
+      'Ranks the deferred tools behind toolSearch() when an agent has many of them, for example from MCP servers. BM25 that splits tool names into words, leaves out filler words, matches word forms, and also reads Chinese, Japanese, Korean and Arabic. Runs in your process, without a model, a network call or an API key.',
+    packageName: 'toolcue',
+    tags: ['tool-search', 'mcp', 'bm25'],
+    installCommand: {
+      pnpm: 'pnpm add toolcue',
+      npm: 'npm install toolcue',
+      yarn: 'yarn add toolcue',
+      bun: 'bun add toolcue',
+    },
+    codeExample: `import { generateText, isStepCount, tool, toolSearch } from 'ai';
+import { search } from 'toolcue/ai';
+import { z } from 'zod';
+
+const { text } = await generateText({
+  model: 'openai/gpt-6-luna',
+  prompt: 'Will it rain in Istanbul tomorrow?',
+  tools: {
+    search: toolSearch({ search }),
+    getForecast: tool({
+      deferLoading: true,
+      description: 'Get the weather forecast for a city.',
+      inputSchema: z.object({ city: z.string() }),
+      execute: async ({ city }) => ({ city, forecast: 'Rain tomorrow.' }),
+    }),
+    // ...and all the other tools with deferLoading: true
+  },
+  stopWhen: isStepCount(5),
+});
+
+console.log(text);`,
+    docsUrl:
+      'https://github.com/AbderrhmanAbdellatif/toolcue/tree/main/js#ai-sdk',
+    websiteUrl: 'https://github.com/AbderrhmanAbdellatif/toolcue',
+    npmUrl: 'https://www.npmjs.com/package/toolcue',
+  },
 ];
