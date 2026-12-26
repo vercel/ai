@@ -1171,4 +1171,37 @@ console.log(text);`,
     websiteUrl: 'https://clawfetch.ai',
     npmUrl: 'https://www.npmjs.com/package/@clawfetch/ai-sdk',
   },
+  {
+    slug: 'supabird',
+    name: 'SupaBird',
+    description:
+      "Social media growth tools for AI SDK agents: generate post ideas in the user's own voice, save drafts, schedule posts to the networks connected in SupaBird, cancel them and read analytics. Scheduling and cancelling can be gated with toolApproval. SupaBird is a paid app with a free trial; there is no free plan.",
+    packageName: '@supabird/ai-sdk',
+    tags: ['social-media', 'scheduling'],
+    apiKeyEnvName: 'SUPABIRD_API_KEY',
+    installCommand: {
+      pnpm: 'pnpm add @supabird/ai-sdk',
+      npm: 'npm install @supabird/ai-sdk',
+      yarn: 'yarn add @supabird/ai-sdk',
+      bun: 'bun add @supabird/ai-sdk',
+    },
+    codeExample: `import { generateText, isStepCount } from 'ai';
+import { supabirdTools, supabirdToolApproval } from '@supabird/ai-sdk';
+
+const { text } = await generateText({
+  model: 'anthropic/claude-sonnet-5.5',
+  prompt:
+    'Write 5 post ideas in my style about shipping fast, then save the best one as a draft.',
+  tools: supabirdTools(),
+  // Scheduling and cancelling ask for the user's approval first.
+  toolApproval: supabirdToolApproval,
+  stopWhen: isStepCount(6),
+});
+
+console.log(text);`,
+    docsUrl: 'https://github.com/Farid18baku/supabird-ai-sdk#readme',
+    apiKeyUrl: 'https://x.supabird.io',
+    websiteUrl: 'https://supabird.io',
+    npmUrl: 'https://www.npmjs.com/package/@supabird/ai-sdk',
+  },
 ];
