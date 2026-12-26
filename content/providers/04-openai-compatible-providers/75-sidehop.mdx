@@ -1,0 +1,208 @@
+---
+title: Sidehop
+description: Use the Sidehop OpenAI compatible API with the AI SDK.
+---
+
+# Sidehop Provider
+
+[Sidehop](https://sidehop.com) is an inference API for open-weight models, including DeepSeek, Kimi, GLM, Qwen, MiniMax, Gemma and gpt-oss, plus uncensored and abliterated variants. It serves them through an OpenAI-compatible Chat Completions API, billed pay-as-you-go per token. You can use it with the AI SDK through the `@ai-sdk/openai-compatible` module.
+
+<Note type="warning">
+  Uncensored and abliterated models have had their refusal behavior removed or
+  weakened. Review outputs before using them in an application, and follow the
+  model licenses and Sidehop's [privacy policy](https://sidehop.com/privacy/).
+</Note>
+
+## Setup
+
+Install the OpenAI Compatible provider:
+
+<InstallPackages packages="@ai-sdk/openai-compatible" />
+
+[Create a Sidehop account](https://sidehop.com/signup/), create an API key in the [dashboard](https://sidehop.com/dashboard/keys/), and set it as a server-side environment variable:
+
+```bash
+export SIDEHOP_API_KEY=your-api-key
+```
+
+## Provider Instance
+
+Create a Sidehop provider instance with `createOpenAICompatible`:
+
+```ts
+import { createOpenAICompatible } from '@ai-sdk/openai-compatible';
+
+const sidehop = createOpenAICompatible({
+  name: 'sidehop',
+  apiKey: process.env.SIDEHOP_API_KEY,
+  baseURL: 'https://api.sidehop.com/v1',
+  includeUsage: true,
+  supportsStructuredOutputs: true,
+});
+```
+
+The `apiKey` setting sends your key as a Bearer token in the `Authorization` header. `includeUsage` returns token usage for streamed responses, and `supportsStructuredOutputs` sends your schema as a `json_schema` response format.
+
+## Language Models
+
+Create a language model by passing a Sidehop model ID to the provider instance:
+
+```ts
+const model = sidehop('glm-5.3');
+```
+
+| Model ID                              | Context window | Tool calling |
+| ------------------------------------- | -------------- | ------------ |
+| `deepseek-v4.1-flash-1214`            | 1,048,576      | Yes          |
+| `kimi-k3.1-pro`                       | 1,048,576      | Yes          |
+| `deepseek-v4.1-flash`                 | 1,048,576      | Yes          |
+| `deepseek-v4-pro`                     | 1,000,000      | Yes          |
+| `deepseek-v3.2`                       | 163,840        | Yes          |
+| `deepseek-v4.1-flash-1017`            | 1,048,576      | Yes          |
+| `kimi-k3`                             | 1,048,576      | Yes          |
+| `glm-5.4`                             | 1,000,000      | Auto only    |
+| `glm-5.3`                             | 1,048,576      | Yes          |
+| `glm-5.3-flash`                       | 262,144        | Yes          |
+| `minimax-m3.1-flash`                  | 1,000,000      | Yes          |
+| `muse-ember-1.1`                      | 1,048,576      | Yes          |
+| `mistral-5-flash`                     | 1,048,576      | Yes          |
+| `muse-glimmer-1.5`                    | 1,048,576      | Yes          |
+| `gpt-oss-120b`                        | 131,072        | Yes          |
+| `gpt-oss-20b`                         | 131,072        | Yes          |
+| `qwen3.5-9b`                          | 262,144        | Yes          |
+| `qwen3-235b-a22b-2507`                | 131,072        | Yes          |
+| `qwen4-35b-a3b`                       | 1,048,576      | Yes          |
+| `gemma-4-31b`                         | 262,144        | Yes          |
+| `gemma-4-26b-a4b`                     | 262,144        | Yes          |
+| `deepseek-v4.1-flash-uncensored`      | 1,048,576      | Yes          |
+| `glm-5.3-flash-uncensored`            | 262,144        | Yes          |
+| `abliterated-large-flash-v2`          | 1,000,000      | Yes          |
+| `abliterated-large-v2`                | 1,000,000      | Yes          |
+| `abliterated-large-flash`             | 1,000,000      | Yes          |
+| `deepseek-v4.1-flash-1017-uncensored` | 1,000,000      | Yes          |
+| `deepseek-v4.1-flash-1214-uncensored` | 1,000,000      | Yes          |
+| `qwen3.6-plus-uncensored`             | 1,000,000      | Auto only    |
+| `gemma-4-26b-a4b-uncensored`          | 262,144        | No           |
+| `glm-4.7-flash-heretic`               | 200,000        | Auto only    |
+| `venice-uncensored-1.2`               | 128,000        | No           |
+| `venice-uncensored-role-play`         | 128,000        | No           |
+| `kimi-k3.1-pro-abliterated`           | 1,048,576      | Yes          |
+
+All models take text input and stream. "Auto only" models call tools when `toolChoice` is `auto`, but don't support forcing a specific tool. When a model reasons, its reasoning is returned separately from the answer, in `reasoningText` and as reasoning parts in `content`. See the [Sidehop models page](https://sidehop.com/models/) or the public `GET https://api.sidehop.com/v1/models` endpoint for current model IDs, context windows and prices.
+
+### Generate Text
+
+Use `generateText` to generate text with the model:
+
+```ts
+import { createOpenAICompatible } from '@ai-sdk/openai-compatible';
+import { generateText } from 'ai';
+
+const sidehop = createOpenAICompatible({
+  name: 'sidehop',
+  apiKey: process.env.SIDEHOP_API_KEY,
+  baseURL: 'https://api.sidehop.com/v1',
+  includeUsage: true,
+  supportsStructuredOutputs: true,
+});
+
+const { text, reasoningText } = await generateText({
+  model: sidehop('glm-5.3'),
+  prompt: 'Explain what an inference API is in one sentence.',
+});
+
+console.log(text);
+```
+
+### Stream Text
+
+Use `streamText` to stream text as it is generated:
+
+```ts
+import { createOpenAICompatible } from '@ai-sdk/openai-compatible';
+import { streamText } from 'ai';
+
+const sidehop = createOpenAICompatible({
+  name: 'sidehop',
+  apiKey: process.env.SIDEHOP_API_KEY,
+  baseURL: 'https://api.sidehop.com/v1',
+  includeUsage: true,
+  supportsStructuredOutputs: true,
+});
+
+const result = streamText({
+  model: sidehop('gpt-oss-20b'),
+  prompt: 'Count from 1 to 5, separated by spaces.',
+});
+
+for await (const textPart of result.textStream) {
+  process.stdout.write(textPart);
+}
+
+console.log(await result.usage);
+```
+
+### Tool Calling
+
+Tool calling and multi-step tool use work with the standard AI SDK APIs on models marked "Yes" or "Auto only" in the table above:
+
+```ts
+import { createOpenAICompatible } from '@ai-sdk/openai-compatible';
+import { generateText, isStepCount, tool } from 'ai';
+import { z } from 'zod';
+
+const sidehop = createOpenAICompatible({
+  name: 'sidehop',
+  apiKey: process.env.SIDEHOP_API_KEY,
+  baseURL: 'https://api.sidehop.com/v1',
+  includeUsage: true,
+  supportsStructuredOutputs: true,
+});
+
+const { text } = await generateText({
+  model: sidehop('deepseek-v4.1-flash-uncensored'),
+  tools: {
+    getWeather: tool({
+      description: 'Get the weather for a city',
+      inputSchema: z.object({ city: z.string() }),
+      execute: async ({ city }) => `Sunny and 21C in ${city}`,
+    }),
+  },
+  stopWhen: isStepCount(3),
+  prompt: 'What is the weather in Paris?',
+});
+```
+
+### Structured Outputs
+
+With `supportsStructuredOutputs: true`, `Output.object` sends your schema as a `json_schema` response format:
+
+```ts
+import { createOpenAICompatible } from '@ai-sdk/openai-compatible';
+import { generateText, Output } from 'ai';
+import { z } from 'zod';
+
+const sidehop = createOpenAICompatible({
+  name: 'sidehop',
+  apiKey: process.env.SIDEHOP_API_KEY,
+  baseURL: 'https://api.sidehop.com/v1',
+  includeUsage: true,
+  supportsStructuredOutputs: true,
+});
+
+const { output } = await generateText({
+  model: sidehop('glm-5.3-flash'),
+  output: Output.object({
+    schema: z.object({ city: z.string(), country: z.string() }),
+  }),
+  prompt: 'Name the capital of France.',
+});
+```
+
+`qwen3.6-plus-uncensored` does not accept a `response_format`, so leave `supportsStructuredOutputs` off when you use it.
+
+## Resources
+
+- [Sidehop documentation](https://sidehop.com/docs/)
+- [Sidehop models](https://sidehop.com/models/) and [pricing](https://sidehop.com/pricing/)
+- [AI SDK OpenAI Compatible provider](/providers/openai-compatible-providers)
