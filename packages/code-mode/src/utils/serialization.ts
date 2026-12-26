@@ -21,6 +21,7 @@ export function toJsonPayload(
 }
 
 export function fromJsonPayload(valueJson: string): unknown {
+  // oxlint-disable-next-line ai-sdk/no-direct-json-parse -- tool data may contain keys that the secure parser rejects; tool inputs are validated by the tool schema.
   return valueJson === '' ? undefined : JSON.parse(valueJson);
 }
 

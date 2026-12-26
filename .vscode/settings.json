@@ -1,6 +1,6 @@
 {
   "js/ts.experimental.useTsgo": true,
-  "js/ts.tsdk.path": "node_modules/@typescript/native",
+  "js/ts.tsdk.path": "node_modules/typescript",
   "editor.defaultFormatter": "esbenp.prettier-vscode",
   "editor.formatOnPaste": true,
   "editor.formatOnSave": true,

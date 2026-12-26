@@ -1,7 +1,7 @@
 import { xai } from '@ai-sdk/xai';
 import { ToolLoopAgent, type InferAgentUIMessage } from 'ai';
 export const xaiMcpServerAgent = new ToolLoopAgent({
-  model: xai.responses('grok-4-1-fast-reasoning'),
+  model: xai.responses('grok-4.7'),
   tools: {
     mcp_server: xai.tools.mcpServer({
       serverUrl: 'https://mcp.deepwiki.com/mcp',

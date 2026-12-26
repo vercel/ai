@@ -900,41 +900,44 @@ describe('convertToGoogleInteractionsInput', () => {
       `);
     });
 
-    it('maps per-file agentic processing onto a video block', () => {
-      const prompt: LanguageModelV4Prompt = [
-        {
-          role: 'user',
-          content: [
-            {
-              type: 'file',
-              mediaType: 'video',
-              data: {
-                type: 'url',
-                url: new URL('https://www.youtube.com/watch?v=abc123'),
+    it.each(['agentic', 'auto'])(
+      'maps per-file %s processing onto a video block',
+      processing => {
+        const prompt: LanguageModelV4Prompt = [
+          {
+            role: 'user',
+            content: [
+              {
+                type: 'file',
+                mediaType: 'video',
+                data: {
+                  type: 'url',
+                  url: new URL('https://www.youtube.com/watch?v=abc123'),
+                },
+                providerOptions: {
+                  google: { processing },
+                },
               },
-              providerOptions: {
-                google: { processing: 'agentic' },
+            ],
+          },
+        ];
+
+        const result = convertToGoogleInteractionsInput({ prompt });
+
+        expect(result.input).toEqual([
+          {
+            type: 'user_input',
+            content: [
+              {
+                type: 'video',
+                uri: 'https://www.youtube.com/watch?v=abc123',
+                processing,
               },
-            },
-          ],
-        },
-      ];
-
-      const result = convertToGoogleInteractionsInput({ prompt });
-
-      expect(result.input).toEqual([
-        {
-          type: 'user_input',
-          content: [
-            {
-              type: 'video',
-              uri: 'https://www.youtube.com/watch?v=abc123',
-              processing: 'agentic',
-            },
-          ],
-        },
-      ]);
-    });
+            ],
+          },
+        ]);
+      },
+    );
 
     it('maps static processing offsets to Google duration strings', () => {
       const prompt: LanguageModelV4Prompt = [

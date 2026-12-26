@@ -3,6 +3,7 @@ import {
   Experimental_ExtractionUnsupportedFieldTypeError as ExtractionUnsupportedFieldTypeError,
   type Experimental_ExtractionModelV4CallOptions as ExtractionCallOptions,
   type Experimental_ExtractionModelV4Field as ExtractionField,
+  type ModelProviderOptionsInput,
 } from '@ai-sdk/provider';
 import {
   createIdGenerator,
@@ -44,6 +45,9 @@ const originalGenerateCallId = createIdGenerator({
 export async function extract<
   const FIELDS extends Record<string, ExtractionField>,
   RUNTIME_CONTEXT extends Context = Context,
+  MODEL extends ExtractionModel = ExtractionModel,
+  const OPTIONS extends ModelProviderOptionsInput<MODEL, OPTIONS> =
+    ModelProviderOptionsInput<MODEL, never>,
 >({
   model: modelArg,
   state,
@@ -55,7 +59,7 @@ export async function extract<
   abortSignal,
   experimental_download: download,
   headers,
-  providerOptions = {},
+  providerOptions: providerOptionsInput,
   telemetry,
   runtimeContext = {} as RUNTIME_CONTEXT,
   onStart,
@@ -63,7 +67,7 @@ export async function extract<
   _internal: { generateCallId = originalGenerateCallId } = {},
 }: {
   /** An extraction model instance or an ID resolved by the configured default provider. */
-  model: ExtractionModel;
+  model: MODEL;
   state: DecisionState;
   fields: FIELDS;
   /** `YYYY-MM-DD` date that anchors relative dates and dates without a year. */
@@ -81,7 +85,7 @@ export async function extract<
    */
   experimental_download?: DownloadFunction;
   headers?: Record<string, string>;
-  providerOptions?: ProviderOptions;
+  providerOptions?: OPTIONS;
   /** Optional telemetry configuration. */
   telemetry?: TelemetryOptions<RUNTIME_CONTEXT>;
   /** User-defined runtime context. Treat runtime context as immutable. */
@@ -95,6 +99,7 @@ export async function extract<
     generateCallId?: () => string;
   };
 }): Promise<ExtractionResult<FIELDS>> {
+  const providerOptions = (providerOptionsInput ?? {}) as ProviderOptions;
   const model = resolveExtractionModel(modelArg);
 
   prepareLanguageModelCallOptions({ maxOutputTokens });

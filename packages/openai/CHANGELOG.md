@@ -1,5 +1,96 @@
 # @ai-sdk/openai
 
+## 4.0.144
+
+### Patch Changes
+
+- b6942d3: fix: parse API responses with the secure JSON helpers instead of `response.json()`
+- a4646a7: feat(provider/openai): support image results in `webSearch` tool (`searchContentTypes`, `imageSettings`, and `web_search_call.results`)
+- 8a979ba: fix(openai): preserve Code Interpreter calls and outputs in follow-up Responses requests when `store` is false
+- 8e8f022: Forward `keywords` and `prompt` to supported OpenAI realtime transcription models instead of dropping them and emitting unsupported option warnings.
+- Updated dependencies [b6942d3]
+  - @ai-sdk/provider-utils@5.0.99
+
+## 4.0.143
+
+### Patch Changes
+
+- 8e9ea21: feat(openai): add `gpt-live-1.1` and `gpt-live-1.2` as known Live model IDs and the `speechEagerness` Live session option
+
+  `openai.experimental_realtime('gpt-live-1.1')` and `('gpt-live-1.2')` now use the Live API without `{ api: 'live' }`. Previously `gpt-live-1.1` without an `api` option routed to the Realtime API; pass `{ api: 'realtime' }` to keep that.
+
+- Updated dependencies [9bd9af3]
+- Updated dependencies [07cec96]
+  - @ai-sdk/provider-utils@5.0.98
+
+## 4.0.142
+
+### Patch Changes
+
+- 0901a65: Return `tool-calls` from Responses when a client-side tool search needs execution, including when streaming. Hosted searches retain their existing finish reason.
+- Updated dependencies [645ac88]
+- Updated dependencies [e281018]
+  - @ai-sdk/provider-utils@5.0.97
+
+## 4.0.141
+
+### Patch Changes
+
+- 293c920: fix(azure): read `imageDetail` on image parts under both `providerOptions.azure` and `providerOptions.openai` for Azure OpenAI models
+
+## 4.0.140
+
+### Patch Changes
+
+- a32f3bd: Preserve reasoning effort for OpenAI reasoning models accessed through Amazon Bedrock.
+- Updated dependencies [d4d07c1]
+- Updated dependencies [38a108e]
+  - @ai-sdk/provider-utils@5.0.96
+
+## 4.0.139
+
+### Patch Changes
+
+- afb8e01: feat(realtime): add `input-video-append` client event for streaming video frames to realtime models
+
+  The Google realtime model sends frames as Gemini Live realtime video input. OpenAI and xAI realtime models drop video frames, and other realtime models reject them as unsupported.
+
+- Updated dependencies [afb8e01]
+  - @ai-sdk/provider@4.0.43
+  - @ai-sdk/provider-utils@5.0.95
+
+## 4.0.138
+
+### Patch Changes
+
+- 9d97319: feat(openai): support `outputFormat: 'svg'` for GPT Image 2.6 generation
+
+## 4.0.137
+
+### Patch Changes
+
+- Updated dependencies [759022f]
+- Updated dependencies [ea7d695]
+- Updated dependencies [759022f]
+  - @ai-sdk/provider-utils@5.0.94
+  - @ai-sdk/provider@4.0.42
+
+## 4.0.136
+
+### Patch Changes
+
+- 96cfeda: fix(azure): read `promptCacheBreakpoint` on messages and content parts under both `providerOptions.azure` and `providerOptions.openai` for Azure OpenAI models. Responses models ignored a breakpoint under `openai`, and chat models ignored one under `azure`, so the breakpoint was not sent.
+- 8f41a51: fix(openai): leave prompt cache breakpoints out of requests to models that do not support them. OpenAI rejects `prompt_cache_breakpoint` on models before GPT-5.6, so a prompt with a `promptCacheBreakpoint` failed with a 400 error on those models. The breakpoints are now removed and a warning is returned. Model IDs that are not in the model catalog are not affected.
+
+## 4.0.135
+
+### Patch Changes
+
+- 7827ef1: Add model-aware typed `providerOptions` across all model types for Tier 1 providers (OpenAI, Anthropic, Google, xAI).
+- Updated dependencies [0aa9b3f]
+  - @ai-sdk/provider@4.0.41
+  - @ai-sdk/provider-utils@5.0.93
+
 ## 4.0.134
 
 ### Patch Changes

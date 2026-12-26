@@ -1,5 +1,20 @@
 import { describe, expect, it } from 'vitest';
-import { parseXaiRealtimeServerEvent } from './xai-realtime-event-mapper';
+import {
+  parseXaiRealtimeServerEvent,
+  serializeXaiRealtimeClientEvent,
+} from './xai-realtime-event-mapper';
+
+describe('serializeXaiRealtimeClientEvent', () => {
+  it('drops input-video-append', () => {
+    expect(
+      serializeXaiRealtimeClientEvent({
+        type: 'input-video-append',
+        frame: 'AA==',
+        mediaType: 'image/jpeg',
+      }),
+    ).toBeNull();
+  });
+});
 
 describe('parseXaiRealtimeServerEvent usage', () => {
   it('reads top-level response.done usage even when nested usage is empty', () => {

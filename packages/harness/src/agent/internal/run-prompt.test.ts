@@ -25,7 +25,7 @@ import type {
   HarnessV1StreamPart,
 } from '../../v1';
 import { runPrompt } from './run-prompt';
-import type { HarnessAgentToolApprovalConfiguration } from '../harness-agent-settings';
+import type { HarnessAgentToolApprovalStatuses } from '../harness-agent-settings';
 
 const WORK_DIR = '/vercel/sandbox/claude-code-abc123';
 const sandboxSession = {} as Experimental_SandboxSession;
@@ -1090,6 +1090,61 @@ describe('runPrompt step accounting', () => {
     expect(await isStepCount(2)({ steps })).toBe(true);
   });
 
+  test('records later steps after the runtime settles a host tool call before the host result arrives', async () => {
+    let finishExecution!: () => void;
+    const execution = new Promise<void>(resolve => {
+      finishExecution = resolve;
+    });
+    const weather = tool({
+      inputSchema: z.object({ city: z.string() }),
+      execute: async () => {
+        await execution;
+        return { temperature: 72 };
+      },
+    });
+    const { result, done } = runPrompt({
+      harness,
+      session: fakeSession([
+        {
+          type: 'tool-call',
+          toolCallId: 'c1',
+          toolName: 'weather',
+          input: JSON.stringify({ city: 'SF' }),
+        },
+        // The runtime settles the call itself while the host tool still runs.
+        {
+          type: 'tool-result',
+          toolCallId: 'c1',
+          toolName: 'weather',
+          result: 'Input validation error',
+          isError: true,
+        },
+        resumableFinishStep,
+        { type: 'text-delta', id: 't2', delta: 'second' },
+        resumableFinishStep,
+        { type: 'text-delta', id: 't3', delta: 'third' },
+        ...finishEvents,
+      ]),
+      prompt: 'go',
+      instructions: undefined,
+      tools: { weather },
+      toolSpecs: [],
+      sandboxSession,
+      sessionWorkDir: WORK_DIR,
+      runtimeContext: {} as never,
+      abortSignal: undefined,
+    });
+
+    for await (const part of result.fullStream) {
+      // Submit the host result only after the runtime's own result.
+      if (part.type === 'tool-error') finishExecution();
+    }
+    await done;
+
+    const steps = await result.steps;
+    expect(steps.map(step => step.text)).toEqual(['', 'second', 'third']);
+  });
+
   test('keeps tool calls and results in one predicate-compatible step', async () => {
     const weather = tool({
       description: 'Get weather',
@@ -1430,7 +1485,7 @@ describe('runPrompt step accounting', () => {
     toolName: string;
     tools: ToolSet;
     toolsContext?: Record<string, unknown>;
-    toolApproval?: HarnessAgentToolApprovalConfiguration;
+    toolApproval?: HarnessAgentToolApprovalStatuses;
     echoIsError?: (submission: SubmittedResult) => boolean;
     echoInsideSubmit?: boolean;
     onError?: (error: unknown) => string;
@@ -1594,7 +1649,7 @@ describe('runPrompt step accounting', () => {
   test.each<{
     reason: string;
     tools: ToolSet;
-    toolApproval?: HarnessAgentToolApprovalConfiguration;
+    toolApproval?: HarnessAgentToolApprovalStatuses;
     echoIsError: boolean;
     echoInsideSubmit?: boolean;
     outcome: Record<string, unknown>;
@@ -2467,7 +2522,7 @@ async function runHostToolScript(options: {
   events: HarnessV1StreamPart[];
   tools: ToolSet;
   mode?: 'prompt' | 'continue';
-  toolApproval?: HarnessAgentToolApprovalConfiguration;
+  toolApproval?: HarnessAgentToolApprovalStatuses;
   pendingToolApprovals?: readonly HarnessV1PendingToolApproval[];
   toolApprovalContinuations?: readonly ToolApprovalResponse[];
 }): Promise<{

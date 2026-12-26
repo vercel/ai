@@ -41,6 +41,7 @@ export const languageModelDefinitions = {
   'gemini-4-argon': { googleModelId: 'gemini-4-argon' },
   'gemini-4-carbon': { googleModelId: 'gemini-4-carbon' },
   'gemini-4-hydrogen': { googleModelId: 'gemini-4-hydrogen' },
+  'gemini-helium': { googleModelId: 'gemini-helium' },
   'gemini-4-neon': { googleModelId: 'gemini-4-neon' },
   'gemini-3.8-flash': { googleModelId: 'gemini-3.8-flash' },
   'gemini-3.7-flash': { googleModelId: 'gemini-3.7-flash' },
@@ -563,6 +564,14 @@ export const anthropicModelDefinitions = {
     toolStreaming: 'unknown',
     computerUse: 'unknown',
   },
+  'claude-opus-5-6': {
+    documented: false,
+    image: 'unknown',
+    objectGeneration: 'unknown',
+    tools: 'unknown',
+    toolStreaming: 'unknown',
+    computerUse: 'unknown',
+  },
   'claude-sonnet-4-5@20250929': {
     documented: false,
     image: 'unknown',
@@ -596,6 +605,14 @@ export const anthropicModelDefinitions = {
     computerUse: 'unknown',
   },
   'claude-sonnet-5-5': {
+    documented: false,
+    image: 'unknown',
+    objectGeneration: 'unknown',
+    tools: 'unknown',
+    toolStreaming: 'unknown',
+    computerUse: 'unknown',
+  },
+  'claude-sonnet-5-6': {
     documented: false,
     image: 'unknown',
     objectGeneration: 'unknown',

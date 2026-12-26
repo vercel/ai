@@ -1,13 +1,18 @@
 ---
 fileMatcher:
-  - 'packages/harness-*/src/**/*.ts'
+  - 'packages/harness-acp/src/**/*.ts'
+  - 'packages/harness-cline/src/**/*.ts'
+  - 'packages/harness-cursor/src/**/*.ts'
+  - 'packages/harness-deepagents/src/**/*.ts'
+  - 'packages/harness-github-copilot/src/**/*.ts'
+  - 'packages/harness-grok-build/src/**/*.ts'
   - 'packages/harness/src/bridge/**/*.ts'
   - 'packages/harness/src/utils/bridge-*.ts'
 ---
 
 # Harness Bridge Authentication Guidelines
 
-Guidelines for securing host-to-bridge connections of bridge-backed harness adapters.
+Guidelines for securing host-to-bridge connections of bridge-backed harness adapters (only relevant for legacy `HarnessV1` adapters).
 
 ## HBAUTH-1: Authenticate host-to-bridge connections with public-key challenge-response
 

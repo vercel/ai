@@ -40,7 +40,7 @@ function makeSession(): {
       return { exitCode: 0, stdout: '', stderr: '' };
     },
   );
-  const readTextFile = vi.fn(async () => null);
+  const readTextFile = vi.fn(async () => '');
   const writeTextFile = vi.fn(async () => {});
   return {
     session: {
@@ -167,27 +167,24 @@ describe('runSandboxBootstrap', () => {
     });
     expect(run.mock.calls.map(([args]) => args.command)).toEqual([
       'printf "%s" "$HOME"',
-      'test -e "$SANDBOX_PATH"',
-      'mkdir -p "$BOOTSTRAP_DIR"',
-      'echo ok',
+      expect.stringContaining('echo ok'),
       'pwd',
       'mkdir -p "$WORK_DIR"',
     ]);
     expect(run.mock.calls[1]?.[0]).toMatchObject({
       env: {
-        SANDBOX_PATH: expect.stringMatching(
+        BOOTSTRAP_DIR: '/home/agent/.ai-sdk-harness/.harness-bootstrap/demo',
+        BOOTSTRAP_MARKER: expect.stringMatching(
           /^\/home\/agent\/\.ai-sdk-harness\/\.harness-bootstrap\/demo\/\.bootstrap-[0-9a-f]{16}\.ok$/,
         ),
+        BOOTSTRAP_FILE_PATH_0:
+          '/home/agent/.ai-sdk-harness/.harness-bootstrap/demo/a.txt',
       },
       maxOutputLength: expect.any(Number),
     });
     expect(readTextFile).not.toHaveBeenCalled();
-    expect(writeTextFile).toHaveBeenCalledWith({
-      path: '/home/agent/.ai-sdk-harness/.harness-bootstrap/demo/a.txt',
-      content: 'one',
-      abortSignal: undefined,
-    });
-    expect(run.mock.invocationCallOrder[3]).toBeLessThan(
+    expect(writeTextFile).not.toHaveBeenCalled();
+    expect(run.mock.invocationCallOrder[1]).toBeLessThan(
       onSandboxBootstrap.mock.invocationCallOrder[0],
     );
   });

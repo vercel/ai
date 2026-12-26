@@ -15,6 +15,15 @@ export const metaErrorDataSchema = lazySchema(() =>
         type: z.string().nullish(),
         param: z.any().nullish(),
         code: z.union([z.string(), z.number()]).nullish(),
+        retryable: z.boolean().nullish(),
+        block_reasons: z
+          .array(
+            z.object({
+              rule: z.string().nullish(),
+              content_type: z.string().nullish(),
+            }),
+          )
+          .nullish(),
       }),
     }),
   ),
