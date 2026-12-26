@@ -1,0 +1,225 @@
+---
+title: BuildItOmi (Arka)
+description: Use BuildItOmi's Arka models with the AI SDK.
+---
+
+# BuildItOmi (Arka) Provider
+
+[BuildItOmi](https://builditomi.com) makes [Arka](https://arka.builditomi.com), a high-performance AI model designed for reasoning, software engineering and autonomous execution. Its Chat Completions API is OpenAI compatible, so you can use it with the AI SDK through the `@ai-sdk/openai-compatible` module.
+
+## Setup
+
+The Arka provider is available via the `@ai-sdk/openai-compatible` module as it is compatible with the OpenAI API. You can install it with:
+
+<InstallPackages packages="@ai-sdk/openai-compatible" />
+
+Create an API key in the [Arka console](https://arka.builditomi.com/keys) and set it as a server-side environment variable:
+
+```bash
+export ARKA_API_KEY=your-api-key
+```
+
+## Provider Instance
+
+To use Arka, create a custom provider instance with the `createOpenAICompatible` function from `@ai-sdk/openai-compatible`:
+
+```ts
+import { createOpenAICompatible } from '@ai-sdk/openai-compatible';
+
+const arka = createOpenAICompatible({
+  name: 'arka',
+  apiKey: process.env.ARKA_API_KEY,
+  baseURL: 'https://api.builditomi.com/v1',
+  includeUsage: true,
+  supportsStructuredOutputs: true,
+});
+```
+
+`includeUsage` returns token usage for streamed responses. `supportsStructuredOutputs` sends your schema as a `json_schema` response format.
+
+## Language Models
+
+You can create Arka models using the provider instance. The first argument is the model ID:
+
+```ts
+const model = arka('arka-1.2-max');
+```
+
+| Model ID       | Input        | Context window | Max output tokens |
+| -------------- | ------------ | -------------- | ----------------- |
+| `arka-1.2-max` | Text, images | 262,144        | 65,536            |
+
+Arka supports text generation and streaming, tool calling, structured output, reasoning effort and image input. `maxOutputTokens` defaults to 8,192 when you don't set it.
+
+### Example
+
+You can use Arka language models to generate text with the `generateText` function:
+
+```ts
+import { createOpenAICompatible } from '@ai-sdk/openai-compatible';
+import { generateText } from 'ai';
+
+const arka = createOpenAICompatible({
+  name: 'arka',
+  apiKey: process.env.ARKA_API_KEY,
+  baseURL: 'https://api.builditomi.com/v1',
+});
+
+const { text } = await generateText({
+  model: arka('arka-1.2-max'),
+  prompt: 'Explain what a database index does in two sentences.',
+});
+
+console.log(text);
+```
+
+Arka language models can also generate text in a streaming fashion with the `streamText` function:
+
+```ts
+import { createOpenAICompatible } from '@ai-sdk/openai-compatible';
+import { streamText } from 'ai';
+
+const arka = createOpenAICompatible({
+  name: 'arka',
+  apiKey: process.env.ARKA_API_KEY,
+  baseURL: 'https://api.builditomi.com/v1',
+  includeUsage: true,
+});
+
+const result = streamText({
+  model: arka('arka-1.2-max'),
+  prompt: 'Write a bash one-liner that counts the lines in every .ts file.',
+});
+
+for await (const textPart of result.textStream) {
+  process.stdout.write(textPart);
+}
+
+console.log(await result.usage);
+```
+
+### Reasoning Effort
+
+Use the `reasoning` option to choose how long Arka may think before it answers. `'none'` turns thinking off:
+
+```ts
+import { createOpenAICompatible } from '@ai-sdk/openai-compatible';
+import { generateText } from 'ai';
+
+const arka = createOpenAICompatible({
+  name: 'arka',
+  apiKey: process.env.ARKA_API_KEY,
+  baseURL: 'https://api.builditomi.com/v1',
+});
+
+const { text, usage } = await generateText({
+  model: arka('arka-1.2-max'),
+  reasoning: 'low',
+  prompt: 'How many positive divisors does 360 have? Answer with the number.',
+});
+
+console.log(text, usage.outputTokens);
+```
+
+The thoughts are not part of the response, so `reasoningText` stays empty. They count as output tokens.
+
+### Structured Output
+
+With `supportsStructuredOutputs` enabled, `Output.object` returns an object that matches your schema:
+
+```ts
+import { createOpenAICompatible } from '@ai-sdk/openai-compatible';
+import { generateText, Output } from 'ai';
+import { z } from 'zod';
+
+const arka = createOpenAICompatible({
+  name: 'arka',
+  apiKey: process.env.ARKA_API_KEY,
+  baseURL: 'https://api.builditomi.com/v1',
+  supportsStructuredOutputs: true,
+});
+
+const { output } = await generateText({
+  model: arka('arka-1.2-max'),
+  output: Output.object({
+    schema: z.object({
+      title: z.string(),
+      severity: z.enum(['low', 'medium', 'high']),
+    }),
+  }),
+  prompt: 'File a bug: the checkout page returns a 500 for every new customer.',
+});
+
+console.log(output);
+```
+
+### Tool Calling
+
+```ts
+import { createOpenAICompatible } from '@ai-sdk/openai-compatible';
+import { generateText, isStepCount, tool } from 'ai';
+import { z } from 'zod';
+
+const arka = createOpenAICompatible({
+  name: 'arka',
+  apiKey: process.env.ARKA_API_KEY,
+  baseURL: 'https://api.builditomi.com/v1',
+});
+
+const { text } = await generateText({
+  model: arka('arka-1.2-max'),
+  tools: {
+    getOrder: tool({
+      description: 'Look up an order by its number',
+      inputSchema: z.object({ orderId: z.string() }),
+      execute: async ({ orderId }) => ({ orderId, status: 'shipped' }),
+    }),
+  },
+  stopWhen: isStepCount(5),
+  prompt: 'Where is order A-1042?',
+});
+
+console.log(text);
+```
+
+### Image Input
+
+```ts
+import { createOpenAICompatible } from '@ai-sdk/openai-compatible';
+import { generateText } from 'ai';
+import { readFile } from 'node:fs/promises';
+
+const arka = createOpenAICompatible({
+  name: 'arka',
+  apiKey: process.env.ARKA_API_KEY,
+  baseURL: 'https://api.builditomi.com/v1',
+});
+
+const { text } = await generateText({
+  model: arka('arka-1.2-max'),
+  messages: [
+    {
+      role: 'user',
+      content: [
+        { type: 'text', text: 'What does this chart show?' },
+        {
+          type: 'file',
+          mediaType: 'image/png',
+          data: await readFile('./chart.png'),
+        },
+      ],
+    },
+  ],
+});
+
+console.log(text);
+```
+
+A request can carry up to 10 images as PNG, JPEG, WebP or GIF, each up to 10 MB.
+
+## Resources
+
+- [Arka API documentation](https://arka.builditomi.com/docs)
+- [Arka limits](https://arka.builditomi.com/limits)
+- [Arka pricing](https://arka.builditomi.com/billing)
+- [AI SDK OpenAI Compatible provider](/providers/openai-compatible-providers)
