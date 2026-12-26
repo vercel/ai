@@ -100,6 +100,21 @@ describe('signToolApproval + verifyToolApprovalSignature', () => {
     expect(valid).toBe(false);
   });
 
+  it('should reject when the input only differs by a value JSON collapses', async () => {
+    const signature = await signToolApproval({
+      secret,
+      ...baseParams,
+      input: { value: null },
+    });
+    const valid = await verifyToolApprovalSignature({
+      secret,
+      signature,
+      ...baseParams,
+      input: { value: NaN },
+    });
+    expect(valid).toBe(false);
+  });
+
   it('should reject when verified with a different secret', async () => {
     const signature = await signToolApproval({ secret, ...baseParams });
     const valid = await verifyToolApprovalSignature({
