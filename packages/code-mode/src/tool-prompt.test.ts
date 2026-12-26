@@ -373,6 +373,70 @@ return { accepted: result.accepted };
     expect(description).toContain('tools.lookup({"name":"string"})');
   });
 
+  it.each(['anyOf', 'oneOf'] as const)(
+    'intersects parent object properties with typed %s branches',
+    keyword => {
+      const object = (key: string) => ({
+        type: 'object' as const,
+        properties: { [key]: { type: 'string' as const } },
+        required: [key],
+      });
+      const { description } = createCodeModeTool({
+        notify: tool({
+          inputSchema: jsonSchema({
+            ...object('message'),
+            [keyword]: [object('email'), object('phone')],
+          }),
+          execute: async () => ({}),
+        }),
+      });
+
+      expect(description).toContain(
+        'notify: (input: { message: string; } & ({ email: string; } | { phone: string; }))',
+      );
+      expect(description).toContain(
+        'tools.notify({"message":"string","email":"string"})',
+      );
+    },
+  );
+
+  it('parenthesizes union branches inside allOf and samples merged object properties', () => {
+    const object = (key: string) => ({
+      type: 'object' as const,
+      properties: { [key]: { type: 'string' as const } },
+      required: [key],
+    });
+    const emailOrPhone = { anyOf: [object('email'), object('phone')] };
+    const { description } = createCodeModeTool({
+      notifyAllOf: tool({
+        inputSchema: jsonSchema({
+          allOf: [emailOrPhone, object('message')],
+        }),
+        execute: async () => ({}),
+      }),
+      notifyWithParent: tool({
+        inputSchema: jsonSchema({
+          ...object('message'),
+          allOf: [emailOrPhone],
+        }),
+        execute: async () => ({}),
+      }),
+    });
+
+    expect(description).toContain(
+      'notifyAllOf: (input: ({ email: string; } | { phone: string; }) & { message: string; })',
+    );
+    expect(description).toContain(
+      'tools.notifyAllOf({"email":"string","message":"string"})',
+    );
+    expect(description).toContain(
+      'notifyWithParent: (input: { message: string; } & ({ email: string; } | { phone: string; }))',
+    );
+    expect(description).toContain(
+      'tools.notifyWithParent({"message":"string","email":"string"})',
+    );
+  });
+
   it('renders nested nullable references and reuses a nested type at the root', () => {
     const nullableRef = (name: string) => ({
       anyOf: [{ $ref: `#/$defs/${name}` }, { type: 'null' as const }],
