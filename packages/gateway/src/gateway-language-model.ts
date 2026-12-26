@@ -8,9 +8,7 @@ import type {
 import {
   combineHeaders,
   createEventSourceResponseHandler,
-  createJsonErrorResponseHandler,
   createJsonResponseHandler,
-  getErrorMessage,
   postJsonToApi,
   resolve,
   serializeModelOptions,
@@ -21,9 +19,11 @@ import {
 } from '@ai-sdk/provider-utils';
 import { z } from './zod';
 import type { GatewayConfig } from './gateway-config';
+import { gatewayFailedResponseHandler } from './gateway-failed-response-handler';
 import type { GatewayModelId } from './gateway-language-model-settings';
 import { asGatewayError } from './errors';
 import { parseAuthMethod } from './errors/parse-auth-method';
+import { withGatewayRequestTelemetryRedaction } from './redact-gateway-request-credentials';
 
 export type GatewayChatConfig = GatewayConfig & {
   provider: string;
@@ -61,7 +61,9 @@ export class GatewayLanguageModel implements LanguageModelV4 {
     const { abortSignal: _abortSignal, ...optionsWithoutSignal } = options;
 
     return {
-      args: this.maybeEncodeFileParts(optionsWithoutSignal),
+      args: withGatewayRequestTelemetryRedaction(
+        this.maybeEncodeFileParts(optionsWithoutSignal),
+      ),
       warnings: [],
     };
   }
@@ -91,10 +93,7 @@ export class GatewayLanguageModel implements LanguageModelV4 {
         ),
         body: args,
         successfulResponseHandler: createJsonResponseHandler(z.any()),
-        failedResponseHandler: createJsonErrorResponseHandler({
-          errorSchema: z.any(),
-          errorToMessage: data => getErrorMessage(data) ?? 'unknown error',
-        }),
+        failedResponseHandler: gatewayFailedResponseHandler,
         ...(abortSignal && { abortSignal }),
         fetch: this.config.fetch,
       });
@@ -134,10 +133,7 @@ export class GatewayLanguageModel implements LanguageModelV4 {
         ),
         body: args,
         successfulResponseHandler: createEventSourceResponseHandler(z.any()),
-        failedResponseHandler: createJsonErrorResponseHandler({
-          errorSchema: z.any(),
-          errorToMessage: data => getErrorMessage(data) ?? 'unknown error',
-        }),
+        failedResponseHandler: gatewayFailedResponseHandler,
         ...(abortSignal && { abortSignal }),
         fetch: this.config.fetch,
       });
@@ -238,7 +234,7 @@ function maybeBase64EncodeFileData<T extends { type: string }>(data: T): T {
   if (data.type === 'data') {
     const bytes = (data as { data?: unknown }).data;
     if (bytes instanceof Uint8Array) {
-      return { ...data, data: Buffer.from(bytes).toString('base64') } as T;
+      return { ...data, data: Buffer.from(bytes).toString('base64') };
     }
   }
   return data;

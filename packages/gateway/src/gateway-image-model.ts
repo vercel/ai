@@ -9,9 +9,7 @@ import {
   combineHeaders,
   convertBase64ToUint8Array,
   convertUint8ArrayToBase64,
-  createJsonErrorResponseHandler,
   createJsonResponseHandler,
-  getErrorMessage,
   postJsonToApi,
   resolve,
   serializeModelOptions,
@@ -21,8 +19,11 @@ import {
 } from '@ai-sdk/provider-utils';
 import { z } from './zod';
 import type { GatewayConfig } from './gateway-config';
+import { gatewayFailedResponseHandler } from './gateway-failed-response-handler';
 import { asGatewayError } from './errors';
 import { parseAuthMethod } from './errors/parse-auth-method';
+import { gatewayWarningSchema } from './gateway-warning-schema';
+import { withGatewayRequestTelemetryRedaction } from './redact-gateway-request-credentials';
 
 type GatewayImageConfig = GatewayConfig & {
   provider: string;
@@ -104,7 +105,7 @@ export class GatewayImageModel implements ImageModelV4 {
           this.getModelConfigHeaders(),
           await resolve(this.config.o11yHeaders),
         ),
-        body: {
+        body: withGatewayRequestTelemetryRedaction({
           prompt,
           n,
           ...(size && { size }),
@@ -117,23 +118,25 @@ export class GatewayImageModel implements ImageModelV4 {
             files: files.map(file => maybeEncodeImageFile(file)),
           }),
           ...(mask && { mask: maybeEncodeImageFile(mask) }),
-        },
+        }),
         successfulResponseHandler: createJsonResponseHandler(
           gatewayImageResponseSchema,
           streamingImageDecoding
             ? { experimental_binaryFields: ['images[*]'] }
             : undefined,
         ),
-        failedResponseHandler: createJsonErrorResponseHandler({
-          errorSchema: z.any(),
-          errorToMessage: data => getErrorMessage(data) ?? 'unknown error',
-        }),
+        failedResponseHandler: gatewayFailedResponseHandler,
         ...(abortSignal && { abortSignal }),
         fetch: this.config.fetch,
       });
 
       return {
         images: toImageModelImages(responseBody.images),
+        ...(responseBody.mediaTypes != null && {
+          mediaTypes: responseBody.mediaTypes.map(
+            mediaType => mediaType ?? undefined,
+          ),
+        }),
         ...(responseBody.isRetryable != null && {
           isRetryable: responseBody.isRetryable,
         }),
@@ -199,40 +202,18 @@ function toImageModelImages(
 }
 
 const providerMetadataEntrySchema = () =>
-  z
-    .object({
-      images: z.array(z.unknown()).optional(),
-    })
-    .catchall(z.unknown());
-
-const gatewayImageWarningSchema = () =>
-  z.discriminatedUnion('type', [
+  z.catchall(
     z.object({
-      type: z.literal('unsupported'),
-      feature: z.string(),
-      details: z.string().optional(),
+      images: z.optional(z.array(z.unknown())),
     }),
-    z.object({
-      type: z.literal('compatibility'),
-      feature: z.string(),
-      details: z.string().optional(),
-    }),
-    z.object({
-      type: z.literal('deprecated'),
-      setting: z.string(),
-      message: z.string(),
-    }),
-    z.object({
-      type: z.literal('other'),
-      message: z.string(),
-    }),
-  ]);
+    z.unknown(),
+  );
 
 const gatewayImageUsageSchema = () =>
   z.object({
-    inputTokens: z.number().nullish(),
-    outputTokens: z.number().nullish(),
-    totalTokens: z.number().nullish(),
+    inputTokens: z.nullish(z.number()),
+    outputTokens: z.nullish(z.number()),
+    totalTokens: z.nullish(z.number()),
   });
 
 const gatewayImageResponseSchema = lazySchema(() =>
@@ -242,12 +223,13 @@ const gatewayImageResponseSchema = lazySchema(() =>
       // response is read (`experimental_binaryFields`), see
       // `toImageModelImages`.
       images: z.array(z.union([z.string(), z.instanceof(Uint8Array)])),
-      isRetryable: z.boolean().optional(),
-      warnings: z.array(gatewayImageWarningSchema()).optional(),
-      providerMetadata: z
-        .record(z.string(), providerMetadataEntrySchema())
-        .optional(),
-      usage: gatewayImageUsageSchema().optional(),
+      mediaTypes: z.optional(z.array(z.nullish(z.string()))),
+      isRetryable: z.optional(z.boolean()),
+      warnings: z.optional(z.array(gatewayWarningSchema())),
+      providerMetadata: z.optional(
+        z.record(z.string(), providerMetadataEntrySchema()),
+      ),
+      usage: z.optional(gatewayImageUsageSchema()),
     }),
   ),
 );

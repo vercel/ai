@@ -2,13 +2,7 @@
 
 import ChatInput from '@/components/chat-input';
 import { useChat } from '@ai-sdk/react';
-import {
-  DefaultChatTransport,
-  getToolName,
-  isToolUIPart,
-  type DynamicToolUIPart,
-  type ToolUIPart,
-} from 'ai';
+import { DefaultChatTransport, getToolName, isToolUIPart } from 'ai';
 import type { McpProviderMetadata } from '@ai-sdk/mcp';
 export default function Chat() {
   const { error, status, sendMessage, messages, regenerate, stop } = useChat({
@@ -42,7 +36,7 @@ export default function Chat() {
               }
 
               if (isToolUIPart(part)) {
-                const toolPart = part as ToolUIPart<any> | DynamicToolUIPart;
+                const toolPart = part;
                 const toolName = getToolName(toolPart);
                 const mcpMetadata = toolPart.toolMetadata as
                   | McpProviderMetadata
@@ -80,7 +74,7 @@ export default function Chat() {
                     {toolPart.state === 'input-streaming' && (
                       <div className="text-sm text-gray-600">
                         <div className="mb-1">Streaming input...</div>
-                        {toolPart.input && (
+                        {toolPart.input != null && (
                           <pre className="overflow-x-auto p-2 text-xs bg-white rounded">
                             {JSON.stringify(toolPart.input, null, 2)}
                           </pre>

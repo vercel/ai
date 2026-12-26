@@ -51,17 +51,22 @@ export class GoogleJSONAccumulator {
     let delta = '';
 
     for (const arg of partialArgs) {
-      // Vertex terminates an array with a value-less `$.path[]` entry. For an
-      // empty array, that terminator is the only entry sent for the path.
-      const isArrayTerminator = arg.jsonPath.endsWith('[]');
-      const jsonPath = isArrayTerminator
-        ? arg.jsonPath.slice(0, -2)
-        : arg.jsonPath;
+      const resolved = resolvePartialArgValue(arg);
+      // Vertex terminates an array with a value-less `$.path[]` entry and an
+      // object with a value-less `$.path{}` entry. For an empty container,
+      // that terminator is the only entry sent for the path.
+      const isArrayTerminator = resolved == null && arg.jsonPath.endsWith('[]');
+      const isObjectTerminator =
+        resolved == null && arg.jsonPath.endsWith('{}');
+      const jsonPath =
+        isArrayTerminator || isObjectTerminator
+          ? arg.jsonPath.slice(0, -2)
+          : arg.jsonPath;
       const rawPath = jsonPath.replace(/^\$\./, '');
       if (!rawPath || rawPath === '$') continue;
 
       const segments = parsePath(rawPath);
-      if (!hasContiguousIndexes(this.accumulatedArgs, segments)) continue;
+      if (!normalizeAndCheckIndexes(this.accumulatedArgs, segments)) continue;
 
       const existingValue = getNestedValue(this.accumulatedArgs, segments);
       const isStringContinuation =
@@ -81,12 +86,11 @@ export class GoogleJSONAccumulator {
         continue;
       }
 
-      const resolved = resolvePartialArgValue(arg);
       if (resolved == null) {
         // A value-less entry for a path without a value is an empty container
         // (an empty container has no leaves to stream). Value-less entries for
-        // existing paths are string or array terminators. A string terminator
-        // closes the open string, an array terminator is ignored.
+        // existing paths are string, array, or object terminators. A string
+        // terminator closes the open string; container terminators are ignored.
         if (existingValue !== undefined) {
           if (typeof existingValue === 'string' && arg.willContinue !== true) {
             delta += this.closeOpenString();
@@ -388,20 +392,35 @@ function getNestedValue(
 }
 
 /**
- * Checks that every array index on the path is an existing element or the next
- * one. Arrays are streamed in order, and a sparse index would make `finalize()`
- * serialize one `null` per hole, so a tiny response could allocate without bound.
+ * Normalizes dotted array indexes in place and checks that every array index
+ * is an existing element or the next one. Arrays are streamed in order, and a
+ * sparse index would make `finalize()` serialize one `null` per hole, so a tiny
+ * response could allocate without bound.
  * A missing or `null` parent is replaced with a new array, so it starts at 0.
  *
  * Input: ({items:["a"]}, ["items",1]) or ({items:["a"]}, ["items",5])
  * Output: true or false
  */
-function hasContiguousIndexes(
+function normalizeAndCheckIndexes(
   obj: Record<string, unknown>,
   segments: Array<string | number>,
 ): boolean {
   let current: unknown = obj;
-  for (const pathSegment of segments) {
+  for (let i = 0; i < segments.length; i++) {
+    let pathSegment = segments[i];
+    if (Array.isArray(current) && typeof pathSegment === 'string') {
+      const index = Number(pathSegment);
+      // Only canonical array-index keys affect length. Keep object keys as strings.
+      if (
+        Number.isInteger(index) &&
+        index >= 0 &&
+        index < 2 ** 32 - 1 &&
+        String(index) === pathSegment
+      ) {
+        pathSegment = index;
+        segments[i] = index;
+      }
+    }
     if (typeof pathSegment === 'number') {
       const length = Array.isArray(current)
         ? current.length

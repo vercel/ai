@@ -1,8 +1,11 @@
+import { quiveraiRequestDefaults } from './quiverai-model-catalog';
 import {
   NoSuchModelError,
+  type ExtensibleProviderOptions,
   type ImageModelV4,
   type LanguageModelV4,
   type ProviderV4,
+  type WithProviderOptions,
 } from '@ai-sdk/provider';
 import {
   createOpenResponses,
@@ -22,7 +25,9 @@ import {
   quiveraiFailedResponseHandler,
 } from './quiverai-error';
 import { QuiverAILanguageModel } from './quiverai-language-model';
+import type { QuiverAILanguageModelOptions } from './quiverai-language-model-options';
 import { QuiverAIImageModel } from './quiverai-image-model';
+import type { QuiverAIImageModelOptions } from './quiverai-image-model-options';
 import type { QuiverAIImageModelId } from './quiverai-image-settings';
 import type { QuiverAILanguageModelId } from './quiverai-language-model-settings';
 import { VERSION } from './version';
@@ -52,26 +57,39 @@ export interface QuiverAIProviderSettings {
   fetch?: FetchFunction;
 }
 
+type QuiverAITypedModel<MODEL, OPTIONS> = WithProviderOptions<
+  MODEL,
+  { quiverai?: ExtensibleProviderOptions<OPTIONS> }
+>;
+
 export interface QuiverAIProvider extends ProviderV4 {
   /**
    * Creates a language model for the QuiverAI Responses API.
    */
-  (modelId: QuiverAILanguageModelId): LanguageModelV4;
+  (
+    modelId: QuiverAILanguageModelId,
+  ): QuiverAITypedModel<LanguageModelV4, QuiverAILanguageModelOptions>;
 
   /**
    * Creates a language model for the QuiverAI Responses API.
    */
-  languageModel(modelId: QuiverAILanguageModelId): LanguageModelV4;
+  languageModel(
+    modelId: QuiverAILanguageModelId,
+  ): QuiverAITypedModel<LanguageModelV4, QuiverAILanguageModelOptions>;
 
   /**
    * Creates a model for image generation.
    */
-  image(modelId: QuiverAIImageModelId): ImageModelV4;
+  image(
+    modelId: QuiverAIImageModelId,
+  ): QuiverAITypedModel<ImageModelV4, QuiverAIImageModelOptions>;
 
   /**
    * Creates a model for image generation.
    */
-  imageModel(modelId: QuiverAIImageModelId): ImageModelV4;
+  imageModel(
+    modelId: QuiverAIImageModelId,
+  ): QuiverAITypedModel<ImageModelV4, QuiverAIImageModelOptions>;
 
   /**
    * @deprecated Use `embeddingModel` instead.
@@ -121,7 +139,7 @@ export function createQuiverAI(
     getResponseErrorMetadata: getQuiverAIResponseErrorMetadata,
     strictResponseInput: true,
     customToolId: 'quiverai.custom',
-    structuredOutputs: false,
+    structuredOutputs: quiveraiRequestDefaults.language.structuredOutputs,
     userAgentSuffix: `ai-sdk-quiverai/${VERSION}`,
   };
   const responsesProvider = createOpenResponses(responsesConfig);
@@ -159,7 +177,7 @@ export function createQuiverAI(
   provider.textEmbeddingModel = embeddingModel;
   provider.tools = responsesProvider.tools;
 
-  return provider as QuiverAIProvider;
+  return provider;
 }
 
 export const quiverai = createQuiverAI();

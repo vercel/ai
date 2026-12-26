@@ -41,14 +41,14 @@
 </script>
 
 <script lang="ts">
-  import { cn } from '$lib/utils.js';
+  import { cn } from '#lib/utils.js';
 
   let {
     class: className,
     variant = 'default',
     size = 'default',
     ref = $bindable(null),
-    href = undefined,
+    href,
     type = 'button',
     children,
     ...restProps

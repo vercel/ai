@@ -285,7 +285,7 @@ describe('FalVideoModel', () => {
         provider: 'fal.video',
         url: ({ path }) => path,
         headers: () => ({ 'api-key': 'test-key' }),
-        fetch: async (url, init) => {
+        fetch: async url => {
           capturedUrl = url.toString();
           return new Response(
             JSON.stringify({

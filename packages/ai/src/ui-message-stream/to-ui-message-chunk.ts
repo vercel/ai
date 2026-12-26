@@ -1,3 +1,4 @@
+import type { JSONObject } from '@ai-sdk/provider';
 import {
   convertUint8ArrayToBase64,
   type ToolSet,
@@ -7,15 +8,16 @@ import type { TextStreamPart } from '../generate-text/stream-text-result';
 import { getToolCallInputSchemaInput } from '../generate-text/tool-call';
 import { convertDataContentToBase64String } from '../prompt/data-content';
 import { convertToLanguageModelV4FilePart } from '../prompt/file-part-data';
+import type { ProviderMetadata } from '../types';
 import type {
   FileUIPart,
-  InferUIMessageData,
   InferUIMessageMetadata,
   TextUIPart,
   UIMessage,
 } from '../ui/ui-messages';
 import { isDeepEqualData } from '../util/is-deep-equal-data';
-import type { InferUIMessageChunk, UIMessageChunk } from './ui-message-chunks';
+import { getModelToolErrorText } from './get-model-tool-error-text';
+import type { InferUIMessageChunk } from './ui-message-chunks';
 
 export type ToUIMessageChunkOptions<
   TOOLS extends ToolSet = ToolSet,
@@ -27,11 +29,17 @@ export type ToUIMessageChunkOptions<
   sendStart?: boolean;
   sendFinish?: boolean;
   /**
-   * Formats stream errors, invalid tool calls, and application-executed tool
-   * errors. Provider-executed tool execution errors bypass this callback so
-   * their original error data survives model-message round trips.
+   * Formats stream errors. Also formats invalid tool calls and
+   * application-executed tool errors when `redactToolErrors` is enabled.
+   * Provider-executed tool execution errors bypass this callback so their
+   * original error data survives model-message round trips.
    */
   onError?: (error: unknown) => string;
+  /**
+   * Replace the error text of failed tool calls with the result of `onError`.
+   * Defaults to `true` when `onError` is provided and to `false` otherwise.
+   */
+  redactToolErrors?: boolean;
   messageMetadata?: InferUIMessageMetadata<UI_MESSAGE>;
   responseMessageId?: string;
 };
@@ -53,11 +61,47 @@ export function toUIMessageChunk<
     sendSources = false,
     sendStart = true,
     sendFinish = true,
-    onError = () => 'An error occurred.', // masks errors except provider-executed tool execution errors
+    onError: onErrorOption,
+    // an existing `onError` keeps handling tool errors, as it did before
+    // tool errors stopped being redacted by default
+    redactToolErrors = onErrorOption != null,
     messageMetadata,
     responseMessageId,
   }: ToUIMessageChunkOptions<TOOLS, UI_MESSAGE> = {},
 ): InferUIMessageChunk<UI_MESSAGE> | undefined {
+  // Stream errors never reach the model, so they are masked by default.
+  const onError = onErrorOption ?? (() => 'An error occurred.');
+
+  // The error text of a failed tool call is not altered by default.
+  //
+  // In a multi-step call, the model has already received this text
+  // (`getErrorMessage(error)`, see `createToolModelOutput`) and may have
+  // reasoned about it and repeated it in its answer. The UI message is the
+  // record that `convertToModelMessages` sends back to the model on the next
+  // request. Replacing the text here
+  //
+  // - changes the message history after the fact. Models that bind reasoning
+  //   to the preceding messages (for example Anthropic models with preserved
+  //   thinking) reject such a history, and other models continue from an
+  //   error that they never received.
+  // - does not keep the text from the client, because the model's reasoning
+  //   and answer are sent to the client as well.
+  //
+  // When the call ends with the failed tool call, the model has not received
+  // the text yet, and replacing it would not change the history. The two
+  // cases cannot be told apart here: whether another step follows is decided
+  // after this chunk has been sent. Both cases use the same default.
+  //
+  // To keep error details away from the model and the client, throw a safe
+  // error from the tool's `execute` function. `redactToolErrors` restores the
+  // replacement for applications that need it.
+  //
+  // ADR: contributing/decisions/2026-11-12-keep-tool-error-text-unchanged-in-ui-messages.md
+  const getToolErrorText = (error: unknown) =>
+    redactToolErrors
+      ? onError(error)
+      : (getModelToolErrorText(error) ?? onError(error));
+
   // TODO simplify once dynamic is no longer needed for invalid tool inputs
   const isDynamic = (toolPart: { toolName: string; dynamic?: boolean }) => {
     const tool = tools?.[toolPart.toolName];
@@ -76,9 +120,7 @@ export function toUIMessageChunk<
       return {
         type: 'text-start',
         id: part.id,
-        ...(part.providerMetadata != null
-          ? { providerMetadata: part.providerMetadata }
-          : {}),
+        ...getProviderMetadataFields(part),
       };
     }
 
@@ -87,9 +129,7 @@ export function toUIMessageChunk<
         type: 'text-delta',
         id: part.id,
         delta: part.text,
-        ...(part.providerMetadata != null
-          ? { providerMetadata: part.providerMetadata }
-          : {}),
+        ...getProviderMetadataFields(part),
       };
     }
 
@@ -98,9 +138,7 @@ export function toUIMessageChunk<
         type: 'text-end',
         id: part.id,
         ...(part.citations != null ? { citations: part.citations } : {}),
-        ...(part.providerMetadata != null
-          ? { providerMetadata: part.providerMetadata }
-          : {}),
+        ...getProviderMetadataFields(part),
       };
     }
 
@@ -113,9 +151,7 @@ export function toUIMessageChunk<
       return {
         type: partType,
         id: part.id,
-        ...(part.providerMetadata != null
-          ? { providerMetadata: part.providerMetadata }
-          : {}),
+        ...getProviderMetadataFields(part),
       };
     }
 
@@ -128,9 +164,7 @@ export function toUIMessageChunk<
         type: 'reasoning-delta',
         id: part.id,
         delta: part.text,
-        ...(part.providerMetadata != null
-          ? { providerMetadata: part.providerMetadata }
-          : {}),
+        ...getProviderMetadataFields(part),
       };
     }
 
@@ -144,9 +178,7 @@ export function toUIMessageChunk<
         type: part.type,
         mediaType: part.file.mediaType,
         url: `data:${part.file.mediaType};base64,${part.file.base64}`,
-        ...(part.providerMetadata != null
-          ? { providerMetadata: part.providerMetadata }
-          : {}),
+        ...getProviderMetadataFields(part),
       };
     }
 
@@ -161,9 +193,7 @@ export function toUIMessageChunk<
           sourceId: part.id,
           url: part.url,
           title: part.title,
-          ...(part.providerMetadata != null
-            ? { providerMetadata: part.providerMetadata }
-            : {}),
+          ...getProviderMetadataFields(part),
         };
       }
 
@@ -174,9 +204,7 @@ export function toUIMessageChunk<
           mediaType: part.mediaType,
           title: part.title,
           filename: part.filename,
-          ...(part.providerMetadata != null
-            ? { providerMetadata: part.providerMetadata }
-            : {}),
+          ...getProviderMetadataFields(part),
         };
       }
 
@@ -187,9 +215,7 @@ export function toUIMessageChunk<
       return {
         type: 'custom',
         kind: part.kind,
-        ...(part.providerMetadata != null
-          ? { providerMetadata: part.providerMetadata }
-          : {}),
+        ...getProviderMetadataFields(part),
       };
     }
 
@@ -203,15 +229,7 @@ export function toUIMessageChunk<
         ...(part.inputEncoding != null
           ? { inputEncoding: part.inputEncoding }
           : {}),
-        ...(part.providerExecuted != null
-          ? { providerExecuted: part.providerExecuted }
-          : {}),
-        ...(part.providerMetadata != null
-          ? { providerMetadata: part.providerMetadata }
-          : {}),
-        ...(part.toolMetadata != null
-          ? { toolMetadata: part.toolMetadata }
-          : {}),
+        ...getToolMetadataFields(part),
         ...(dynamic != null ? { dynamic } : {}),
         ...(part.title != null ? { title: part.title } : {}),
       };
@@ -234,17 +252,13 @@ export function toUIMessageChunk<
           toolCallId: part.toolCallId,
           toolName: part.toolName,
           input: part.input,
-          ...(part.providerExecuted != null
-            ? { providerExecuted: part.providerExecuted }
-            : {}),
-          ...(part.providerMetadata != null
-            ? { providerMetadata: part.providerMetadata }
-            : {}),
-          ...(part.toolMetadata != null
-            ? { toolMetadata: part.toolMetadata }
-            : {}),
+          ...getToolMetadataFields(part),
           ...(dynamic != null ? { dynamic } : {}),
-          errorText: onError(part.error),
+          // streamText sends the model a tool result for an invalid tool call
+          // only when the tool is not provider-executed
+          errorText: part.providerExecuted
+            ? onError(part.error)
+            : getToolErrorText(part.error),
           ...(part.title != null ? { title: part.title } : {}),
         };
       }
@@ -254,15 +268,7 @@ export function toUIMessageChunk<
         toolCallId: part.toolCallId,
         toolName: part.toolName,
         input: part.input,
-        ...(part.providerExecuted != null
-          ? { providerExecuted: part.providerExecuted }
-          : {}),
-        ...(part.providerMetadata != null
-          ? { providerMetadata: part.providerMetadata }
-          : {}),
-        ...(part.toolMetadata != null
-          ? { toolMetadata: part.toolMetadata }
-          : {}),
+        ...getToolMetadataFields(part),
         ...(dynamic != null ? { dynamic } : {}),
         ...(part.title != null ? { title: part.title } : {}),
       };
@@ -305,15 +311,7 @@ export function toUIMessageChunk<
         // UI stream chunks are serialized as JSON, which drops undefined
         // properties. Use null so tool outputs always keep the output field.
         output: part.output === undefined ? null : part.output,
-        ...(part.providerExecuted != null
-          ? { providerExecuted: part.providerExecuted }
-          : {}),
-        ...(part.providerMetadata != null
-          ? { providerMetadata: part.providerMetadata }
-          : {}),
-        ...(part.toolMetadata != null
-          ? { toolMetadata: part.toolMetadata }
-          : {}),
+        ...getToolMetadataFields(part),
         ...(part.preliminary != null ? { preliminary: part.preliminary } : {}),
         ...(dynamic != null ? { dynamic } : {}),
       };
@@ -323,8 +321,9 @@ export function toUIMessageChunk<
       const dynamic = isDynamic(part);
 
       // Preserve provider error codes for model-message round trips and harness
-      // runtime error messages. These execution errors intentionally bypass
-      // onError; invalid tool calls and stream errors still go through it.
+      // runtime error messages. Provider-executed execution errors always
+      // bypass onError. Application-executed errors keep the text that the
+      // model received unless tool errors are redacted (see getToolErrorText).
       return {
         type: 'tool-output-error',
         toolCallId: part.toolCallId,
@@ -332,16 +331,8 @@ export function toUIMessageChunk<
           ? typeof part.error === 'string'
             ? part.error
             : JSON.stringify(part.error)
-          : onError(part.error),
-        ...(part.providerExecuted != null
-          ? { providerExecuted: part.providerExecuted }
-          : {}),
-        ...(part.providerMetadata != null
-          ? { providerMetadata: part.providerMetadata }
-          : {}),
-        ...(part.toolMetadata != null
-          ? { toolMetadata: part.toolMetadata }
-          : {}),
+          : getToolErrorText(part.error),
+        ...getToolMetadataFields(part),
         ...(dynamic != null ? { dynamic } : {}),
       };
     }
@@ -372,8 +363,17 @@ export function toUIMessageChunk<
       return { type: 'start-step' };
     }
 
+    case 'reset-step': {
+      return { type: 'reset-step' };
+    }
+
     case 'finish-step': {
-      return { type: 'finish-step' };
+      const { runningToolResults, lateToolCallIds } = part;
+      return {
+        type: 'finish-step',
+        ...(runningToolResults && { runningToolResults }),
+        ...(lateToolCallIds && { lateToolCallIds }),
+      };
     }
 
     case 'start': {
@@ -385,10 +385,7 @@ export function toUIMessageChunk<
         type: 'start',
         ...(messageMetadata != null ? { messageMetadata } : {}),
         ...(responseMessageId != null ? { messageId: responseMessageId } : {}),
-      } as UIMessageChunk<
-        InferUIMessageMetadata<UI_MESSAGE>,
-        InferUIMessageData<UI_MESSAGE>
-      >;
+      };
     }
 
     case 'finish': {
@@ -400,10 +397,7 @@ export function toUIMessageChunk<
         type: 'finish',
         finishReason: part.finishReason,
         ...(messageMetadata != null ? { messageMetadata } : {}),
-      } as UIMessageChunk<
-        InferUIMessageMetadata<UI_MESSAGE>,
-        InferUIMessageData<UI_MESSAGE>
-      >;
+      };
     }
 
     case 'abort': {
@@ -421,6 +415,27 @@ export function toUIMessageChunk<
       throw new Error(`Unknown chunk type: ${exhaustiveCheck}`);
     }
   }
+}
+
+function getProviderMetadataFields({
+  providerMetadata,
+}: {
+  providerMetadata?: ProviderMetadata;
+}) {
+  return providerMetadata != null ? { providerMetadata } : undefined;
+}
+
+function getToolMetadataFields(part: {
+  providerExecuted?: boolean;
+  providerMetadata?: ProviderMetadata;
+  toolMetadata?: JSONObject;
+}) {
+  const { providerExecuted, providerMetadata, toolMetadata } = part;
+  const fields: typeof part = {};
+  if (providerExecuted != null) fields.providerExecuted = providerExecuted;
+  if (providerMetadata != null) fields.providerMetadata = providerMetadata;
+  if (toolMetadata != null) fields.toolMetadata = toolMetadata;
+  return fields;
 }
 
 function convertUserMessageToUIParts(

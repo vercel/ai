@@ -18,12 +18,6 @@ describe('JustBashNetworkSandboxSession', () => {
     ).rejects.toBeInstanceOf(HarnessCapabilityUnsupportedError);
   });
 
-  it('keeps getPortUrl as a compatibility wrapper', async () => {
-    await expect(
-      sandbox.getPortUrl({ port: 4319, protocol: 'ws' }),
-    ).rejects.toBeInstanceOf(HarnessCapabilityUnsupportedError);
-  });
-
   it('delegates destroy to stop', async () => {
     const stop = vi.spyOn(sandbox, 'stop');
 

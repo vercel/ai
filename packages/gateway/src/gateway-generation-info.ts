@@ -1,7 +1,5 @@
 import {
-  createJsonErrorResponseHandler,
   createJsonResponseHandler,
-  getErrorMessage,
   getFromApi,
   lazySchema,
   resolve,
@@ -10,6 +8,7 @@ import {
 import { z } from './zod';
 import { asGatewayError } from './errors';
 import type { GatewayConfig } from './gateway-config';
+import { gatewayFailedResponseHandler } from './gateway-failed-response-handler';
 
 export interface GatewayGenerationInfoParams {
   /** The generation ID to look up (format: gen_<ulid>) */
@@ -79,10 +78,7 @@ export class GatewayGenerationInfoFetcher {
         successfulResponseHandler: createJsonResponseHandler(
           gatewayGenerationInfoResponseSchema,
         ),
-        failedResponseHandler: createJsonErrorResponseHandler({
-          errorSchema: z.any(),
-          errorToMessage: data => getErrorMessage(data) ?? 'unknown error',
-        }),
+        failedResponseHandler: gatewayFailedResponseHandler,
         fetch: this.config.fetch,
       });
 
@@ -95,15 +91,15 @@ export class GatewayGenerationInfoFetcher {
 
 const gatewayGenerationInfoResponseSchema = lazySchema(() =>
   zodSchema(
-    z
-      .object({
-        data: z
-          .object({
+    z.pipe(
+      z.object({
+        data: z.pipe(
+          z.object({
             id: z.string(),
             total_cost: z.number(),
-            market_cost: z.number().nullish(),
-            surcharge_cost: z.number().nullish(),
-            gateway_cost: z.number().nullish(),
+            market_cost: z.nullish(z.number()),
+            surcharge_cost: z.nullish(z.number()),
+            gateway_cost: z.nullish(z.number()),
             upstream_inference_cost: z.number(),
             usage: z.number(),
             created_at: z.string(),
@@ -120,8 +116,8 @@ const gatewayGenerationInfoResponseSchema = lazySchema(() =>
             native_tokens_cached: z.number(),
             native_tokens_cache_creation: z.number(),
             billable_web_search_calls: z.number(),
-          })
-          .transform(
+          }),
+          z.transform(
             ({
               total_cost,
               market_cost,
@@ -162,7 +158,9 @@ const gatewayGenerationInfoResponseSchema = lazySchema(() =>
               billableWebSearchCalls: billable_web_search_calls,
             }),
           ),
-      })
-      .transform(({ data }) => data),
+        ),
+      }),
+      z.transform(({ data }) => data),
+    ),
   ),
 );

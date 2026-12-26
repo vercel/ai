@@ -1,5 +1,363 @@
 # @ai-sdk/workflow-harness
 
+## 1.0.226
+
+### Patch Changes
+
+- Updated dependencies [60bb696]
+  - @ai-sdk/harness@2.0.14
+
+## 1.0.225
+
+### Patch Changes
+
+- da6ece4: fix(workflow-harness): count the time a session takes to attach against the time slice's budget
+- Updated dependencies [c8bde59]
+- Updated dependencies [8a7fb48]
+- Updated dependencies [3698fd5]
+- Updated dependencies [b6942d3]
+- Updated dependencies [41acb58]
+- Updated dependencies [314f47b]
+  - @ai-sdk/harness@2.0.13
+
+## 1.0.224
+
+### Patch Changes
+
+- Updated dependencies [d2f44df]
+- Updated dependencies [c3e7b1f]
+  - @ai-sdk/harness@2.0.12
+
+## 1.0.223
+
+### Patch Changes
+
+- Updated dependencies [7996f65]
+  - @ai-sdk/harness@2.0.11
+
+## 1.0.222
+
+### Patch Changes
+
+- 379a107: feat(workflow-harness): add `abortSignal` option to `runHarnessAgentStep`
+- Updated dependencies [03e8ce9]
+- Updated dependencies [0bf00e9]
+- Updated dependencies [e6fb597]
+- Updated dependencies [e933b34]
+- Updated dependencies [724e42c]
+  - @ai-sdk/harness@2.0.10
+
+## 1.0.221
+
+### Patch Changes
+
+- Updated dependencies [714111f]
+- Updated dependencies [b3496db]
+  - @ai-sdk/harness@2.0.9
+
+## 1.0.220
+
+### Patch Changes
+
+- Updated dependencies [8dd6b7c]
+  - @ai-sdk/harness@2.0.8
+
+## 1.0.219
+
+### Patch Changes
+
+- Updated dependencies [fd62755]
+- Updated dependencies [86fbde9]
+  - @ai-sdk/harness@2.0.7
+
+## 1.0.218
+
+### Patch Changes
+
+- Updated dependencies [13b0b61]
+- Updated dependencies [20df747]
+  - @ai-sdk/harness@2.0.6
+
+## 1.0.217
+
+### Patch Changes
+
+- Updated dependencies [4ed66cc]
+  - @ai-sdk/harness@2.0.5
+
+## 1.0.216
+
+### Patch Changes
+
+- Updated dependencies [af18c7a]
+  - @ai-sdk/harness@2.0.4
+
+## 1.0.215
+
+### Patch Changes
+
+- @ai-sdk/harness@2.0.3
+
+## 1.0.214
+
+### Patch Changes
+
+- Updated dependencies [a31efcf]
+- Updated dependencies [35f1d45]
+- Updated dependencies [e531299]
+  - @ai-sdk/harness@2.0.2
+
+## 1.0.213
+
+### Patch Changes
+
+- @ai-sdk/harness@2.0.1
+
+## 1.0.212
+
+### Patch Changes
+
+- 759022f: chore(workflow-harness): deprecate package in favor of `HarnessV2` and its `HarnessAgent` iteration being natively durable
+- Updated dependencies [759022f]
+  - @ai-sdk/harness@2.0.0
+
+## 1.0.211
+
+### Patch Changes
+
+- @ai-sdk/harness@1.0.211
+
+## 1.0.210
+
+### Patch Changes
+
+- Updated dependencies [8e609bb]
+  - @ai-sdk/harness@1.0.210
+
+## 1.0.209
+
+### Patch Changes
+
+- @ai-sdk/harness@1.0.209
+
+## 1.0.208
+
+### Patch Changes
+
+- Updated dependencies [35d69c3]
+  - @ai-sdk/harness@1.0.208
+
+## 1.0.207
+
+### Patch Changes
+
+- Updated dependencies [8bb09aa]
+  - @ai-sdk/harness@1.0.207
+
+## 1.0.206
+
+### Patch Changes
+
+- Updated dependencies [93b8ff6]
+  - @ai-sdk/harness@1.0.206
+
+## 1.0.205
+
+### Patch Changes
+
+- @ai-sdk/harness@1.0.205
+
+## 1.0.204
+
+### Patch Changes
+
+- Updated dependencies [c3bb1e4]
+- Updated dependencies [4c55494]
+  - @ai-sdk/harness@1.0.204
+
+## 1.0.203
+
+### Patch Changes
+
+- @ai-sdk/harness@1.0.203
+
+## 1.0.202
+
+### Patch Changes
+
+- @ai-sdk/harness@1.0.202
+
+## 1.0.201
+
+### Patch Changes
+
+- @ai-sdk/harness@1.0.201
+
+## 1.0.200
+
+### Patch Changes
+
+- d085810: chore(harness): remove deprecated harness sandbox API surfaces
+- Updated dependencies [d085810]
+- Updated dependencies [6adfd2d]
+  - @ai-sdk/harness@1.0.200
+
+## 1.0.199
+
+### Patch Changes
+
+- Updated dependencies [8c87146]
+  - @ai-sdk/harness@1.0.199
+
+## 1.0.198
+
+### Patch Changes
+
+- Updated dependencies [0f4f233]
+  - @ai-sdk/harness@1.0.198
+
+## 1.0.197
+
+### Patch Changes
+
+- @ai-sdk/harness@1.0.197
+
+## 1.0.196
+
+### Patch Changes
+
+- Updated dependencies [974e80e]
+  - @ai-sdk/harness@1.0.196
+
+## 1.0.195
+
+### Patch Changes
+
+- @ai-sdk/harness@1.0.195
+
+## 1.0.194
+
+### Patch Changes
+
+- @ai-sdk/harness@1.0.194
+
+## 1.0.193
+
+### Patch Changes
+
+- Updated dependencies [7fffff9]
+- Updated dependencies [3334b4d]
+- Updated dependencies [d84bf24]
+  - @ai-sdk/harness@1.0.193
+
+## 1.0.192
+
+### Patch Changes
+
+- @ai-sdk/harness@1.0.192
+
+## 1.0.191
+
+### Patch Changes
+
+- @ai-sdk/harness@1.0.191
+
+## 1.0.190
+
+### Patch Changes
+
+- @ai-sdk/harness@1.0.190
+
+## 1.0.189
+
+### Patch Changes
+
+- Updated dependencies [04a8f38]
+  - @ai-sdk/harness@1.0.189
+
+## 1.0.188
+
+### Patch Changes
+
+- Updated dependencies [679b5b5]
+  - @ai-sdk/harness@1.0.188
+
+## 1.0.187
+
+### Patch Changes
+
+- @ai-sdk/harness@1.0.187
+
+## 1.0.186
+
+### Patch Changes
+
+- @ai-sdk/harness@1.0.186
+
+## 1.0.185
+
+### Patch Changes
+
+- @ai-sdk/harness@1.0.185
+
+## 1.0.184
+
+### Patch Changes
+
+- @ai-sdk/harness@1.0.184
+
+## 1.0.183
+
+### Patch Changes
+
+- Updated dependencies [71bef69]
+  - @ai-sdk/harness@1.0.183
+
+## 1.0.182
+
+### Patch Changes
+
+- Updated dependencies [1a94af3]
+  - @ai-sdk/harness@1.0.182
+
+## 1.0.181
+
+### Patch Changes
+
+- @ai-sdk/harness@1.0.181
+
+## 1.0.180
+
+### Patch Changes
+
+- @ai-sdk/harness@1.0.180
+
+## 1.0.179
+
+### Patch Changes
+
+- Updated dependencies [c849d37]
+- Updated dependencies [7f1c01e]
+  - @ai-sdk/harness@1.0.179
+
+## 1.0.178
+
+### Patch Changes
+
+- @ai-sdk/harness@1.0.178
+
+## 1.0.177
+
+### Patch Changes
+
+- @ai-sdk/harness@1.0.177
+
+## 1.0.176
+
+### Patch Changes
+
+- @ai-sdk/harness@1.0.176
+
 ## 1.0.175
 
 ### Patch Changes

@@ -195,20 +195,22 @@ describe('validateACPLifecycleCompatibility', () => {
     authenticationProfile,
     bridge: {
       port: 4319,
-      token: 'bridge-token',
+      privateKey: 'bridge-private-key',
       lastSeenEventId: 7,
       sandboxId: 'sandbox-1',
     },
   } as const;
 
-  it('accepts matching harness, agent, auth, and sandbox identities', () => {
+  it('accepts matching harness, auth, and sandbox identities regardless of agentIdentity', () => {
     expect(() =>
       validateACPLifecycleCompatibility({
         harnessId: 'portable-acp',
         lifecycleHarnessId: 'portable-acp',
-        agentIdentity: 'agent',
         authenticationProfile,
-        lifecycleData,
+        lifecycleData: {
+          ...lifecycleData,
+          agentIdentity: 'different-agent-identity',
+        },
         sandboxId: 'sandbox-1',
       }),
     ).not.toThrow();
@@ -219,11 +221,6 @@ describe('validateACPLifecycleCompatibility', () => {
       name: 'harness',
       options: { lifecycleHarnessId: 'other-acp' },
       error: 'produced by harness',
-    },
-    {
-      name: 'agent',
-      options: { agentIdentity: 'other-agent' },
-      error: 'configured agent',
     },
     {
       name: 'authentication profile',
@@ -245,7 +242,6 @@ describe('validateACPLifecycleCompatibility', () => {
       validateACPLifecycleCompatibility({
         harnessId: 'portable-acp',
         lifecycleHarnessId: 'portable-acp',
-        agentIdentity: 'agent',
         authenticationProfile,
         lifecycleData,
         sandboxId: 'sandbox-1',

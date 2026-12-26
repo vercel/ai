@@ -20,7 +20,7 @@ async function main() {
     const tool = tools['get-image'];
 
     console.log('Calling get-image tool...\n');
-    const result = await tool.execute!(
+    const result = await tool.execute(
       {},
       { messages: [], toolCallId: '1', context: {} },
     );

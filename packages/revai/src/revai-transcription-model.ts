@@ -1,3 +1,4 @@
+import { getRevaiTranscriptionModelEntry } from './revai-model-catalog';
 import {
   AISDKError,
   type TranscriptionModelV4,
@@ -90,8 +91,15 @@ export class RevaiTranscriptionModel implements TranscriptionModelV4 {
       transcriber: this.modelId,
     };
 
-    // Add provider-specific options
-    if (revaiOptions) {
+    // A polling-only override must not enable API defaults from the schema.
+    const requestOptions = providerOptions?.revai;
+    const pollingOnly =
+      revaiOptions?.pollTimeoutMs != null &&
+      Object.entries(requestOptions ?? {}).every(
+        ([key, value]) => key === 'pollTimeoutMs' || value === undefined,
+      );
+
+    if (revaiOptions && !pollingOnly) {
       const formDataConfig: RevaiTranscriptionAPITypes = {
         metadata: revaiOptions.metadata ?? undefined,
         notification_config: revaiOptions.notification_config ?? undefined,
@@ -137,6 +145,7 @@ export class RevaiTranscriptionModel implements TranscriptionModelV4 {
     return {
       formData,
       warnings,
+      pollTimeoutMs: revaiOptions?.pollTimeoutMs,
     };
   }
 
@@ -144,7 +153,7 @@ export class RevaiTranscriptionModel implements TranscriptionModelV4 {
     options: Parameters<TranscriptionModelV4['doGenerate']>[0],
   ): Promise<Awaited<ReturnType<TranscriptionModelV4['doGenerate']>>> {
     const currentDate = this.config._internal?.currentDate?.() ?? new Date();
-    const { formData, warnings } = await this.getArgs(options);
+    const { formData, warnings, pollTimeoutMs } = await this.getArgs(options);
 
     const { value: submissionResponse } = await postFormDataToApi({
       url: this.config.url({
@@ -173,9 +182,10 @@ export class RevaiTranscriptionModel implements TranscriptionModelV4 {
     }
 
     const jobId = submissionResponse.id;
-    const timeoutMs = 60 * 1000; // 60 seconds timeout
+    const { timeoutMs: defaultTimeoutMs, pollingInterval } =
+      getRevaiTranscriptionModelEntry(this.modelId).requestConfig.transcription;
+    const timeoutMs = pollTimeoutMs ?? defaultTimeoutMs;
     const startTime = Date.now();
-    const pollingInterval = 1000;
     let jobResponse = submissionResponse;
 
     while (jobResponse.status !== 'transcribed') {

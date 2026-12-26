@@ -190,3 +190,80 @@ it('types conditional decision model fallbacks', () => {
   void conditionalAfterString;
   void multipleConditionals;
 });
+
+it('types the headquarters country list', () => {
+  const allowed = {
+    headquarters: ['US', 'DE'],
+  } satisfies GatewayProviderOptions;
+  expectTypeOf(allowed.headquarters).toEqualTypeOf<string[]>();
+
+  const excluded = {
+    headquarters: ['!US'],
+  } satisfies GatewayProviderOptions;
+  expectTypeOf(excluded.headquarters).toEqualTypeOf<string[]>();
+
+  const notAList: GatewayProviderOptions = {
+    // @ts-expect-error headquarters is a list of country codes.
+    headquarters: 'US',
+  };
+
+  void notAList;
+});
+
+it('types the session affinity options', () => {
+  expectTypeOf<GatewayProviderOptions['sessionId']>().toEqualTypeOf<
+    string | undefined
+  >();
+  expectTypeOf<GatewayProviderOptions['sessionAffinity']>().toEqualTypeOf<
+    boolean | undefined
+  >();
+
+  const options = {
+    sessionId: 'sess_8f3KQ2vXr9mT',
+    sessionAffinity: false,
+  } satisfies GatewayProviderOptions;
+
+  const invalidSessionId: GatewayProviderOptions = {
+    // @ts-expect-error sessionId is a string.
+    sessionId: 123,
+  };
+  const invalidSessionAffinity: GatewayProviderOptions = {
+    // @ts-expect-error sessionAffinity is a boolean.
+    sessionAffinity: 'off',
+  };
+
+  void options;
+  void invalidSessionId;
+  void invalidSessionAffinity;
+});
+
+it('types the speed and service tier options', () => {
+  expectTypeOf<GatewayProviderOptions['speed']>().toEqualTypeOf<
+    'fast' | undefined
+  >();
+  expectTypeOf<GatewayProviderOptions['allowFallbackFromFast']>().toEqualTypeOf<
+    boolean | undefined
+  >();
+  expectTypeOf<GatewayProviderOptions['serviceTier']>().toEqualTypeOf<
+    'flex' | 'priority' | 'fast' | undefined
+  >();
+
+  const options = {
+    speed: 'fast',
+    allowFallbackFromFast: false,
+    serviceTier: 'fast',
+  } satisfies GatewayProviderOptions;
+
+  const invalidSpeed: GatewayProviderOptions = {
+    // @ts-expect-error speed only accepts 'fast'.
+    speed: 'ultrafast',
+  };
+  const invalidServiceTier: GatewayProviderOptions = {
+    // @ts-expect-error ultrafast is set through providerOptions.openai.
+    serviceTier: 'ultrafast',
+  };
+
+  void options;
+  void invalidSpeed;
+  void invalidServiceTier;
+});

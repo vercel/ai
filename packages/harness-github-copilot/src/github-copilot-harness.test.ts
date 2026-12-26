@@ -25,6 +25,17 @@ describe('createGitHubCopilot', () => {
 
     const settings = lastSettings();
     expect(settings.nonTextContentTypes).toEqual(['image']);
+    expect(settings.writeProtectedPaths).toEqual([
+      '.github/hooks',
+      '.github/mcp.json',
+      '.github/copilot',
+      '.github/skills',
+      '.github/agents',
+      '.github/extensions',
+      '.claude',
+      '.mcp.json',
+      '.vscode/mcp.json',
+    ]);
     expect({
       version: settings.version,
       harnessId: settings.harnessId,
@@ -118,8 +129,6 @@ describe('createGitHubCopilot', () => {
     if (source.type !== 'npm-locked') {
       throw new Error('Expected a locked NPM source.');
     }
-    expect(source.packageJson).toContain('"@github/copilot": "1.0.92"');
-    expect(source.pnpmLockYaml).toContain("'@github/copilot@1.0.92':");
     expect(source.pnpmWorkspaceYaml).toContain("'@github/copilot");
   });
 
@@ -330,6 +339,7 @@ describe('createGitHubCopilot', () => {
       startupTimeoutMs: 45_000,
       hostDisconnectTimeoutMs: 60_000,
       reconnect,
+      keepAliveMs: 100,
       mintBridgeToken,
     });
 
@@ -343,6 +353,7 @@ describe('createGitHubCopilot', () => {
       startupTimeoutMs: 45_000,
       hostDisconnectTimeoutMs: 60_000,
       reconnect,
+      keepAliveMs: 100,
       mintBridgeToken,
     });
     await settings.credentialForwarding?.({
@@ -401,7 +412,7 @@ describe('createGitHubCopilot', () => {
     const tools = lastSettings().builtinTools!;
 
     await expect(
-      asSchema(tools.bash!.inputSchema!).validate?.({
+      asSchema(tools.bash!.inputSchema).validate?.({
         command: 'pwd',
         description: 'Print the working directory',
         mode: 'async',
@@ -409,7 +420,7 @@ describe('createGitHubCopilot', () => {
       }),
     ).resolves.toMatchObject({ success: true });
     await expect(
-      asSchema(tools.task!.inputSchema!).validate?.({
+      asSchema(tools.task!.inputSchema).validate?.({
         name: 'review',
         prompt: 'Review this repository',
         agent_type: 'code-review',

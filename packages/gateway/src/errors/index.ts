@@ -5,6 +5,7 @@ export {
 } from './create-gateway-error';
 export { extractApiCallResponse } from './extract-api-call-response';
 export { GatewayError } from './gateway-error';
+export { GatewayAccessPolicyDeniedError } from './gateway-access-policy-denied-error';
 export { GatewayAuthenticationError } from './gateway-authentication-error';
 export { GatewayFailedDependencyError } from './gateway-failed-dependency-error';
 export { GatewayForbiddenError } from './gateway-forbidden-error';
@@ -18,3 +19,4 @@ export { GatewayNotFoundError } from './gateway-not-found-error';
 export { GatewayRateLimitError } from './gateway-rate-limit-error';
 export { GatewayResponseError } from './gateway-response-error';
 export { GatewayTimeoutError } from './gateway-timeout-error';
+export { GatewayWebhookVerificationError } from './gateway-webhook-verification-error';

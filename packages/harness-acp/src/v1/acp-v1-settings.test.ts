@@ -62,13 +62,12 @@ describe('validateACPV1Settings', () => {
   it('requires tool call classification and host tool resolution callbacks', () => {
     expect(
       validate({
-        isMcpToolCall: undefined as unknown as ACPV1Settings['isMcpToolCall'],
+        isMcpToolCall: undefined,
       }),
     ).toThrow('ACP isMcpToolCall must be a function.');
     expect(
       validate({
-        resolveHostToolCall:
-          undefined as unknown as ACPV1Settings['resolveHostToolCall'],
+        resolveHostToolCall: undefined,
       }),
     ).toThrow('ACP resolveHostToolCall must be a function.');
   });
@@ -129,6 +128,23 @@ describe('validateACPV1Settings', () => {
       }),
     ).toThrow('cannot be configured in both credentialEnv and env');
   });
+
+  it('accepts relative write-protected paths', () => {
+    expect(
+      validate({
+        writeProtectedPaths: ['.github/hooks', '.mcp.json', '.cursor'],
+      }),
+    ).not.toThrow();
+  });
+
+  it.each(['', ' ', '/abs', '../x', 'a/../b', './a', 'a//b', 'a/', 'a\0b'])(
+    'rejects write-protected path %j',
+    entry => {
+      expect(validate({ writeProtectedPaths: [entry] })).toThrow(
+        'ACP writeProtectedPaths entries must be relative paths inside the working directory',
+      );
+    },
+  );
 });
 
 describe('resolveACPAgentEnvironment', () => {

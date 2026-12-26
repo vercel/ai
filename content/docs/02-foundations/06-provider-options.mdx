@@ -340,11 +340,40 @@ For more on gateway routing, fallbacks, and other gateway-specific options, see 
 
 ## Type Safety
 
-Each provider exports a type for its options, which you can use with `satisfies` to get autocomplete and catch typos at build time:
+By default, TypeScript infers the type of `providerOptions` from the model you pass to `generateText`, `streamText`, or `ToolLoopAgent`. For supported providers, you get autocomplete and type checking for known options without importing a separate type or using `satisfies`.
 
 ```ts
-import { type OpenAILanguageModelResponsesOptions } from '@ai-sdk/openai';
-import { type AnthropicLanguageModelOptions } from '@ai-sdk/anthropic';
+import { anthropic } from '@ai-sdk/anthropic';
+import { generateText } from 'ai';
+
+const { text } = await generateText({
+  model: anthropic('claude-opus-5-5'),
+  prompt: 'Why is the sky blue?',
+  providerOptions: {
+    anthropic: {
+      speed: 'fast',
+    },
+  },
+});
+```
+
+For `claude-opus-5-5`, your editor suggests `'fast'` and `'standard'` for `speed`. TypeScript flags `speed: 'slow'` as a type error. If you switch to `claude-sonnet-4-6`, your editor no longer suggests `speed` because that model doesn't support it.
+
+### Using exported option types
+
+The AI SDK accepts custom option names, so a misspelled key can pass type checking. To catch typos or validate options defined outside the model call, use `satisfies` with the provider's exported type.
+
+```ts
+import type { OpenAILanguageModelResponsesOptions } from '@ai-sdk/openai';
+import type { AnthropicLanguageModelOptions } from '@ai-sdk/anthropic';
+
+const openaiOptions = {
+  store: false,
+} satisfies OpenAILanguageModelResponsesOptions;
+
+const anthropicOptions = {
+  speed: 'fast',
+} satisfies AnthropicLanguageModelOptions;
 ```
 
 For a full list of available options, see the provider-specific documentation:

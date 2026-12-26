@@ -11,12 +11,12 @@ import {
   type HarnessV1Skill,
   type HarnessV1StreamPart,
   type HarnessV1ToolSpec,
-  harnessStateDirectoryPath,
 } from '@ai-sdk/harness';
 import { HarnessBridgeCapabilityUnsupportedError } from '@ai-sdk/harness/bridge';
 import {
   applyCredentialForwarding,
-  createBridgeToken,
+  BRIDGE_AUTH_PUBLIC_KEY_ENV,
+  createBridgeAuthKeyPair,
   createBridgeWebSocketConnect,
   createBridgeErrorHandler,
   createBridgeStartupError,
@@ -25,6 +25,7 @@ import {
   drainBridgeProcessStream,
   forwardBridgeProcessStream,
   getRestrictedSandboxSession,
+  harnessStateDirectoryPath,
   markBridgeStarting,
   resolveBridgeEndpoint,
   resolveBridgePort,
@@ -33,6 +34,7 @@ import {
   shellQuote,
   validateBridgeSandboxSettings,
   warnCredentialBrokeringUnavailable,
+  warnMintBridgeTokenIgnored,
   waitForBridgeReady,
   writeInstructions,
   writeSkills,
@@ -40,6 +42,7 @@ import {
 } from '@ai-sdk/harness/utils';
 import {
   asSchema,
+  isRecord,
   type Experimental_SandboxProcess,
   type Experimental_SandboxSession as SandboxSession,
   type ToolResultPart,
@@ -134,6 +137,7 @@ export function createACPV1<TBuiltinTools extends ToolSet = {}>({
   startupTimeoutMs,
   hostDisconnectTimeoutMs,
   reconnect,
+  keepAliveMs,
   clientApp,
   lifecycleStateSchema,
 }: {
@@ -144,12 +148,17 @@ export function createACPV1<TBuiltinTools extends ToolSet = {}>({
   startupTimeoutMs?: number;
   hostDisconnectTimeoutMs?: number;
   reconnect?: SandboxChannelReconnectOptions;
+  keepAliveMs?: number;
   clientApp: ACPClientApp;
   lifecycleStateSchema: NonNullable<
     HarnessV1<TBuiltinTools>['lifecycleStateSchema']
   >;
 }): HarnessV1<TBuiltinTools> {
   validateACPV1Settings({ settings });
+  warnMintBridgeTokenIgnored({
+    harnessId: settings.harnessId,
+    mintBridgeToken: settings.mintBridgeToken,
+  });
   const bootstrap = createACPBootstrap({
     harnessId: settings.harnessId,
     source: settings.source,
@@ -219,10 +228,8 @@ export function createACPV1<TBuiltinTools extends ToolSet = {}>({
       const sandboxId = 'id' in sandboxSession ? sandboxSession.id : undefined;
       validateBridgeSandboxSettings({
         sandboxSession,
-        sandboxId,
         portOverride,
         portEndpointOverride,
-        mintBridgeToken: settings.mintBridgeToken,
       });
       const continueFrom =
         startOptions.continueFrom ?? startOptions.resumeFrom?.continueFrom;
@@ -237,7 +244,6 @@ export function createACPV1<TBuiltinTools extends ToolSet = {}>({
         validateACPLifecycleCompatibility({
           harnessId: settings.harnessId,
           lifecycleHarnessId: lifecycleState.harnessId,
-          agentIdentity,
           authenticationProfile,
           lifecycleData,
           sandboxId,
@@ -405,11 +411,11 @@ export function createACPV1<TBuiltinTools extends ToolSet = {}>({
               sandboxSession,
               port: coords.port,
               portEndpointOverride,
-              token: coords.token,
             });
             const attachChannel: ACPChannel = new SandboxChannel({
               connect: createBridgeWebSocketConnect({
                 endpoint: attachEndpoint,
+                privateKey: coords.privateKey,
                 webSocketConstructor: WebSocket,
               }),
               outboundSchema: outboundMessageSchema,
@@ -417,6 +423,7 @@ export function createACPV1<TBuiltinTools extends ToolSet = {}>({
               onDiagnostic,
               onBridgeError,
               reconnect,
+              keepAliveMs,
             });
             await attachChannel.open(isContinue ? { resume: true } : undefined);
             return createSession({
@@ -449,7 +456,7 @@ export function createACPV1<TBuiltinTools extends ToolSet = {}>({
               skillsDirectory,
               acpSessionId: lifecycleData.acpSessionId,
               bridgePort: coords.port,
-              bridgeToken: coords.token,
+              bridgePrivateKey: coords.privateKey,
               sandboxId,
               isResume: true,
               turnInFlight: isContinue,
@@ -591,10 +598,7 @@ export function createACPV1<TBuiltinTools extends ToolSet = {}>({
         sandboxSession,
         portOverride,
       });
-      const token =
-        settings.mintBridgeToken == null
-          ? createBridgeToken()
-          : settings.mintBridgeToken(sandboxId!);
+      const bridgeAuth = createBridgeAuthKeyPair();
       await toolSafeSandboxSession.run({
         command: `mkdir -p ${shellQuote(workDir)} ${shellQuote(bridgeStateDir)}`,
         abortSignal: startOptions.abortSignal,
@@ -628,11 +632,13 @@ export function createACPV1<TBuiltinTools extends ToolSet = {}>({
             clientCapabilities: settings.clientCapabilities,
             askUserQuestionsRequestMethod:
               settings.askUserQuestions?.requestMethod,
+            customExtensionMethods: settings.customExtensionMethods,
             hostToolMcpTransport: settings.hostToolMcpTransport,
             nonTextContentTypes: settings.nonTextContentTypes,
+            writeProtectedPaths: settings.writeProtectedPaths,
           }),
           ...sandboxProviderAuthenticationEnvironment,
-          BRIDGE_CHANNEL_TOKEN: token,
+          [BRIDGE_AUTH_PUBLIC_KEY_ENV]: bridgeAuth.publicKey,
           BRIDGE_WS_PORT: String(port),
           ...(respawnStrategy?.mode === 'disk-replay'
             ? {
@@ -680,11 +686,11 @@ export function createACPV1<TBuiltinTools extends ToolSet = {}>({
         sandboxSession,
         port: boundPort,
         portEndpointOverride,
-        token,
       });
       const channel: ACPChannel = new SandboxChannel({
         connect: createBridgeWebSocketConnect({
           endpoint: bridgeEndpoint,
+          privateKey: bridgeAuth.privateKey,
           webSocketConstructor: WebSocket,
           openRetryTimeoutMs: timeoutMs,
           startAbortSignal: startOptions.abortSignal,
@@ -696,6 +702,7 @@ export function createACPV1<TBuiltinTools extends ToolSet = {}>({
         onDiagnostic,
         onBridgeError,
         reconnect,
+        keepAliveMs,
       });
       await channel.open(
         respawnStrategy?.mode === 'disk-replay' ? { resume: true } : undefined,
@@ -772,7 +779,7 @@ export function createACPV1<TBuiltinTools extends ToolSet = {}>({
         skillsDirectory,
         acpSessionId: lifecycleData?.acpSessionId,
         bridgePort: boundPort,
-        bridgeToken: token,
+        bridgePrivateKey: bridgeAuth.privateKey,
         sandboxId,
         isResume,
         turnInFlight:
@@ -1039,7 +1046,7 @@ function createSession({
   skillsDirectory,
   acpSessionId: acpSessionIdAtStart,
   bridgePort,
-  bridgeToken,
+  bridgePrivateKey,
   sandboxId,
   isResume,
   turnInFlight: turnInFlightAtStart,
@@ -1077,7 +1084,7 @@ function createSession({
   skillsDirectory: string;
   acpSessionId: string | undefined;
   bridgePort: number;
-  bridgeToken: string;
+  bridgePrivateKey: string;
   sandboxId: string | undefined;
   isResume: boolean;
   turnInFlight: boolean;
@@ -1840,7 +1847,7 @@ function createSession({
         data: createLifecycleData({
           bridge: {
             port: bridgePort,
-            token: bridgeToken,
+            privateKey: bridgePrivateKey,
             lastSeenEventId,
             ...(sandboxId == null ? {} : { sandboxId }),
             stateDir: bridgeStateDir,
@@ -1868,7 +1875,7 @@ function createSession({
         data: createLifecycleData({
           bridge: {
             port: bridgePort,
-            token: bridgeToken,
+            privateKey: bridgePrivateKey,
             lastSeenEventId,
             ...(sandboxId == null ? {} : { sandboxId }),
             stateDir: bridgeStateDir,
@@ -2168,10 +2175,6 @@ function assertRecoveryToolCatalog({
 
 function fingerprintValue({ value }: { value: unknown }): string {
   return createHash('sha256').update(JSON.stringify(value)).digest('hex');
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return value != null && typeof value === 'object' && !Array.isArray(value);
 }
 
 function unsupported({

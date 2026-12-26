@@ -40,7 +40,7 @@ import {
   zodSchema,
   type InferSchema,
 } from '@ai-sdk/provider-utils';
-import { z } from 'zod/v4';
+import { z, type ZodInfer } from './zod';
 import { getResponseMetadata } from './get-response-metadata';
 import { mapXaiFinishReason } from './map-xai-finish-reason';
 import { xaiFailedResponseHandler } from './xai-error';
@@ -168,7 +168,7 @@ const xaiBatchResultSchema = () =>
     error_message: z.string().nullish(),
   });
 
-type XaiBatchResult = z.infer<ReturnType<typeof xaiBatchResultSchema>>;
+type XaiBatchResult = ZodInfer<ReturnType<typeof xaiBatchResultSchema>>;
 
 // xAI returns text batch results in Chat Completions API shape even when the
 // request was submitted to the Responses API endpoint.
@@ -222,7 +222,7 @@ const xaiBatchTextResponseSchema = () =>
     error: z.string().nullish(),
   });
 
-type XaiBatchTextResponse = z.infer<
+type XaiBatchTextResponse = ZodInfer<
   ReturnType<typeof xaiBatchTextResponseSchema>
 >;
 
@@ -618,6 +618,19 @@ export class XaiBatch implements BatchV4<XaiBatchModelIds> {
       providerOptions,
       schema: xaiImageModelOptions,
     });
+    if (xaiOptions?.responseFormat === 'url') {
+      warnings.push({
+        type: 'unsupported',
+        feature: 'providerOptions.xai.responseFormat',
+        details: 'Batch image requests always use `b64_json`.',
+      });
+    }
+    if (xaiOptions?.storageOptions != null) {
+      warnings.push({
+        type: 'unsupported',
+        feature: 'providerOptions.xai.storageOptions',
+      });
+    }
     const imageUrls = (files ?? []).map(convertImageModelFileToDataUri);
     const body: Record<string, unknown> = {
       model: request.modelId,
@@ -648,7 +661,7 @@ export class XaiBatch implements BatchV4<XaiBatchModelIds> {
   }
 
   private async convertImageBatchResponse(
-    response: z.infer<ReturnType<typeof xaiBatchImageResponseSchema>>,
+    response: ZodInfer<ReturnType<typeof xaiBatchImageResponseSchema>>,
     abortSignal: AbortSignal | undefined,
   ): Promise<ImageModelV4Result> {
     const hasAllBase64 = response.data.every(image => image.b64_json != null);

@@ -41,6 +41,7 @@ import { signToolApproval } from './tool-approval-signature';
 import { z } from 'zod/v4';
 import * as logWarningsModule from '../logger/log-warnings';
 import type { Instructions, LanguageModelCallOptions } from '../prompt';
+import { mockAsyncWaitTool as wait } from '../test/mock-async-wait-tool';
 import { MockLanguageModelV4 } from '../test/mock-language-model-v4';
 import { mockValues } from '../test/mock-values';
 import { generateText } from './generate-text';
@@ -54,7 +55,7 @@ import type {
 import type { GenerateTextResult } from './generate-text-result';
 import * as Output from './output';
 import type { StepResult } from './step-result';
-import { isLoopFinished, isStepCount } from './stop-condition';
+import { hasToolCall, isLoopFinished, isStepCount } from './stop-condition';
 import type {
   ToolExecutionEndEvent,
   ToolExecutionStartEvent,
@@ -89,6 +90,249 @@ const dummyResponseValues = {
   usage: testUsage,
   warnings: [],
 };
+
+describe('async tools', () => {
+  const call = (toolName: string, toolCallId = toolName) => ({
+    type: 'tool-call' as const,
+    toolName,
+    toolCallId,
+    input: '{}',
+  });
+
+  it.each([undefined, hasToolCall('build')])(
+    'returns the build output before stopping (%s)',
+    async stopWhen => {
+      const result = await generateText({
+        model: new MockLanguageModelV4({
+          doGenerate: { ...dummyResponseValues, content: [call('build')] },
+        }),
+        prompt: 'Build',
+        stopWhen,
+        tools: {
+          wait,
+          build: tool({ inputSchema: z.object({}), execute: () => 'built' }),
+        },
+      });
+      expect(result.toolResults).toMatchObject([
+        { toolName: 'build', output: 'built' },
+      ]);
+    },
+  );
+
+  it('stops queued calls and propagates background failures before waiting', async () => {
+    const validate = vi.fn(() => false);
+    await expect(
+      generateText({
+        model: new MockLanguageModelV4({
+          doGenerate: [
+            {
+              ...dummyResponseValues,
+              content: [call('build', 'a'), call('build', 'b')],
+            },
+            { ...dummyResponseValues, content: [call('wait')] },
+          ],
+        }),
+        prompt: 'Build',
+        stopWhen: isStepCount(2),
+        toolCallConcurrency: 1,
+        toolsContext: { build: { label: '' } },
+        tools: {
+          wait,
+          build: tool({
+            inputSchema: z.object({}),
+            contextSchema: z.object({ label: z.string() }).refine(validate),
+            execute: () => 'built',
+          }),
+        },
+      }),
+    ).rejects.toThrow('Type validation failed');
+    expect(validate).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([false, true])(
+    'returns the build result before pausing for approval (previous step: %s)',
+    async previous => {
+      const result = await generateText({
+        model: new MockLanguageModelV4({
+          doGenerate: previous
+            ? [
+                { ...dummyResponseValues, content: [call('build')] },
+                { ...dummyResponseValues, content: [call('deploy')] },
+              ]
+            : [
+                {
+                  ...dummyResponseValues,
+                  content: [call('build'), call('deploy')],
+                },
+              ],
+        }),
+        prompt: 'Build and deploy',
+        stopWhen: isStepCount(3),
+        tools: {
+          wait,
+          build: tool({ inputSchema: z.object({}), execute: () => 'built' }),
+          deploy: tool({
+            inputSchema: z.object({}),
+            needsApproval: true,
+            execute: () => 'deployed',
+          }),
+        },
+      });
+      expect(result.stoppedBy).toBe('approval');
+      expect(result.toolResults).toMatchObject([
+        { toolName: 'build', output: 'built' },
+      ]);
+    },
+  );
+
+  it('aborts foreground work queued behind an unresponsive background tool', async () => {
+    const controller = new AbortController();
+    const list = vi.fn(() => 'listed');
+    const model = new MockLanguageModelV4({
+      doGenerate: [
+        { ...dummyResponseValues, content: [call('build')] },
+        { ...dummyResponseValues, content: [call('list')] },
+      ],
+    });
+    const done = generateText({
+      model,
+      prompt: 'Build',
+      toolCallConcurrency: 1,
+      abortSignal: controller.signal,
+      stopWhen: isStepCount(2),
+      tools: {
+        wait,
+        build: tool({
+          inputSchema: z.object({}),
+          execute: () => new Promise<string>(() => {}),
+        }),
+        list: tool({ inputSchema: z.object({}), execute: list }),
+      },
+    });
+    await vi.waitFor(() => expect(model.doGenerateCalls).toHaveLength(2));
+    controller.abort();
+    await expect(done).rejects.toMatchObject({ name: 'AbortError' });
+    expect(list).not.toHaveBeenCalled();
+  });
+
+  it('keeps async calls and subsequent foreground work within toolCallConcurrency', async () => {
+    const events: string[] = [];
+    const release = new DelayedPromise<void>();
+    const model = new MockLanguageModelV4({
+      doGenerate: [
+        {
+          ...dummyResponseValues,
+          content: [call('build', 'a'), call('build', 'b')],
+        },
+        { ...dummyResponseValues, content: [call('list', 'c')] },
+      ],
+    });
+    const result = generateText({
+      model,
+      prompt: 'Build',
+      toolCallConcurrency: 1,
+      stopWhen: isStepCount(2),
+      tools: {
+        wait,
+        build: tool({
+          inputSchema: z.object({}),
+          execute: async (_, { toolCallId }) => {
+            events.push(toolCallId + ':start');
+            await release.promise;
+            events.push(toolCallId + ':end');
+            return 'built';
+          },
+        }),
+        list: tool({
+          inputSchema: z.object({}),
+          execute: () => events.push('list'),
+        }),
+      },
+    });
+    // The model can take another step while the first build holds the slot.
+    await vi.waitFor(() => expect(model.doGenerateCalls).toHaveLength(2));
+    release.resolve();
+    expect((await result).toolResults.map(part => part.toolCallId)).toEqual([
+      'c',
+      'a',
+      'b',
+    ]);
+    expect(events).toEqual(['a:start', 'a:end', 'b:start', 'b:end', 'list']);
+  });
+
+  it.each([
+    'wait',
+    'end turn',
+    'tools disabled',
+    'no active tools',
+    'partial selection',
+  ])('delivers a late result after %s', async mode => {
+    const callsWait = mode === 'wait' || mode === 'partial selection';
+    const job = new DelayedPromise<string>();
+    const model = new MockLanguageModelV4({
+      doGenerate: [
+        { ...dummyResponseValues, content: [call('build')] },
+        {
+          ...dummyResponseValues,
+          content: callsWait
+            ? [call('wait')]
+            : [{ type: 'text', text: 'Working' }],
+        },
+        { ...dummyResponseValues, content: [{ type: 'text', text: 'Done' }] },
+      ],
+    });
+    const result = await generateText({
+      model,
+      prompt: 'Build',
+      stopWhen: isStepCount(4),
+      // The build cannot finish until the model gets a second step.
+      prepareStep: ({ stepNumber }) => {
+        if (stepNumber === 1) {
+          job.resolve('success');
+          if (mode === 'tools disabled') return { toolChoice: 'none' };
+          if (mode === 'no active tools') return { activeTools: [] };
+          if (mode === 'partial selection') return { activeTools: ['list'] };
+        }
+        return {};
+      },
+      tools: {
+        build: tool({
+          inputSchema: z.object({}),
+          execute: () => job.promise,
+        }),
+        list: tool({ inputSchema: z.object({}), execute: () => 'listed' }),
+        wait,
+      },
+    });
+    if (mode === 'partial selection') {
+      expect(model.doGenerateCalls[1].tools?.map(tool => tool.name)).toEqual([
+        'wait',
+        'build',
+        'list',
+      ]);
+    }
+    if (mode === 'no active tools') {
+      expect(model.doGenerateCalls[1]).toMatchObject({
+        tools: [{ name: 'wait' }, { name: 'build' }],
+        toolChoice: { type: 'none' },
+      });
+    }
+    expect(model.doGenerateCalls[1].prompt.at(-1)).toMatchObject({
+      role: 'tool',
+      content: [{ toolCallId: 'build', output: { value: 'running' } }],
+    });
+    expect(model.doGenerateCalls[2].prompt.at(-1)).toMatchObject({
+      role: 'tool',
+      content: [
+        ...(callsWait
+          ? [{ toolCallId: 'wait', output: { value: 'ready' } }]
+          : []),
+        { toolCallId: 'build', output: { value: 'success' } },
+      ],
+    });
+    expect(result.text).toBe('Done');
+  });
+});
 
 describe('abort signal handling', () => {
   it('should reject when the abort signal fires during tool execution', async () => {
@@ -2727,7 +2971,7 @@ describe('generateText', () => {
     it('should exclude request body and request messages by default', async () => {
       const result = await generateText({
         model: new MockLanguageModelV4({
-          doGenerate: async ({}) => ({
+          doGenerate: async () => ({
             ...dummyResponseValues,
             content: [{ type: 'text', text: 'Hello, world!' }],
             request: {
@@ -2747,7 +2991,7 @@ describe('generateText', () => {
     it('should include request body when retention.requestBody is true', async () => {
       const result = await generateText({
         model: new MockLanguageModelV4({
-          doGenerate: async ({}) => ({
+          doGenerate: async () => ({
             ...dummyResponseValues,
             content: [{ type: 'text', text: 'Hello, world!' }],
             request: {
@@ -2768,7 +3012,7 @@ describe('generateText', () => {
     it('should accept deprecated experimental_include as an alias for include', async () => {
       const result = await generateText({
         model: new MockLanguageModelV4({
-          doGenerate: async ({}) => ({
+          doGenerate: async () => ({
             ...dummyResponseValues,
             content: [{ type: 'text', text: 'Hello, world!' }],
             request: {
@@ -2789,7 +3033,7 @@ describe('generateText', () => {
     it('should prefer include over deprecated experimental_include', async () => {
       const result = await generateText({
         model: new MockLanguageModelV4({
-          doGenerate: async ({}) => ({
+          doGenerate: async () => ({
             ...dummyResponseValues,
             content: [{ type: 'text', text: 'Hello, world!' }],
             request: {
@@ -2811,7 +3055,7 @@ describe('generateText', () => {
     it('should include request messages when retention.requestMessages is true', async () => {
       const result = await generateText({
         model: new MockLanguageModelV4({
-          doGenerate: async ({}) => ({
+          doGenerate: async () => ({
             ...dummyResponseValues,
             content: [{ type: 'text', text: 'Hello, world!' }],
             request: {
@@ -2839,7 +3083,7 @@ describe('generateText', () => {
 
       const result = await generateText({
         model: new MockLanguageModelV4({
-          doGenerate: async ({}) => ({
+          doGenerate: async () => ({
             ...dummyResponseValues,
             content: [{ type: 'text', text: 'Hello, world!' }],
           }),
@@ -2922,7 +3166,7 @@ describe('generateText', () => {
     it('should contain response body and headers', async () => {
       const result = await generateText({
         model: new MockLanguageModelV4({
-          doGenerate: async ({}) => ({
+          doGenerate: async () => ({
             ...dummyResponseValues,
             content: [{ type: 'text', text: 'Hello, world!' }],
             response: {
@@ -3258,7 +3502,6 @@ describe('generateText', () => {
       const stepStartEvents: Parameters<
         GenerateTextOnStepStartCallback<any, any>
       >[0][] = [];
-      let responseCount = 0;
 
       const alternateModel = new MockLanguageModelV4({
         provider: 'alternate-provider',
@@ -3272,7 +3515,6 @@ describe('generateText', () => {
       await generateText({
         model: new MockLanguageModelV4({
           doGenerate: async () => {
-            responseCount++;
             return {
               ...dummyResponseValues,
               content: [
@@ -5702,7 +5944,7 @@ describe('generateText', () => {
           generateCallId: () => 'test-telemetry-call-id',
         },
         onEnd: async event => {
-          result = event as unknown as typeof result;
+          result = event;
         },
         prompt: 'irrelevant',
       });
@@ -6098,6 +6340,7 @@ describe('generateText', () => {
               "warnings": [],
             },
           ],
+          "stoppedBy": "stop-condition",
           "text": "Hello, World!",
           "toolCalls": [
             {
@@ -6317,7 +6560,7 @@ describe('generateText', () => {
             generateCallId: () => 'test-telemetry-call-id',
           },
           onFinish: async event => {
-            onFinishResult = event as unknown as typeof onFinishResult;
+            onFinishResult = event;
           },
           onStepFinish: async event => {
             onStepFinishResults.push(event);
@@ -8843,14 +9086,11 @@ describe('generateText', () => {
       class MockLanguageModelWithImageSupport extends MockLanguageModelV4 {
         constructor() {
           super({
-            supportedUrls() {
+            supportedUrls(): Record<string, RegExp[]> {
               supportedUrlsCalled = true;
               // Reference 'this' to verify context
               return this.modelId === 'mock-model-id'
-                ? ({ 'image/*': [/^https:\/\/.*$/] } as Record<
-                    string,
-                    RegExp[]
-                  >)
+                ? { 'image/*': [/^https:\/\/.*$/] }
                 : {};
             },
             doGenerate: async () => ({
@@ -10168,7 +10408,7 @@ describe('generateText', () => {
           prompt: 'Play a dice game between two players.',
           stopWhen: isStepCount(10),
           onFinish: async event => {
-            onFinishResult = event as unknown as typeof onFinishResult;
+            onFinishResult = event;
           },
           onStepFinish: async event => {
             onStepFinishResults.push(event);
@@ -11242,7 +11482,6 @@ describe('generateText', () => {
         runtimeContext: { myData: 'test-value' },
         prepareStep: async ({ runtimeContext }) => {
           capturedContext = runtimeContext;
-          return undefined;
         },
         prompt: 'test',
       });
@@ -11272,7 +11511,6 @@ describe('generateText', () => {
         experimental_sandbox: sandbox,
         prepareStep: async ({ experimental_sandbox: sandbox }) => {
           capturedSandbox = sandbox;
-          return undefined;
         },
         prompt: 'test',
       });
@@ -12128,6 +12366,89 @@ describe('generateText', () => {
   });
 
   describe('tool execution approval', () => {
+    describe('messages array passed to the approval function', () => {
+      async function collectApprovalMessages({
+        prepareStep,
+      }: {
+        prepareStep?: () => { messages: ModelMessage[] };
+      } = {}) {
+        const approvalMessages: ModelMessage[][] = [];
+        let responseCount = 0;
+
+        await generateText({
+          model: new MockLanguageModelV4({
+            doGenerate: async () => {
+              const step = responseCount++;
+              return step < 2
+                ? {
+                    ...dummyResponseValues,
+                    content: [1, 2].map(index => ({
+                      type: 'tool-call' as const,
+                      toolCallId: `call-${step}-${index}`,
+                      toolName: 'tool1',
+                      input: `{ "value": "value" }`,
+                    })),
+                    finishReason: {
+                      unified: 'tool-calls' as const,
+                      raw: undefined,
+                    },
+                  }
+                : {
+                    ...dummyResponseValues,
+                    content: [{ type: 'text' as const, text: 'done' }],
+                  };
+            },
+          }),
+          tools: {
+            tool1: tool({
+              inputSchema: z.object({ value: z.string() }),
+              execute: async () => 'result1',
+            }),
+          },
+          toolApproval: ({ messages }) => {
+            approvalMessages.push(messages);
+            return 'approved';
+          },
+          prepareStep,
+          stopWhen: isStepCount(3),
+          prompt: 'test-input',
+        });
+
+        return approvalMessages;
+      }
+
+      it('should be the same for all tool calls of a step and new for every step', async () => {
+        const approvalMessages = await collectApprovalMessages();
+
+        expect(approvalMessages).toHaveLength(4);
+        expect(approvalMessages[1]).toBe(approvalMessages[0]);
+        expect(approvalMessages[3]).toBe(approvalMessages[2]);
+        expect(approvalMessages[2]).not.toBe(approvalMessages[0]);
+      });
+
+      it('should be new for every step when prepareStep returns the same messages array', async () => {
+        const preparedMessages: ModelMessage[] = [
+          { role: 'user', content: 'prepared-input' },
+        ];
+
+        const approvalMessages = await collectApprovalMessages({
+          prepareStep: () => ({ messages: preparedMessages }),
+        });
+
+        expect(approvalMessages).toEqual([
+          preparedMessages,
+          preparedMessages,
+          preparedMessages,
+          preparedMessages,
+        ]);
+        expect(approvalMessages[0]).not.toBe(preparedMessages);
+        expect(approvalMessages[1]).toBe(approvalMessages[0]);
+        expect(approvalMessages[2]).not.toBe(preparedMessages);
+        expect(approvalMessages[2]).not.toBe(approvalMessages[0]);
+        expect(approvalMessages[3]).toBe(approvalMessages[2]);
+      });
+    });
+
     it('should surface the reason for user approval requests', async () => {
       const result = await generateText({
         model: new MockLanguageModelV4({
@@ -12819,7 +13140,6 @@ describe('generateText', () => {
           ],
           prepareStep: ({ responseMessages }) => {
             prepareStepResponseMessages.push([...responseMessages]);
-            return undefined;
           },
         });
 
@@ -13005,7 +13325,7 @@ describe('generateText', () => {
           input,
         });
 
-        const result = await generateText({
+        await generateText({
           model: new MockLanguageModelV4({
             doGenerate: async () => ({
               ...dummyResponseValues,
@@ -13228,15 +13548,183 @@ describe('generateText', () => {
 
         expect(executeFunction).toHaveBeenCalledOnce();
       });
+
+      describe('when the model calls a tool', () => {
+        type Status =
+          | 'user-approval'
+          | 'approved'
+          | 'denied'
+          | 'not-applicable';
+
+        const callTool = ({
+          getStatus,
+          executeFunction,
+          messages = [{ role: 'user', content: 'test' }],
+        }: {
+          getStatus: () => Status;
+          executeFunction: ToolExecuteFunction<any, any, any>;
+          messages?: ModelMessage[];
+        }) => {
+          let step = 0;
+
+          return generateText({
+            model: new MockLanguageModelV4({
+              doGenerate: async () => {
+                if (step++ === 0) {
+                  return {
+                    ...dummyResponseValues,
+                    content: [
+                      {
+                        type: 'tool-call',
+                        toolCallType: 'function',
+                        toolCallId: 'call-1',
+                        toolName: 'tool1',
+                        input: `{ "value": "test" }`,
+                      },
+                    ],
+                    finishReason: { unified: 'tool-calls', raw: undefined },
+                  };
+                }
+
+                return {
+                  ...dummyResponseValues,
+                  content: [{ type: 'text', text: 'done' }],
+                  finishReason: { unified: 'stop', raw: 'stop' },
+                };
+              },
+            }),
+            tools: {
+              tool1: tool({
+                inputSchema: z.object({ value: z.string() }),
+                execute: executeFunction,
+              }),
+            },
+            toolApproval: { tool1: () => getStatus() },
+            experimental_toolApprovalSecret: testSecret,
+            stopWhen: isStepCount(3),
+            messages,
+          });
+        };
+
+        const getApprovalRequest = (messages: ModelMessage[]) =>
+          messages
+            .flatMap(message =>
+              message.role === 'assistant' &&
+              typeof message.content !== 'string'
+                ? message.content
+                : [],
+            )
+            .find(part => part.type === 'tool-approval-request');
+
+        it.each(['user-approval', 'approved'] as const)(
+          'should sign the approval request when the tool approval status is %s',
+          async status => {
+            const result = await callTool({
+              getStatus: () => status,
+              executeFunction: vi.fn().mockReturnValue('result1'),
+            });
+
+            const approvalRequest = getApprovalRequest(result.responseMessages);
+
+            expect(approvalRequest?.signature).toBe(
+              await signToolApproval({
+                secret: testSecret,
+                approvalId: approvalRequest!.approvalId,
+                toolCallId: 'call-1',
+                toolName: 'tool1',
+                input: { value: 'test' },
+              }),
+            );
+          },
+        );
+
+        it('should not sign the approval request when the tool call is denied automatically', async () => {
+          const result = await callTool({
+            getStatus: () => 'denied',
+            executeFunction: vi.fn().mockReturnValue('result1'),
+          });
+
+          const approvalRequest = getApprovalRequest(result.responseMessages);
+
+          expect(approvalRequest).toMatchObject({
+            toolCallId: 'call-1',
+            isAutomatic: true,
+          });
+          expect(approvalRequest).not.toHaveProperty('signature');
+        });
+
+        it('should reject an approved response to a tool call that was denied automatically', async () => {
+          const executeFunction = vi.fn().mockReturnValue('result1');
+          let status: Status = 'denied';
+
+          const result = await callTool({
+            getStatus: () => status,
+            executeFunction,
+          });
+
+          // The client omits the history that caused the denial, so the policy
+          // no longer denies the tool call when the approval is checked again.
+          status = 'not-applicable';
+
+          const [assistantMessage] = result.responseMessages;
+
+          await expect(
+            callTool({
+              getStatus: () => status,
+              executeFunction,
+              messages: [
+                { role: 'user', content: 'test' },
+                assistantMessage,
+                {
+                  role: 'tool',
+                  content: [
+                    {
+                      type: 'tool-approval-response',
+                      approvalId: getApprovalRequest(result.responseMessages)!
+                        .approvalId,
+                      approved: true,
+                    },
+                  ],
+                },
+              ],
+            }),
+          ).rejects.toThrowError(/missing signature/);
+
+          expect(executeFunction).not.toHaveBeenCalled();
+        });
+
+        it('should continue a conversation that ends with an automatic denial', async () => {
+          const executeFunction = vi.fn().mockReturnValue('result1');
+
+          const result = await callTool({
+            getStatus: () => 'denied',
+            executeFunction,
+          });
+
+          const [assistantMessage, toolMessage] = result.responseMessages;
+
+          const continued = await callTool({
+            getStatus: () => 'denied',
+            executeFunction,
+            messages: [
+              { role: 'user', content: 'test' },
+              assistantMessage,
+              toolMessage,
+            ],
+          });
+
+          expect(continued.text).toBe('done');
+          expect(executeFunction).not.toHaveBeenCalled();
+        });
+      });
     });
 
     describe('when a call from a single tool that needs approval is approved and the tool throws', () => {
-      let result: GenerateTextResult<any, any, any>;
       let prompts: LanguageModelV4Prompt[];
 
       beforeEach(async () => {
         prompts = [];
-        result = await generateText({
+        await generateText({
           model: new MockLanguageModelV4({
             doGenerate: async ({ prompt }) => {
               prompts.push(prompt);
@@ -14717,6 +15205,7 @@ describe('generateText', () => {
       expect(downloadCalls).toMatchInlineSnapshot(`
         [
           {
+            "abortSignal": undefined,
             "isUrlSupportedByModel": false,
             "url": "https://example.com/test.jpg",
           },

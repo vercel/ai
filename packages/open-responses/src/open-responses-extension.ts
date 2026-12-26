@@ -98,6 +98,10 @@ type OpenResponsesExtensionItemCodec<Type extends string> = {
   decodeItem?(options: {
     item: OpenResponsesExtensionItem<Type>;
     mode: 'generate' | 'stream';
+    /** Caller-registered tool name for this extension, when invoked as a provider tool. */
+    toolName?: string;
+    /** ID generator configured on the model. */
+    generateId?: () => string;
   }): MaybePromiseLike<OpenResponsesExtensionContentPart[] | undefined>;
 
   /**
@@ -129,6 +133,10 @@ type OpenResponsesExtensionEventCodec<Type extends string> = {
   decodeEvent?(options: {
     event: OpenResponsesExtensionEvent<Type>;
     state: Map<string, unknown>;
+    /** Caller-registered tool name for this extension, when invoked as a provider tool. */
+    toolName?: string;
+    /** ID generator configured on the model. */
+    generateId?: () => string;
   }): MaybePromiseLike<OpenResponsesExtensionStreamPart[] | undefined>;
 };
 
@@ -220,6 +228,8 @@ type OpenResponsesItemExtension = OpenResponsesExtensionRegistration & {
   decodeItem(options: {
     item: OpenResponsesExtensionItem<string>;
     mode: 'generate' | 'stream';
+    toolName?: string;
+    generateId?: () => string;
   }): MaybePromiseLike<OpenResponsesExtensionContentPart[] | undefined>;
 };
 
@@ -227,6 +237,8 @@ type OpenResponsesEventExtension = OpenResponsesExtensionRegistration & {
   decodeEvent(options: {
     event: OpenResponsesExtensionEvent<string>;
     state: Map<string, unknown>;
+    toolName?: string;
+    generateId?: () => string;
   }): MaybePromiseLike<OpenResponsesExtensionStreamPart[] | undefined>;
 };
 
@@ -251,6 +263,7 @@ const coreEventTypes = new Set([
   'response.incomplete',
   'response.output_item.added',
   'response.output_item.done',
+  'response.output_text.annotation.added',
   'response.output_text.delta',
   'response.output_text.done',
   'response.reasoning_summary_part.added',

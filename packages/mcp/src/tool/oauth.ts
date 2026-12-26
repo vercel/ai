@@ -32,6 +32,7 @@ import {
   fetchWithValidatedEndpoint,
   fetchUntrustedUrl,
   parseJSON,
+  secureJsonParse,
   validateDownloadUrl,
   type FetchFunction,
 } from '@ai-sdk/provider-utils';
@@ -159,7 +160,12 @@ function normalizeUrl(url: string | URL): string {
 
 /** Allow loopback HTTP(S) for local MCP OAuth (RFC 8252 §7.3, RFC 6761 §6.3). */
 function isOAuthLoopbackHost(hostname: string): boolean {
-  const normalized = hostname.toLowerCase().replace(/\.+$/, '');
+  const lower = hostname.toLowerCase();
+  let end = lower.length;
+  while (end > 0 && lower[end - 1] === '.') {
+    end--;
+  }
+  const normalized = lower.slice(0, end);
   return (
     normalized === 'localhost' ||
     normalized.endsWith('.localhost') ||
@@ -481,6 +487,7 @@ async function fetchWithCorsRetry(
           fetch: fetchFn,
           trustedOrigin,
           redirect: 'manual',
+          requireDnsValidation: true,
         }),
       headers,
       trustedOrigin,
@@ -572,6 +579,15 @@ async function discoverMetadataWithFallback(
   return response;
 }
 
+/**
+ * Parses the JSON body of a successful OAuth response. Uses `secureJsonParse`
+ * because the errors of `parseJSON` contain the full text, which can include
+ * tokens and client secrets.
+ */
+async function parseOAuthResponse(response: Response) {
+  return secureJsonParse(await response.text());
+}
+
 export async function discoverOAuthProtectedResourceMetadata(
   serverUrl: string | URL,
   opts?: { protocolVersion?: string; resourceMetadataUrl?: string | URL },
@@ -601,7 +617,9 @@ export async function discoverOAuthProtectedResourceMetadata(
       `HTTP ${response.status} trying to load well-known OAuth protected resource metadata.`,
     );
   }
-  return OAuthProtectedResourceMetadataSchema.parse(await response.json());
+  return OAuthProtectedResourceMetadataSchema.parse(
+    await parseOAuthResponse(response),
+  );
 }
 
 /**
@@ -750,12 +768,14 @@ export async function discoverAuthorizationServerMetadata(
     }
 
     if (type === 'oauth') {
-      const metadata = OAuthMetadataSchema.parse(await response.json());
+      const metadata = OAuthMetadataSchema.parse(
+        await parseOAuthResponse(response),
+      );
       assertMetadataIssuerMatches(metadata, expectedIssuer);
       return metadata;
     } else {
       const metadata = OpenIdProviderDiscoveryMetadataSchema.parse(
-        await response.json(),
+        await parseOAuthResponse(response),
       );
       assertMetadataIssuerMatches(metadata, expectedIssuer);
 
@@ -1021,6 +1041,7 @@ export async function exchangeAuthorization(
     resource,
     addClientAuthentication,
     fetchFn,
+    trustedOrigin = getTrustedLoopbackOrigin(authorizationServerUrl),
   }: {
     metadata?: AuthorizationServerMetadata;
     clientInformation: OAuthClientInformation;
@@ -1030,6 +1051,8 @@ export async function exchangeAuthorization(
     resource?: URL;
     addClientAuthentication?: OAuthClientProvider['addClientAuthentication'];
     fetchFn?: FetchFunction;
+    /** Developer-configured origin, never derived from response metadata. */
+    trustedOrigin?: string;
   },
 ): Promise<OAuthTokens> {
   const grantType = 'authorization_code';
@@ -1037,7 +1060,6 @@ export async function exchangeAuthorization(
   const tokenUrl = metadata?.token_endpoint
     ? new URL(metadata.token_endpoint)
     : new URL('/token', authorizationServerUrl);
-  const trustedOrigin = getTrustedLoopbackOrigin(authorizationServerUrl);
   assertSafeOAuthEndpoint(tokenUrl, {
     allowLoopback: tokenUrl.origin === trustedOrigin,
   });
@@ -1093,13 +1115,14 @@ export async function exchangeAuthorization(
     },
     fetch: fetchFn,
     trustedOrigin,
+    requireDnsValidation: true,
   });
 
   if (!response.ok) {
     throw await parseErrorResponse(response);
   }
 
-  return OAuthTokensSchema.parse(await response.json());
+  return OAuthTokensSchema.parse(await parseOAuthResponse(response));
 }
 
 /**
@@ -1123,6 +1146,7 @@ export async function refreshAuthorization(
     resource,
     addClientAuthentication,
     fetchFn,
+    trustedOrigin = getTrustedLoopbackOrigin(authorizationServerUrl),
   }: {
     metadata?: AuthorizationServerMetadata;
     clientInformation: OAuthClientInformation;
@@ -1130,6 +1154,8 @@ export async function refreshAuthorization(
     resource?: URL;
     addClientAuthentication?: OAuthClientProvider['addClientAuthentication'];
     fetchFn?: FetchFunction;
+    /** Developer-configured origin, never derived from response metadata. */
+    trustedOrigin?: string;
   },
 ): Promise<OAuthTokens> {
   const grantType = 'refresh_token';
@@ -1149,7 +1175,6 @@ export async function refreshAuthorization(
   } else {
     tokenUrl = new URL('/token', authorizationServerUrl);
   }
-  const trustedOrigin = getTrustedLoopbackOrigin(authorizationServerUrl);
   assertSafeOAuthEndpoint(tokenUrl, {
     allowLoopback: tokenUrl.origin === trustedOrigin,
   });
@@ -1194,6 +1219,7 @@ export async function refreshAuthorization(
     },
     fetch: fetchFn,
     trustedOrigin,
+    requireDnsValidation: true,
   });
   if (!response.ok) {
     throw await parseErrorResponse(response);
@@ -1201,7 +1227,7 @@ export async function refreshAuthorization(
 
   return OAuthTokensSchema.parse({
     refresh_token: refreshToken,
-    ...(await response.json()),
+    ...(await parseOAuthResponse(response)),
   });
 }
 
@@ -1214,10 +1240,13 @@ export async function registerClient(
     metadata,
     clientMetadata,
     fetchFn,
+    trustedOrigin = getTrustedLoopbackOrigin(authorizationServerUrl),
   }: {
     metadata?: AuthorizationServerMetadata;
     clientMetadata: OAuthClientMetadata;
     fetchFn?: FetchFunction;
+    /** Developer-configured origin, never derived from response metadata. */
+    trustedOrigin?: string;
   },
 ): Promise<OAuthClientInformationFull> {
   let registrationUrl: URL;
@@ -1233,7 +1262,6 @@ export async function registerClient(
   } else {
     registrationUrl = new URL('/register', authorizationServerUrl);
   }
-  const trustedOrigin = getTrustedLoopbackOrigin(authorizationServerUrl);
   assertSafeOAuthEndpoint(registrationUrl, {
     allowLoopback: registrationUrl.origin === trustedOrigin,
   });
@@ -1255,13 +1283,16 @@ export async function registerClient(
     },
     fetch: fetchFn,
     trustedOrigin,
+    requireDnsValidation: true,
   });
 
   if (!response.ok) {
     throw await parseErrorResponse(response);
   }
 
-  return OAuthClientInformationFullSchema.parse(await response.json());
+  return OAuthClientInformationFullSchema.parse(
+    await parseOAuthResponse(response),
+  );
 }
 
 function inferOAuthApplicationType(redirectUris: string[]): 'native' | 'web' {
@@ -1594,6 +1625,7 @@ async function authInternal(
         scope: selectedScope,
       },
       fetchFn,
+      trustedOrigin: trustedAuthorizationServerOrigin,
     });
 
     clientInformation = addAuthorizationServerInformationToClientInformation(
@@ -1648,6 +1680,7 @@ async function authInternal(
       resource,
       addClientAuthentication: provider.addClientAuthentication,
       fetchFn: fetchFn,
+      trustedOrigin: trustedAuthorizationServerOrigin,
     });
 
     await provider.saveTokens(
@@ -1673,6 +1706,7 @@ async function authInternal(
         resource,
         addClientAuthentication: provider.addClientAuthentication,
         fetchFn,
+        trustedOrigin: trustedAuthorizationServerOrigin,
       });
 
       await provider.saveTokens(

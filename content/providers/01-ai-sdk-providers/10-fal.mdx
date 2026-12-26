@@ -110,6 +110,13 @@ You can use the following optional settings to customize the Fal provider instan
 You can create Fal image models using the `.image()` factory method.
 For more on image generation with the AI SDK see [generateImage()](/docs/reference/ai-sdk-core/generate-image).
 
+<Note type="warning">
+  The provider downloads generated images from URLs returned by Fal using the
+  `fetch` option of `createFal`. On Node.js, pass a `guarded-fetch` transport
+  there to validate DNS results. See [Secure URL
+  Fetching](/docs/advanced/secure-url-fetching#opt-in-dns-protection-on-nodejs).
+</Note>
+
 ### Basic Usage
 
 ```ts
@@ -139,6 +146,9 @@ providerMetadata.fal.images[0].contentType; // string, mime type of the image
 ```
 
 ### Model Capabilities
+
+Use `falModelCapabilities(modelId)` from `@ai-sdk/fal` to look up a model's
+declared capabilities and provider options, grouped by endpoint.
 
 Fal offers many models optimized for different use cases. Here are a few popular examples. For a full list of models, see the [Fal AI Search Page](https://fal.ai/explore/search).
 

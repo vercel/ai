@@ -1,6 +1,5 @@
 import {
   APICallError,
-  getErrorMessage,
   type Experimental_VideoModelV4 as VideoModelV4,
   type Experimental_VideoModelV4CallOptions as VideoModelV4CallOptions,
   type Experimental_VideoModelV4File as VideoModelV4File,
@@ -17,7 +16,6 @@ import {
   zodSchema,
   combineHeaders,
   convertUint8ArrayToBase64,
-  createJsonErrorResponseHandler,
   createJsonResponseHandler,
   parseJsonEventStream,
   postJsonToApi,
@@ -26,8 +24,20 @@ import {
 } from '@ai-sdk/provider-utils';
 import { z } from './zod';
 import type { GatewayConfig } from './gateway-config';
+import { gatewayFailedResponseHandler } from './gateway-failed-response-handler';
 import { asGatewayError } from './errors';
 import { parseAuthMethod } from './errors/parse-auth-method';
+import { gatewayWarningSchema } from './gateway-warning-schema';
+import { withGatewayRequestTelemetryRedaction } from './redact-gateway-request-credentials';
+
+/**
+ * Maximum size of the result event: 512 * 1024 * 1024 characters.
+ *
+ * The result event contains all generated videos, which can be base64 encoded,
+ * so it can be much larger than the default maximum event size. The limit is
+ * about the maximum length of a string in V8.
+ */
+const MAX_RESULT_EVENT_SIZE = 512 * 1024 * 1024;
 
 export class GatewayVideoModel implements VideoModelV4 {
   readonly specificationVersion = 'v4' as const;
@@ -70,7 +80,9 @@ export class GatewayVideoModel implements VideoModelV4 {
           await resolve(this.config.o11yHeaders),
           { accept: 'text/event-stream' },
         ),
-        body: this.buildRequestBody(options),
+        body: withGatewayRequestTelemetryRedaction(
+          this.buildRequestBody(options),
+        ),
         successfulResponseHandler: async ({
           response,
           url,
@@ -92,6 +104,7 @@ export class GatewayVideoModel implements VideoModelV4 {
           const eventStream = parseJsonEventStream({
             stream: response.body,
             schema: gatewayVideoEventSchema,
+            maxEventSize: MAX_RESULT_EVENT_SIZE,
           });
 
           const reader = eventStream.getReader();
@@ -147,10 +160,7 @@ export class GatewayVideoModel implements VideoModelV4 {
             responseHeaders: Object.fromEntries([...response.headers]),
           };
         },
-        failedResponseHandler: createJsonErrorResponseHandler({
-          errorSchema: z.any(),
-          errorToMessage: data => getErrorMessage(data) ?? 'unknown error',
-        }),
+        failedResponseHandler: gatewayFailedResponseHandler,
         ...(abortSignal && { abortSignal }),
         fetch: this.config.fetch,
       });
@@ -209,19 +219,16 @@ export class GatewayVideoModel implements VideoModelV4 {
           this.getModelConfigHeaders(),
           await resolve(this.config.o11yHeaders),
         ),
-        body: {
+        body: withGatewayRequestTelemetryRedaction({
           ...this.buildRequestBody(options),
           // The spec option is `webhookUrl`; the Gateway's wire contract for a
           // completion webhook is `callbackUrl`.
           ...(webhookUrl && { callbackUrl: webhookUrl }),
-        },
+        }),
         successfulResponseHandler: createJsonResponseHandler(
           gatewayVideoStartResponseSchema,
         ),
-        failedResponseHandler: createJsonErrorResponseHandler({
-          errorSchema: z.any(),
-          errorToMessage: data => getErrorMessage(data) ?? 'unknown error',
-        }),
+        failedResponseHandler: gatewayFailedResponseHandler,
         ...(abortSignal && { abortSignal }),
         fetch: this.config.fetch,
       });
@@ -270,10 +277,7 @@ export class GatewayVideoModel implements VideoModelV4 {
         successfulResponseHandler: createJsonResponseHandler(
           gatewayVideoStatusResponseSchema,
         ),
-        failedResponseHandler: createJsonErrorResponseHandler({
-          errorSchema: z.any(),
-          errorToMessage: data => getErrorMessage(data) ?? 'unknown error',
-        }),
+        failedResponseHandler: gatewayFailedResponseHandler,
         ...(abortSignal && { abortSignal }),
         fetch: this.config.fetch,
       });
@@ -403,11 +407,12 @@ function maybeEncodeVideoFile(file: VideoModelV4File) {
 }
 
 const providerMetadataEntrySchema = () =>
-  z
-    .object({
-      videos: z.array(z.unknown()).optional(),
-    })
-    .catchall(z.unknown());
+  z.catchall(
+    z.object({
+      videos: z.optional(z.array(z.unknown())),
+    }),
+    z.unknown(),
+  );
 
 const gatewayVideoDataSchema = () =>
   z.union([
@@ -427,46 +432,23 @@ const gatewayVideoDataSchema = () =>
     }),
   ]);
 
-const gatewayVideoWarningSchema = () =>
-  z.discriminatedUnion('type', [
-    z.object({
-      type: z.literal('unsupported'),
-      feature: z.string(),
-      details: z.string().optional(),
-    }),
-    z.object({
-      type: z.literal('compatibility'),
-      feature: z.string(),
-      details: z.string().optional(),
-    }),
-    z.object({
-      type: z.literal('deprecated'),
-      setting: z.string(),
-      message: z.string(),
-    }),
-    z.object({
-      type: z.literal('other'),
-      message: z.string(),
-    }),
-  ]);
-
 const gatewayVideoEventSchema = lazySchema(() =>
   zodSchema(
     z.discriminatedUnion('type', [
       z.object({
         type: z.literal('result'),
         videos: z.array(gatewayVideoDataSchema()),
-        warnings: z.array(gatewayVideoWarningSchema()).optional(),
-        providerMetadata: z
-          .record(z.string(), providerMetadataEntrySchema())
-          .optional(),
+        warnings: z.optional(z.array(gatewayWarningSchema())),
+        providerMetadata: z.optional(
+          z.record(z.string(), providerMetadataEntrySchema()),
+        ),
       }),
       z.object({
         type: z.literal('error'),
         message: z.string(),
         errorType: z.string(),
         statusCode: z.number(),
-        param: z.unknown().nullable(),
+        param: z.nullable(z.unknown()),
       }),
     ]),
   ),
@@ -476,10 +458,10 @@ const gatewayVideoStartResponseSchema = lazySchema(() =>
   zodSchema(
     z.object({
       operation: z.unknown(),
-      warnings: z.array(gatewayVideoWarningSchema()).nullish(),
-      providerMetadata: z
-        .record(z.string(), providerMetadataEntrySchema())
-        .nullish(),
+      warnings: z.nullish(z.array(gatewayWarningSchema())),
+      providerMetadata: z.nullish(
+        z.record(z.string(), providerMetadataEntrySchema()),
+      ),
     }),
   ),
 );
@@ -489,31 +471,31 @@ const gatewayVideoStatusResponseSchema = lazySchema(() =>
     z.discriminatedUnion('status', [
       z.object({
         status: z.literal('pending'),
-        warnings: z.array(gatewayVideoWarningSchema()).nullish(),
-        providerMetadata: z
-          .record(z.string(), providerMetadataEntrySchema())
-          .nullish(),
+        warnings: z.nullish(z.array(gatewayWarningSchema())),
+        providerMetadata: z.nullish(
+          z.record(z.string(), providerMetadataEntrySchema()),
+        ),
       }),
       z.object({
         status: z.literal('completed'),
         videos: z.array(gatewayVideoDataSchema()),
-        warnings: z.array(gatewayVideoWarningSchema()).nullish(),
-        providerMetadata: z
-          .record(z.string(), providerMetadataEntrySchema())
-          .nullish(),
+        warnings: z.nullish(z.array(gatewayWarningSchema())),
+        providerMetadata: z.nullish(
+          z.record(z.string(), providerMetadataEntrySchema()),
+        ),
       }),
       z.object({
         status: z.literal('error'),
         error: z.string(),
-        providerMetadata: z
-          .record(z.string(), providerMetadataEntrySchema())
-          .nullish(),
+        providerMetadata: z.nullish(
+          z.record(z.string(), providerMetadataEntrySchema()),
+        ),
       }),
       z.object({
         status: z.literal('cancelled'),
-        providerMetadata: z
-          .record(z.string(), providerMetadataEntrySchema())
-          .nullish(),
+        providerMetadata: z.nullish(
+          z.record(z.string(), providerMetadataEntrySchema()),
+        ),
       }),
     ]),
   ),

@@ -10,7 +10,6 @@ import type { InferUITools, UIMessage } from 'ai';
 export const deepAgentsHarnessAgent = new HarnessAgent({
   harness: deepAgents,
   tools: { getUserName: getUserNameTool },
-  debug: { enabled: true },
   telemetry: {
     integrations: [
       createTraceTreeReporter(),

@@ -305,10 +305,10 @@ const googleVertex = createGoogleVertex({
 ### Language Models
 
 You can create models that call the Vertex API using the provider instance.
-The first argument is the model id, e.g. `gemini-3.8-flash`.
+The first argument is the model id, e.g. `gemini-4-hydrogen`.
 
 ```ts
-const model = googleVertex('gemini-3.8-flash');
+const model = googleVertex('gemini-4-hydrogen');
 ```
 
 <Note>
@@ -349,6 +349,11 @@ The following optional provider options are available for Google Vertex models:
   Optional. The name of the cached content used as context to serve the prediction.
   Format: projects/\{project\}/locations/\{location\}/cachedContents/\{cachedContent\}
 
+- **cacheControl** _\{ mode: 'OFF' \}_
+
+  Optional. Controls request-level context caching behavior.
+  Set `{ mode: 'OFF' }` to opt out of implicit cache writes on the request.
+
 - **structuredOutputs** _boolean_
 
   Optional. Enable structured output. Default is true.
@@ -372,6 +377,11 @@ The following optional provider options are available for Google Vertex models:
     - `HARM_CATEGORY_HARASSMENT`
     - `HARM_CATEGORY_SEXUALLY_EXPLICIT`
     - `HARM_CATEGORY_CIVIC_INTEGRITY`
+    - `HARM_CATEGORY_IMAGE_HATE`
+    - `HARM_CATEGORY_IMAGE_DANGEROUS_CONTENT`
+    - `HARM_CATEGORY_IMAGE_HARASSMENT`
+    - `HARM_CATEGORY_IMAGE_SEXUALLY_EXPLICIT`
+    - `HARM_CATEGORY_JAILBREAK`
 
   - **threshold** _string_
 
@@ -381,6 +391,7 @@ The following optional provider options are available for Google Vertex models:
     - `BLOCK_MEDIUM_AND_ABOVE`
     - `BLOCK_ONLY_HIGH`
     - `BLOCK_NONE`
+    - `OFF`
 
 - **audioTimestamp** _boolean_
 
@@ -583,7 +594,7 @@ import { googleVertex } from '@ai-sdk/google-vertex';
 import { generateText } from 'ai';
 
 const result = await generateText({
-  model: googleVertex('gemini-3.8-flash'),
+  model: googleVertex('gemini-4-hydrogen'),
   tools: {
     enterprise_web_search: googleVertex.tools.enterpriseWebSearch({}),
   },
@@ -601,7 +612,7 @@ import { type GoogleLanguageModelOptions } from '@ai-sdk/google';
 import { generateText } from 'ai';
 
 const result = await generateText({
-  model: googleVertex('gemini-3.8-flash'),
+  model: googleVertex('gemini-4-hydrogen'),
   tools: {
     google_maps: googleVertex.tools.googleMaps({}),
   },
@@ -617,6 +628,30 @@ const result = await generateText({
 ```
 
 The optional `retrievalConfig.latLng` provider option provides location context for queries about nearby places. This configuration applies to any grounding tools that support location context.
+
+#### Remote MCP Server
+
+For Vertex Interactions models (`googleVertex.interactions(...)`), `googleVertex.tools.mcpServer` connects a remote MCP server so the model can call its tools. Header values are sent to the API and redacted from telemetry.
+
+```ts
+import { googleVertex } from '@ai-sdk/google-vertex';
+import { generateText } from 'ai';
+
+const { text } = await generateText({
+  model: googleVertex.interactions('gemini-4-hydrogen'),
+  tools: {
+    mcp_server: googleVertex.tools.mcpServer({
+      name: 'local-mcp',
+      url: 'https://example.com/mcp',
+      headers: { Authorization: `Bearer ${process.env.MCP_TOKEN}` },
+      allowedTools: ['getWeather'],
+    }),
+  },
+  prompt: 'What is the weather in San Francisco right now?',
+});
+```
+
+See [Remote MCP servers](/providers/ai-sdk-providers/google#remote-mcp-servers) for the Google provider equivalent.
 
 #### Streaming Function Call Arguments
 
@@ -684,7 +719,7 @@ import { generateText, streamText } from 'ai';
 
 // For generateText:
 const { text, reasoningText, reasoning } = await generateText({
-  model: googleVertex('gemini-3.8-flash'), // Or other supported model via Vertex
+  model: googleVertex('gemini-4-hydrogen'), // Or other supported model via Vertex
   providerOptions: {
     vertex: {
       thinkingConfig: {
@@ -702,7 +737,7 @@ console.log('Final Text:', text);
 
 // For streamText:
 const result = streamText({
-  model: googleVertex('gemini-3.8-flash'), // Or other supported model via Vertex
+  model: googleVertex('gemini-4-hydrogen'), // Or other supported model via Vertex
   providerOptions: {
     vertex: {
       thinkingConfig: {
@@ -843,6 +878,14 @@ caller must have access to the referenced object.
 HTTP(S) tool-result files are downloaded and sent as inline data, subject to
 `toolResultDownloads.maxBytes`. Direct GCS tool-result forwarding is not supported
 for older Gemini models or MIME types outside the list above.
+
+<Note type="warning">
+  HTTP(S) tool-result files are downloaded using the `fetch` option of
+  `createGoogleVertex`; the Vertex API key is not sent to those hosts. For
+  untrusted URLs on Node.js, pass a `guarded-fetch` transport there. Direct
+  `gs://` references are fetched by Vertex instead. See [Secure URL
+  Fetching](/docs/advanced/secure-url-fetching#opt-in-dns-protection-on-nodejs).
+</Note>
 
 ### Cached Content
 
@@ -1049,8 +1092,12 @@ The following Zod features are known to not work with Google Vertex:
 
 | Model                            | Image Input | Object Generation | Tool Usage | Tool Streaming |
 | -------------------------------- | ----------- | ----------------- | ---------- | -------------- |
-| `gemini-nano-banana-2.1`         | <Check />   | <Cross />         | <Cross />  | <Cross />      |
+| `gemini-nano-banana-2.1`         | <Check />   | <Check />         | <Check />  | <Check />      |
 | `gemini-4-argon`                 | <Check />   | <Check />         | <Check />  | <Check />      |
+| `gemini-4-carbon`                | <Check />   | <Check />         | <Check />  | <Check />      |
+| `gemini-4-hydrogen`              | <Check />   | <Check />         | <Check />  | <Check />      |
+| `gemini-helium`                  | <Check />   | <Check />         | <Check />  | <Check />      |
+| `gemini-4-neon`                  | <Check />   | <Check />         | <Check />  | <Check />      |
 | `gemini-3.8-flash`               | <Check />   | <Check />         | <Check />  | <Check />      |
 | `gemini-3.7-flash`               | <Check />   | <Check />         | <Check />  | <Check />      |
 | `gemini-3.6-flash`               | <Check />   | <Check />         | <Check />  | <Check />      |
@@ -1059,8 +1106,6 @@ The following Zod features are known to not work with Google Vertex:
 | `gemini-2.5-pro`                 | <Check />   | <Check />         | <Check />  | <Check />      |
 | `gemini-2.5-flash`               | <Check />   | <Check />         | <Check />  | <Check />      |
 | `gemini-2.5-flash-lite`          | <Check />   | <Check />         | <Check />  | <Check />      |
-| `gemini-2.0-flash`               | <Check />   | <Check />         | <Check />  | <Check />      |
-| `gemini-3-pro-preview`           | <Check />   | <Check />         | <Check />  | <Check />      |
 | `gemini-3-pro-image-preview`     | <Check />   | <Check />         | <Check />  | <Check />      |
 | `gemini-3-flash-preview`         | <Check />   | <Check />         | <Check />  | <Check />      |
 | `gemini-3.1-pro-preview`         | <Check />   | <Check />         | <Check />  | <Check />      |
@@ -1134,6 +1179,48 @@ The following optional provider options are available for Google Vertex AI embed
 
   Optional. When set to `true`, input text will be truncated if it exceeds the maximum length. When set to `false`, an error is returned if the input text is too long. Defaults to `true`.
 
+- **content**: _array_
+
+  Optional. Per-value multimodal content parts for embedding non-text content (images, video, PDF, audio). Each entry corresponds to the embedding value at the same index, and its parts are merged with the text value in the request. Use `null` for entries that are text-only. The array length must match the number of values being embedded. Each non-null entry is an array of parts, where each part can be `{ text: string }`, `{ inlineData: { mimeType: string, data: string } }` for inline base64 data, or `{ fileData: { fileUri: string, mimeType: string } }` to reference remote content, such as a Google Cloud Storage URI (`gs://...`). Supported by models that use the `:embedContent` endpoint, such as `gemini-embedding-2`. Other models ignore it and return an `unsupported` warning.
+
+#### Multimodal Embeddings
+
+Gemini embedding models such as `gemini-embedding-2` can embed images, video, PDF and audio through the `content` option. Vertex AI reports a per-modality breakdown of the input tokens, which is available in the provider metadata:
+
+```ts
+import {
+  googleVertex,
+  type GoogleVertexEmbeddingModelOptions,
+} from '@ai-sdk/google-vertex';
+import { embed } from 'ai';
+import { readFileSync } from 'node:fs';
+
+const { embedding, usage, providerMetadata } = await embed({
+  model: googleVertex.embeddingModel('gemini-embedding-2'),
+  value: 'a photo of a beach',
+  providerOptions: {
+    googleVertex: {
+      content: [
+        [
+          {
+            inlineData: {
+              mimeType: 'image/png',
+              data: readFileSync('./beach.png').toString('base64'),
+            },
+          },
+        ],
+      ],
+    } satisfies GoogleVertexEmbeddingModelOptions,
+  },
+});
+
+console.log(usage.tokens); // total input tokens
+console.log(providerMetadata?.googleVertex?.usageMetadata);
+// { promptTokenCount: 261, promptTokensDetails: [{ modality: 'IMAGE', tokenCount: 258 }, { modality: 'TEXT', tokenCount: 3 }] }
+```
+
+`gemini-embedding-2` embeds one value per call. With `embedMany`, each call receives the `content` entry that matches its value.
+
 #### Model Capabilities
 
 {/* model-capabilities:google-vertex-embedding:start */}
@@ -1180,6 +1267,8 @@ const { image } = await generateImage({
   aspectRatio: '1:1',
 });
 ```
+
+When Vertex returns usage metadata, `providerMetadata.googleVertex.usageMetadata` includes the original token counts, including counts by modality when available. The aggregate `usage` totals are unchanged.
 
 Gemini image models also support image editing by providing input images:
 
@@ -1459,6 +1548,40 @@ Gemini does not provide separate caption segments and warns if `'segment'` is
 requested. These shared timing controls currently apply to Gemini transcription;
 Chirp and telephony use their provider settings below.
 
+`gemini-3.5-transcribe-live` transcribes live audio with
+[`streamTranscription`](/docs/ai-sdk-core/transcription#streaming-transcription)
+over the Vertex Live API. It authenticates with an `Authorization` header, which
+native WebSockets cannot send, so pass a header-capable implementation such as
+the `ws` package:
+
+```ts
+import {
+  createVertex,
+  type GoogleVertexProviderSettings,
+} from '@ai-sdk/google-vertex';
+import { streamTranscription } from 'ai';
+import { WebSocket } from 'ws';
+
+const vertex = createVertex({
+  // `ws`'s WebSocket type differs from the DOM-style WebSocketConstructor.
+  webSocket: WebSocket as unknown as GoogleVertexProviderSettings['webSocket'],
+});
+
+const result = streamTranscription({
+  model: vertex.transcription('gemini-3.5-transcribe-live'),
+  audio, // ReadableStream of 16kHz 16-bit mono PCM chunks
+  inputAudioFormat: { type: 'audio/pcm', rate: 16000 },
+});
+```
+
+By default, server-side voice activity detection splits the audio into segments
+at pauses, and each segment is emitted as a `transcript-final` part. For
+push-to-talk input, set
+`providerOptions.googleVertex.streaming.automaticActivityDetection.disabled` to
+`true`: the whole audio stream is then transcribed as a single turn without
+splitting at pauses, and the transcript is finalized as soon as the audio input
+closes.
+
 #### Speech-to-Text transcription
 
 You can transcribe audio with Google Cloud Speech-to-Text models using the
@@ -1540,6 +1663,47 @@ The following provider options are available:
 | `telephony` | Available                                                 | Explicit supported language codes, with alternative language detection support |
 
 {/* model-capabilities:google-vertex-transcription:end */}
+
+### Decision Models
+
+Create an experimental decision model with `googleVertex.decisionModel(modelId)`.
+It calls the Gemini Decisions API on Vertex AI for Choice, Score, and Boolean
+questions. For more on decisions with the AI SDK see [Decisions](/docs/ai-sdk-core/decisions).
+
+```ts
+import { createGoogleVertex } from '@ai-sdk/google-vertex';
+import { experimental_decide } from 'ai';
+
+const googleVertex = createGoogleVertex({ location: 'global' });
+
+const { answers } = await experimental_decide({
+  model: googleVertex.decisionModel('gemini-decision-2'),
+  state: 'I was charged twice.',
+  questions: {
+    requestsRefund: {
+      type: 'boolean',
+      instructions: 'Is the customer requesting money back?',
+    },
+    department: {
+      type: 'choice',
+      instructions: 'Which team should handle this?',
+      criteria: { billing: 'Charges and refunds', support: 'Other requests' },
+    },
+  },
+});
+```
+
+The Decisions API on Vertex AI is available in the `global`, `us`, and `eu`
+locations. Other locations return a `404 Method not found` error. Decision
+models require Google Cloud credentials and do not support Express Mode API keys.
+
+Questions, answers, limits, and the result's `providerMetadata.google` are the
+same as for the [Google provider's decision models](/providers/ai-sdk-providers/google#decision-models).
+The visual resolution options are supported as well: set `resolution` on a file
+part or `mediaResolution` on the call under `providerOptions.googleVertex`
+(`providerOptions.vertex` and `providerOptions.google` are also accepted).
+The option types are exported as `GoogleVertexDecisionFileOptions` and
+`GoogleVertexDecisionModelOptions`.
 
 ## Google Vertex Anthropic Provider Usage
 
@@ -1818,8 +1982,8 @@ You can still set `providerOptions.anthropic.structuredOutputMode` per request:
   the Anthropic provider's existing behavior of switching to native output when
   the model supports it and the schema can be represented, even without this
   opt-in. This fallback also applies in `'auto'` mode with the opt-in disabled.
-  Models such as `claude-opus-5-5`, `claude-sonnet-5-5`, and `claude-fable-5-1`
-  therefore require the `structured_outputs` policy regardless of this setting.
+  Models such as `claude-opus-5-5`, `claude-sonnet-5-5`, `claude-fable-5-1`,
+  and `claude-fable-5-2` therefore require the `structured_outputs` policy regardless of this setting.
 - `'outputFormat'` explicitly requests native output, bypassing the opt-in and
   model detection. The API rejects unsupported or policy-denied requests.
 
@@ -2133,6 +2297,7 @@ See also [Anthropic Model Comparison](https://docs.anthropic.com/en/docs/about-c
 | Model                           | Image Input | Object Generation | Tool Usage | Tool Streaming | Computer Use |
 | ------------------------------- | ----------- | ----------------- | ---------- | -------------- | ------------ |
 | `claude-fable-5-1`              | <Check />   | <Check />         | <Check />  | <Check />      | <Check />    |
+| `claude-fable-5-2`              | <Check />   | <Check />         | <Check />  | <Check />      | <Check />    |
 | `claude-3-7-sonnet@20250219`    | <Check />   | <Check />         | <Check />  | <Check />      | <Check />    |
 | `claude-3-5-sonnet-v2@20241022` | <Check />   | <Check />         | <Check />  | <Check />      | <Check />    |
 | `claude-3-5-sonnet@20240620`    | <Check />   | <Check />         | <Check />  | <Check />      | <Cross />    |
@@ -2511,6 +2676,7 @@ The following option definitions are generated from the provider catalog.
 | language      | `responseModalities`          | Response modalities to generate.                      |
 | language      | `thinkingConfig`              | Thinking budget, level, and thought output.           |
 | language      | `cachedContent`               | Cached content to use as request context.             |
+| language      | `cacheControl`                | Request-level context caching control.                |
 | language      | `structuredOutputs`           | Whether to send the JSON response schema.             |
 | language      | `safetySettings`              | Safety settings for the request.                      |
 | language      | `threshold`                   | Default threshold for configurable safety categories. |
@@ -2526,6 +2692,7 @@ The following option definitions are generated from the provider catalog.
 | language      | `requestType`                 | Request routing type. Vertex AI only.                 |
 | image         | `thinkingConfig`              | Thinking budget, level, and thought output.           |
 | image         | `cachedContent`               | Cached content to use as request context.             |
+| image         | `cacheControl`                | Request-level context caching control.                |
 | image         | `structuredOutputs`           | Whether to send the JSON response schema.             |
 | image         | `safetySettings`              | Safety settings for the request.                      |
 | image         | `threshold`                   | Default threshold for configurable safety categories. |
@@ -2543,6 +2710,7 @@ The following option definitions are generated from the provider catalog.
 | embedding     | `taskType`                    | Task for which embeddings are optimized.              |
 | embedding     | `title`                       | Document title; requires RETRIEVAL_DOCUMENT.          |
 | embedding     | `autoTruncate`                | Truncate inputs exceeding the model context.          |
+| embedding     | `content`                     | Per-value multimodal parts; embedContent models only. |
 | speech        | `speechMetadata`              | Directions for Gemini 3.8 speech.                     |
 | speech        | `turns`                       | Structured transcript for Gemini 3.8 speech.          |
 | speech        | `multiSpeakerVoiceConfig`     | Voice configuration for dialogue speakers.            |
@@ -2554,6 +2722,7 @@ The following option definitions are generated from the provider catalog.
 | transcription | `wordTimestamp`               | Include Gemini word timestamps.                       |
 | transcription | `diarization`                 | Enable Gemini speaker diarization.                    |
 | transcription | `mode`                        | Verbatim or smart Gemini transcription formatting.    |
+| transcription | `streaming`                   | Live Gemini voice activity detection.                 |
 | video         | `pollIntervalMs`              | Polling interval.                                     |
 | video         | `pollTimeoutMs`               | Polling timeout.                                      |
 | video         | `personGeneration`            | Policy for generating people.                         |

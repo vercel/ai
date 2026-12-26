@@ -5,11 +5,20 @@ import {
   type Experimental_SandboxSession,
 } from '@ai-sdk/provider-utils';
 import type { HarnessV1Skill } from '../v1';
+import { MAX_DIAGNOSTIC_OUTPUT_LENGTH } from './sandbox-output-limits';
+import { normalizeSkillNameKey } from './v2/merge-skills';
 import { shellQuote } from './shell-quote';
 
 const SKILLS_MANIFEST_FILENAME = '.ai-sdk-harness-skills.json';
 const SKILLS_MANIFEST_VERSION = 1;
 const SAFE_MANIFEST_SKILL_NAME = /^[A-Za-z0-9._-]+$/;
+const COLLISION_EXIT_CODE = 42;
+/*
+ * Linux caps a single `argv` string (`bash -c <command>`) at `MAX_ARG_STRLEN`
+ * (128 KiB). Keeping each batched shell script under 64 KiB leaves ample
+ * headroom while still writing typical skill sets in a single round-trip.
+ */
+const MAX_SHELL_SCRIPT_BYTES = 64 * 1024;
 
 export type SkillFilePathMode = 'relative' | 'strip-leading-slashes';
 
@@ -98,27 +107,18 @@ export async function writeSkills({
    * any listed directory may contain only part of its intended files.
    */
   if (existingManifest?.state === 'pending') {
-    await ensureSkillsDirectory({ sandbox, rootDir, abortSignal });
     const recoveryNames = existingManifest.skills.map(skill => skill.name);
-    await removeSkillDirectories({
-      sandbox,
-      rootDir,
-      skillNames: recoveryNames,
-      abortSignal,
-    });
     const removed = recoveryNames
       .filter(name => !nextByName.has(name))
       .sort((a, b) => a.localeCompare(b));
-    await writeProjectedSkills({
+    await executeBatchedSkillUpdate({
       sandbox,
       rootDir,
-      skills: projectedSkills,
-      abortSignal,
-    });
-    await writeSkillsManifest({
-      sandbox,
       manifestPath,
-      manifest: {
+      unownedSkillNames: [],
+      skillNamesToRemove: recoveryNames,
+      skillsToWrite: projectedSkills,
+      completeManifest: {
         version: SKILLS_MANIFEST_VERSION,
         state: 'complete',
         skills: nextEntries,
@@ -156,28 +156,28 @@ export async function writeSkills({
   }
 
   const previouslyOwned = new Set(previousEntries.map(entry => entry.name));
-  for (const skillName of written) {
-    if (previouslyOwned.has(skillName)) continue;
-    await assertSkillDirectoryAvailable({
-      sandbox,
-      rootDir,
-      skillName,
-      abortSignal,
-    });
-  }
-
-  await ensureSkillsDirectory({ sandbox, rootDir, abortSignal });
-
+  const unownedSkillNames = written.filter(
+    skillName => !previouslyOwned.has(skillName),
+  );
   const pendingNames = Array.from(
     new Set([
       ...previousEntries.map(entry => entry.name),
       ...nextEntries.map(entry => entry.name),
     ]),
   ).sort((a, b) => a.localeCompare(b));
-  await writeSkillsManifest({
+  const writtenSet = new Set(written);
+
+  await executeBatchedSkillUpdate({
     sandbox,
+    rootDir,
     manifestPath,
-    manifest: {
+    unownedSkillNames,
+    skillNamesToRemove: [
+      ...removed,
+      ...written.filter(name => previouslyOwned.has(name)),
+    ],
+    skillsToWrite: projectedSkills.filter(skill => writtenSet.has(skill.name)),
+    pendingManifest: {
       version: SKILLS_MANIFEST_VERSION,
       state: 'pending',
       skills: pendingNames.map(name => ({
@@ -185,29 +185,7 @@ export async function writeSkills({
         hash: nextByName.get(name)?.hash ?? previousByName.get(name)!.hash,
       })),
     },
-    abortSignal,
-  });
-
-  await removeSkillDirectories({
-    sandbox,
-    rootDir,
-    skillNames: [
-      ...removed,
-      ...written.filter(name => previouslyOwned.has(name)),
-    ],
-    abortSignal,
-  });
-  const writtenSet = new Set(written);
-  await writeProjectedSkills({
-    sandbox,
-    rootDir,
-    skills: projectedSkills.filter(skill => writtenSet.has(skill.name)),
-    abortSignal,
-  });
-  await writeSkillsManifest({
-    sandbox,
-    manifestPath,
-    manifest: {
+    completeManifest: {
       version: SKILLS_MANIFEST_VERSION,
       state: 'complete',
       skills: nextEntries,
@@ -216,23 +194,6 @@ export async function writeSkills({
   });
 
   return { changed, written, removed, unchanged };
-}
-
-async function ensureSkillsDirectory({
-  sandbox,
-  rootDir,
-  abortSignal,
-}: {
-  sandbox: Experimental_SandboxSession;
-  rootDir: string;
-  abortSignal?: AbortSignal;
-}): Promise<void> {
-  await runSandboxCommand({
-    sandbox,
-    command: `mkdir -p ${shellQuote(rootDir)}`,
-    abortSignal,
-    errorMessage: `Failed to create skills directory: ${rootDir}`,
-  });
 }
 
 function projectSkill({
@@ -259,17 +220,26 @@ function projectSkill({
     message: invalidSkillNameMessage,
   });
   const files = new Map<string, string>();
+  const seenFileKeys = new Set<string>([normalizeSkillNameKey('SKILL.md')]);
   files.set('SKILL.md', renderSkillFile({ skill, trailingNewline }));
   for (const file of skill.files ?? []) {
-    files.set(
-      normalizeSkillFilePath({
-        skillName: skill.name,
-        filePath: file.path,
-        mode: filePathMode,
-        message: invalidSkillFilePathMessage,
-      }),
-      file.content,
-    );
+    const normalizedFilePath = normalizeSkillFilePath({
+      skillName: skill.name,
+      filePath: file.path,
+      mode: filePathMode,
+      message: invalidSkillFilePathMessage,
+    });
+    const fileKey = normalizeSkillNameKey(normalizedFilePath);
+    if (seenFileKeys.has(fileKey)) {
+      throw new Error(
+        invalidSkillFilePathMessage({
+          skillName: skill.name,
+          filePath: file.path,
+        }),
+      );
+    }
+    seenFileKeys.add(fileKey);
+    files.set(normalizedFilePath, file.content);
   }
   const projectedFiles = Array.from(files, ([filePath, content]) => ({
     path: filePath,
@@ -340,113 +310,496 @@ function isSkillsManifest(value: unknown): value is SkillsManifest {
   return true;
 }
 
-async function writeSkillsManifest({
+/*
+ * Batched shell script used to check unowned skill directories, create parent
+ * directories, remove replaced or deleted skills, write all skill files, and
+ * update the ownership manifest in constant sandbox round-trips. This exists
+ * because `Experimental_SandboxSession` does not yet support batch-writing
+ * files natively, and issuing sequential per-file `writeTextFile` calls over a
+ * remote sandbox is prohibitively slow (for example, `VercelSandboxSession`
+ * turns each `writeTextFile` into separate `mkdir -p` and `writeFiles` API
+ * calls).
+ *
+ * TODO: Migrate to native batch file writing once `Experimental_SandboxSession`
+ * supports it.
+ */
+async function executeBatchedSkillUpdate({
   sandbox,
+  rootDir,
+  manifestPath,
+  unownedSkillNames,
+  skillNamesToRemove,
+  skillsToWrite,
+  pendingManifest,
+  completeManifest,
+  abortSignal,
+}: {
+  sandbox: Experimental_SandboxSession;
+  rootDir: string;
+  manifestPath: string;
+  unownedSkillNames: ReadonlyArray<string>;
+  skillNamesToRemove: ReadonlyArray<string>;
+  skillsToWrite: ReadonlyArray<ProjectedSkill>;
+  pendingManifest?: SkillsManifest;
+  completeManifest: SkillsManifest;
+  abortSignal?: AbortSignal;
+}): Promise<void> {
+  const prepStatements: string[] = [];
+
+  const collisionCheck = buildCollisionCheckStatement({
+    rootDir,
+    skillNames: unownedSkillNames,
+  });
+  if (collisionCheck != null) {
+    prepStatements.push(collisionCheck);
+  }
+
+  prepStatements.push(`mkdir -p ${shellQuote(rootDir)}`);
+
+  if (pendingManifest != null) {
+    prepStatements.push(
+      buildManifestWriteStatement({ manifestPath, manifest: pendingManifest }),
+    );
+  }
+
+  const removeStatement = buildRemoveDirectoriesStatement({
+    rootDir,
+    skillNames: skillNamesToRemove,
+  });
+  if (removeStatement != null) {
+    prepStatements.push(removeStatement);
+  }
+
+  const completeStatement = buildManifestWriteStatement({
+    manifestPath,
+    manifest: completeManifest,
+  });
+
+  const filesToWrite: Array<{ path: string; content: string }> = [];
+  for (const skill of skillsToWrite) {
+    const skillDir = path.posix.join(rootDir, skill.name);
+    for (const file of skill.files) {
+      filesToWrite.push({
+        path: path.posix.join(skillDir, file.path),
+        content: file.content,
+      });
+    }
+  }
+
+  const inlineFiles: Array<{
+    path: string;
+    dir: string;
+    statement: string;
+    bytes: number;
+  }> = [];
+  const fallbackFiles: Array<{ path: string; content: string }> = [];
+  const maxSingleFileBytes = MAX_SHELL_SCRIPT_BYTES - 1024;
+
+  for (const file of filesToWrite) {
+    if (file.content.includes('\0')) {
+      fallbackFiles.push(file);
+      continue;
+    }
+    const statement = buildFileWriteStatement(file);
+    const bytes = Buffer.byteLength(statement);
+    if (bytes > maxSingleFileBytes) {
+      fallbackFiles.push(file);
+      continue;
+    }
+    inlineFiles.push({
+      path: file.path,
+      dir: path.posix.dirname(file.path),
+      statement,
+      bytes,
+    });
+  }
+
+  if (fallbackFiles.length === 0) {
+    const singleScriptParts = ['set -e', ...prepStatements];
+    const mkdirStatement = buildMkdirStatement({
+      directories: inlineFiles.map(file => file.dir),
+    });
+    if (mkdirStatement != null) {
+      singleScriptParts.push(mkdirStatement);
+    }
+    for (const file of inlineFiles) {
+      singleScriptParts.push(file.statement);
+    }
+    singleScriptParts.push(completeStatement);
+    const combinedScript = singleScriptParts.join('\n');
+    if (Buffer.byteLength(combinedScript) <= MAX_SHELL_SCRIPT_BYTES) {
+      await runSkillScript({
+        sandbox,
+        rootDir,
+        command: combinedScript,
+        unownedSkillNames,
+        abortSignal,
+        errorMessage: `Failed to update harness skills in: ${rootDir}`,
+      });
+      return;
+    }
+  }
+
+  const prepScript = ['set -e', ...prepStatements].join('\n');
+  if (Buffer.byteLength(prepScript) <= MAX_SHELL_SCRIPT_BYTES) {
+    await runSkillScript({
+      sandbox,
+      rootDir,
+      command: prepScript,
+      unownedSkillNames,
+      abortSignal,
+      errorMessage: `Failed to prepare harness skills in: ${rootDir}`,
+    });
+  } else {
+    for (const nameChunk of chunkStringsByQuotedBytes({
+      values: unownedSkillNames,
+      baseOverheadBytes:
+        Buffer.byteLength(
+          [
+            'set -e',
+            'for skill_name in ; do',
+            `  if [ -e ${shellQuote(rootDir)}"/$skill_name" ]; then`,
+            `    printf '%s\\n' "$skill_name"`,
+            `    exit ${COLLISION_EXIT_CODE}`,
+            '  fi',
+            'done',
+          ].join('\n'),
+        ) + 64,
+    })) {
+      const checkStatement = buildCollisionCheckStatement({
+        rootDir,
+        skillNames: nameChunk,
+      });
+      if (checkStatement != null) {
+        await runSkillScript({
+          sandbox,
+          rootDir,
+          command: ['set -e', checkStatement].join('\n'),
+          unownedSkillNames: nameChunk,
+          abortSignal,
+          errorMessage: `Failed to check harness skill directories in: ${rootDir}`,
+        });
+      }
+    }
+
+    await runSkillScript({
+      sandbox,
+      rootDir,
+      command: ['set -e', `mkdir -p ${shellQuote(rootDir)}`].join('\n'),
+      unownedSkillNames: [],
+      abortSignal,
+      errorMessage: `Failed to create skills directory: ${rootDir}`,
+    });
+
+    if (pendingManifest != null) {
+      await writeManifestBounded({
+        sandbox,
+        rootDir,
+        manifestPath,
+        manifest: pendingManifest,
+        abortSignal,
+      });
+    }
+
+    const uniqueRemovals = Array.from(new Set(skillNamesToRemove)).sort(
+      (a, b) => a.localeCompare(b),
+    );
+    const removalPaths = uniqueRemovals.map(name =>
+      path.posix.join(rootDir, name),
+    );
+    for (const pathChunk of chunkStringsByQuotedBytes({
+      values: removalPaths,
+      baseOverheadBytes: Buffer.byteLength('set -e\nrm -rf -- ') + 64,
+    })) {
+      await runSkillScript({
+        sandbox,
+        rootDir,
+        command: [
+          'set -e',
+          `rm -rf -- ${pathChunk.map(shellQuote).join(' ')}`,
+        ].join('\n'),
+        unownedSkillNames: [],
+        abortSignal,
+        errorMessage: `Failed to replace harness skills in: ${rootDir}`,
+      });
+    }
+  }
+
+  const chunks = chunkInlineFiles({ files: inlineFiles });
+  for (const chunk of chunks) {
+    const chunkParts = ['set -e'];
+    const mkdirStatement = buildMkdirStatement({
+      directories: chunk.map(file => file.dir),
+    });
+    if (mkdirStatement != null) {
+      chunkParts.push(mkdirStatement);
+    }
+    for (const file of chunk) {
+      chunkParts.push(file.statement);
+    }
+    await runSkillScript({
+      sandbox,
+      rootDir,
+      command: chunkParts.join('\n'),
+      unownedSkillNames: [],
+      abortSignal,
+      errorMessage: `Failed to write harness skill files in: ${rootDir}`,
+    });
+  }
+
+  for (const file of fallbackFiles) {
+    await sandbox.writeTextFile({
+      path: file.path,
+      content: file.content,
+      abortSignal,
+    });
+  }
+
+  await writeManifestBounded({
+    sandbox,
+    rootDir,
+    manifestPath,
+    manifest: completeManifest,
+    abortSignal,
+  });
+}
+
+async function writeManifestBounded({
+  sandbox,
+  rootDir,
   manifestPath,
   manifest,
   abortSignal,
 }: {
   sandbox: Experimental_SandboxSession;
+  rootDir: string;
   manifestPath: string;
   manifest: SkillsManifest;
   abortSignal?: AbortSignal;
 }): Promise<void> {
+  const inlineScript = [
+    'set -e',
+    buildManifestWriteStatement({ manifestPath, manifest }),
+  ].join('\n');
+  if (Buffer.byteLength(inlineScript) <= MAX_SHELL_SCRIPT_BYTES) {
+    await runSkillScript({
+      sandbox,
+      rootDir,
+      command: inlineScript,
+      unownedSkillNames: [],
+      abortSignal,
+      errorMessage: `Failed to update skills manifest: ${manifestPath}`,
+    });
+    return;
+  }
+
   const temporaryPath = `${manifestPath}.tmp`;
   await sandbox.writeTextFile({
     path: temporaryPath,
     content: `${JSON.stringify(manifest, null, 2)}\n`,
     abortSignal,
   });
-  await runSandboxCommand({
+  await runSkillScript({
     sandbox,
+    rootDir,
     command: `mv -f ${shellQuote(temporaryPath)} ${shellQuote(manifestPath)}`,
+    unownedSkillNames: [],
     abortSignal,
     errorMessage: `Failed to update skills manifest: ${manifestPath}`,
   });
 }
 
-async function assertSkillDirectoryAvailable({
-  sandbox,
-  rootDir,
-  skillName,
-  abortSignal,
+function chunkStringsByQuotedBytes({
+  values,
+  baseOverheadBytes,
 }: {
-  sandbox: Experimental_SandboxSession;
-  rootDir: string;
-  skillName: string;
-  abortSignal?: AbortSignal;
-}): Promise<void> {
-  const skillDir = path.posix.join(rootDir, skillName);
-  const result = await sandbox.run({
-    command: `test ! -e ${shellQuote(skillDir)}`,
-    abortSignal,
-  });
-  if (result.exitCode !== 0) {
-    throw new Error(
-      `Cannot write harness skill '${skillName}': ${skillDir} already exists and is not owned by the AI SDK harness.`,
-    );
+  values: ReadonlyArray<string>;
+  baseOverheadBytes: number;
+}): Array<Array<string>> {
+  const chunks: Array<Array<string>> = [];
+  let current: Array<string> = [];
+  let currentBytes = baseOverheadBytes;
+
+  for (const value of values) {
+    const entryBytes = Buffer.byteLength(shellQuote(value)) + 1;
+    if (
+      current.length > 0 &&
+      currentBytes + entryBytes > MAX_SHELL_SCRIPT_BYTES
+    ) {
+      chunks.push(current);
+      current = [];
+      currentBytes = baseOverheadBytes;
+    }
+    current.push(value);
+    currentBytes += entryBytes;
   }
+
+  if (current.length > 0) {
+    chunks.push(current);
+  }
+  return chunks;
 }
 
-async function removeSkillDirectories({
-  sandbox,
+function buildCollisionCheckStatement({
   rootDir,
   skillNames,
-  abortSignal,
 }: {
-  sandbox: Experimental_SandboxSession;
   rootDir: string;
   skillNames: ReadonlyArray<string>;
-  abortSignal?: AbortSignal;
-}): Promise<void> {
-  if (skillNames.length === 0) return;
+}): string | undefined {
+  if (skillNames.length === 0) return undefined;
+  const quotedNames = skillNames.map(shellQuote).join(' ');
+  return [
+    `for skill_name in ${quotedNames}; do`,
+    `  if [ -e ${shellQuote(rootDir)}"/$skill_name" ]; then`,
+    `    printf '%s\\n' "$skill_name"`,
+    `    exit ${COLLISION_EXIT_CODE}`,
+    '  fi',
+    'done',
+  ].join('\n');
+}
+
+function buildManifestWriteStatement({
+  manifestPath,
+  manifest,
+}: {
+  manifestPath: string;
+  manifest: SkillsManifest;
+}): string {
+  const temporaryPath = `${manifestPath}.tmp`;
+  const content = `${JSON.stringify(manifest, null, 2)}\n`;
+  return [
+    buildFileWriteStatement({ path: temporaryPath, content }),
+    `mv -f ${shellQuote(temporaryPath)} ${shellQuote(manifestPath)}`,
+  ].join('\n');
+}
+
+function buildRemoveDirectoriesStatement({
+  rootDir,
+  skillNames,
+}: {
+  rootDir: string;
+  skillNames: ReadonlyArray<string>;
+}): string | undefined {
+  if (skillNames.length === 0) return undefined;
   const directories = Array.from(new Set(skillNames))
     .sort((a, b) => a.localeCompare(b))
     .map(name => shellQuote(path.posix.join(rootDir, name)))
     .join(' ');
-  await runSandboxCommand({
-    sandbox,
-    command: `rm -rf -- ${directories}`,
-    abortSignal,
-    errorMessage: `Failed to replace harness skills in: ${rootDir}`,
-  });
+  return `rm -rf -- ${directories}`;
 }
 
-async function writeProjectedSkills({
+function buildMkdirStatement({
+  directories,
+}: {
+  directories: ReadonlyArray<string>;
+}): string | undefined {
+  const unique = Array.from(new Set(directories)).sort((a, b) =>
+    a.localeCompare(b),
+  );
+  if (unique.length === 0) return undefined;
+  return `mkdir -p ${unique.map(shellQuote).join(' ')}`;
+}
+
+function buildFileWriteStatement({
+  path: filePath,
+  content,
+}: {
+  path: string;
+  content: string;
+}): string {
+  return `printf '%s' ${shellQuote(content)} > ${shellQuote(filePath)}`;
+}
+
+function chunkInlineFiles({
+  files,
+}: {
+  files: ReadonlyArray<{
+    path: string;
+    dir: string;
+    statement: string;
+    bytes: number;
+  }>;
+}): Array<
+  Array<{
+    path: string;
+    dir: string;
+    statement: string;
+    bytes: number;
+  }>
+> {
+  const chunks: Array<
+    Array<{
+      path: string;
+      dir: string;
+      statement: string;
+      bytes: number;
+    }>
+  > = [];
+  let current: Array<{
+    path: string;
+    dir: string;
+    statement: string;
+    bytes: number;
+  }> = [];
+  let currentDirs = new Set<string>();
+  let currentBytes = Buffer.byteLength('set -e\nmkdir -p');
+
+  for (const file of files) {
+    const dirBytes = currentDirs.has(file.dir)
+      ? 0
+      : Buffer.byteLength(shellQuote(file.dir)) + 1;
+    const nextBytes = currentBytes + dirBytes + file.bytes + 1;
+    if (current.length > 0 && nextBytes > MAX_SHELL_SCRIPT_BYTES) {
+      chunks.push(current);
+      current = [];
+      currentDirs = new Set<string>();
+      currentBytes = Buffer.byteLength('set -e\nmkdir -p');
+    }
+    if (!currentDirs.has(file.dir)) {
+      currentDirs.add(file.dir);
+      currentBytes += Buffer.byteLength(shellQuote(file.dir)) + 1;
+    }
+    current.push(file);
+    currentBytes += file.bytes + 1;
+  }
+
+  if (current.length > 0) {
+    chunks.push(current);
+  }
+  return chunks;
+}
+
+async function runSkillScript({
   sandbox,
   rootDir,
-  skills,
-  abortSignal,
-}: {
-  sandbox: Experimental_SandboxSession;
-  rootDir: string;
-  skills: ReadonlyArray<ProjectedSkill>;
-  abortSignal?: AbortSignal;
-}): Promise<void> {
-  for (const skill of skills) {
-    const skillDir = path.posix.join(rootDir, skill.name);
-    for (const file of skill.files) {
-      await sandbox.writeTextFile({
-        path: path.posix.join(skillDir, file.path),
-        content: file.content,
-        abortSignal,
-      });
-    }
-  }
-}
-
-async function runSandboxCommand({
-  sandbox,
   command,
+  unownedSkillNames,
   abortSignal,
   errorMessage,
 }: {
   sandbox: Experimental_SandboxSession;
+  rootDir: string;
   command: string;
+  unownedSkillNames: ReadonlyArray<string>;
   abortSignal?: AbortSignal;
   errorMessage: string;
 }): Promise<void> {
-  const result = await sandbox.run({ command, abortSignal });
+  const result = await sandbox.run({
+    command,
+    maxOutputLength: MAX_DIAGNOSTIC_OUTPUT_LENGTH,
+    abortSignal,
+  });
+  if (result.exitCode === COLLISION_EXIT_CODE && unownedSkillNames.length > 0) {
+    const collidingSkill = result.stdout.trim();
+    const skillName = unownedSkillNames.includes(collidingSkill)
+      ? collidingSkill
+      : unownedSkillNames[0];
+    const skillDir = path.posix.join(rootDir, skillName);
+    throw new Error(
+      `Cannot write harness skill '${skillName}': ${skillDir} already exists and is not owned by the AI SDK harness.`,
+    );
+  }
   if (result.exitCode !== 0) {
     throw new Error(
       `${errorMessage} (exit ${result.exitCode})${result.stderr ? `: ${result.stderr}` : ''}`,
@@ -455,10 +808,13 @@ async function runSandboxCommand({
 }
 
 function assertUniqueSkillNames(skills: ReadonlyArray<ProjectedSkill>): void {
-  for (let index = 1; index < skills.length; index++) {
-    if (skills[index - 1]!.name === skills[index]!.name) {
-      throw new Error(`Duplicate skill name: ${skills[index]!.name}`);
+  const seen = new Set<string>();
+  for (const skill of skills) {
+    const key = normalizeSkillNameKey(skill.name);
+    if (seen.has(key)) {
+      throw new Error(`Duplicate skill name: ${skill.name}`);
     }
+    seen.add(key);
   }
 }
 
@@ -526,7 +882,8 @@ function renderSkillFile({
   skill: HarnessV1Skill;
   trailingNewline: boolean;
 }): string {
-  const content = `---\nname: ${skill.name}\ndescription: ${skill.description}\n---\n\n${skill.content}`;
+  // Keep descriptions as data: line breaks must not introduce frontmatter keys.
+  const content = `---\nname: ${skill.name}\ndescription: ${JSON.stringify(skill.description)}\n---\n\n${skill.content}`;
   return trailingNewline ? `${content}\n` : content;
 }
 

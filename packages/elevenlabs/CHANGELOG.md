@@ -1,5 +1,200 @@
 # @ai-sdk/elevenlabs
 
+## 3.0.104
+
+### Patch Changes
+
+- 0f1bddd: Add the Scribe v3 transcription options. Batch transcription accepts `numbersFormat` and `secondaryLanguageCodes`, which the model catalog declares as supported by `scribe_v3`; other listed models return an `unsupported` warning and the options are not sent. Realtime transcription accepts `streaming.diarize`, `streaming.multilangMode`, `streaming.entityDetection`, `streaming.entityRedaction`, `streaming.entityRedactionMode`, and `streaming.transcriptEdit`. The diarized, entity, redacted, and edited transcripts that ElevenLabs sends after each committed transcript are returned in `providerMetadata.elevenlabs` when the stream finishes (typed as `ElevenLabsStreamingTranscriptionProviderMetadata`), and the stream waits up to 5 seconds for the entity and edited transcripts of the final committed transcript and for a redacted transcript of every committed transcript; with `streaming.diarize` it waits the full window so that late speaker merges are applied. With `streaming.entityRedaction`, the stream fails instead of finishing when a committed transcript has no redacted transcript. The finish metadata also includes the session id and, with `streaming.includeLanguageDetection`, the language of each committed transcript. When ElevenLabs rejects the trailing empty commit (`insufficient_audio_activity`, `commit_throttled`, `input_error`), the stream now finishes after a 250 ms grace period, or after the follow-up wait, instead of immediately.
+- fd3d933: Support the Scribe v3 transcription models. `scribe_v3` and `scribe_v3_live` are added to the model catalog and the transcription model ids, and `scribe_v3_live` streams through `streamTranscription`; it was previously rejected as a non-streaming model. The `streaming.commitStrategy` option accepts `turn_prediction`, which the catalog declares as the `turnPrediction` transcription capability; a model whose catalog entry does not predict turns rejects it before connecting, and an `invalid_request` event from the realtime endpoint now errors the stream with the provider's message.
+- a645390: Report more of what ElevenLabs returns for transcription. Realtime error events now fail the stream with an `APICallError` that carries the ElevenLabs event as `data`, so the error type (`auth_error`, `invalid_request`, `rate_limited`, ...) can be read from `error.data.message_type`, and `isRetryable` is set for capacity and server errors; the message is unchanged. An error event of a type the provider does not know yet also fails the stream with ElevenLabs' message, and the error's `url` is the endpoint without its query. An unexpected close reports its close code and reason. Realtime transcription returns provider warnings in the finish provider metadata and the turn probability on partial transcripts, and diarized words omit the `characters` field, which ElevenLabs sends as `null` on them. Batch transcription returns `languageProbability`, `transcriptionId`, and word `logprob` in provider metadata, and reports the credits from the `character-cost` response header as `usage.credits`.
+- Updated dependencies [b6942d3]
+  - @ai-sdk/provider-utils@5.0.99
+
+## 3.0.103
+
+### Patch Changes
+
+- Updated dependencies [9bd9af3]
+- Updated dependencies [07cec96]
+  - @ai-sdk/provider-utils@5.0.98
+
+## 3.0.102
+
+### Patch Changes
+
+- Updated dependencies [645ac88]
+- Updated dependencies [e281018]
+  - @ai-sdk/provider-utils@5.0.97
+
+## 3.0.101
+
+### Patch Changes
+
+- Updated dependencies [d4d07c1]
+- Updated dependencies [38a108e]
+  - @ai-sdk/provider-utils@5.0.96
+
+## 3.0.100
+
+### Patch Changes
+
+- Updated dependencies [afb8e01]
+  - @ai-sdk/provider@4.0.43
+  - @ai-sdk/provider-utils@5.0.95
+
+## 3.0.99
+
+### Patch Changes
+
+- Updated dependencies [759022f]
+- Updated dependencies [ea7d695]
+- Updated dependencies [759022f]
+  - @ai-sdk/provider-utils@5.0.94
+  - @ai-sdk/provider@4.0.42
+
+## 3.0.98
+
+### Patch Changes
+
+- fcf320a: Add model-aware typed `providerOptions` across all model types for Tier 3 providers.
+- Updated dependencies [0aa9b3f]
+  - @ai-sdk/provider@4.0.41
+  - @ai-sdk/provider-utils@5.0.93
+
+## 3.0.97
+
+### Patch Changes
+
+- Updated dependencies [9ac8756]
+  - @ai-sdk/provider-utils@5.0.92
+
+## 3.0.96
+
+### Patch Changes
+
+- Updated dependencies [93b8ff6]
+  - @ai-sdk/provider-utils@5.0.91
+
+## 3.0.95
+
+### Patch Changes
+
+- Updated dependencies [654dd0d]
+  - @ai-sdk/provider-utils@5.0.90
+
+## 3.0.94
+
+### Patch Changes
+
+- 4c55494: chore: remove unnecessary type assertions
+- Updated dependencies [4c55494]
+  - @ai-sdk/provider-utils@5.0.89
+
+## 3.0.93
+
+### Patch Changes
+
+- 52a423f: Export provider-specific model capability lookup functions with typed model IDs, endpoint-specific capabilities, and provider option descriptions and support, without API requests or configuration.
+- Updated dependencies [52a423f]
+  - @ai-sdk/provider-utils@5.0.88
+
+## 3.0.92
+
+### Patch Changes
+
+- f958ef0: Promote `streamTranscription` (formerly `experimental_streamTranscribe`) and the `TranscriptionModelV4Stream*` provider types to stable, with deprecated experimental aliases for backwards compatibility.
+- Updated dependencies [f958ef0]
+  - @ai-sdk/provider@4.0.40
+  - @ai-sdk/provider-utils@5.0.87
+
+## 3.0.91
+
+### Patch Changes
+
+- Updated dependencies [743e15b]
+  - @ai-sdk/provider-utils@5.0.86
+
+## 3.0.90
+
+### Patch Changes
+
+- Updated dependencies [80d778a]
+  - @ai-sdk/provider-utils@5.0.85
+
+## 3.0.89
+
+### Patch Changes
+
+- Updated dependencies [aa7cb79]
+  - @ai-sdk/provider-utils@5.0.84
+
+## 3.0.88
+
+### Patch Changes
+
+- Updated dependencies [1d2c2ff]
+  - @ai-sdk/provider-utils@5.0.83
+
+## 3.0.87
+
+### Patch Changes
+
+- Updated dependencies [10ff0b1]
+- Updated dependencies [e878ab3]
+- Updated dependencies [d99098a]
+  - @ai-sdk/provider@4.0.39
+  - @ai-sdk/provider-utils@5.0.82
+
+## 3.0.86
+
+### Patch Changes
+
+- Updated dependencies [6d50947]
+  - @ai-sdk/provider-utils@5.0.81
+
+## 3.0.85
+
+### Patch Changes
+
+- 04b91cc: Add an ElevenLabs model catalog for speech and transcription model IDs, endpoint routing policies, capabilities, and provider option metadata.
+- Updated dependencies [2ebc78b]
+- Updated dependencies [cb4fa52]
+  - @ai-sdk/provider-utils@5.0.80
+  - @ai-sdk/provider@4.0.38
+
+## 3.0.84
+
+### Patch Changes
+
+- Updated dependencies [4311fa1]
+- Updated dependencies [4311fa1]
+  - @ai-sdk/provider-utils@5.0.79
+
+## 3.0.83
+
+### Patch Changes
+
+- Updated dependencies [88b9575]
+  - @ai-sdk/provider-utils@5.0.78
+
+## 3.0.82
+
+### Patch Changes
+
+- Updated dependencies [9f37b45]
+  - @ai-sdk/provider-utils@5.0.77
+
+## 3.0.81
+
+### Patch Changes
+
+- Updated dependencies [6400cf8]
+- Updated dependencies [f608c05]
+- Updated dependencies [cab9c1f]
+- Updated dependencies [c70adf6]
+  - @ai-sdk/provider-utils@5.0.76
+  - @ai-sdk/provider@4.0.37
+
 ## 3.0.80
 
 ### Patch Changes
