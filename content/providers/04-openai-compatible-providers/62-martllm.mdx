@@ -1,0 +1,105 @@
+---
+title: MartLLM
+description: Use the MartLLM OpenAI compatible API with the AI SDK.
+---
+
+# MartLLM Provider
+
+[MartLLM](https://martllm.com/) is an API marketplace that provides access to text, image, video and audio models from multiple sellers through OpenAI-compatible and Anthropic-compatible endpoints. You can use its Chat Completions endpoint with the AI SDK through the `@ai-sdk/openai-compatible` module.
+
+## Setup
+
+Install the OpenAI Compatible provider:
+
+<InstallPackages packages="@ai-sdk/openai-compatible" />
+
+Create a MartLLM API key and set it as a server-side environment variable:
+
+```bash
+export MARTLLM_API_KEY=your-api-key
+```
+
+Keys are created at [martllm.com](https://martllm.com/) after signing up. Calls are billed from prepaid credit, with a $5 minimum top-up, and a failed request is not billed.
+
+## Provider Instance
+
+Create a MartLLM provider instance with `createOpenAICompatible`:
+
+```ts
+import { createOpenAICompatible } from '@ai-sdk/openai-compatible';
+
+const martllm = createOpenAICompatible({
+  name: 'martllm',
+  apiKey: process.env.MARTLLM_API_KEY,
+  baseURL: 'https://api.martllm.com/v1',
+});
+```
+
+The `apiKey` setting sends your key as a Bearer token in the `Authorization` header.
+
+## Language Models
+
+Create a language model by passing a MartLLM model ID to the provider instance:
+
+```ts
+const model = martllm('google/gemini-3.7-flash');
+```
+
+### Generate Text
+
+Use `generateText` to generate text with the model:
+
+```ts
+import { createOpenAICompatible } from '@ai-sdk/openai-compatible';
+import { generateText } from 'ai';
+
+const martllm = createOpenAICompatible({
+  name: 'martllm',
+  apiKey: process.env.MARTLLM_API_KEY,
+  baseURL: 'https://api.martllm.com/v1',
+});
+
+const { text } = await generateText({
+  model: martllm('google/gemini-3.7-flash'),
+  prompt: 'Explain what an API marketplace does in one sentence.',
+});
+
+console.log(text);
+```
+
+### Stream Text
+
+Use `streamText` to stream text as it is generated:
+
+```ts
+import { createOpenAICompatible } from '@ai-sdk/openai-compatible';
+import { streamText } from 'ai';
+
+const martllm = createOpenAICompatible({
+  name: 'martllm',
+  apiKey: process.env.MARTLLM_API_KEY,
+  baseURL: 'https://api.martllm.com/v1',
+});
+
+const result = streamText({
+  model: martllm('google/gemini-3.7-flash'),
+  prompt: 'Count from 1 to 5, separated by spaces.',
+});
+
+for await (const textPart of result.textStream) {
+  process.stdout.write(textPart);
+}
+```
+
+## Supported Models and Capabilities
+
+This integration uses MartLLM's OpenAI-compatible Chat Completions endpoint for text generation and streaming. Support for tools, structured outputs, vision and reasoning depends on the selected model; each model entry reports the parameters it accepts in `supported_parameters`, so check it before relying on one.
+
+The catalog is readable without a key at [`GET /models?type=chat`](https://api.martllm.com/v1/models?type=chat), and each model ID is `vendor/model`. Because several sellers offer each model, an ID's price can change between runs and an ID with no live offer reports `pricing.resolutions[].usd: null` and answers `503`, which is a temporary "no price now" rather than an error to retry hard.
+
+## Resources
+
+- [MartLLM API documentation](https://martllm.com/docs)
+- [MartLLM model catalog](https://api.martllm.com/v1/models?type=chat)
+- [MartLLM pricing](https://martllm.com/llm-api-pricing)
+- [AI SDK OpenAI Compatible provider](/providers/openai-compatible-providers)
