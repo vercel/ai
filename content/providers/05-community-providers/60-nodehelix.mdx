@@ -1,0 +1,86 @@
+---
+title: NodeHelix
+description: NodeHelix Provider for the AI SDK
+---
+
+# NodeHelix
+
+[NodeHelix](https://nodehelix.io) is an OpenAI-compatible API for DeepSeek, GLM and Seed chat models and Seedream image models. It is a paid service that charges a prepaid balance per use. The NodeHelix provider supports text generation, streaming, tools, structured output, reasoning and image generation.
+
+## Setup
+
+The NodeHelix provider is available in the `nodehelix-ai-provider` module. It needs AI SDK 7 and Node.js 22 or later. You can install it with:
+
+<InstallPackages packages="nodehelix-ai-provider" />
+
+Create an API key in the [NodeHelix dashboard](https://nodehelix.io/dashboard/ai) and set it as `NODEHELIX_API_KEY`.
+
+## Provider Instance
+
+Import the default `nodehelix` instance, or create one with your own settings:
+
+```ts
+import { createNodeHelix } from 'nodehelix-ai-provider';
+
+const nodehelix = createNodeHelix({
+  apiKey: 'your-api-key', // defaults to NODEHELIX_API_KEY
+});
+```
+
+`createNodeHelix` also accepts `baseURL`, `headers` and `fetch`.
+
+## Language Models
+
+Create a model with the provider instance and a model ID from the [live model list](https://nodehelix.io/api/v1/models):
+
+```ts
+import { nodehelix } from 'nodehelix-ai-provider';
+import { generateText } from 'ai';
+
+const { text } = await generateText({
+  model: nodehelix('deepseek-v4.1-flash'),
+  prompt: 'Write a haiku about Jakarta.',
+});
+```
+
+`streamText`, tools and `Output.object` work with the same model instance.
+
+An answer stops at 4,096 tokens unless you set `maxOutputTokens`. The highest limit is 32,768.
+
+### Reasoning
+
+For models that can reason, set the depth with `reasoningEffort`:
+
+```ts
+import { nodehelix } from 'nodehelix-ai-provider';
+import { generateText } from 'ai';
+
+const { text } = await generateText({
+  model: nodehelix('deepseek-v4-pro'),
+  prompt: 'Is 9,991 a prime number?',
+  providerOptions: { nodehelix: { reasoningEffort: 'high' } },
+});
+```
+
+## Image Models
+
+Create an image model with `.imageModel()`:
+
+```ts
+import { nodehelix } from 'nodehelix-ai-provider';
+import { generateImage } from 'ai';
+
+const { image } = await generateImage({
+  model: nodehelix.imageModel('seedream-5.0-flash'),
+  prompt: 'A bowl of ramen on a wooden table, soft morning light',
+  size: '1024x1024',
+});
+```
+
+Use `size` instead of `aspectRatio`. Masks are not supported.
+
+## Additional Resources
+
+- [`nodehelix-ai-provider` on npm](https://www.npmjs.com/package/nodehelix-ai-provider)
+- [`nodehelix-ai-provider` on GitHub](https://github.com/MetatechID/nodehelix-ai-sdk-provider)
+- [NodeHelix documentation](https://nodehelix.io/docs)
