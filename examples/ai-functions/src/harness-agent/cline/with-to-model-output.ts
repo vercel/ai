@@ -12,7 +12,6 @@ import { createCline } from './_create';
 
 run(async () => {
   const sandboxSession = await createVercelNetworkSandboxSession({
-    runtime: 'node24',
     timeout: 10 * 60 * 1000,
     template: await new HarnessAgent({
       harness: createCline(),
@@ -73,7 +72,9 @@ run(async () => {
           conversionCount,
         });
       } finally {
-        await session?.destroy();
+        if (session && 'destroy' in session) {
+          await session.destroy();
+        }
       }
     }
   } finally {

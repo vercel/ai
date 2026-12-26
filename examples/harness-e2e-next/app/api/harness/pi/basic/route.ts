@@ -2,11 +2,10 @@ import { piHarnessAgent } from '@/agent/harness/pi/basic-agent';
 import { getHarnessE2EErrorMessage } from '@/util/harness-ui-stream';
 import {
   detachAndPersist,
-  resumeOrCreateSession,
+  resumeOrCreateV2Session,
 } from '@/util/harness-resume-store';
 import {
   convertToModelMessages,
-  createUIMessageStream,
   createUIMessageStreamResponse,
   toUIMessageStream,
   type UIMessage,
@@ -24,26 +23,19 @@ export async function POST(request: Request) {
   const chatId = body.id;
   const messages = await convertToModelMessages(body.messages);
 
+  const { session } = await resumeOrCreateV2Session({
+    agent: piHarnessAgent,
+    chatId,
+  });
+
+  const result = await piHarnessAgent.stream({ session, messages });
+
   return createUIMessageStreamResponse({
-    stream: createUIMessageStream({
-      execute: async ({ writer }) => {
-        const { session } = await resumeOrCreateSession({
-          agent: piHarnessAgent,
-          chatId,
-        });
-
-        const result = await piHarnessAgent.stream({ session, messages });
-
-        writer.merge(
-          toUIMessageStream({
-            stream: result.stream,
-            onError: getHarnessE2EErrorMessage,
-            originalMessages: body.messages,
-            onFinish: () => detachAndPersist({ chatId, session }),
-          }),
-        );
-      },
+    stream: toUIMessageStream({
+      stream: result.stream,
       onError: getHarnessE2EErrorMessage,
+      originalMessages: body.messages,
+      onEnd: () => detachAndPersist({ agent: piHarnessAgent, chatId, session }),
     }),
   });
 }

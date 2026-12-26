@@ -186,6 +186,18 @@ describe('createDeepAgentsRequestTransformations', () => {
         },
         transform: { headers: { 'x-api-key': 'api-secret' } },
       },
+      {
+        match: {
+          host: 'anthropic.example',
+          headers: [
+            {
+              key: { exact: 'Authorization' },
+              value: { exact: 'Bearer sandbox-api-secret' },
+            },
+          ],
+        },
+        transform: { headers: { Authorization: 'Bearer api-secret' } },
+      },
     ]);
   });
 
@@ -242,6 +254,18 @@ describe('createDeepAgentsRequestTransformations', () => {
           ],
         },
         transform: { headers: { 'x-api-key': 'gateway-secret' } },
+      },
+      {
+        match: {
+          host: 'gateway.example',
+          headers: [
+            {
+              key: { exact: 'Authorization' },
+              value: { exact: 'Bearer sandbox-gateway-secret' },
+            },
+          ],
+        },
+        transform: { headers: { Authorization: 'Bearer gateway-secret' } },
       },
     ]);
   });

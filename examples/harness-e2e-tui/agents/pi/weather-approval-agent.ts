@@ -12,16 +12,24 @@ import {
 } from '@ai-sdk/harness/agent';
 import { pi } from '@ai-sdk/harness-pi';
 import type { InferUITools, UIMessage } from 'ai';
+import { getOrCreateTUISandboxSession } from '../../lib/sandbox';
 
 export const weatherApprovalPiHarnessAgent = new HarnessAgent({
   harness: pi,
+  getSandboxSession: getOrCreateTUISandboxSession,
   instructions: weatherInstructions,
   skills: [weatherForecastSkill, weatherCodesSkill],
   tools: { get_weather: weatherTool },
   toolApproval: {
     get_weather: 'user-approval',
   },
-  permissionMode: 'allow-edits',
+  builtinToolApprovalPolicy: {
+    status: 'user-approval',
+    overrides: {
+      fileReads: { status: 'approved' },
+      fileEdits: { status: 'approved' },
+    },
+  },
   sandboxConfig: {
     onSession: async ({ session, sessionWorkDir, abortSignal }) => {
       await session.writeTextFile({
@@ -31,7 +39,6 @@ export const weatherApprovalPiHarnessAgent = new HarnessAgent({
       });
     },
   },
-  debug: { enabled: true },
   telemetry: {
     integrations: [
       createTraceTreeReporter(),

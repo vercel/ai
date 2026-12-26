@@ -416,7 +416,12 @@ export function createCursor(
       command: 'curl https://cursor.com/install -fsS | bash',
     },
     executable: 'agent',
-    args: ['--disable-auto-update', '--disable-project-configs', 'acp'],
+    args: [
+      '--disable-auto-update',
+      '--disable-project-configs',
+      '--trust',
+      'acp',
+    ],
     writeProtectedPaths: ['.cursor'],
     modelMapping: {
       type: 'session-config-option',

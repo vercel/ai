@@ -1,5 +1,6 @@
 import type * as DefuddleModule from 'defuddle/node';
 import type * as LinkedomModule from 'linkedom';
+import { alignToCodePoint } from './align-to-code-point';
 
 /**
  * Defuddle options that only shape content extraction. Options that control
@@ -149,7 +150,7 @@ export async function htmlToMarkdown({
 
   let truncated = false;
   if (html.length > MAX_HTML_LENGTH) {
-    html = html.slice(0, MAX_HTML_LENGTH);
+    html = html.slice(0, alignToCodePoint(html, MAX_HTML_LENGTH));
     truncated = true;
   }
 

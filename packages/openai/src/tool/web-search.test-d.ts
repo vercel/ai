@@ -20,4 +20,16 @@ describe('web-search tool type', () => {
       }),
     ).toExtend<Tool>();
   });
+
+  it('should accept searchContentTypes and imageSettings', () => {
+    expectTypeOf(
+      webSearch({
+        searchContentTypes: ['image', 'text'],
+        imageSettings: {
+          maxResults: 3,
+          caption: true,
+        },
+      }),
+    ).toExtend<Tool<{}, InferSchema<typeof webSearchOutputSchema>, {}>>();
+  });
 });

@@ -52,7 +52,6 @@ export function getACPHandoffArguments({
 export function createACPHandoffSandbox({ sandboxId }: { sandboxId: string }) {
   return createVercelNetworkSandboxSession({
     sandboxId,
-    runtime: 'node24',
     ports: [4000],
     timeout: 10 * 60 * 1000,
   });

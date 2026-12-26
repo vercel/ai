@@ -12,9 +12,7 @@ import {
   zodSchema,
   combineHeaders,
   connectToWebSocket,
-  createJsonErrorResponseHandler,
   createJsonResponseHandler,
-  getErrorMessage,
   experimental_parseSpeechStreamPart as parseSpeechStreamPart,
   postJsonToApi,
   resolve,
@@ -33,6 +31,7 @@ import { z } from './zod';
 import { asGatewayError } from './errors';
 import { parseAuthMethod } from './errors/parse-auth-method';
 import type { GatewayConfig } from './gateway-config';
+import { gatewayFailedResponseHandler } from './gateway-failed-response-handler';
 import {
   GATEWAY_SPEECH_SUBPROTOCOL,
   getGatewaySpeechProtocols,
@@ -42,6 +41,7 @@ import {
   errorControllerWithGatewayError,
 } from './gateway-stream-errors';
 import { getProtocolsFromHeaders } from './gateway-transcription-model';
+import { gatewayWarningSchema } from './gateway-warning-schema';
 import { withGatewayRequestTelemetryRedaction } from './redact-gateway-request-credentials';
 
 export class GatewaySpeechModel
@@ -105,10 +105,7 @@ export class GatewaySpeechModel
         successfulResponseHandler: createJsonResponseHandler(
           gatewaySpeechResponseSchema,
         ),
-        failedResponseHandler: createJsonErrorResponseHandler({
-          errorSchema: z.any(),
-          errorToMessage: data => getErrorMessage(data) ?? 'unknown error',
-        }),
+        failedResponseHandler: gatewayFailedResponseHandler,
         ...(abortSignal && { abortSignal }),
         fetch: this.config.fetch,
       });
@@ -423,34 +420,11 @@ function createGatewaySpeechStream({
 
 const providerMetadataEntrySchema = () => z.catchall(z.object({}), z.unknown());
 
-const gatewaySpeechWarningSchema = () =>
-  z.discriminatedUnion('type', [
-    z.object({
-      type: z.literal('unsupported'),
-      feature: z.string(),
-      details: z.optional(z.string()),
-    }),
-    z.object({
-      type: z.literal('compatibility'),
-      feature: z.string(),
-      details: z.optional(z.string()),
-    }),
-    z.object({
-      type: z.literal('deprecated'),
-      setting: z.string(),
-      message: z.string(),
-    }),
-    z.object({
-      type: z.literal('other'),
-      message: z.string(),
-    }),
-  ]);
-
 const gatewaySpeechResponseSchema = lazySchema(() =>
   zodSchema(
     z.object({
       audio: z.string(),
-      warnings: z.optional(z.array(gatewaySpeechWarningSchema())),
+      warnings: z.optional(z.array(gatewayWarningSchema())),
       usage: z.optional(z.record(z.string(), z.json())),
       providerMetadata: z.optional(
         z.record(z.string(), providerMetadataEntrySchema()),

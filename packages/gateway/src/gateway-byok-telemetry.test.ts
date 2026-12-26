@@ -232,4 +232,66 @@ describe('Gateway BYOK telemetry redaction', () => {
     expect(telemetryView).not.toContain(BYOK_SECRET);
     expect(telemetryView).toContain('[redacted]');
   });
+
+  it('redacts Anthropic MCP authorization tokens on language model and batch errors', async () => {
+    const mcpSecret = 'mcp-gateway-telemetry-secret';
+    const anthropicProviderOptions = {
+      anthropic: {
+        mcpServers: [
+          {
+            type: 'url',
+            name: 'my-mcp',
+            url: 'https://mcp.example.com/sse',
+            authorizationToken: mcpSecret,
+          },
+        ],
+      },
+    };
+
+    prepareErrorResponse('https://api.test.com/language-model');
+    const generateError = await captureError(() =>
+      new GatewayLanguageModel(
+        'anthropic/claude-sonnet-4-6',
+        testConfig(),
+      ).doGenerate({
+        prompt: TEST_PROMPT,
+        providerOptions: anthropicProviderOptions,
+      }),
+    );
+
+    const generateBody = getRequestBodyValues(generateError);
+    expect(JSON.stringify(generateBody)).toContain(mcpSecret);
+    expect(JSON.stringify(redactTelemetryValue(generateBody))).not.toContain(
+      mcpSecret,
+    );
+    expect(JSON.stringify(redactTelemetryValue(generateBody))).toContain(
+      '[redacted]',
+    );
+
+    prepareErrorResponse('https://api.test.com/batch/start');
+    const batchError = await captureError(() =>
+      new GatewayBatch(testConfig()).doStartBatch({
+        requests: [
+          {
+            id: 'req-1',
+            type: 'text',
+            modelId: 'anthropic/claude-sonnet-4-6',
+            options: {
+              prompt: TEST_PROMPT,
+              providerOptions: anthropicProviderOptions,
+            },
+          },
+        ],
+      }),
+    );
+
+    const batchBody = getRequestBodyValues(batchError);
+    expect(JSON.stringify(batchBody)).toContain(mcpSecret);
+    expect(JSON.stringify(redactTelemetryValue(batchBody))).not.toContain(
+      mcpSecret,
+    );
+    expect(JSON.stringify(redactTelemetryValue(batchBody))).toContain(
+      '[redacted]',
+    );
+  });
 });

@@ -1,11 +1,13 @@
-import { HarnessAgent, type HarnessAgentSession } from '@ai-sdk/harness/agent';
-import { createVercelNetworkSandboxSession } from '@ai-sdk/sandbox-vercel';
+import { HarnessAgent } from '@ai-sdk/harness/agent';
+import { createFx } from '@ai-sdk/harness-fx';
 import { tool } from 'ai';
-import { z } from 'zod';
-import { createFx } from './_create';
+import { z } from 'zod/v4';
+import { getHarnessAgentAuth } from '../_auth';
+import { createExampleSandbox } from '../_sandbox';
 import { run } from '../../lib/run';
 
 run(async () => {
+  const sandbox = createExampleSandbox();
   let executions = 0;
   const weather = tool({
     description: 'Get the weather for a city.',
@@ -17,18 +19,14 @@ run(async () => {
   });
 
   const agent = new HarnessAgent({
+    auth: getHarnessAgentAuth(),
     harness: createFx(),
+    getSandboxSession: sandbox.getSandboxSession,
     tools: { weather },
   });
 
-  const sandboxSession = await createVercelNetworkSandboxSession({
-    runtime: 'node24',
-    timeout: 10 * 60 * 1000,
-    template: await agent.getSandboxTemplate(),
-  });
-  let session: HarnessAgentSession | undefined;
   try {
-    session = await agent.createSession({ sandboxSession });
+    const session = await agent.createSession({ sandboxId: sandbox.sandboxId });
     const result = await agent.stream({
       session,
       prompt:
@@ -46,26 +44,25 @@ run(async () => {
 
       if (part.type === 'tool-call' && part.toolName === 'weather') {
         if (
-          part.invalid !== true ||
           typeof part.input !== 'object' ||
           part.input === null ||
           Array.isArray(part.input) ||
           !('city' in part.input) ||
           typeof part.input.city !== 'string'
         ) {
-          throw new Error(
-            'Expected a rejected weather call with a string city.',
-          );
+          throw new Error('Expected a weather call with a string city.');
         }
         toolCallIds.add(part.toolCallId);
       }
 
       if (part.type === 'tool-error' && part.toolName === 'weather') {
         if (
-          !(part.error instanceof Error) ||
-          part.error.message !== 'Tool input validation failed.'
+          typeof part.error !== 'string' ||
+          !part.error.includes('Invalid input for tool weather')
         ) {
-          throw new Error('Expected a tool input validation error.');
+          throw new Error(
+            `Expected a tool input validation error string, received: ${String(part.error)}`,
+          );
         }
         toolErrorIds.add(part.toolCallId);
       }
@@ -89,7 +86,6 @@ run(async () => {
 
     console.log('All weather tool calls were rejected without execution.');
   } finally {
-    await session?.destroy();
-    await sandboxSession.destroy();
+    await sandbox.destroy();
   }
 });

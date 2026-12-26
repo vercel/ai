@@ -49,7 +49,12 @@ export const VERCEL_PROVIDER_ID = 'vercel-sandbox';
  * too short for multi-step workflows — the VM expires between steps.
  */
 export const DEFAULT_SANDBOX_TIMEOUT_MS = 30 * 60 * 1_000;
-export const DEFAULT_SANDBOX_RUNTIME = 'node24';
+
+const LEGACY_RUNTIME_TO_IMAGE: Record<string, string> = {
+  node22: 'vercel/sandbox/node:22',
+  node24: 'vercel/sandbox/node:24',
+  node26: 'vercel/sandbox/node:26',
+};
 
 const SNAPSHOT_POLL_INTERVAL_MS = 500;
 const SNAPSHOT_POLL_TIMEOUT_MS = 30_000;
@@ -177,28 +182,64 @@ const VERCEL_AUTHENTICATION_ERROR_NAMES = new Set([
 const VERCEL_AUTHENTICATION_ERROR_MESSAGE =
   /Could not get credentials from OIDC context|No authentication found|Failed to (?:retrieve|refresh) authentication token|Missing credentials parameters to access the Vercel API|Authentication failed/i;
 
-export function hasExplicitSandboxEnvironment(params: object): boolean {
-  return (
-    ('runtime' in params && params.runtime != null) ||
-    ('image' in params && params.image != null) ||
-    ('source' in params &&
-      typeof params.source === 'object' &&
-      params.source != null &&
-      'type' in params.source &&
-      params.source.type === 'snapshot')
-  );
+export function supportsLegacySandboxRuntime(): boolean {
+  return Sandbox.prototype != null && 'runtime' in Sandbox.prototype;
+}
+
+export function normalizeLegacySandboxRuntime<T extends object>(
+  createParams: T,
+): T {
+  if (!('runtime' in createParams) || createParams.runtime == null) {
+    return createParams;
+  }
+
+  if (supportsLegacySandboxRuntime()) {
+    return createParams;
+  }
+
+  const { runtime, ...rest } = createParams as T & {
+    runtime?: unknown;
+    image?: unknown;
+    source?: unknown;
+  };
+
+  if ('image' in rest && rest.image != null) {
+    throw new TypeError('`runtime` and `image` cannot be used together.');
+  }
+
+  if (
+    'source' in rest &&
+    typeof rest.source === 'object' &&
+    rest.source != null &&
+    'type' in rest.source &&
+    rest.source.type === 'snapshot'
+  ) {
+    throw new TypeError('`runtime` cannot be used with a snapshot source.');
+  }
+
+  const mappedImage =
+    typeof runtime === 'string' ? LEGACY_RUNTIME_TO_IMAGE[runtime] : undefined;
+
+  if (mappedImage == null) {
+    throw new Error(
+      `Unsupported Vercel Sandbox runtime "${String(runtime)}" for @vercel/sandbox v5+. Use the \`image\` option instead (for example, "vercel/sandbox/universal" or "vercel/sandbox/python:3.14").`,
+    );
+  }
+
+  return {
+    ...rest,
+    image: mappedImage,
+  } as T;
 }
 
 export function withDefaultSandboxSettings(
   createParams: BaseCreateSandboxParams,
 ): BaseCreateSandboxParams {
+  const normalized = normalizeLegacySandboxRuntime(createParams);
   return {
-    ...(hasExplicitSandboxEnvironment(createParams)
-      ? {}
-      : { runtime: DEFAULT_SANDBOX_RUNTIME }),
-    ...createParams,
-    timeout: createParams.timeout ?? DEFAULT_SANDBOX_TIMEOUT_MS,
-  } as BaseCreateSandboxParams;
+    ...normalized,
+    timeout: normalized.timeout ?? DEFAULT_SANDBOX_TIMEOUT_MS,
+  };
 }
 
 export async function ensureTemplateSnapshot({
@@ -264,9 +305,18 @@ export function createLiveSandboxFromSnapshot({
   const {
     runtime: _runtime,
     image: _image,
+    architecture: _architecture,
     source: _source,
     ...forkParams
-  } = baseParams;
+  } = baseParams as DistributiveOmit<
+    BaseCreateSandboxParams,
+    'runtime' | 'image' | 'architecture' | 'source'
+  > & {
+    runtime?: unknown;
+    image?: unknown;
+    architecture?: unknown;
+    source?: unknown;
+  };
   return Sandbox.create({
     ...forkParams,
     source: { type: 'snapshot', snapshotId },

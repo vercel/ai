@@ -302,7 +302,9 @@ const languageModelDefinitions = {
     jsonSchema: 'unknown',
     reasoning: 'always',
   },
-} satisfies Record<string, GroqLanguageModelRow>;
+} as const satisfies Record<string, GroqLanguageModelRow>;
+
+export type GroqLanguageModelDefinitions = typeof languageModelDefinitions;
 
 /** Maps a matrix row to its entry. Nothing here inspects the model ID. */
 function createLanguageModelEntry(

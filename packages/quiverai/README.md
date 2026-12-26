@@ -26,7 +26,7 @@ import { generateImage } from 'ai';
 import fs from 'fs';
 
 const { image } = await generateImage({
-  model: quiverai.image('arrow-2'),
+  model: quiverai.image('arrow-2.5'),
   prompt: 'A logo for the next AI Design startup',
 });
 

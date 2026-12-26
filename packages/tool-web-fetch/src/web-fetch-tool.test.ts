@@ -5,7 +5,7 @@ import {
   type ModelMessage,
 } from 'ai';
 import { MockLanguageModelV4 } from 'ai/test';
-import { describe, expect, it, vi } from 'vitest';
+import { assert, describe, expect, it, vi } from 'vitest';
 import { createWebFetchTool } from './web-fetch-tool';
 
 type WebFetchTool = ReturnType<typeof createWebFetchTool>;
@@ -399,6 +399,60 @@ describe('createWebFetchTool', () => {
       await execute(webFetch, { url: 'https://example.com/' });
 
       expect(fetch).toHaveBeenCalledTimes(2);
+    });
+
+    it('keeps a whole character at the HTML truncation boundary', async () => {
+      const prefix = '<html><body><p>';
+      const padding = 'x'.repeat(2_000_000 - prefix.length - 1);
+      const fetch = createFetch(
+        () =>
+          new Response(`${prefix}${padding}😀</p></body></html>`, {
+            headers: { 'content-type': 'text/html; charset=utf-8' },
+          }),
+      );
+      const webFetch = createWebFetchTool({ fetch, maxLength: 2_100_000 });
+      const page = await execute(webFetch, {
+        url: 'https://example.com/',
+      });
+
+      assert(page.type === 'document');
+      const { content } = page;
+      expect(content.includes(padding)).toBe(true);
+      expect(content.includes('\ud83d')).toBe(false);
+    });
+
+    it('aligns a continuation offset inside a surrogate pair and keeps the length limit', async () => {
+      const fetch = createFetch(() => new Response('abc😀def'));
+      const webFetch = createWebFetchTool({ fetch, maxLength: 4 });
+      const url = 'https://example.com/';
+      await execute(webFetch, { url });
+
+      const chunk = await execute(webFetch, { url, offset: 4 });
+      assert(chunk.type === 'document');
+      expect(chunk).toMatchObject({
+        offset: 3,
+        content: '😀de',
+        nextOffset: 7,
+      });
+      expect(
+        await execute(webFetch, { url, offset: chunk.nextOffset }),
+      ).toMatchObject({
+        offset: 7,
+        content: 'f',
+      });
+      expect(fetch).toHaveBeenCalledTimes(1);
+    });
+
+    it('advances past a single two-unit character with maxLength 1', async () => {
+      const fetch = createFetch(() => new Response('😀a'));
+      const webFetch = createWebFetchTool({ fetch, maxLength: 1 });
+      expect(
+        await execute(webFetch, { url: 'https://example.com/' }),
+      ).toMatchObject({
+        offset: 0,
+        content: '😀',
+        nextOffset: 2,
+      });
     });
 
     it('does not split surrogate pairs', async () => {
