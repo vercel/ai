@@ -4,6 +4,7 @@ import {
   hasToolCall,
   isLoopFinished,
   isStepCount,
+  isToolCallCount,
   isStopConditionMet,
 } from './stop-condition';
 
@@ -18,6 +19,48 @@ function createStepResult({
 }
 
 describe('stop conditions', () => {
+  describe('isToolCallCount', () => {
+    const call = {
+      type: 'tool-call',
+      toolCallId: '1',
+      toolName: 'search',
+      input: {},
+    } as const;
+    const single = createStepResult({ toolCalls: [call] });
+    const parallel = createStepResult({
+      toolCalls: [
+        { ...call, toolCallId: '2' },
+        { ...call, toolCallId: '3' },
+      ],
+    });
+
+    it.each([0, -1])('meets a limit of %i even without calls', limit => {
+      expect(isToolCallCount(limit)({ steps: [] })).toBe(true);
+      expect(isToolCallCount(limit)({ steps: [createStepResult()] })).toBe(
+        true,
+      );
+    });
+
+    it('counts a call even when it has no result', () => {
+      const step = { ...single, toolResults: [] };
+      expect(isToolCallCount(1)({ steps: [step] })).toBe(true);
+    });
+
+    it('ignores steps without tool calls', () => {
+      expect(isToolCallCount(2)({ steps: [single, createStepResult()] })).toBe(
+        false,
+      );
+    });
+
+    it('counts calls across completed steps', () => {
+      expect(isToolCallCount(3)({ steps: [single, parallel] })).toBe(true);
+    });
+
+    it('stops when a parallel batch exceeds the threshold', () => {
+      expect(isToolCallCount(2)({ steps: [single, parallel] })).toBe(true);
+    });
+  });
+
   describe('isStepCount', () => {
     it('should return true when the step count matches exactly', () => {
       const stopCondition = isStepCount(2);

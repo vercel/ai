@@ -50,6 +50,19 @@ export function mayStopAfterStep(
 }
 
 /**
+ * Stops the loop when completed steps contain at least `toolCallCount` calls.
+ * Counts every entry in `step.toolCalls`, regardless of execution outcome.
+ * A step with parallel calls can exceed the threshold before it is checked.
+ */
+export function isToolCallCount(
+  toolCallCount: number,
+): StopCondition<any, any> {
+  return ({ steps }) =>
+    steps.reduce((total, step) => total + step.toolCalls.length, 0) >=
+    toolCallCount;
+}
+
+/**
  * Creates a stop condition that never returns `true`.
  *
  * This lets the tool-calling loop continue until it reaches one of its
