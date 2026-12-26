@@ -1,0 +1,144 @@
+---
+title: Scrokroad
+description: Learn how to use the Scrokroad provider for the AI SDK.
+---
+
+# Scrokroad Provider
+
+[Scrokroad](https://scrokroad.com) serves open-weight models, including DeepSeek, GLM, Kimi, MiniMax and uncensored variants, through one OpenAI-compatible API on prepaid credits.
+
+The provider is maintained by Scrokroad. It supports text generation, streaming, reasoning, tool calls and image input.
+
+## Setup
+
+The Scrokroad provider is available in the `@scrokroad/ai-sdk-provider` module. You can install it with:
+
+<InstallPackages packages="@scrokroad/ai-sdk-provider" />
+
+Create an API key in the [Scrokroad console](https://scrokroad.com/dashboard/keys) and set it as an environment variable:
+
+```bash
+SCROKROAD_API_KEY=your-api-key
+```
+
+The API uses prepaid credit. A request without credit returns a `402` error.
+
+## Provider Instance
+
+You can import the default provider instance `scrokroad` from `@scrokroad/ai-sdk-provider`:
+
+```ts
+import { scrokroad } from '@scrokroad/ai-sdk-provider';
+```
+
+If you need a customized setup, you can import `createScrokroad` and create a provider instance with your settings:
+
+```ts
+import { createScrokroad } from '@scrokroad/ai-sdk-provider';
+
+const scrokroad = createScrokroad({
+  apiKey: process.env.SCROKROAD_API_KEY,
+});
+```
+
+You can use the following optional settings to customize the Scrokroad provider instance:
+
+- **baseURL** _string_
+
+  Use a different URL prefix for API calls, e.g. to use proxy servers.
+  The default prefix is `https://api.scrokroad.com/v1`.
+
+- **apiKey** _string_
+
+  API key that is being sent using the `Authorization` header.
+  It defaults to the `SCROKROAD_API_KEY` environment variable.
+
+- **headers** _Record&lt;string,string&gt;_
+
+  Custom headers to include in the requests.
+
+- **fetch** _(input: RequestInfo, init?: RequestInit) => Promise&lt;Response&gt;_
+
+  Custom [fetch](https://developer.mozilla.org/en-US/docs/Web/API/fetch) implementation.
+  Defaults to the global `fetch` function.
+
+## Language Models
+
+The first argument is the model ID:
+
+```ts
+import { scrokroad } from '@scrokroad/ai-sdk-provider';
+import { generateText } from 'ai';
+
+const { text } = await generateText({
+  model: scrokroad('deepseek-v4.1-flash-1214'),
+  prompt: 'Write a vegetarian lasagna recipe for 4 people.',
+});
+```
+
+The [models page](https://scrokroad.com/models) has the current model IDs and prices. Any model ID can be passed as a string.
+
+### Reasoning
+
+Use the `reasoning` setting to choose a reasoning level. The page of each model lists its levels. `'none'` turns reasoning off on models that list `off`; the others use their lightest level.
+
+```ts
+import { scrokroad } from '@scrokroad/ai-sdk-provider';
+import { generateText } from 'ai';
+
+const { text, reasoningText } = await generateText({
+  model: scrokroad('deepseek-v4.1-flash-1214'),
+  reasoning: 'low',
+  prompt: 'How many "r"s are in the word "strawberry"?',
+});
+```
+
+### Model Capabilities
+
+| Model                                  | Image Input         | Tool Usage          | Reasoning           |
+| -------------------------------------- | ------------------- | ------------------- | ------------------- |
+| `deepseek-v4.1-flash`                  | <Check size={18} /> | <Check size={18} /> | <Check size={18} /> |
+| `deepseek-v4.1-flash-1214`             | <Check size={18} /> | <Check size={18} /> | <Check size={18} /> |
+| `deepseek-v4.1-flash-uncensored`       | <Check size={18} /> | <Check size={18} /> | <Check size={18} /> |
+| `deepseek-v4.1-flash-uncensored-turbo` | <Check size={18} /> | <Check size={18} /> | <Check size={18} /> |
+| `glm-5.3-flash-uncensored`             | <Check size={18} /> | <Check size={18} /> | <Check size={18} /> |
+| `glm-5.3-uncensored`                   | <Cross size={18} /> | <Check size={18} /> | <Check size={18} /> |
+| `glm-5.4-uncensored`                   | <Check size={18} /> | <Check size={18} /> | <Check size={18} /> |
+| `kimi-k3.1-pro`                        | <Check size={18} /> | <Check size={18} /> | <Check size={18} /> |
+| `kimi-k3.1-pro-turbo`                  | <Check size={18} /> | <Check size={18} /> | <Check size={18} /> |
+| `kimi-k3.1-pro-uncensored`             | <Check size={18} /> | <Check size={18} /> | <Check size={18} /> |
+| `minimax-m3.1-flash`                   | <Check size={18} /> | <Check size={18} /> | <Check size={18} /> |
+| `qwen4-35b-uncensored`                 | <Check size={18} /> | <Check size={18} /> | <Check size={18} /> |
+| `waypoint-1.0`                         | <Cross size={18} /> | <Check size={18} /> | <Check size={18} /> |
+
+The AI SDK sends images to the API as base64 data. The page of each model on the [models page](https://scrokroad.com/models) lists its limits and reasoning levels.
+
+### Structured Output
+
+`Output.object` sends your schema to the model. No model guarantees to follow it. When the answer does not match, the AI SDK throws an error.
+
+### Usage and Cost
+
+Cached input and reasoning tokens are reported in `usage`. The charge of the request, in US dollars, is in `providerMetadata.scrokroad.chargedUsd` as a decimal string.
+
+```ts
+import { scrokroad } from '@scrokroad/ai-sdk-provider';
+import { generateText } from 'ai';
+
+const { usage, providerMetadata } = await generateText({
+  model: scrokroad('deepseek-v4.1-flash-1214'),
+  prompt: 'Say hello.',
+});
+
+console.log(usage.inputTokenDetails.cacheReadTokens);
+console.log(providerMetadata?.scrokroad?.chargedUsd);
+```
+
+With tools, each step is a separate request with its own charge, and `providerMetadata` of the result is the one of the last step. Add `chargedUsd` over `steps` to get the total.
+
+## Additional Resources
+
+- [Scrokroad Provider Repository](https://github.com/pcaarvalho/scrokroad-ai-sdk-provider)
+- [NPM Package](https://www.npmjs.com/package/@scrokroad/ai-sdk-provider)
+- [Scrokroad Documentation](https://scrokroad.com/docs)
+- [Acceptable Use Policy](https://scrokroad.com/acceptable-use)
