@@ -1,8 +1,10 @@
 import type { ImageModelV4CallOptions } from './image-model-v4-call-options';
 import type { ImageModelV4Result } from './image-model-v4-result';
+import type { JSONObject } from '../../json-value';
 
 type GetMaxImagesPerCallFunction = (options: {
   modelId: string;
+  providerOptions: Record<string, JSONObject>;
 }) => PromiseLike<number | undefined> | number | undefined;
 
 /**

@@ -1,4 +1,4 @@
-import type { JSONArray, JSONValue } from '../../json-value';
+import type { JSONArray, JSONValue, JSONObject } from '../../json-value';
 import type { ImageModelV2CallOptions } from './image-model-v2-call-options';
 import type { ImageModelV2CallWarning } from './image-model-v2-call-warning';
 
@@ -11,6 +11,7 @@ export type ImageModelV2ProviderMetadata = Record<
 
 type GetMaxImagesPerCallFunction = (options: {
   modelId: string;
+  providerOptions: Record<string, JSONObject>;
 }) => PromiseLike<number | undefined> | number | undefined;
 
 /**
