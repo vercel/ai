@@ -66,7 +66,7 @@ Use `giggy.speechModel('giggyspeech')` with `generateSpeech`. Pass a Giggy voice
 
 ```ts
 import { createGiggy } from '@giggy-ai/vercel-ai-sdk-provider';
-import { experimental_generateSpeech as generateSpeech } from 'ai';
+import { generateSpeech } from 'ai';
 import { writeFile } from 'node:fs/promises';
 
 const giggy = createGiggy();
@@ -87,7 +87,7 @@ Use `giggy.transcriptionModel('giggyspeech-stt')` with `transcribe`. Input must 
 
 ```ts
 import { createGiggy } from '@giggy-ai/vercel-ai-sdk-provider';
-import { experimental_transcribe as transcribe } from 'ai';
+import { transcribe } from 'ai';
 import { readFile } from 'node:fs/promises';
 
 const giggy = createGiggy();
