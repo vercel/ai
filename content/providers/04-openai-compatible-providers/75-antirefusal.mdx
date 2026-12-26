@@ -1,0 +1,136 @@
+---
+title: Anti-Refusal
+description: Use the Anti-Refusal OpenAI compatible API with the AI SDK.
+---
+
+# Anti-Refusal Provider
+
+[Anti-Refusal](https://antirefusal.com/en/docs) serves uncensored and original versions of DeepSeek V4.1 Flash 1214 and Kimi K3.1 Pro, and uncensored versions of Qwen4 35B and GLM 5.3 Flash, through an OpenAI-compatible Chat Completions API. You can use it with the AI SDK through the `@ai-sdk/openai-compatible` module.
+
+<Note type="warning">
+  The uncensored models are tuned for fewer refusals and can still refuse.
+  Review outputs before using them in an application. Keep personal and
+  confidential data out of prompts.
+</Note>
+
+## Setup
+
+The Anti-Refusal provider is available via the `@ai-sdk/openai-compatible` module as it is compatible with the OpenAI API. You can install it with:
+
+<InstallPackages packages="@ai-sdk/openai-compatible" />
+
+Anti-Refusal is a prepaid service for individuals. Check [eligibility, prices and limits](https://antirefusal.com/en/pricing) before creating an API key, then set it as a server-side environment variable:
+
+```bash
+export ANTI_REFUSAL_API_KEY=your-api-key
+```
+
+## Provider Instance
+
+To use Anti-Refusal, create a custom provider instance with the `createOpenAICompatible` function from `@ai-sdk/openai-compatible`:
+
+```ts
+import { createOpenAICompatible } from '@ai-sdk/openai-compatible';
+
+const antirefusal = createOpenAICompatible({
+  name: 'antirefusal',
+  apiKey: process.env.ANTI_REFUSAL_API_KEY,
+  baseURL: 'https://api.antirefusal.com/v1',
+  includeUsage: true,
+});
+```
+
+`includeUsage` returns token usage for streamed responses.
+
+## Language Models
+
+You can create Anti-Refusal models using the provider instance. The first argument is a model ID:
+
+```ts
+const model = antirefusal('deepseek-v4.1-flash-uncensored');
+```
+
+| Model ID                         | Model                    | Version    | Context window | Max output tokens |
+| -------------------------------- | ------------------------ | ---------- | -------------- | ----------------- |
+| `deepseek-v4.1-flash-uncensored` | DeepSeek V4.1 Flash 1214 | Uncensored | 1,048,576      | 131,072           |
+| `deepseek-v4.1-flash-1214`       | DeepSeek V4.1 Flash 1214 | Original   | 1,048,576      | 131,072           |
+| `qwen4-35b-uncensored`           | Qwen4 35B                | Uncensored | 1,048,576      | 131,072           |
+| `glm-5.3-flash-uncensored`       | GLM 5.3 Flash            | Uncensored | 1,048,576      | 131,072           |
+| `kimi-k3.1-pro-uncensored`       | Kimi K3.1 Pro            | Uncensored | 655,360        | 131,072           |
+| `kimi-k3.1-pro`                  | Kimi K3.1 Pro            | Original   | 1,048,576      | 131,072           |
+
+For `kimi-k3.1-pro-uncensored`, input plus `maxOutputTokens` cannot exceed 655,360 tokens combined, and a byte limit may reject smaller requests.
+
+All models take text input and support tool calling. Reasoning tokens are billed as output tokens. Listed model versions are not guaranteed to be pinned.
+
+The API supports Chat Completions only. It has no `GET /v1/models` or Responses endpoint, so set the model ID yourself. The [public model catalog](https://antirefusal.com/models.json) lists current IDs, prices and limits without an API key.
+
+### Example
+
+You can use Anti-Refusal language models to generate text with the `generateText` function:
+
+```ts
+import { createOpenAICompatible } from '@ai-sdk/openai-compatible';
+import { generateText } from 'ai';
+
+const antirefusal = createOpenAICompatible({
+  name: 'antirefusal',
+  apiKey: process.env.ANTI_REFUSAL_API_KEY,
+  baseURL: 'https://api.antirefusal.com/v1',
+  includeUsage: true,
+});
+
+const { text, usage } = await generateText({
+  model: antirefusal('deepseek-v4.1-flash-uncensored'),
+  prompt: 'Which git command undoes the last commit but keeps the changes?',
+  maxOutputTokens: 1024,
+  maxRetries: 0,
+});
+
+console.log(text, usage);
+```
+
+Anti-Refusal language models can also generate text in a streaming fashion with the `streamText` function:
+
+```ts
+import { createOpenAICompatible } from '@ai-sdk/openai-compatible';
+import { streamText } from 'ai';
+
+const antirefusal = createOpenAICompatible({
+  name: 'antirefusal',
+  apiKey: process.env.ANTI_REFUSAL_API_KEY,
+  baseURL: 'https://api.antirefusal.com/v1',
+  includeUsage: true,
+});
+
+const result = streamText({
+  model: antirefusal('qwen4-35b-uncensored'),
+  prompt:
+    'Write a bash one-liner that lists the five largest files in a directory.',
+  maxOutputTokens: 1024,
+  maxRetries: 0,
+});
+
+for await (const textPart of result.textStream) {
+  process.stdout.write(textPart);
+}
+
+console.log(await result.usage);
+```
+
+### Credit and Retries
+
+Anti-Refusal reserves credit based on the model and output limit before generation, then charges for actual usage. Set `maxOutputTokens` to limit the reservation. HTTP 402 means that the available credit is too low for it.
+
+The examples set `maxRetries: 0` because generation can continue after a dropped connection, and a retry counts as a new request. Check your recent usage before sending the request again.
+
+## Data Handling
+
+- **Uncensored models**: The upstream AI provider may use partners at peak times. It requires zero retention for these models. Anti-Refusal cannot verify deletion.
+- **Original models**: A partner of the upstream AI provider handles every request and may retain conversations.
+
+## Resources
+
+- [Anti-Refusal API reference](https://antirefusal.com/en/docs)
+- [Anti-Refusal models and pricing](https://antirefusal.com/en/pricing)
+- [AI SDK OpenAI Compatible provider](/providers/openai-compatible-providers)
