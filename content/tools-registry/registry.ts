@@ -1171,4 +1171,34 @@ console.log(text);`,
     websiteUrl: 'https://clawfetch.ai',
     npmUrl: 'https://www.npmjs.com/package/@clawfetch/ai-sdk',
   },
+  {
+    slug: 'lightrail',
+    name: 'LightRail',
+    description:
+      "Best-route token swaps and cross-chain bridges. Quotes every major DEX and bridge aggregator at once and ranks routes by what you actually receive; makes prefilled swap links for a person to sign; with an agent key and a wallet, swaps from the agent's own EVM wallet. Non-custodial. Quotes and links need no API key.",
+    packageName: '@lightrail-exchange/ai-sdk',
+    tags: ['crypto', 'defi', 'swap', 'bridge', 'web3'],
+    apiKeyEnvName: 'LIGHTRAIL_API_KEY',
+    installCommand: {
+      pnpm: 'pnpm add @lightrail-exchange/ai-sdk',
+      npm: 'npm install @lightrail-exchange/ai-sdk',
+      yarn: 'yarn add @lightrail-exchange/ai-sdk',
+      bun: 'bun add @lightrail-exchange/ai-sdk',
+    },
+    codeExample: `import { generateText, isStepCount } from 'ai';
+import { lightrailTools } from '@lightrail-exchange/ai-sdk';
+
+const { text } = await generateText({
+  model: 'openai/gpt-5-mini',
+  prompt: 'What is the best route for 500 USDC from Arbitrum to Base?',
+  tools: lightrailTools(), // quotes and swap links, no key needed
+  stopWhen: isStepCount(3),
+});
+
+console.log(text);`,
+    docsUrl: 'https://www.lightrail.exchange/developers',
+    apiKeyUrl: 'https://www.lightrail.exchange/agent-keys',
+    websiteUrl: 'https://www.lightrail.exchange',
+    npmUrl: 'https://www.npmjs.com/package/@lightrail-exchange/ai-sdk',
+  },
 ];
