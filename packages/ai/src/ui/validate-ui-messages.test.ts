@@ -1261,6 +1261,120 @@ describe('validateUIMessages', () => {
         ],
       });
     });
+
+    it('should validate a dynamic tool part when the tool is registered and the input is invalid', async () => {
+      await expect(
+        validateUIMessages({
+          messages: [
+            {
+              id: '1',
+              role: 'assistant',
+              parts: [
+                {
+                  type: 'dynamic-tool',
+                  toolName: 'foo',
+                  toolCallId: '1',
+                  state: 'input-available',
+                  input: { foo: 123 },
+                },
+              ],
+            },
+          ],
+          tools: {
+            foo: {
+              inputSchema: z.object({ foo: z.string() }),
+              outputSchema: z.object({ result: z.string() }),
+            },
+          },
+        }),
+      ).rejects.toThrowErrorMatchingInlineSnapshot(`
+        [AI_TypeValidationError: Type validation failed for messages[0].parts[0].input (foo, id: "1"): Value: {"foo":123}.
+        Error message: [
+          {
+            "expected": "string",
+            "code": "invalid_type",
+            "path": [
+              "foo"
+            ],
+            "message": "Invalid input: expected string, received number"
+          }
+        ]]
+      `);
+    });
+
+    it('should skip schema validation for a dynamic tool part that is not registered', async () => {
+      const messages = await validateUIMessages({
+        messages: [
+          {
+            id: '1',
+            role: 'assistant',
+            parts: [
+              {
+                type: 'dynamic-tool',
+                toolName: 'unknown-tool',
+                toolCallId: '1',
+                state: 'input-available',
+                input: { anything: 'goes' },
+              },
+            ],
+          },
+        ],
+      });
+
+      expectTypeOf(messages).toEqualTypeOf<Array<UIMessage>>();
+      expect(messages[0].parts[0]).toMatchInlineSnapshot(`
+        {
+          "input": {
+            "anything": "goes",
+          },
+          "state": "input-available",
+          "toolCallId": "1",
+          "toolName": "unknown-tool",
+          "type": "dynamic-tool",
+        }
+      `);
+    });
+
+    it('should validate a registered dynamic tool output in output-available state', async () => {
+      await expect(
+        validateUIMessages({
+          messages: [
+            {
+              id: '1',
+              role: 'assistant',
+              parts: [
+                {
+                  type: 'dynamic-tool',
+                  toolName: 'foo',
+                  toolCallId: '1',
+                  state: 'output-available',
+                  input: { foo: 'bar' },
+                  output: { result: 123 },
+                },
+              ],
+            },
+          ],
+          tools: {
+            foo: {
+              inputSchema: z.object({ foo: z.string() }),
+              outputSchema: z.object({ result: z.string() }),
+            },
+          },
+        }),
+      ).rejects.toThrowErrorMatchingInlineSnapshot(`
+        [AI_TypeValidationError: Type validation failed for messages[0].parts[0].output (foo, id: "1"): Value: {"result":123}.
+        Error message: [
+          {
+            "expected": "string",
+            "code": "invalid_type",
+            "path": [
+              "result"
+            ],
+            "message": "Invalid input: expected string, received number"
+          }
+        ]]
+      `);
+    });
   });
 
   describe('tool parts', () => {
