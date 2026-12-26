@@ -1171,4 +1171,34 @@ console.log(text);`,
     websiteUrl: 'https://clawfetch.ai',
     npmUrl: 'https://www.npmjs.com/package/@clawfetch/ai-sdk',
   },
+  {
+    slug: 'wikivectors',
+    name: 'WikiVectors',
+    description:
+      'Current English Wikipedia for your LLM, updated within an hour of each edit. wikipediaTools() provides five tools: searchWikipedia for plain-English paragraph search, answerQuestion for cited short answers, checkClaims for parallel fact-checking, getPages for page lookups, and getPageFacts for structured infobox facts. Every result carries its page link and revision ID under CC BY-SA 4.0.',
+    packageName: 'wikivectors',
+    tags: ['search', 'wikipedia', 'knowledge', 'rag'],
+    apiKeyEnvName: 'WIKIVECTORS_KEY',
+    installCommand: {
+      pnpm: 'pnpm add wikivectors',
+      npm: 'npm install wikivectors',
+      yarn: 'yarn add wikivectors',
+      bun: 'bun add wikivectors',
+    },
+    codeExample: `import { generateText, isStepCount } from 'ai';
+import { wikipediaTools } from 'wikivectors/ai';
+
+const { text } = await generateText({
+  model: 'openai/gpt-5-mini',
+  prompt: 'When was Ada Lovelace born, and what is she known for?',
+  tools: wikipediaTools(),
+  stopWhen: isStepCount(5),
+});
+
+console.log(text);`,
+    docsUrl: 'https://wikivectors.com/docs/frameworks#vercel-ai-sdk',
+    apiKeyUrl: 'https://wikivectors.com/account',
+    websiteUrl: 'https://wikivectors.com',
+    npmUrl: 'https://www.npmjs.com/package/wikivectors',
+  },
 ];
