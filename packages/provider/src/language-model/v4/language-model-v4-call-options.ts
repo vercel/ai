@@ -101,6 +101,24 @@ export type LanguageModelV4CallOptions = {
   toolChoice?: LanguageModelV4ToolChoice;
 
   /**
+   * Client-side tool search. `tools` only contains the tools that are loaded.
+   * Providers that can load tools without changing the tool definitions use
+   * this to keep the prompt cache. Other providers can ignore it.
+   */
+  toolSearch?: {
+    /**
+     * The tools that the search can load, including the loaded ones.
+     */
+    deferredTools: Array<LanguageModelV4FunctionTool>;
+
+    /**
+     * The names of the tools that each search result in the prompt loaded,
+     * by tool call ID.
+     */
+    loadedTools: Record<string, Array<string>>;
+  };
+
+  /**
    * Include raw chunks in the stream. Only applicable for streaming calls.
    */
   includeRawChunks?: boolean;

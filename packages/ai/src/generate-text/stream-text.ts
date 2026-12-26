@@ -2616,6 +2616,7 @@ class DefaultStreamTextResult<
           const stepToolOrder = prepareStepResult?.toolOrder ?? toolOrder;
           const {
             tools: stepTools,
+            toolSearch: stepToolSearch,
             modelTools: stepModelTools,
             executionTools: stepExecutionTools,
             choice,
@@ -2838,6 +2839,7 @@ class DefaultStreamTextResult<
                   },
                   _internal: {
                     preparedTools: stepTools,
+                    toolSearch: stepToolSearch,
                     now,
                   },
                   ...stepCallSettings,

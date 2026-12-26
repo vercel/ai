@@ -299,6 +299,72 @@ function getProviderOptionsName(provider: string): string {
   return dotIndex === -1 ? provider : provider.substring(0, dotIndex);
 }
 
+/**
+ * Keeps the tool definitions unchanged when a client-side tool search loads
+ * tools: the deferred tools are always sent with `defer_loading`, and each
+ * search result loads its tools through tool references.
+ */
+function loadToolsByReference({
+  tools = [],
+  prompt,
+  toolSearch: { deferredTools, loadedTools },
+}: Required<Pick<LanguageModelV4CallOptions, 'prompt' | 'toolSearch'>> &
+  Pick<LanguageModelV4CallOptions, 'tools'>): Pick<
+  LanguageModelV4CallOptions,
+  'prompt' | 'tools'
+> {
+  const deferredNames = new Set(deferredTools.map(tool => tool.name));
+  const referencedNames = new Set(Object.values(loadedTools).flat());
+
+  return {
+    tools: [
+      ...tools.filter(tool => !deferredNames.has(tool.name)),
+      ...deferredTools.map(tool =>
+        // a loaded tool without a search result cannot be referenced:
+        !referencedNames.has(tool.name) &&
+        tools.some(loaded => loaded.name === tool.name)
+          ? tool
+          : {
+              ...tool,
+              providerOptions: {
+                ...tool.providerOptions,
+                anthropic: {
+                  ...tool.providerOptions?.anthropic,
+                  deferLoading: true,
+                },
+              },
+            },
+      ),
+    ],
+    prompt: prompt.map(message =>
+      message.role !== 'tool'
+        ? message
+        : {
+            ...message,
+            content: message.content.map(part =>
+              part.type === 'tool-result' &&
+              Object.hasOwn(loadedTools, part.toolCallId)
+                ? {
+                    ...part,
+                    output: {
+                      type: 'content' as const,
+                      value: loadedTools[part.toolCallId]
+                        .filter(toolName => deferredNames.has(toolName))
+                        .map(toolName => ({
+                          type: 'custom' as const,
+                          providerOptions: {
+                            anthropic: { type: 'tool-reference', toolName },
+                          },
+                        })),
+                    },
+                  }
+                : part,
+            ),
+          },
+    ),
+  };
+}
+
 export type AnthropicLanguageModelConfig = {
   provider: string;
   baseURL: string;
@@ -439,6 +505,7 @@ export class AnthropicLanguageModel implements LanguageModelV4 {
       seed,
       tools,
       toolChoice,
+      toolSearch,
       reasoning,
       providerOptions,
       stream,
@@ -452,6 +519,17 @@ export class AnthropicLanguageModel implements LanguageModelV4 {
     };
   }) {
     const warnings: SharedV4Warning[] = [];
+
+    if (
+      toolSearch != null &&
+      getAnthropicLanguageModelEntry(modelId).capabilities.language.tools
+        .toolSearch === true &&
+      // these requests can leave out tools that a search result refers to:
+      toolChoice?.type !== 'tool' &&
+      !(toolChoice?.type === 'none' && responseFormat?.type === 'json')
+    ) {
+      ({ tools, prompt } = loadToolsByReference({ tools, prompt, toolSearch }));
+    }
 
     if (frequencyPenalty != null) {
       warnings.push({ type: 'unsupported', feature: 'frequencyPenalty' });

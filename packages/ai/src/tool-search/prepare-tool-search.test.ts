@@ -2,11 +2,15 @@ import type { ResolvedToolCallers } from '../generate-text/tool-caller-configura
 import {
   experimental_toolCaller,
   tool,
+  type ModelMessage,
   type ToolSet,
 } from '@ai-sdk/provider-utils';
 import { describe, expect, it, vi } from 'vitest';
 import { z } from 'zod/v4';
-import { createToolSearchState } from './prepare-tool-search';
+import {
+  createToolSearchState,
+  describeToolSearch,
+} from './prepare-tool-search';
 import { toolSearch } from './tool-search';
 
 const caller = experimental_toolCaller(tool({ inputSchema: z.object({}) }), {
@@ -514,5 +518,53 @@ describe('deferred tool search', () => {
         toolCallers,
       }),
     ).toThrow('search tool itself must not defer loading');
+  });
+});
+
+describe('describeToolSearch', () => {
+  const result = (
+    toolCallId: string,
+    toolName: string,
+    names: string[],
+  ): ModelMessage => ({
+    role: 'tool',
+    content: [
+      {
+        type: 'tool-result',
+        toolCallId,
+        toolName,
+        output: {
+          type: 'json',
+          value: { tools: names.map(name => ({ name })) },
+        },
+      },
+    ],
+  });
+  const loaded = tool({ inputSchema: z.object({}) });
+
+  it('lists the deferred tools and the tools that each search result loaded', () => {
+    expect(
+      describeToolSearch({
+        tools: { ...tools, loaded },
+        toolCallers: undefined,
+        messages: [
+          result('first', 'search', ['getWeather', 'getWeather']),
+          result('second', 'search', ['loaded', 'removed']),
+          result('third', 'loaded', ['getWeather']),
+        ],
+      }),
+    ).toEqual({
+      deferredTools: { getWeather: weather },
+      loadedTools: { first: ['getWeather'] },
+    });
+  });
+
+  it.each<ResolvedToolCallers>([
+    { search: ['code'] },
+    { getWeather: ['code'] },
+  ])('describes nothing with routing %j', routing => {
+    expect(
+      describeToolSearch({ tools, toolCallers: routing, messages: [] }),
+    ).toBeUndefined();
   });
 });

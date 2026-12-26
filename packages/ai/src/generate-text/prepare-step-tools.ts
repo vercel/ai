@@ -6,7 +6,10 @@ import type {
 } from '@ai-sdk/provider-utils';
 import { prepareToolChoice } from '../prompt/prepare-tool-choice';
 import { prepareTools } from '../prompt/prepare-tools';
-import { createToolSearchState } from '../tool-search/prepare-tool-search';
+import {
+  createToolSearchState,
+  describeToolSearch,
+} from '../tool-search/prepare-tool-search';
 import type { ToolChoice } from '../types/language-model';
 import type { ActiveTools } from './active-tools';
 import { filterActiveTools } from './filter-active-tools';
@@ -49,6 +52,12 @@ export function createStepToolPreparer<TOOLS extends ToolSet>({
         toolCallers: callers,
       });
 
+    const toolSearch = describeToolSearch({
+      tools: active,
+      toolCallers: callers,
+      messages: context.messages,
+    });
+
     // History may require declarations for inactive tools. Send them only to
     // the provider, keeping parsing, callbacks and execution scoped to active tools.
     const choice =
@@ -62,6 +71,16 @@ export function createStepToolPreparer<TOOLS extends ToolSet>({
         toolOrder,
         ...context,
       }),
+      toolSearch: toolSearch && {
+        deferredTools: (
+          (await prepareTools<ToolSet>({
+            tools: toolSearch.deferredTools,
+            toolOrder,
+            ...context,
+          })) ?? []
+        ).filter(tool => tool.type === 'function'),
+        loadedTools: toolSearch.loadedTools,
+      },
       choice,
       stepToolChoice: prepareToolChoice({ toolChoice: choice }),
       modelTools,
