@@ -253,11 +253,11 @@ export class AssemblyAISpeechModel implements SpeechModelV4 {
 
     const headerNumber = (name: string): number | undefined => {
       const value = responseHeaders?.[name];
-      if (value == null) {
+      if (value == null || value.trim() === '') {
         return undefined;
       }
       const parsed = Number(value);
-      return Number.isNaN(parsed) ? undefined : parsed;
+      return Number.isFinite(parsed) ? parsed : undefined;
     };
     const billedCharacters = headerNumber('x-tts-billed-characters');
     const audioDurationMs = headerNumber('x-tts-audio-duration-ms');
