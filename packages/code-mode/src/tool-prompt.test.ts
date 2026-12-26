@@ -182,6 +182,87 @@ return { accepted: result.accepted };
     expect(wordCount(codeMode.description)).toBeLessThanOrEqual(100);
   });
 
+  it('includes input limits that types cannot express in field comments', () => {
+    const { description } = createCodeModeTool({
+      list_orders: tool({
+        inputSchema: z.object({
+          limit: z.int().min(1).max(25).default(10),
+          ids: z.array(z.string().max(8)).max(20),
+          query: z.string().min(1).describe('Search query'),
+          country: z.string().length(2).describe('Country code.'),
+          price: z.number().positive().lt(100).multipleOf(0.5).nullable(),
+          offset: z.int(),
+        }),
+        outputSchema: z.object({ count: z.int().min(0).max(25) }),
+        execute: async () => ({}),
+      }),
+    });
+
+    expect(description).toContain(`  list_orders: (input: {
+    /** 1 to 25 */
+    limit?: number;
+    /** At most 20 items, each item (at most 8 characters) */
+    ids: string[];
+    /** Search query. At least 1 character */
+    query: string;
+    /** Country code. Exactly 2 characters */
+    country: string;
+    /** Greater than 0, less than 100, multiple of 0.5 */
+    price: number | null;
+    offset: number;
+  }) => Promise<{ count: number; }>;`);
+  });
+
+  it('includes limits from references and allOf, and keeps patterns inside the comment', () => {
+    const { description } = createCodeModeTool({
+      clone: tool({
+        inputSchema: jsonSchema({
+          type: 'object',
+          properties: {
+            repo: { $ref: '#/$defs/Repo' },
+            tags: {
+              type: 'array',
+              uniqueItems: true,
+              items: { $ref: '#/$defs/Tag' },
+            },
+            url: { type: 'string', format: 'uri' },
+            tree: { $ref: '#/$defs/Tree' },
+            size: {
+              anyOf: [
+                { type: 'number', maximum: 5 },
+                { type: 'string', maxLength: 3 },
+              ],
+            },
+          },
+          $defs: {
+            Repo: { type: 'string', pattern: '^[^/]*/[^/]*$' },
+            Tag: {
+              type: 'string',
+              allOf: [{ minLength: 2 }, { pattern: '^v' }],
+            },
+            Tree: {
+              type: 'array',
+              maxItems: 3,
+              items: { $ref: '#/$defs/Tree' },
+            },
+          },
+        }),
+        execute: async () => ({}),
+      }),
+    });
+
+    expect(description).toContain(
+      '/** Pattern: `^[^/]*\\/[^/]*$` */\n    repo?:',
+    );
+    expect(description).toContain(
+      '/** Unique items, each item (at least 2 characters, pattern: `^v`) */\n    tags?:',
+    );
+    expect(description).toContain('/** Format: uri */\n    url?: string;');
+    expect(description).toContain('/** At most 3 items */\n    tree?:');
+    expect(description).toContain('    size?: number | string;');
+    expect(description).not.toContain('At most 5');
+  });
+
   it('expands the same reference in sibling properties', () => {
     const { description } = createCodeModeTool({
       ship: tool({
