@@ -89,16 +89,19 @@ export type MiniMaxLanguageModelRow = {
    * Highest temperature the model accepts. `undefined`: the limit of the
    * Anthropic-compatible API applies.
    */
-  maxTemperature: number | undefined;
+  maxTemperature: number | false | undefined;
+  maxOutputTokens?: number;
+  serviceTier?: false;
+  autoToolChoiceOnly?: true;
   /** Accepts temperature and topP while thinking. */
   samplingWithThinking: boolean;
   /** Provider options that cache control is read from. */
-  cacheControl: 'anthropic' | 'minimax';
+  cacheControl: 'anthropic' | 'minimax' | false;
   /**
    * How the portable reasoning setting is sent: as a MiniMax `effort`, or as
    * an Anthropic thinking `budget`.
    */
-  reasoning: 'effort' | 'budget';
+  reasoning: 'effort' | 'adaptive-effort' | 'budget';
 };
 
 /**
@@ -106,6 +109,18 @@ export type MiniMaxLanguageModelRow = {
  * and fill in every column.
  */
 const languageModelDefinitions = {
+  'MiniMax-M4': {
+    documented: true,
+    image: true,
+    mediaUrls: true,
+    maxTemperature: false,
+    maxOutputTokens: 262144,
+    samplingWithThinking: false,
+    cacheControl: false,
+    serviceTier: false,
+    autoToolChoiceOnly: true,
+    reasoning: 'adaptive-effort',
+  },
   'minimax-m3.1-flash': {
     documented: true,
     image: true,
@@ -196,21 +211,43 @@ function createLanguageModelEntry(row: MiniMaxLanguageModelRow) {
     capabilities: {
       language: {
         inputs: { image: row.image, audio: false },
-        objectGeneration: documentedSupport,
+        objectGeneration: row.autoToolChoiceOnly
+          ? {
+              condition:
+                'The model selects the JSON response tool automatically.',
+            }
+          : documentedSupport,
         tools: { usage: documentedSupport, streaming: documentedSupport },
-        reasoning: { support: true },
-        sampling: { temperature: true, topP: true, logprobs: false },
+        reasoning: {
+          support: true,
+          ...(row.reasoning === 'adaptive-effort' && {
+            efforts: ['low', 'medium', 'high', 'xhigh', 'max'],
+          }),
+        },
+        sampling: {
+          temperature: row.maxTemperature !== false,
+          topP: row.maxTemperature !== false,
+          logprobs: false,
+        },
       },
     },
     providerOptions: {
-      language: Object.fromEntries(
-        Object.keys(miniMaxProviderOptions.language).map(key => [key, true]),
-      ),
+      language: {
+        effort: true,
+        serviceTier: row.serviceTier ?? true,
+        thinking:
+          row.reasoning === 'adaptive-effort'
+            ? { condition: 'Adaptive thinking only.' }
+            : true,
+      },
     },
     requestConfig: {
       language: {
         mediaUrls: row.mediaUrls,
         maxTemperature: row.maxTemperature,
+        maxOutputTokens: row.maxOutputTokens,
+        serviceTier: row.serviceTier,
+        autoToolChoiceOnly: row.autoToolChoiceOnly,
         samplingWithThinking: row.samplingWithThinking,
         cacheControl: row.cacheControl,
         reasoning: row.reasoning,
