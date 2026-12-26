@@ -89,4 +89,80 @@ describe('createAiSdkBuiltinTools', () => {
       await sandbox.destroy();
     }
   });
+
+  it('supports tailLines to read the last N lines of a file', async () => {
+    const tools = createAiSdkBuiltinTools();
+    const sandbox = await createJustBashNetworkSandboxSession();
+    try {
+      const content = Array.from(
+        { length: 100 },
+        (_, i) => `step ${i + 1}`,
+      ).join('\n');
+      await sandbox.writeTextFile({ path: 'build.log', content });
+
+      const tailResult = await tools.readFile.execute!(
+        { path: 'build.log', tailLines: 20 },
+        {
+          toolCallId: 'tc-read-tail',
+          messages: [],
+          context: {},
+          experimental_sandbox: sandbox,
+        },
+      );
+      expect(tailResult).toEqual(
+        expect.objectContaining({
+          path: 'build.log',
+          totalLines: 100,
+          startLine: 81,
+          endLine: 100,
+          truncated: false,
+          content: expect.stringMatching(/^81\tstep 81[\s\S]*\n100\tstep 100$/),
+        }),
+      );
+
+      const shortTail = await tools.readFile.execute!(
+        { path: 'build.log', tailLines: 500 },
+        {
+          toolCallId: 'tc-read-tail-short',
+          messages: [],
+          context: {},
+          experimental_sandbox: sandbox,
+        },
+      );
+      expect(shortTail).toEqual(
+        expect.objectContaining({
+          totalLines: 100,
+          startLine: 1,
+          endLine: 100,
+          truncated: false,
+        }),
+      );
+
+      await expect(
+        tools.readFile.execute!(
+          { path: 'build.log', tailLines: 10, startLine: 1 },
+          {
+            toolCallId: 'tc-read-tail-conflict-start',
+            messages: [],
+            context: {},
+            experimental_sandbox: sandbox,
+          },
+        ),
+      ).rejects.toThrow('Cannot combine tailLines with startLine or lineCount.');
+
+      await expect(
+        tools.readFile.execute!(
+          { path: 'build.log', tailLines: 10, lineCount: 10 },
+          {
+            toolCallId: 'tc-read-tail-conflict-count',
+            messages: [],
+            context: {},
+            experimental_sandbox: sandbox,
+          },
+        ),
+      ).rejects.toThrow('Cannot combine tailLines with startLine or lineCount.');
+    } finally {
+      await sandbox.destroy();
+    }
+  });
 });

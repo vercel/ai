@@ -23,6 +23,11 @@ export type ReadFileToolInput = {
    * Maximum number of lines to return. Defaults to 400.
    */
   readonly lineCount?: number;
+
+  /**
+   * Number of lines to return from the end of the file. Cannot be combined with `startLine` or `lineCount`.
+   */
+  readonly tailLines?: number;
 };
 
 /**
@@ -78,6 +83,12 @@ const READ_FILE_INPUT_SCHEMA = jsonSchema<ReadFileToolInput>({
       maximum: MAX_LINE_COUNT,
       description: `Number of lines to return. Defaults to ${DEFAULT_LINE_COUNT} (maximum ${MAX_LINE_COUNT}).`,
     },
+    tailLines: {
+      type: 'integer',
+      minimum: 1,
+      maximum: MAX_LINE_COUNT,
+      description: `Number of lines to return from the end of the file (maximum ${MAX_LINE_COUNT}). Cannot be combined with startLine or lineCount.`,
+    },
   },
   required: ['path'],
   additionalProperties: false,
@@ -117,7 +128,7 @@ export function createAiSdkReadFileTool(): AiSdkBuiltinToolDefinition<
       'Read a text file from the sandbox as numbered lines. ' +
       'Accepts a path relative to the workspace or an absolute path. ' +
       'Home-relative paths starting with `~` are not supported. ' +
-      'For part of a large file, pass startLine (1-based) and lineCount.',
+      'For part of a large file, pass startLine (1-based) and lineCount, or tailLines to read from the end.',
     inputSchema: READ_FILE_INPUT_SCHEMA,
     outputSchema: READ_FILE_OUTPUT_SCHEMA,
     replay: 'safe',
@@ -126,12 +137,21 @@ export function createAiSdkReadFileTool(): AiSdkBuiltinToolDefinition<
       getFilePath: input => input.path,
     },
     execute: async (
-      { path, startLine = 1, lineCount = DEFAULT_LINE_COUNT },
+      { path, startLine, lineCount, tailLines },
       { abortSignal, experimental_sandbox },
     ) => {
       if (experimental_sandbox == null) {
         throw new Error(
           'Cannot run readFile tool without an experimental_sandbox session.',
+        );
+      }
+
+      if (
+        tailLines !== undefined &&
+        (startLine !== undefined || lineCount !== undefined)
+      ) {
+        throw new Error(
+          'Cannot combine tailLines with startLine or lineCount.',
         );
       }
 
@@ -145,11 +165,17 @@ export function createAiSdkReadFileTool(): AiSdkBuiltinToolDefinition<
 
       const allLines = rawText.split(/\r?\n/);
       const totalLines = allLines.length;
-      const safeStart = Math.max(1, Math.floor(startLine));
       const safeCount = Math.min(
         MAX_LINE_COUNT,
-        Math.max(1, Math.floor(lineCount)),
+        Math.max(
+          1,
+          Math.floor(tailLines ?? lineCount ?? DEFAULT_LINE_COUNT),
+        ),
       );
+      const safeStart =
+        tailLines !== undefined
+          ? Math.max(1, totalLines - safeCount + 1)
+          : Math.max(1, Math.floor(startLine ?? 1));
       const slice = allLines.slice(safeStart - 1, safeStart - 1 + safeCount);
       const endLine =
         slice.length === 0 ? safeStart - 1 : safeStart + slice.length - 1;
