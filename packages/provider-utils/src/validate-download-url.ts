@@ -214,6 +214,18 @@ function isPrivateIPv6(ip: string): boolean {
   // 3fff::/20 (documentation range, RFC 9637)
   if (groups[0] === 0x3fff && (groups[1] & 0xf000) === 0x0000) return true;
 
+  // 2002::/16 (6to4): the embedded IPv4 is the second and third hextets, not
+  // the last 32 bits. Reuse the IPv4 private-range checks so that a 6to4 form
+  // of a private address, e.g. 2002:7f00:1::1 (127.0.0.1) or 2002:a9fe:a9fe::1
+  // (169.254.169.254), is blocked while 6to4 of a public address stays allowed.
+  if (groups[0] === 0x2002) {
+    const a = (groups[1] >> 8) & 0xff;
+    const b = groups[1] & 0xff;
+    const c = (groups[2] >> 8) & 0xff;
+    const d = groups[2] & 0xff;
+    return isPrivateIPv4(`${a}.${b}.${c}.${d}`);
+  }
+
   // Addresses that embed an IPv4 address in their last 32 bits. For these we
   // extract the embedded IPv4 and reuse the IPv4 private-range checks, so that
   // e.g. ::ffff:127.0.0.1 or 64:ff9b::169.254.169.254 are blocked.
