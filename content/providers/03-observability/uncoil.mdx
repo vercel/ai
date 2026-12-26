@@ -1,0 +1,113 @@
+---
+title: Uncoil
+description: Monitor your AI SDK applications with Uncoil
+---
+
+# Uncoil observability
+
+[Uncoil](https://www.uncoil.dev) is an observability platform for AI agents. It records each run as a trace of model calls and tool calls, with inputs, outputs, token counts, cost, latency and errors.
+
+The Uncoil TypeScript SDK ships a language model middleware for the AI SDK. Wrap a model with it and every `generateText`, `streamText` and `generateObject` call made with that model is recorded.
+
+<Note>
+  A version of this guide is available in [Uncoil's
+  docs](https://www.uncoil.dev/docs/typescript).
+</Note>
+
+## Setup
+
+Install the SDK:
+
+<InstallPackages packages="@uncoil.dev/sdk" />
+
+Create a free account at [uncoil.dev](https://www.uncoil.dev), create a project and copy its API key into your environment:
+
+```bash
+UNCOIL_API_KEY=uncoil_sk_live_...
+```
+
+You can also run `npx @uncoil.dev/sdk login`, which signs you in from the browser and saves the key to `.env.local`.
+
+## Tracing AI SDK calls
+
+Wrap your model with `uncoilMiddleware`:
+
+```ts
+import { openai } from '@ai-sdk/openai';
+import { generateText, wrapLanguageModel } from 'ai';
+import { uncoilMiddleware } from '@uncoil.dev/sdk';
+
+const model = wrapLanguageModel({
+  model: openai('gpt-5-mini'),
+  middleware: uncoilMiddleware(),
+});
+
+const { text } = await generateText({
+  model,
+  prompt: 'What is the refund policy?',
+});
+```
+
+Each model call is recorded with:
+
+- Input and output
+- Provider and model
+- Input and output tokens, including cached and reasoning tokens when the provider reports them
+- Cost, latency and time to first token for streams
+- Finish reason and the names of requested tools
+- Errors
+
+`uncoilMiddleware` accepts `name`, `captureInput: false` and `captureOutput: false` to rename the step or leave prompt and completion text out.
+
+## Group calls into one run
+
+Calls made inside a `traceAgent` function belong to the same trace. Use `traceTools` to record each tool call as a step of that trace:
+
+```ts
+import { openai } from '@ai-sdk/openai';
+import { generateText, stepCountIs, tool, wrapLanguageModel } from 'ai';
+import { traceAgent, traceTools, uncoilMiddleware } from '@uncoil.dev/sdk';
+import { z } from 'zod';
+
+const model = wrapLanguageModel({
+  model: openai('gpt-5-mini'),
+  middleware: uncoilMiddleware(),
+});
+
+const tools = traceTools({
+  getOrder: tool({
+    description: 'Look up an order by id',
+    inputSchema: z.object({ id: z.string() }),
+    execute: async ({ id }) => ({ id, status: 'shipped' }),
+  }),
+});
+
+export const answer = traceAgent(async (question: string) => {
+  const { text } = await generateText({
+    model,
+    tools,
+    stopWhen: stepCountIs(5),
+    prompt: question,
+  });
+  return text;
+});
+```
+
+## Serverless functions
+
+Spans are sent in the background. In a serverless function, wait for them before returning:
+
+```ts
+import { flush } from '@uncoil.dev/sdk';
+
+export async function POST(request: Request) {
+  const result = await answer(await request.text());
+  await flush();
+  return Response.json({ result });
+}
+```
+
+## Resources
+
+- [TypeScript SDK documentation](https://www.uncoil.dev/docs/typescript)
+- [Vercel AI SDK tracing guide](https://www.uncoil.dev/integrations/vercel-ai-sdk)
