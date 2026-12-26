@@ -1175,7 +1175,7 @@ console.log(text);`,
     slug: 'supabird',
     name: 'SupaBird',
     description:
-      "Social media growth tools for AI SDK agents: generate post ideas in the user's own voice, save drafts, schedule posts to the networks connected in SupaBird, cancel them and read analytics. Scheduling and cancelling can be gated with toolApproval.",
+      "Social media growth tools for AI SDK agents: generate post ideas in the user's own voice, save drafts, schedule posts to the networks connected in SupaBird, cancel them and read analytics. Scheduling and cancelling can be gated with toolApproval. SupaBird is a paid app with a free trial; there is no free plan.",
     packageName: '@supabird/ai-sdk',
     tags: ['social-media', 'scheduling'],
     apiKeyEnvName: 'SUPABIRD_API_KEY',
