@@ -343,13 +343,52 @@ function schemaToTypeInner(schema: JsonSchema, context: SchemaContext): string {
   }
 
   const alternatives = schemaArray(schema.oneOf) ?? schemaArray(schema.anyOf);
+  const allOf = schemaArray(schema.allOf);
+  const composeAlternatives =
+    alternatives && canComposeParentProperties(schema, alternatives)
+      ? alternatives
+      : undefined;
+  const composeAllOf =
+    allOf &&
+    (canComposeParentProperties(schema, allOf) ||
+      (!isRecord(schema.properties) &&
+        allOf.some(branch => !isObjectConstraint(branch))))
+      ? allOf
+      : undefined;
+  if (composeAlternatives || composeAllOf) {
+    const parts: string[] = [];
+    if (
+      isRecord(schema.properties) &&
+      Object.keys(schema.properties).length > 0
+    ) {
+      parts.push(objectType(schema, context));
+    }
+    if (alternatives) {
+      parts.push(
+        composeAlternatives
+          ? parenthesiseUnion(union(alternatives.map(expand)))
+          : union(alternatives.map(expand)),
+      );
+    }
+    if (allOf) {
+      parts.push(
+        ...allOf
+          .filter(
+            branch =>
+              !(isRecord(schema.properties) && isObjectConstraint(branch)),
+          )
+          .map(branch => parenthesiseUnion(expand(branch))),
+      );
+    }
+    return parts.join(' & ');
+  }
   if (alternatives && !canUseParentProperties(schema, alternatives)) {
     return union(alternatives.map(expand));
   }
-
-  const allOf = schemaArray(schema.allOf);
   if (allOf && !canUseParentProperties(schema, allOf)) {
-    return allOf.map(expand).join(' & ');
+    return allOf
+      .map(branch => parenthesiseUnion(expand(branch)))
+      .join(' & ');
   }
 
   const type = schema.type;
@@ -414,6 +453,61 @@ function canUseParentProperties(
         (branch.propertyNames === undefined || branch.propertyNames === true),
     )
   );
+}
+
+function branchDefinesOwnFields(branch: JsonSchema): boolean {
+  return (
+    (isRecord(branch.properties) &&
+      Object.keys(branch.properties).length > 0) ||
+    branch.$ref !== undefined ||
+    schemaArray(branch.oneOf) !== undefined ||
+    schemaArray(branch.anyOf) !== undefined ||
+    schemaArray(branch.allOf) !== undefined
+  );
+}
+
+// When branches define their own fields next to parent `properties`, the
+// parent object type can be composed with the branch types using `&`,
+// unless a branch could forbid the parent fields.
+function canComposeParentProperties(
+  schema: JsonSchema,
+  branches: JsonSchema[],
+): boolean {
+  if (
+    !isRecord(schema.properties) ||
+    Object.keys(schema.properties).length === 0
+  ) {
+    return false;
+  }
+  if (!branches.some(branchDefinesOwnFields)) {
+    return false;
+  }
+  return branches.every(
+    branch =>
+      branch.additionalProperties !== false &&
+      (branch.propertyNames === undefined ||
+        branch.propertyNames === true) &&
+      branch.const === undefined &&
+      branch.enum === undefined &&
+      branch.items === undefined &&
+      (branch.type === undefined ||
+        branch.type === 'object' ||
+        isRecord(branch.properties)),
+  );
+}
+
+function parenthesiseUnion(type: string): string {
+  let depth = 0;
+  for (const char of type) {
+    if (char === '{' || char === '(' || char === '[') {
+      depth++;
+    } else if (char === '}' || char === ')' || char === ']') {
+      depth--;
+    } else if (char === '|' && depth === 0) {
+      return '(' + type + ')';
+    }
+  }
+  return type;
 }
 
 function requiredProperties(parts: JsonSchema[]): Set<string> {
@@ -505,6 +599,27 @@ function sampleFromSchema(schema: JsonSchema): unknown {
   );
 }
 
+function objectSample(
+  schema: JsonSchema,
+  context: SchemaContext,
+): Record<string, unknown> {
+  const properties = isRecord(schema.properties) ? schema.properties : {};
+  const alternative =
+    schemaArray(schema.oneOf)?.[0] ?? schemaArray(schema.anyOf)?.[0];
+  const sampleKeys = objectSampleKeys(schema, properties, alternative);
+  return Object.fromEntries(
+    Object.entries(properties)
+      .filter(
+        (entry): entry is [string, JsonSchema] =>
+          (!sampleKeys || sampleKeys.has(entry[0])) && isRecord(entry[1]),
+      )
+      .map(([name, value]) => {
+        context.charge(name.length + 3);
+        return [name, sampleFromSchemaInner(value, nextContext(context))];
+      }),
+  );
+}
+
 function sampleFromSchemaInner(
   schema: JsonSchema,
   context: SchemaContext,
@@ -538,6 +653,49 @@ function sampleFromSchemaInner(
   }
 
   const alternatives = schemaArray(schema.oneOf) ?? schemaArray(schema.anyOf);
+  const allOf = schemaArray(schema.allOf);
+  const composeAlternatives =
+    alternatives && canComposeParentProperties(schema, alternatives)
+      ? alternatives
+      : undefined;
+  const composeAllOf =
+    allOf &&
+    (canComposeParentProperties(schema, allOf) ||
+      (!isRecord(schema.properties) &&
+        allOf.some(branch => !isObjectConstraint(branch))))
+      ? allOf
+      : undefined;
+  if (composeAlternatives || composeAllOf) {
+    const sample: Record<string, unknown> = {};
+    if (isRecord(schema.properties)) {
+      Object.assign(sample, objectSample(schema, context));
+    }
+    if (
+      alternatives &&
+      (composeAlternatives ||
+        !(
+          isRecord(schema.properties) &&
+          alternatives.every(isObjectConstraint)
+        ))
+    ) {
+      const branchSample = expand(alternatives[0] ?? {});
+      if (isRecord(branchSample)) {
+        Object.assign(sample, branchSample);
+      }
+    }
+    if (allOf) {
+      for (const branch of allOf) {
+        if (isObjectConstraint(branch)) {
+          continue;
+        }
+        const branchSample = expand(branch);
+        if (isRecord(branchSample)) {
+          Object.assign(sample, branchSample);
+        }
+      }
+    }
+    return sample;
+  }
   if (
     alternatives &&
     !(isRecord(schema.properties) && alternatives.every(isObjectConstraint))
@@ -617,10 +775,7 @@ function objectSampleKeys(
   alternative: JsonSchema | undefined,
 ): Set<string> | undefined {
   const allOf = schemaArray(schema.allOf) ?? [];
-  if (
-    !alternative &&
-    (allOf.length === 0 || !allOf.every(isObjectConstraint))
-  ) {
+  if (!alternative && allOf.length === 0) {
     return undefined;
   }
 
