@@ -1171,4 +1171,34 @@ console.log(text);`,
     websiteUrl: 'https://clawfetch.ai',
     npmUrl: 'https://www.npmjs.com/package/@clawfetch/ai-sdk',
   },
+  {
+    slug: 'clawifi',
+    name: 'Clawifi',
+    description:
+      'Search the web with webSearch, read public pages and PDFs as Markdown with webFetch, and get structured fields with extract. Requires a Clawifi API key; a free account has 1,000 credits a month.',
+    packageName: '@clawifi/ai-sdk',
+    tags: ['search', 'web', 'scraping', 'extraction'],
+    apiKeyEnvName: 'CLAWIFI_API_KEY',
+    installCommand: {
+      pnpm: 'pnpm add @clawifi/ai-sdk',
+      npm: 'npm install @clawifi/ai-sdk',
+      yarn: 'yarn add @clawifi/ai-sdk',
+      bun: 'bun add @clawifi/ai-sdk',
+    },
+    codeExample: `import { generateText, isStepCount } from 'ai';
+import { clawifiTools } from '@clawifi/ai-sdk';
+
+const { text } = await generateText({
+  model: 'openai/gpt-5-mini',
+  prompt: 'What changed in the latest Node.js release? Cite the pages you used.',
+  tools: clawifiTools(),
+  stopWhen: isStepCount(5),
+});
+
+console.log(text);`,
+    docsUrl: 'https://clawifi.dev/docs/ai-sdk',
+    apiKeyUrl: 'https://clawifi.dev/signup',
+    websiteUrl: 'https://clawifi.dev',
+    npmUrl: 'https://www.npmjs.com/package/@clawifi/ai-sdk',
+  },
 ];
