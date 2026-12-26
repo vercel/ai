@@ -261,6 +261,19 @@ describe('model.supportsParallelCalls', () => {
 });
 
 describe('result.embedding', () => {
+  it.each([2, Infinity, null])(
+    'skips empty input with a count limit of %s',
+    async maxEmbeddingsPerCall => {
+      const model = new MockEmbeddingModelV4({ maxEmbeddingsPerCall });
+      const result = await embedMany({ model, values: [] });
+
+      expect(model.doEmbedCalls).toHaveLength(0);
+      expect(result.embeddings).toEqual([]);
+      expect(result.usage).toEqual({ tokens: 0 });
+      expect(result.responses).toEqual([]);
+    },
+  );
+
   it('should generate embeddings', async () => {
     const result = await embedMany({
       model: new MockEmbeddingModelV4({

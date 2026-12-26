@@ -1,18 +1,26 @@
-import { HarnessAgent, type HarnessAgentSession } from '@ai-sdk/harness/agent';
-import { createFx } from './_create';
+import { HarnessAgent } from '@ai-sdk/harness/agent';
+import { createFx } from '@ai-sdk/harness-fx';
 import { tool, type ToolApprovalRequestOutput } from 'ai';
-import { z } from 'zod';
+import { z } from 'zod/v4';
+import { getHarnessAgentAuth } from '../_auth';
+import { createExampleSandbox } from '../_sandbox';
+import { createToolApprovalResponseMessages } from '../../lib/harness-tool-approval';
 import { printFullStream } from '../../lib/print-full-stream';
 import { run } from '../../lib/run';
-import { createToolApprovalResponseMessages } from '../../lib/harness-tool-approval';
-import { createVercelNetworkSandboxSession } from '@ai-sdk/sandbox-vercel';
-
-const fx = createFx();
 
 run(async () => {
+  const sandbox = createExampleSandbox();
   const agent = new HarnessAgent({
-    harness: fx,
-    permissionMode: 'allow-reads',
+    auth: getHarnessAgentAuth(),
+    harness: createFx(),
+    sandboxConfig: { workDir: '.' },
+    builtinToolApprovalPolicy: {
+      status: 'not-applicable',
+      overrides: {
+        bashCommands: { status: 'user-approval' },
+      },
+    },
+    getSandboxSession: sandbox.getSandboxSession,
     tools: {
       ping: tool({
         description: 'Return a simple test response from the host.',
@@ -22,40 +30,42 @@ run(async () => {
     },
   });
 
-  const sandboxSession = await createVercelNetworkSandboxSession({
-    runtime: 'node24',
-    timeout: 10 * 60 * 1000,
-    template: await agent.getSandboxTemplate(),
-  });
-  let session: HarnessAgentSession | undefined;
   try {
-    session = await agent.createSession({ sandboxSession });
+    const session = await agent.createSession({ sandboxId: sandbox.sandboxId });
     const first = await agent.stream({
       session,
       prompt:
-        'Run `ls` with Bash and call the `ping` host tool right away at the same time. Issue both tool calls in the same turn, in parallel, without waiting for either result. Then tell me the directory contents and the host tool response.',
+        'Run `ls` with the shell tool and call the `ping` host tool right away at the same time. Issue both tool calls in the same turn, in parallel, without waiting for either result. Then tell me the directory contents and the host tool response.',
     });
     let approval: ToolApprovalRequestOutput<any> | undefined;
     await printFullStream({
       result: first,
       onToolApproval: toolApproval => {
-        approval ??= toolApproval;
+        if (!toolApproval.isAutomatic) {
+          approval ??= toolApproval;
+        }
       },
     });
-    if (approval?.toolCall.toolName !== 'bash') {
-      throw new Error('Expected a built-in Bash tool approval request.');
+    const canonicalKind = (
+      approval?.toolCall.toolMetadata as
+        | { canonicalTool?: { kind?: string } }
+        | undefined
+    )?.canonicalTool?.kind;
+    if (canonicalKind !== 'shell') {
+      throw new Error(
+        `Expected a built-in shell tool approval request, received ${approval?.toolCall.toolName ?? 'none'}.`,
+      );
     }
 
     const second = await agent.stream({
       session,
       messages: createToolApprovalResponseMessages({
-        approval,
+        approval: approval!,
         approved: true,
       }),
     });
     await printFullStream({ result: second });
   } finally {
-    await session?.destroy();
-    await sandboxSession.destroy();
+    await sandbox.destroy();
   }
 });

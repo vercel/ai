@@ -1,5 +1,179 @@
 # ai
 
+## 7.1.20
+
+### Patch Changes
+
+- a49fdd1: chore(ai): share tool part schemas in UI message validation to reduce bundle size
+
+## 7.1.19
+
+### Patch Changes
+
+- b6942d3: fix: parse API responses with the secure JSON helpers instead of `response.json()`
+- 58718c8: chore: fix declaration types for TypeScript 7.1 compatibility
+- Updated dependencies [b6942d3]
+  - @ai-sdk/provider-utils@5.0.99
+  - @ai-sdk/gateway@4.0.180
+
+## 7.1.18
+
+### Patch Changes
+
+- b76cfed: feat(gateway): add `verifyGatewayWebhook` helper and `GatewayWebhookVerificationError` for verifying and parsing AI Gateway completion webhooks
+- f1338f1: fix(ai): prevent `elementStream` from skipping array elements after a `reset-step` event
+- c3e7b1f: fix(ai): fully support `reset-step` stream part in `TextStreamPart` and `toUIMessageChunk` / `toUIMessageStream`
+- Updated dependencies [b76cfed]
+  - @ai-sdk/gateway@4.0.179
+
+## 7.1.17
+
+### Patch Changes
+
+- 14e5a14: perf(ai): avoid redundant stream consumption across result getters
+- 1e1b321: refactor(ai): deduplicate tool approval, step continuation, and deferred tool tracking helpers to reduce bundle size
+- dd0b991: perf(ai): skip unnecessary onChunk notifications
+- 3297dfe: perf(ai): skip unused stream completion event construction
+- fdcbe05: Honor `toolCallConcurrency` across async and foreground tools, preserve late results in UI message history, and fix `DefaultChatTransport` initialization in webpack development bundles.
+- 9bd9af3: Let generateText run opted-in client tools across steps, answer wait calls, and deliver results when ready. Enable this with Anthropic's wait tool and providerOptions.anthropic.async.
+- 18f20c1: Support async client tools in streamText and ToolLoopAgent. Stream the actual tool output when it arrives and include running acknowledgements on finish-step.
+- Updated dependencies [8e9ea21]
+- Updated dependencies [5d67eaa]
+- Updated dependencies [9bd9af3]
+- Updated dependencies [07cec96]
+  - @ai-sdk/gateway@4.0.178
+  - @ai-sdk/provider-utils@5.0.98
+
+## 7.1.16
+
+### Patch Changes
+
+- ea8c63b: Reset the array element count on new steps and stream retries so `elementStream` delivers the first elements of the recovered attempt.
+- 94bffe0: fix(ai): derive `defaultSettingsMiddleware` settings type from `LanguageModelV4CallOptions` to support `reasoning`
+- ce6307f: Drain the pending tool queue when dispatching it so a repeated finish event cannot execute an already dispatched tool call again.
+- 0d9be52: fix(generateText, streamText): respect abortSignal during pre-step approved tool execution
+- 56d8d1e: Keep the longest partial delimiter when streaming reasoning so splitting a custom opening or closing tag after repeated characters preserves both text and reasoning.
+- 61a6a13: Preserve the optional `filename` of a streamed `file` chunk when building UI messages.
+- 9224ff8: Return empty embeddings and zero tokens without calling the provider when `embedMany` receives an empty input, including on models with no finite batch limit.
+- 4175d36: fix(ai): restore deferred tools from direct search results and successful direct tool calls in conversation history
+- Updated dependencies [645ac88]
+- Updated dependencies [e281018]
+  - @ai-sdk/provider-utils@5.0.97
+  - @ai-sdk/gateway@4.0.177
+
+## 7.1.15
+
+### Patch Changes
+
+- 824f1f5: feat(ai): add `ai/ui` subpath export for client-side UI utilities and transports
+- bb46f0c: chore(ai): deprecate `getTextFromDataUrl` and clarify that it requires base64-encoded data URLs
+- Updated dependencies [111ac8a]
+- Updated dependencies [86e3054]
+- Updated dependencies [86fbde9]
+  - @ai-sdk/gateway@4.0.176
+
+## 7.1.14
+
+### Patch Changes
+
+- 808ed47: refactor(ai): deduplicate provider and tool metadata handling in `toUIMessageChunk`
+- d4d07c1: perf(ai): decouple runtime schema validation from JSON Schema converters and drop `zodSchema()` wrapper on internal UI Mini validators, reducing `DefaultChatTransport` / `WebSocketChatTransport` browser bundles by ~38 KiB
+- 85e5691: fix(ai): avoid re-entrant `pipeTo` abort during early `fullStream` cancellation on Node.js 26.15.1+
+- 94e47c0: fix(ai): prevent a circular import when loading `DefaultChatTransport` in webpack development builds and preserve asynchronous validation with classic Zod errors for UI messages and stream chunks
+- 74b142e: perf(ai): lazily initialize internal Zod Mini schemas, remove leaked Zod imports from `.d.ts`, and harden `uiMessageChunkSchema` with single-pass `normalizeJsonValue`
+- 81bdf5a: perf(ai): avoid redundant passthrough `TransformStream` in freshly owned `streamText` and `createAgentUIStream` projections
+- 38a108e: perf(ai): emit a pure re-export `dist/index.js` barrel with split runtime chunks so bundlers tree-shake unused Zod schemas without `@__PURE__` annotations, and lazily initialize `generateId`
+- 298c5ff: perf(ai): combine UI SSE serialization and UTF-8 encoding
+- Updated dependencies [d4d07c1]
+- Updated dependencies [38a108e]
+  - @ai-sdk/provider-utils@5.0.96
+  - @ai-sdk/gateway@4.0.175
+
+## 7.1.13
+
+### Patch Changes
+
+- 24f345b: Start realtime sessions with an empty configuration when `experimental_connectRealtime` is called without `sessionConfig`. If you send the startup event manually, pass `sessionConfig: false` to avoid sending it twice.
+
+## 7.1.12
+
+### Patch Changes
+
+- 56dde4b: feat(ai): add `experimental_connectRealtime` for server-owned realtime connections
+
+  Opens a server-side WebSocket connection to a realtime model, sends the startup event, and returns `send()`, `close()` and an async iterable of normalized server events.
+
+- 56dde4b: Report realtime connection failures and aborts through the event iterator, reject new sends during shutdown, include queued sends in the close timeout, and settle overlapping event reads.
+- Updated dependencies [ec3590a]
+- Updated dependencies [8918723]
+  - @ai-sdk/gateway@4.0.174
+
+## 7.1.11
+
+### Patch Changes
+
+- Updated dependencies [afb8e01]
+  - @ai-sdk/provider@4.0.43
+  - @ai-sdk/gateway@4.0.173
+  - @ai-sdk/provider-utils@5.0.95
+
+## 7.1.10
+
+### Patch Changes
+
+- Updated dependencies [a4d3a8c]
+- Updated dependencies [799c600]
+- Updated dependencies [e531299]
+  - @ai-sdk/gateway@4.0.172
+
+## 7.1.9
+
+### Patch Changes
+
+- 105c6d3: fix(ai): preserve text citations in `streamText` `onLanguageModelCallEnd` content
+- Updated dependencies [8721c4e]
+- Updated dependencies [5af1545]
+  - @ai-sdk/gateway@4.0.171
+
+## 7.1.8
+
+### Patch Changes
+
+- 8f17ea9: Infer Gateway and upstream `providerOptions` from the selected Gateway model, including when you pass a language model ID directly as a string.
+- 96916f5: feat(ai): add lazy UTF-8 `text` getter to `GeneratedFile`
+- ea7d695: feat(provider,ai,gateway): add optional `mediaTypes` to `ImageModelV4Result`
+- 1a4307a: Fix quadratic memory usage in `streamText` with `Output.array()` by sharing array storage across replayed updates and copying each partial array only when read.
+- 05fc2d1: Infer the `providerOptions` type of `ToolLoopAgent` from its model, with the same autocomplete and type checking as `generateText` and `streamText`.
+- Updated dependencies [759022f]
+- Updated dependencies [8f17ea9]
+- Updated dependencies [ea7d695]
+- Updated dependencies [759022f]
+  - @ai-sdk/provider-utils@5.0.94
+  - @ai-sdk/provider@4.0.42
+  - @ai-sdk/gateway@4.0.170
+
+## 7.1.7
+
+### Patch Changes
+
+- Updated dependencies [0115278]
+  - @ai-sdk/gateway@4.0.169
+
+## 7.1.6
+
+### Patch Changes
+
+- 0aa9b3f: Add model-aware `providerOptions` typing helpers (`WithProviderOptions`, `InferModelProviderOptions`, `ModelProviderOptionsInput`, `NarrowProviderOptions`, `NarrowByOptionConditions`, `ResolveCatalogModelRow`) to `@ai-sdk/provider` and wire `ModelProviderOptionsInput` across all AI SDK model-calling functions.
+- f91a433: Respect `includeToolsContext` in `executeTool` telemetry wrappers so that `generateText` and `streamText` only share explicitly included tool context properties with integrations.
+- Updated dependencies [0aa9b3f]
+- Updated dependencies [3ae25a1]
+- Updated dependencies [400bedd]
+- Updated dependencies [4fd8bd6]
+- Updated dependencies [caf9e56]
+  - @ai-sdk/provider@4.0.41
+  - @ai-sdk/gateway@4.0.168
+  - @ai-sdk/provider-utils@5.0.93
+
 ## 7.1.5
 
 ### Patch Changes

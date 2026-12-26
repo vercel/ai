@@ -22,6 +22,7 @@ import type {
   InputFileContentParam,
   InputImageContentParam,
   InputTextContentParam,
+  MessagePhase,
   OpenResponsesRequestBody,
   OutputTextContentParam,
   ReasoningItemParam,
@@ -35,6 +36,8 @@ export async function convertToOpenResponsesInput({
   providerToolsByName = new Map(),
   strictResponseInput = false,
   customToolId,
+  systemMessageMode,
+  store,
 }: {
   prompt: LanguageModelV4Prompt;
   providerOptionsName?: string;
@@ -42,6 +45,8 @@ export async function convertToOpenResponsesInput({
   providerToolsByName?: Map<string, LanguageModelV4ProviderTool>;
   strictResponseInput?: boolean;
   customToolId?: `${string}.${string}`;
+  systemMessageMode?: 'system' | 'developer' | 'remove';
+  store?: boolean;
 }): Promise<{
   input: OpenResponsesRequestBody['input'];
   instructions: string | undefined;
@@ -55,7 +60,27 @@ export async function convertToOpenResponsesInput({
   for (const { role, content } of prompt) {
     switch (role) {
       case 'system': {
-        systemMessages.push(content);
+        switch (systemMessageMode) {
+          case 'system': {
+            input.push({ type: 'message', role: 'system', content });
+            break;
+          }
+          case 'developer': {
+            input.push({ type: 'message', role: 'developer', content });
+            break;
+          }
+          case 'remove': {
+            warnings.push({
+              type: 'other',
+              message: 'system messages are removed for this model',
+            });
+            break;
+          }
+          default: {
+            systemMessages.push(content);
+            break;
+          }
+        }
         break;
       }
 
@@ -127,6 +152,7 @@ export async function convertToOpenResponsesInput({
           OutputTextContentParam | RefusalContentParam
         > = [];
         let assistantMessageId: string | undefined;
+        let assistantPhase: MessagePhase | undefined;
 
         const flushAssistantContent = () => {
           if (assistantContent.length === 0) {
@@ -142,6 +168,7 @@ export async function convertToOpenResponsesInput({
                   part.type === 'output_text' ? part.text : part.refusal,
                 )
                 .join(''),
+              ...(assistantPhase != null && { phase: assistantPhase }),
             });
           } else if (strictResponseInput) {
             input.push({
@@ -158,6 +185,7 @@ export async function convertToOpenResponsesInput({
                     }
                   : part,
               ),
+              ...(assistantPhase != null && { phase: assistantPhase }),
             });
           } else {
             input.push({
@@ -165,10 +193,12 @@ export async function convertToOpenResponsesInput({
               role: 'assistant',
               content: assistantContent,
               ...(assistantMessageId != null && { id: assistantMessageId }),
+              ...(assistantPhase != null && { phase: assistantPhase }),
             });
           }
           assistantContent = [];
           assistantMessageId = undefined;
+          assistantPhase = undefined;
         };
 
         for (const part of content) {
@@ -242,11 +272,17 @@ export async function convertToOpenResponsesInput({
 
               const reasoningItem: ReasoningItemParam = {
                 type: 'reasoning',
-                summary: summary ?? [],
+                summary:
+                  summary ??
+                  (encryptedContent != null && part.text.length > 0
+                    ? [{ type: 'summary_text' as const, text: part.text }]
+                    : []),
                 ...(itemId != null && { id: itemId }),
                 ...(reasoningContent != null
                   ? { content: reasoningContent }
-                  : !hasReasoningContent && part.text.length > 0
+                  : !hasReasoningContent &&
+                      encryptedContent == null &&
+                      part.text.length > 0
                     ? {
                         content: [
                           {
@@ -267,11 +303,25 @@ export async function convertToOpenResponsesInput({
                 previousItem?.type === 'reasoning' &&
                 previousItem.id === reasoningItem.id
               ) {
+                if (
+                  reasoningItem.summary.length > 0 &&
+                  (reasoningItem.content == null ||
+                    previousItem.summary.length === 0)
+                ) {
+                  previousItem.summary = [
+                    ...previousItem.summary,
+                    ...reasoningItem.summary,
+                  ];
+                }
                 if (reasoningItem.content != null) {
                   previousItem.content = [
                     ...(previousItem.content ?? []),
                     ...reasoningItem.content,
                   ];
+                }
+                if (reasoningItem.encrypted_content != null) {
+                  previousItem.encrypted_content =
+                    reasoningItem.encrypted_content;
                 }
               } else {
                 input.push(reasoningItem);
@@ -284,18 +334,20 @@ export async function convertToOpenResponsesInput({
                 typeof providerData?.itemId === 'string'
                   ? providerData.itemId
                   : undefined;
+              const phase = getMessagePhase(providerData?.phase);
               const annotations = parseOutputTextAnnotations(
                 providerData?.annotations,
               );
 
               if (
                 assistantContent.length > 0 &&
-                assistantMessageId !== itemId
+                (assistantMessageId !== itemId || assistantPhase !== phase)
               ) {
                 flushAssistantContent();
               }
 
               assistantMessageId = itemId;
+              assistantPhase = phase;
               assistantContent.push({
                 type: 'output_text',
                 text: part.text,
@@ -489,8 +541,35 @@ export async function convertToOpenResponsesInput({
     }
   }
 
+  // When storage is disabled, summary-only reasoning items (without encrypted
+  // content or non-empty plaintext reasoning_text content) cannot be replayed
+  // because their server-assigned IDs were not persisted.
+  const finalInput =
+    store === false &&
+    Array.isArray(input) &&
+    input.some(
+      item =>
+        item.type === 'reasoning' &&
+        item.encrypted_content == null &&
+        (item.content?.length ?? 0) === 0,
+    )
+      ? (() => {
+          warnings.push({
+            type: 'other',
+            message:
+              'Reasoning parts without encrypted content are not supported when store is false. Skipping reasoning parts.',
+          });
+          return input.filter(
+            item =>
+              item.type !== 'reasoning' ||
+              item.encrypted_content != null ||
+              (item.content?.length ?? 0) > 0,
+          );
+        })()
+      : input;
+
   return {
-    input,
+    input: finalInput,
     instructions:
       systemMessages.length > 0 ? systemMessages.join('\n') : undefined,
     warnings,
@@ -524,7 +603,6 @@ async function encodeExtensionInputPart({
 
     if (
       items == null ||
-      items.length === 0 ||
       !items.every(
         item =>
           isOpenResponsesExtensionItem(item) && itemTypes.includes(item.type),
@@ -610,6 +688,10 @@ function getProviderData(
     !Array.isArray(providerData)
     ? (providerData as Record<string, unknown>)
     : undefined;
+}
+
+function getMessagePhase(value: unknown): MessagePhase | undefined {
+  return value === 'commentary' || value === 'final_answer' ? value : undefined;
 }
 
 function getImageDetail(

@@ -5,6 +5,7 @@ import { MetaImageModel } from './meta-image-model';
 import { metaModelCapabilities } from './meta-model-capabilities';
 import { createMeta, meta } from './meta-provider';
 import { MetaResponsesLanguageModel } from './meta-responses-language-model';
+import { MetaVideoModel } from './meta-video-model';
 
 vi.mock('./version', () => ({
   VERSION: '0.0.0-test',
@@ -79,6 +80,20 @@ describe('createMeta', () => {
     }
   });
 
+  it('creates video models', () => {
+    const provider = createMeta({ apiKey: 'test-api-key' });
+
+    for (const model of [
+      provider.video('muse-video-2.0'),
+      provider.videoModel('muse-video-2.0'),
+    ]) {
+      expect(model).toBeInstanceOf(MetaVideoModel);
+      expect(model.provider).toBe('meta.video');
+      expect(model.modelId).toBe('muse-video-2.0');
+      expect(model.specificationVersion).toBe('v4');
+    }
+  });
+
   it('throws for embedding models', () => {
     expect(() => createMeta().embeddingModel('embedding-model')).toThrow(
       NoSuchModelError,
@@ -87,10 +102,16 @@ describe('createMeta', () => {
 
   it('exposes the provider specification version and tools', () => {
     expect(meta.specificationVersion).toBe('v4');
-    expect(meta.tools.webSearch({ searchContextSize: 'low' })).toMatchObject({
+    expect(
+      meta.tools.webSearch({
+        searchContextSize: 'low',
+        onInputStart() {},
+      }),
+    ).toMatchObject({
       type: 'provider',
-      id: 'openai.web_search',
+      id: 'meta.web_search',
       args: { searchContextSize: 'low' },
+      onInputStart: expect.any(Function),
     });
   });
 
@@ -188,6 +209,57 @@ describe('metaModelCapabilities', () => {
     ).toMatchObject({
       operation: 'image',
       capabilities: { fileInput: true, maskInput: false, maxImagesPerCall: 10 },
+    });
+  });
+
+  it('returns the capabilities of a realtime model', () => {
+    expect(
+      metaModelCapabilities('muse-realtime-voice-1.0')?.endpoints.realtime,
+    ).toMatchObject({
+      operation: 'realtime',
+      capabilities: {
+        conversation: 'turn-based',
+        transports: ['websocket'],
+        connections: ['server-websocket'],
+      },
+      providerOptions: { delegation: { support: true } },
+    });
+  });
+
+  it('returns the capabilities of a video model', () => {
+    expect(
+      metaModelCapabilities('muse-video-2.0')?.endpoints.video,
+    ).toMatchObject({
+      operation: 'video',
+      capabilities: {
+        inputs: {
+          text: true,
+          image: true,
+          firstFrame: {
+            condition:
+              'Sent as an ordinary reference image; steer its role in the prompt.',
+          },
+          lastFrame: false,
+          referenceImage: true,
+          referenceVideo: true,
+        },
+        generateAudio: {
+          condition: 'Audio is always generated; disabling it is unsupported.',
+        },
+        aspectRatio: true,
+        resolution: true,
+        duration: true,
+        fps: { condition: 'Fixed at 24 fps.' },
+        seed: false,
+        maxVideosPerCall: 1,
+      },
+      providerOptions: {
+        referenceImages: { support: true },
+        referenceVideos: { support: true },
+        referenceAudios: { support: true },
+        previousVideo: { support: true },
+        safetyIdentifier: { support: true },
+      },
     });
   });
 

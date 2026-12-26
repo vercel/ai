@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   createCredentialRequestTransformation,
+  createCredentialRequestTransformations,
   generateSandboxCredentialPlaceholder,
   isSandboxCredentialPlaceholder,
   maskSandboxCredentials,
@@ -250,5 +251,91 @@ describe('createCredentialRequestTransformation', () => {
         headers: { Authorization: 'Bearer real-secret' },
       },
     });
+  });
+
+  it('scopes a single transformation to an exact route relative to matchUrl', () => {
+    expect(
+      createCredentialRequestTransformation({
+        matchUrl: 'https://proxy.test/gateway/',
+        matchHeaders: { 'x-api-key': 'placeholder' },
+        transformHeaders: { 'x-api-key': 'real-key' },
+        route: { method: ['POST'], path: '/v1/messages' },
+      }),
+    ).toEqual({
+      match: {
+        host: 'proxy.test',
+        method: ['POST'],
+        path: { exact: '/gateway/v1/messages' },
+        headers: [
+          {
+            key: { exact: 'x-api-key' },
+            value: { exact: 'placeholder' },
+          },
+        ],
+      },
+      transform: {
+        headers: { 'x-api-key': 'real-key' },
+      },
+    });
+  });
+});
+
+describe('createCredentialRequestTransformations', () => {
+  it('applies multiple routes on top of a single base transformation', () => {
+    expect(
+      createCredentialRequestTransformations({
+        matchUrl: 'https://ai-gateway.vercel.sh',
+        matchHeaders: { 'x-api-key': 'placeholder' },
+        transformHeaders: { 'x-api-key': 'real-key' },
+        routes: [
+          { method: ['POST'], path: '/v1/messages' },
+          { method: ['GET'], path: '/v1/models' },
+        ],
+      }),
+    ).toEqual([
+      {
+        match: {
+          host: 'ai-gateway.vercel.sh',
+          method: ['POST'],
+          path: { exact: '/v1/messages' },
+          headers: [
+            {
+              key: { exact: 'x-api-key' },
+              value: { exact: 'placeholder' },
+            },
+          ],
+        },
+        transform: {
+          headers: { 'x-api-key': 'real-key' },
+        },
+      },
+      {
+        match: {
+          host: 'ai-gateway.vercel.sh',
+          method: ['GET'],
+          path: { exact: '/v1/models' },
+          headers: [
+            {
+              key: { exact: 'x-api-key' },
+              value: { exact: 'placeholder' },
+            },
+          ],
+        },
+        transform: {
+          headers: { 'x-api-key': 'real-key' },
+        },
+      },
+    ]);
+  });
+
+  it('returns an empty array when routes is empty', () => {
+    expect(
+      createCredentialRequestTransformations({
+        matchUrl: 'https://api.example.com/v1',
+        matchHeaders: { Authorization: 'Bearer placeholder' },
+        transformHeaders: { Authorization: 'Bearer real' },
+        routes: [],
+      }),
+    ).toEqual([]);
   });
 });

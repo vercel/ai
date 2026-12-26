@@ -1,8 +1,10 @@
 import {
   NoSuchModelError,
+  type ExtensibleProviderOptions,
   type TranscriptionModelV4,
   type SpeechModelV4,
   type ProviderV4,
+  type WithProviderOptions,
 } from '@ai-sdk/provider';
 import {
   resolveWith,
@@ -13,28 +15,45 @@ import {
   type WebSocketConstructor,
 } from '@ai-sdk/provider-utils';
 import { DeepgramTranscriptionModel } from './deepgram-transcription-model';
+import type { DeepgramTranscriptionModelOptions } from './deepgram-transcription-model-options';
 import type { DeepgramTranscriptionModelId } from './deepgram-transcription-options';
 import { DeepgramSpeechModel } from './deepgram-speech-model';
+import type { DeepgramSpeechModelOptions } from './deepgram-speech-model-options';
 import type { DeepgramSpeechModelId } from './deepgram-speech-options';
 import { VERSION } from './version';
+
+type DeepgramTypedModel<MODEL, OPTIONS> = WithProviderOptions<
+  MODEL,
+  { deepgram?: ExtensibleProviderOptions<OPTIONS> }
+>;
 
 export interface DeepgramProvider extends ProviderV4 {
   (
     modelId: DeepgramTranscriptionModelId,
     settings?: {},
   ): {
-    transcription: DeepgramTranscriptionModel;
+    transcription: DeepgramTypedModel<
+      DeepgramTranscriptionModel,
+      DeepgramTranscriptionModelOptions
+    >;
   };
 
   /**
    * Creates a model for transcription.
    */
-  transcription(modelId: DeepgramTranscriptionModelId): TranscriptionModelV4;
+  transcription(
+    modelId: DeepgramTranscriptionModelId,
+  ): DeepgramTypedModel<
+    TranscriptionModelV4,
+    DeepgramTranscriptionModelOptions
+  >;
 
   /**
    * Creates a model for speech generation.
    */
-  speech(modelId: DeepgramSpeechModelId): SpeechModelV4;
+  speech(
+    modelId: DeepgramSpeechModelId,
+  ): DeepgramTypedModel<SpeechModelV4, DeepgramSpeechModelOptions>;
 
   /**
    * @deprecated Use `embeddingModel` instead.

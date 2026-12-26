@@ -48,7 +48,7 @@ export default function UnauthenticatedAiGatewayPage() {
           </a>
         </p>
         <p>Add your API key to your environment:</p>
-        <Snippet prompt={false} text="AI_GATEWAY_API_KEY=your_api_key_here" />
+        <Snippet text="AI_GATEWAY_API_KEY=your_api_key_here" />
         <p>
           AI Gateway is the default{' '}
           <Link

@@ -25,7 +25,7 @@ const questions = {
 
 run(async () => {
   const result = await experimental_decide({
-    model: 'typesafe-ai/jev',
+    model: 'typesafe-ai/jev-1.16.0',
     state: 'I was charged twice. Please refund the duplicate.',
     questions,
     providerOptions: {

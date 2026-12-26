@@ -1042,21 +1042,34 @@ describe('GoogleInteractionsLanguageModel.doGenerate', () => {
       ]);
     });
 
-    it.each(['gemini-4-hydrogen', 'gemini-4-hydrogen-001', 'gemini-4-neon'])(
-      'passes the xhigh thinking level for %s',
-      async modelId => {
-        const result = await provider.interactions(modelId).doGenerate({
-          prompt: TEST_PROMPT,
-          providerOptions: { google: { thinkingLevel: 'xhigh' } },
-        });
+    it('preserves minimal reasoning for Helium', async () => {
+      const result = await provider.interactions('gemini-helium').doGenerate({
+        prompt: TEST_PROMPT,
+        reasoning: 'minimal',
+      });
+      expect(await server.calls[0].requestBodyJson).toMatchObject({
+        generation_config: { thinking_level: 'minimal' },
+      });
+      expect(result.warnings).toEqual([]);
+    });
 
-        expect(await server.calls[0].requestBodyJson).toMatchObject({
-          model: modelId,
-          generation_config: { thinking_level: 'xhigh' },
-        });
-        expect(result.warnings).toEqual([]);
-      },
-    );
+    it.each([
+      'gemini-4-hydrogen',
+      'gemini-4-hydrogen-001',
+      'gemini-4-neon',
+      'gemini-helium',
+    ])('passes the xhigh thinking level for %s', async modelId => {
+      const result = await provider.interactions(modelId).doGenerate({
+        prompt: TEST_PROMPT,
+        providerOptions: { google: { thinkingLevel: 'xhigh' } },
+      });
+
+      expect(await server.calls[0].requestBodyJson).toMatchObject({
+        model: modelId,
+        generation_config: { thinking_level: 'xhigh' },
+      });
+      expect(result.warnings).toEqual([]);
+    });
 
     it('forwards topK and warns for unsupported penalties', async () => {
       const result = await model.doGenerate({

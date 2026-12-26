@@ -216,6 +216,18 @@ const languageModelDefinitions = {
     reasoningEfforts: [],
     conversationReasoningEfforts: [],
   },
+  'mistral-5-flash': {
+    documented: true,
+    image: true,
+    reasoningEfforts: ['low', 'high', 'max'],
+    conversationReasoningEfforts: [],
+  },
+  'mistral-5-nano': {
+    documented: true,
+    image: true,
+    reasoningEfforts: ['low', 'high', 'max'],
+    conversationReasoningEfforts: [],
+  },
   'mistral-large-latest': {
     documented: true,
     image: true,
@@ -413,7 +425,9 @@ const languageModelDefinitions = {
     reasoningEfforts: ['low', 'high', 'max'],
     conversationReasoningEfforts: [],
   },
-} satisfies Record<string, MistralLanguageModelRow>;
+} as const satisfies Record<string, MistralLanguageModelRow>;
+
+export type MistralLanguageModelDefinitions = typeof languageModelDefinitions;
 
 function reasoningCapabilities(
   efforts: readonly ReasoningEffort[],

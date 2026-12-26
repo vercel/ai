@@ -5,6 +5,8 @@ import type {
 } from '@ai-sdk/provider';
 import type { MetaImageModelOptions } from './meta-image-model-options';
 import type { MetaLanguageModelResponsesOptions } from './meta-responses-language-model-options';
+import type { MetaVideoModelOptions } from './meta-video-model-options';
+import type { MetaRealtimeModelOptions } from './realtime/meta-realtime-model-options';
 
 /** Options accepted under `providerOptions.meta`. */
 export const metaProviderOptions = {
@@ -62,6 +64,56 @@ export const metaProviderOptions = {
       description: 'Tools the image generator may use before it renders.',
     },
   } satisfies Record<keyof MetaImageModelOptions, ProviderOptionDefinition>,
+  video: {
+    referenceImages: {
+      description:
+        'Up to 20 reference images (`fileId` or `imageUrl`), named `@Image1`, `@Image2`, ... in the prompt.',
+    },
+    referenceVideos: {
+      description:
+        'Up to 5 reference videos (`videoUrl`, `fileId`, or `videoId`), named `@Video1`, `@Video2`, ... in the prompt.',
+    },
+    referenceAudios: {
+      description:
+        'Up to 5 reference voice or music clips (`audioUrl` or `fileId`), named `@Audio1`, `@Audio2`, ... in the prompt.',
+    },
+    previousVideo: {
+      description:
+        'A clip to continue from its final frame (`videoUrl`, `fileId`, or `videoId`).',
+    },
+    ratio: {
+      description:
+        'Output aspect ratio (`16:9`, `9:16`, `4:3`, `3:4`, `1:1`, or `21:9`). Overrides `aspectRatio`.',
+    },
+    resolution: {
+      description: 'Output resolution tier (`720p`). Overrides `resolution`.',
+    },
+    safetyIdentifier: {
+      description:
+        'Stable end-user identifier, up to 64 characters, for abuse detection.',
+    },
+  } satisfies Record<keyof MetaVideoModelOptions, ProviderOptionDefinition>,
+  realtime: {
+    createResponse: {
+      description:
+        'Reply as soon as a user turn ends. Set to `false` to wait for `response-create`.',
+    },
+    delegation: {
+      description:
+        'Who handles delegated work: `client` (your agent) or `responses` (a Muse model, with `web_search`).',
+    },
+    delegationInstructions: {
+      description: 'What the delegated backend can do.',
+    },
+    maxOutputTokens: { description: 'Maximum tokens in each reply.' },
+    preseededHistory: {
+      description: 'Earlier turns to start the conversation from.',
+    },
+    safetyIdentifier: {
+      description:
+        'Stable end-user identifier for abuse detection. Meta rejects `responses` delegation without it.',
+    },
+  } satisfies Record<keyof MetaRealtimeModelOptions, ProviderOptionDefinition>,
 } as const satisfies ProviderOptionDefinitions;
 
 // Reasoning cannot be disabled, so `none` is not an accepted effort.
@@ -92,8 +144,7 @@ function createLanguageModelEntry(efforts: MetaReasoningEfforts) {
         objectGeneration: true,
         tools: { usage: true, streaming: true },
         reasoning: { support: true, efforts },
-        // Models are sent as reasoning models, which omits sampling settings.
-        sampling: { temperature: false, topP: false, logprobs: false },
+        sampling: { temperature: true, topP: true, logprobs: false },
       },
     },
     providerOptions: {
@@ -168,13 +219,83 @@ export function getMetaImageModelEntry(_modelId: string) {
   return imageModelEntry;
 }
 
+const videoModelEntry = {
+  capabilities: {
+    video: {
+      inputs: {
+        text: true,
+        image: true,
+        firstFrame: {
+          condition:
+            'Sent as an ordinary reference image; steer its role in the prompt.',
+        },
+        lastFrame: false,
+        referenceImage: true,
+        referenceVideo: true,
+      },
+      generateAudio: {
+        condition: 'Audio is always generated; disabling it is unsupported.',
+      },
+      aspectRatio: true,
+      resolution: true,
+      duration: true,
+      fps: { condition: 'Fixed at 24 fps.' },
+      seed: false,
+      maxVideosPerCall: 1,
+    },
+  },
+  providerOptions: {
+    video: {
+      referenceImages: true,
+      referenceVideos: true,
+      referenceAudios: true,
+      previousVideo: true,
+      ratio: true,
+      resolution: true,
+      safetyIdentifier: true,
+    },
+  },
+} as const satisfies ModelEntry;
+
+const videoModelIds = ['muse-video-2.0'] as const;
+
+export function getMetaVideoModelEntry(_modelId: string) {
+  return videoModelEntry;
+}
+
+const realtimeModelEntries = {
+  'muse-realtime-voice-1.0': {
+    capabilities: {
+      realtime: {
+        conversation: 'turn-based',
+        transports: ['websocket'],
+        connections: ['server-websocket'],
+      },
+    },
+    providerOptions: {
+      realtime: {
+        createResponse: true,
+        delegation: true,
+        delegationInstructions: true,
+        maxOutputTokens: true,
+        preseededHistory: true,
+        safetyIdentifier: true,
+      },
+    },
+  },
+} as const satisfies Record<string, ModelEntry>;
+
 export const metaModelCatalog: Readonly<Record<string, ModelEntry>> = {
   ...listedLanguageModelEntries,
   ...Object.fromEntries(imageModelIds.map(id => [id, imageModelEntry])),
+  ...Object.fromEntries(videoModelIds.map(id => [id, videoModelEntry])),
+  ...realtimeModelEntries,
 };
 
 /** Known model IDs, derived from the declarations used to build the catalog. */
 export type MetaModelIds = {
   language: keyof typeof languageModelDefinitions;
   image: (typeof imageModelIds)[number];
+  video: (typeof videoModelIds)[number];
+  realtime: keyof typeof realtimeModelEntries;
 };

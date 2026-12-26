@@ -1,5 +1,195 @@
 # @ai-sdk/harness
 
+## 2.0.14
+
+### Patch Changes
+
+- 60bb696: fix(harness): fix sandbox template DX so that the agent's templates can correctly be used in `getSandboxSession` callback
+- Updated dependencies [a49fdd1]
+  - ai@7.1.20
+
+## 2.0.13
+
+### Patch Changes
+
+- c8bde59: feat(harness): clean up `HarnessV2` spec to always use `harnessOptions` instead of `providerOptions` except for the case where it's actually referring to provider options
+- 8a7fb48: fix(harness): ensure `HarnessAgent` v2 captures performance telemetry durably
+- 3698fd5: feat(harness): improve performance by combining sandbox bootstrap in a single command
+- b6942d3: chore: annotate intentional direct JSON parsing for the new lint rule
+- 41acb58: feat(harness): consistently use `harnessMetadata: HarnessV2Metadata` in spec instead of inaccurate `providerMetadata`
+- 314f47b: feat(harness): improve performance by caching sandbox lookups during turn startup
+- Updated dependencies [b6942d3]
+- Updated dependencies [58718c8]
+  - @ai-sdk/provider-utils@5.0.99
+  - ai@7.1.19
+
+## 2.0.12
+
+### Patch Changes
+
+- d2f44df: feat(harness): pass `providerOptions` on host tools through to the harness adapter
+- c3e7b1f: fix(harness): fix clunky DX required in streaming API routes by fully supporting `reset-step` stream part
+- Updated dependencies [b76cfed]
+- Updated dependencies [f1338f1]
+- Updated dependencies [c3e7b1f]
+  - ai@7.1.18
+
+## 2.0.11
+
+### Patch Changes
+
+- 7996f65: fix(harness): support `image-url` inputs in adapters where supported
+
+## 2.0.10
+
+### Patch Changes
+
+- 03e8ce9: feat(harness): batch skill file writes into sandbox
+- 0bf00e9: fix(harness): resolve an async tool input schema before sending it
+- e6fb597: fix(harness): harden non-ASCII filesystem comparisons in the v2 layer
+- e933b34: fix(harness): stop requiring approval for writes to non-ASCII names that cannot match a protected path
+- 724e42c: feat(harness): support passing `providerOptions` to `HarnessAgent` to control AI SDK provider-specific behavior where supported by the underlying harness
+- Updated dependencies [14e5a14]
+- Updated dependencies [1e1b321]
+- Updated dependencies [dd0b991]
+- Updated dependencies [3297dfe]
+- Updated dependencies [fdcbe05]
+- Updated dependencies [9bd9af3]
+- Updated dependencies [18f20c1]
+- Updated dependencies [07cec96]
+  - ai@7.1.17
+  - @ai-sdk/provider-utils@5.0.98
+
+## 2.0.9
+
+### Patch Changes
+
+- 714111f: Declare session starts and unfenced log writes as out of band so single-orchestrator Worlds accept them.
+- b3496db: Resume interrupted World response streams after the last complete chunk so long-running turns continue without duplicate records.
+- Updated dependencies [ea8c63b]
+- Updated dependencies [94bffe0]
+- Updated dependencies [ce6307f]
+- Updated dependencies [0d9be52]
+- Updated dependencies [645ac88]
+- Updated dependencies [56d8d1e]
+- Updated dependencies [61a6a13]
+- Updated dependencies [e281018]
+- Updated dependencies [9224ff8]
+- Updated dependencies [4175d36]
+  - ai@7.1.16
+  - @ai-sdk/provider-utils@5.0.97
+
+## 2.0.8
+
+### Patch Changes
+
+- 8dd6b7c: Quote skill descriptions when writing YAML frontmatter and disable Claude Code skill shell expansion so skills cannot bypass built-in tool approval policies.
+
+## 2.0.7
+
+### Patch Changes
+
+- fd62755: feat(harness): expose new `createCredentialRequestTransformations()` helper for matching specific routes when credential brokering
+- 86fbde9: Update `@vercel/oidc` to 6.0.4 to drop its bundled `zod` copy and reduce Node bundle size by ~90 KiB.
+- Updated dependencies [824f1f5]
+- Updated dependencies [bb46f0c]
+  - ai@7.1.15
+
+## 2.0.6
+
+### Patch Changes
+
+- 13b0b61: fix(harness): support Windows paths
+- 20df747: feat(harness): support `deferLoading` on MCP servers config to ensure all its tools are not eagerly loaded where supported by the harness adapter
+- Updated dependencies [808ed47]
+- Updated dependencies [d4d07c1]
+- Updated dependencies [85e5691]
+- Updated dependencies [94e47c0]
+- Updated dependencies [74b142e]
+- Updated dependencies [81bdf5a]
+- Updated dependencies [38a108e]
+- Updated dependencies [298c5ff]
+  - ai@7.1.14
+  - @ai-sdk/provider-utils@5.0.96
+
+## 2.0.5
+
+### Patch Changes
+
+- 4ed66cc: feat(harness): allow opting in to readonly host access for direct provider authentication too, e.g. to read API keys from a host credential store
+- Updated dependencies [24f345b]
+  - ai@7.1.13
+
+## 2.0.4
+
+### Patch Changes
+
+- af18c7a: feat(harness): expose to harness adapters whether they are allowed to run ungated built-in tools
+- Updated dependencies [56dde4b]
+- Updated dependencies [56dde4b]
+  - ai@7.1.12
+
+## 2.0.3
+
+### Patch Changes
+
+- Updated dependencies [afb8e01]
+  - @ai-sdk/provider@4.0.43
+  - ai@7.1.11
+  - @ai-sdk/provider-utils@5.0.95
+
+## 2.0.2
+
+### Patch Changes
+
+- a31efcf: fix(harness): bound local stream tap replay buffer
+- 35f1d45: fix(harness): reduce World RPCs and add in-process stream tap for local drives
+- e531299: Update `@vercel/oidc` to 6.0.3 so Gateway and Harness can refresh local project tokens through the Vercel CLI with a DPoP login.
+  - ai@7.1.10
+
+## 2.0.1
+
+### Patch Changes
+
+- Updated dependencies [105c6d3]
+  - ai@7.1.9
+
+## 2.0.0
+
+### Major Changes
+
+- 759022f: feat(harness): add `HarnessV2` specification focused on durable multitenant-friendly execution and update `HarnessAgent` around it
+
+### Patch Changes
+
+- Updated dependencies [759022f]
+- Updated dependencies [8f17ea9]
+- Updated dependencies [96916f5]
+- Updated dependencies [ea7d695]
+- Updated dependencies [1a4307a]
+- Updated dependencies [759022f]
+- Updated dependencies [05fc2d1]
+  - @ai-sdk/provider-utils@5.0.94
+  - @ai-sdk/provider@4.0.42
+  - ai@7.1.8
+
+## 1.0.211
+
+### Patch Changes
+
+- ai@7.1.7
+
+## 1.0.210
+
+### Patch Changes
+
+- 8e609bb: fix(harness-claude-code): a host tool call that the bridge's MCP server rejected was still executed by the host, so Claude's retry ran the tool a second time. The host is now only asked to execute calls the MCP server accepts. A host tool result that arrives after the runtime already settled the call no longer keeps later steps of the turn from ending.
+- Updated dependencies [0aa9b3f]
+- Updated dependencies [f91a433]
+  - ai@7.1.6
+  - @ai-sdk/provider@4.0.41
+  - @ai-sdk/provider-utils@5.0.93
+
 ## 1.0.209
 
 ### Patch Changes

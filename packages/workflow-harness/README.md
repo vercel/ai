@@ -4,6 +4,8 @@ Run an AI SDK `HarnessAgent` (Claude Code, Codex, Pi) as a **durable workflow**
 using the [Workflow DevKit](https://www.npmjs.com/package/workflow). A turn can
 be divided into time slices or semantic agent steps.
 
+> **Note**: This package is deprecated. Durability is now built directly into `HarnessAgent` in `@ai-sdk/harness`.
+
 ## Setup
 
 ```bash

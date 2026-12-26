@@ -26,6 +26,12 @@ it('returns concrete Live models for exact known IDs and explicit overrides', ()
     openai.experimental_realtime('gpt-live-1', { api: undefined }),
   ).toEqualTypeOf<OpenAIRealtimeModelLive>();
   expectTypeOf(
+    openai.experimental_realtime('gpt-live-1.1'),
+  ).toEqualTypeOf<OpenAIRealtimeModelLive>();
+  expectTypeOf(
+    openai.experimental_realtime('gpt-live-1.2'),
+  ).toEqualTypeOf<OpenAIRealtimeModelLive>();
+  expectTypeOf(
     openai.experimental_realtime('not-yet-released', { api: 'live' }),
   ).toEqualTypeOf<OpenAIRealtimeModelLive>();
   expectTypeOf(

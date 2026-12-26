@@ -68,6 +68,39 @@ describe('executeToolsFromStream', () => {
     vi.useRealTimers();
   });
 
+  it('executes a queued tool only once when the model finishes twice', async () => {
+    const execute = vi.fn(async () => 'done');
+    const tools = { increment: tool({ inputSchema: z.object({}), execute }) };
+    const stream = executeToolsFromStream({
+      stream: convertArrayToReadableStream<
+        LanguageModelStreamPart<typeof tools>
+      >([
+        {
+          type: 'tool-call',
+          toolCallId: 'call-1',
+          toolName: 'increment',
+          input: {},
+        },
+        finishChunk,
+        finishChunk,
+      ]),
+      generateId: mockId({ prefix: 'id' }),
+      tools,
+      callId: 'call-id',
+      messages: [],
+      timeout: undefined,
+      abortSignal: undefined,
+      toolsContext: {},
+      runtimeContext: {},
+    });
+
+    const parts = await convertReadableStreamToArray(stream);
+    expect(execute).toHaveBeenCalledTimes(1);
+    expect(
+      parts.filter(part => 'type' in part && part.type === 'tool-result'),
+    ).toHaveLength(1);
+  });
+
   it('should handle async tool execution', async () => {
     const tools = {
       syncTool: tool({
