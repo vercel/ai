@@ -583,6 +583,7 @@ A message is delivered when it is part of the messages that are sent to the mode
 
 - `finished`: the loop ended before the message could be added.
 - `removed-by-prepare-step`: `prepareStep` returned messages without it.
+- `removed`: the message was removed with `remove()`.
 - `stop-condition`: a stop condition ended the loop.
 - `waiting-for-tool-results`: the loop ended to wait for tool results, e.g. a [tool approval](/docs/agents/tool-approvals).
 - `aborted`: the loop was aborted.
@@ -591,6 +592,24 @@ A message is delivered when it is part of the messages that are sent to the mode
 A message sent after the loop ended is not delivered and has the reason the loop ended with, e.g. `aborted` after an abort.
 
 Pass an `id` to make retries safe. Sending a message again with the same `id` returns the outcome of the first message.
+
+### Changing Waiting Messages
+
+A message that waits for the next step or task can still be changed with its `id`:
+
+```ts
+steering.steer('Also check Berlin.', { id: 'berlin' });
+
+// add it without waiting for the next step boundary:
+steering.interrupt('berlin');
+
+// or take it back:
+steering.remove('berlin');
+```
+
+- `interrupt(id)` works like sending the message with `interrupt: true`. It returns `false` when the message is not waiting for the next step anymore, e.g. because it was already added.
+- `remove(id)` removes a steered or queued message, and its outcome is `not-delivered` with the reason `removed`. It returns `false` when the message was already added to a step or its outcome is known.
+- `remove(id)` also works before the message is sent, e.g. when a request to remove it arrives before the request that sends it. The message is then `not-delivered` with the reason `removed` when it is sent.
 
 ### Saving Steering Messages
 

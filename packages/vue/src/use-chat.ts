@@ -68,6 +68,7 @@ class VueChatState<
   private statusValue: ChatStatus = 'ready';
   private errorValue: Error | undefined;
   private queuedMessagesValue: UI_MESSAGE[] = [];
+  private queuedSteeringMessagesValue: UI_MESSAGE[] = [];
   private readonly throttleWaitMs: number | undefined;
   private timeout: ReturnType<typeof setTimeout> | undefined;
   private hasPendingPublication = false;
@@ -81,6 +82,7 @@ class VueChatState<
     statusRef,
     errorRef,
     queuedMessagesRef,
+    queuedSteeringMessagesRef,
     throttleWaitMs,
   }: {
     initialMessages: UI_MESSAGE[];
@@ -88,6 +90,7 @@ class VueChatState<
     statusRef: ShallowRef<ChatStatus>;
     errorRef: ShallowRef<Error | undefined>;
     queuedMessagesRef: ShallowRef<UI_MESSAGE[]>;
+    queuedSteeringMessagesRef: ShallowRef<UI_MESSAGE[]>;
     throttleWaitMs?: number;
   }) {
     this.messagesValue = [...initialMessages];
@@ -95,6 +98,7 @@ class VueChatState<
     this.statusRef = statusRef;
     this.errorRef = errorRef;
     this.queuedMessagesRef = queuedMessagesRef;
+    this.queuedSteeringMessagesRef = queuedSteeringMessagesRef;
     this.throttleWaitMs =
       throttleWaitMs != null &&
       Number.isFinite(throttleWaitMs) &&
@@ -107,6 +111,7 @@ class VueChatState<
   private readonly statusRef: ShallowRef<ChatStatus>;
   private readonly errorRef: ShallowRef<Error | undefined>;
   private readonly queuedMessagesRef: ShallowRef<UI_MESSAGE[]>;
+  private readonly queuedSteeringMessagesRef: ShallowRef<UI_MESSAGE[]>;
 
   get messages(): UI_MESSAGE[] {
     return this.messagesValue;
@@ -168,6 +173,21 @@ class VueChatState<
     }
   }
 
+  get experimental_queuedSteeringMessages(): UI_MESSAGE[] {
+    return this.queuedSteeringMessagesValue;
+  }
+
+  set experimental_queuedSteeringMessages(
+    experimental_queuedSteeringMessages: UI_MESSAGE[],
+  ) {
+    this.queuedSteeringMessagesValue = experimental_queuedSteeringMessages;
+
+    if (this.isActive) {
+      this.queuedSteeringMessagesRef.value =
+        experimental_queuedSteeringMessages;
+    }
+  }
+
   pushMessage = (message: UI_MESSAGE) => {
     this.messagesValue = [...this.messagesValue, message];
     this.dirtyMessageIndices.add(this.messagesValue.length - 1);
@@ -194,6 +214,7 @@ class VueChatState<
     this.statusRef.value = this.statusValue;
     this.errorRef.value = this.errorValue;
     this.queuedMessagesRef.value = this.queuedMessagesValue;
+    this.queuedSteeringMessagesRef.value = this.queuedSteeringMessagesValue;
   }
 
   setMessagesFromConsumer(messages: UI_MESSAGE[]) {
@@ -317,6 +338,9 @@ export interface UseChatHelpers<UI_MESSAGE extends UIMessage> extends Pick<
   | 'clearError'
   | 'experimental_removeQueuedMessage'
   | 'experimental_sendQueuedMessageNow'
+  | 'experimental_sendSteeringMessage'
+  | 'experimental_removeQueuedSteeringMessage'
+  | 'experimental_sendQueuedSteeringMessageNow'
 > {
   /**
    * The id of the chat.
@@ -343,6 +367,13 @@ export interface UseChatHelpers<UI_MESSAGE extends UIMessage> extends Pick<
    * enabled, in the order they will be sent.
    */
   experimental_queuedMessages: ShallowRef<UI_MESSAGE[]>;
+
+  /**
+   * Experimental. Messages that were sent with
+   * `experimental_sendSteeringMessage` and wait to be added to the response in
+   * progress, in the order they were sent.
+   */
+  experimental_queuedSteeringMessages: ShallowRef<UI_MESSAGE[]>;
 }
 
 export type UseChatOptions<UI_MESSAGE extends UIMessage> =
@@ -378,6 +409,7 @@ export function useChat<UI_MESSAGE extends UIMessage = UIMessage>(
   const status = shallowRef<ChatStatus>('ready');
   const error = shallowRef<Error | undefined>();
   const experimental_queuedMessages = shallowRef<UI_MESSAGE[]>([]);
+  const experimental_queuedSteeringMessages = shallowRef<UI_MESSAGE[]>([]);
 
   // the instance is created right away thanks to immediate: true. We do it this
   // way instead of a computed to ensure all changes to reactive state happen
@@ -409,6 +441,7 @@ export function useChat<UI_MESSAGE extends UIMessage = UIMessage>(
         statusRef: status,
         errorRef: error,
         queuedMessagesRef: experimental_queuedMessages,
+        queuedSteeringMessagesRef: experimental_queuedSteeringMessages,
         throttleWaitMs: throttle,
       });
 
@@ -447,5 +480,12 @@ export function useChat<UI_MESSAGE extends UIMessage = UIMessage>(
       chatInstance.value.experimental_removeQueuedMessage(id),
     experimental_sendQueuedMessageNow: id =>
       chatInstance.value.experimental_sendQueuedMessageNow(id),
+    experimental_queuedSteeringMessages,
+    experimental_sendSteeringMessage: (...args) =>
+      chatInstance.value.experimental_sendSteeringMessage(...args),
+    experimental_removeQueuedSteeringMessage: id =>
+      chatInstance.value.experimental_removeQueuedSteeringMessage(id),
+    experimental_sendQueuedSteeringMessageNow: id =>
+      chatInstance.value.experimental_sendQueuedSteeringMessageNow(id),
   };
 }

@@ -1722,3 +1722,51 @@ describe('experimental_queue', () => {
     await sent;
   });
 });
+
+describe('experimental_sendSteeringMessage', () => {
+  it('should expose waiting steering messages until the transport reports the outcome', async () => {
+    const controllers: ReadableStreamDefaultController<UIMessageChunk>[] = [];
+    const outcomes: Array<
+      (outcome: { type: 'delivered' | 'not-delivered' }) => void
+    > = [];
+    const transport: ChatTransport<UIMessage> = {
+      sendMessages: async () =>
+        new ReadableStream<UIMessageChunk>({
+          start(controller) {
+            controllers.push(controller);
+          },
+        }),
+      reconnectToStream: async () => null,
+      experimental_steerMessage: () =>
+        new Promise(resolve => {
+          outcomes.push(resolve);
+        }),
+    };
+    const chat = new Chat({ transport });
+    const text = (message: UIMessage) =>
+      message.parts
+        .map(part => (part.type === 'text' ? part.text : ''))
+        .join('');
+
+    const sent = chat.sendMessage({ text: 'first' });
+    await vi.waitFor(() => expect(controllers).toHaveLength(1));
+    const steered = chat.experimental_sendSteeringMessage({ text: 'second' });
+    await vi.waitFor(() => expect(outcomes).toHaveLength(1));
+
+    expect(chat.experimental_queuedSteeringMessages.map(text)).toEqual([
+      'second',
+    ]);
+
+    outcomes[0]({ type: 'delivered' });
+    await steered;
+
+    expect(chat.experimental_queuedSteeringMessages).toEqual([]);
+
+    controllers[0].enqueue({ type: 'start' });
+    controllers[0].enqueue({ type: 'finish' });
+    controllers[0].close();
+    await sent;
+
+    expect(controllers).toHaveLength(1);
+  });
+});

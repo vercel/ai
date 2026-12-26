@@ -486,6 +486,30 @@ Allows you to easily create a conversational user interface for your chatbot app
         'Experimental. Stops the response in progress and sends the queued message with the given id next. The rest of the queue is sent after it.',
     },
     {
+      name: 'experimental_queuedSteeringMessages',
+      type: 'UIMessage[]',
+      description:
+        'Experimental. Messages that were sent with `experimental_sendSteeringMessage` and wait to be added to the response in progress, in the order they were sent.',
+    },
+    {
+      name: 'experimental_sendSteeringMessage',
+      type: '(message: CreateUIMessage | { text: string; files?: FileList | FileUIPart[]; metadata? } | { files: FileList | FileUIPart[]; metadata? }, options?: ChatRequestOptions) => Promise<void>',
+      description:
+        'Experimental. Adds a user message to the response in progress with steering, at its next step. A message that is not added, e.g. because the response finished first, is sent after the response like a queued message. Without a response in progress, the message is sent like with `sendMessage`. See [Steering Messages](/docs/ai-sdk-ui/chatbot#steering-messages).',
+    },
+    {
+      name: 'experimental_removeQueuedSteeringMessage',
+      type: '(id: string) => Promise<void>',
+      description:
+        'Experimental. Removes a steering message that waits to be added to the response in progress. A message that was already added to a step cannot be removed and is shown in the response.',
+    },
+    {
+      name: 'experimental_sendQueuedSteeringMessageNow',
+      type: '(id: string) => Promise<void>',
+      description:
+        'Experimental. Adds a waiting steering message right away by interrupting the current model call when it has not produced any output yet. Otherwise the message is added at the next step.',
+    },
+    {
       name: 'resumeStream',
       type: '() => void',
       description:
