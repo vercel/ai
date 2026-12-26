@@ -1208,6 +1208,10 @@ The AI SDK has four tool-call related errors:
 
 When tool execution fails (errors thrown by your tool's `execute` function), the AI SDK adds them as `tool-error` content parts to enable automated LLM roundtrips in multi-step scenarios.
 
+A tool's `execute` function can throw after a write succeeds.
+A `stopWhen` condition that checks for `tool-error` can prevent the next step.
+The SDK can still run other tool calls in the current step, even with `toolCallConcurrency: 1`.
+
 ### `generateText`
 
 `generateText` throws errors for tool schema validation issues and other errors, and can be handled using a `try`/`catch` block. Tool execution errors appear as `tool-error` parts in the result steps:
