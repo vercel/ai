@@ -1,0 +1,162 @@
+---
+title: ULK Cloud
+description: Use the ULK Cloud OpenAI compatible API with the AI SDK.
+---
+
+# ULK Cloud Provider
+
+[ULK Cloud](https://ulkcloud.com) serves open-weight models, including GLM-5.3, DeepSeek V4.1 Flash and its own roleplay model ULK 3, through an OpenAI-compatible Chat Completions API. Alongside the standard models, it serves uncensored and abliterated variants. You can use it with the AI SDK through the `@ai-sdk/openai-compatible` module.
+
+<Note type="warning">
+  Uncensored and abliterated models have had their refusal behavior weakened.
+  Review outputs before using them in an application, and follow the model
+  licenses and ULK Cloud's [terms of
+  service](https://untiluka.com/ulk-cloud/terms-of-service).
+</Note>
+
+## Setup
+
+The ULK Cloud provider is available via the `@ai-sdk/openai-compatible` module as it is compatible with the OpenAI API. You can install it with:
+
+<InstallPackages packages="@ai-sdk/openai-compatible" />
+
+Sign up in the [ULK Cloud console](https://console.ulkcloud.com), add prepaid credit on the Billing page and create an API key on the API keys page. Keys start with `sk-ulk-`. Set the key as a server-side environment variable:
+
+```bash
+export ULK_CLOUD_API_KEY=sk-ulk-...
+```
+
+## Provider Instance
+
+To use ULK Cloud, create a custom provider instance with the `createOpenAICompatible` function from `@ai-sdk/openai-compatible`:
+
+```ts
+import { createOpenAICompatible } from '@ai-sdk/openai-compatible';
+
+const ulkCloud = createOpenAICompatible({
+  name: 'ulk-cloud',
+  apiKey: process.env.ULK_CLOUD_API_KEY,
+  baseURL: 'https://api.ulkcloud.com/v1',
+  includeUsage: true,
+});
+```
+
+`includeUsage` returns token usage for streamed responses.
+
+## Language Models
+
+You can create ULK Cloud models using the provider instance. The first argument is a model ID:
+
+```ts
+const model = ulkCloud('glm-5.3');
+```
+
+| Model ID                          | Type        | Context window | Max output tokens |
+| --------------------------------- | ----------- | -------------- | ----------------- |
+| `ulk-3-abliterated`               | Abliterated | 32,768         | 8,192             |
+| `glm-5.3`                         | Standard    | 1,000,000      | 131,072           |
+| `glm-5.3-flash`                   | Standard    | 1,000,000      | 131,072           |
+| `deepseek-v4.1-flash`             | Standard    | 1,048,576      | 393,216           |
+| `glm-5.3-uncensored`              | Uncensored  | Not published  | 131,072           |
+| `glm-5.3-abliterated`             | Abliterated | Not published  | 131,072           |
+| `deepseek-v4.1-flash-abliterated` | Abliterated | Not published  | 131,072           |
+
+`ulk-3-abliterated` is ULK Cloud's own model for roleplay. All models take text input, and all except `ulk-3-abliterated` support tool calling. A `maxOutputTokens` above the model's limit is rejected with HTTP 400. See the [models page](https://ulkcloud.com/models) or `GET https://api.ulkcloud.com/v1/models` for current model IDs, and [pricing](https://ulkcloud.com/pricing) for current rates.
+
+### Example
+
+You can use ULK Cloud language models to generate text with the `generateText` function:
+
+```ts
+import { createOpenAICompatible } from '@ai-sdk/openai-compatible';
+import { generateText } from 'ai';
+
+const ulkCloud = createOpenAICompatible({
+  name: 'ulk-cloud',
+  apiKey: process.env.ULK_CLOUD_API_KEY,
+  baseURL: 'https://api.ulkcloud.com/v1',
+  includeUsage: true,
+});
+
+const { text } = await generateText({
+  model: ulkCloud('glm-5.3'),
+  prompt: 'Which git command undoes the last commit but keeps the changes?',
+});
+
+console.log(text);
+```
+
+When the model returns reasoning, it is available separately from the answer, in `reasoningText` and as reasoning parts in `content`.
+
+ULK Cloud language models can also generate text in a streaming fashion with the `streamText` function:
+
+```ts
+import { createOpenAICompatible } from '@ai-sdk/openai-compatible';
+import { streamText } from 'ai';
+
+const ulkCloud = createOpenAICompatible({
+  name: 'ulk-cloud',
+  apiKey: process.env.ULK_CLOUD_API_KEY,
+  baseURL: 'https://api.ulkcloud.com/v1',
+  includeUsage: true,
+});
+
+const result = streamText({
+  model: ulkCloud('ulk-3-abliterated'),
+  system: 'You are Mira, a sharp-tongued ship mechanic in a space opera.',
+  prompt: 'The captain asks you why the engine is making that noise again.',
+  maxOutputTokens: 1024,
+});
+
+for await (const textPart of result.textStream) {
+  process.stdout.write(textPart);
+}
+
+console.log(await result.usage);
+```
+
+### Tool Calling
+
+Tool calling and multi-step tool use work with the standard AI SDK APIs on every model except `ulk-3-abliterated`:
+
+```ts
+import { createOpenAICompatible } from '@ai-sdk/openai-compatible';
+import { generateText, isStepCount, tool } from 'ai';
+import { z } from 'zod';
+
+const ulkCloud = createOpenAICompatible({
+  name: 'ulk-cloud',
+  apiKey: process.env.ULK_CLOUD_API_KEY,
+  baseURL: 'https://api.ulkcloud.com/v1',
+  includeUsage: true,
+});
+
+const { text } = await generateText({
+  model: ulkCloud('glm-5.3'),
+  tools: {
+    readFile: tool({
+      description: 'Read a file from the project',
+      inputSchema: z.object({ path: z.string() }),
+      execute: async ({ path }) => `contents of ${path}`,
+    }),
+  },
+  stopWhen: isStepCount(5),
+  prompt: 'Read package.json and tell me which test runner the project uses.',
+});
+```
+
+## Supported Settings
+
+ULK Cloud rejects a request that contains an unsupported top-level field with HTTP 400. These AI SDK settings are supported: `maxOutputTokens`, `temperature`, `topP`, `stopSequences` (up to 4), `seed`, `frequencyPenalty`, `presencePenalty`, `tools` and `toolChoice`. The `reasoning` setting is accepted but has no effect, because each model runs at a fixed reasoning effort.
+
+Structured outputs such as `Output.object` are not supported, because they send a `response_format` field that ULK Cloud rejects. For the same reason, don't set the `textVerbosity` provider option. `topK` is not sent to OpenAI-compatible providers. Image, audio and file inputs are not supported.
+
+Requests whose content looks like it contains an API key or private key are rejected with HTTP 400 before they reach the model. To send such content on purpose, add the `X-ULK-Allow-Secrets: true` header through the `headers` option of `createOpenAICompatible`.
+
+HTTP 402 means the balance or the API key's monthly limit is not enough for the request. HTTP 429 means you exceeded the per-key rate limit.
+
+## Resources
+
+- [ULK Cloud quickstart](https://ulkcloud.com/quickstart)
+- [ULK Cloud models](https://ulkcloud.com/models) and [pricing](https://ulkcloud.com/pricing)
+- [AI SDK OpenAI Compatible provider](/providers/openai-compatible-providers)
