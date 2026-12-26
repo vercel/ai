@@ -1,0 +1,102 @@
+---
+title: DropRouter
+description: Use the DropRouter OpenAI compatible API with the AI SDK.
+---
+
+# DropRouter Provider
+
+[DropRouter](https://droprouter.com/) is a prepaid API that serves models from OpenAI, Anthropic, Google, Z.ai and others through one key. It routes each request through third-party suppliers and is not affiliated with the model makers. You can use its Chat Completions endpoint with the AI SDK through the `@ai-sdk/openai-compatible` module.
+
+## Setup
+
+Install the OpenAI Compatible provider:
+
+<InstallPackages packages="@ai-sdk/openai-compatible" />
+
+[Sign in to DropRouter](https://droprouter.com/), create an API key, and set it as a server-side environment variable:
+
+```bash
+export DROPROUTER_API_KEY=your-api-key
+```
+
+## Provider Instance
+
+Create a DropRouter provider instance with `createOpenAICompatible`:
+
+```ts
+import { createOpenAICompatible } from '@ai-sdk/openai-compatible';
+
+const droprouter = createOpenAICompatible({
+  name: 'droprouter',
+  apiKey: process.env.DROPROUTER_API_KEY,
+  baseURL: 'https://droprouter.com/v1',
+});
+```
+
+The `apiKey` setting sends your key as a Bearer token in the `Authorization` header.
+
+## Language Models
+
+Create a language model by passing a DropRouter model ID to the provider instance:
+
+```ts
+const model = droprouter('glm-5.4');
+```
+
+### Generate Text
+
+Use `generateText` to generate text with the model:
+
+```ts
+import { createOpenAICompatible } from '@ai-sdk/openai-compatible';
+import { generateText } from 'ai';
+
+const droprouter = createOpenAICompatible({
+  name: 'droprouter',
+  apiKey: process.env.DROPROUTER_API_KEY,
+  baseURL: 'https://droprouter.com/v1',
+});
+
+const { text } = await generateText({
+  model: droprouter('glm-5.4'),
+  prompt: 'Explain what an API gateway does in one sentence.',
+});
+
+console.log(text);
+```
+
+### Stream Text
+
+Use `streamText` to stream text as it is generated:
+
+```ts
+import { createOpenAICompatible } from '@ai-sdk/openai-compatible';
+import { streamText } from 'ai';
+
+const droprouter = createOpenAICompatible({
+  name: 'droprouter',
+  apiKey: process.env.DROPROUTER_API_KEY,
+  baseURL: 'https://droprouter.com/v1',
+});
+
+const result = streamText({
+  model: droprouter('glm-5.4'),
+  prompt: 'Count from 1 to 5, separated by spaces.',
+});
+
+for await (const textPart of result.textStream) {
+  process.stdout.write(textPart);
+}
+```
+
+## Supported Models and Capabilities
+
+This integration uses DropRouter's OpenAI-compatible Chat Completions endpoint for text generation and streaming. Support for tools, vision, structured outputs, and reasoning depends on the selected model.
+
+The model catalog changes over time. `GET https://droprouter.com/v1/models` lists the current model IDs and prices and does not need a key. The same information is on the [models page](https://droprouter.com/models).
+
+## Resources
+
+- [DropRouter documentation](https://droprouter.com/docs)
+- [DropRouter models and prices](https://droprouter.com/models)
+- [AI SDK OpenAI Compatible provider](/providers/openai-compatible-providers)
