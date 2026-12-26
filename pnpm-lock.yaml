@@ -274,8 +274,8 @@ importers:
         specifier: ^2.0.1
         version: 2.0.1(@types/react@19.2.18)(next@16.5.3(@babel/core@7.29.7(@types/babel__core@7.20.5)(supports-color@10.2.2))(@opentelemetry/api@1.9.1)(@playwright/test@1.61.1)(@types/node@22.19.19)(@types/react-dom@19.2.3(@types/react@19.2.18))(@types/react@19.2.18)(react-dom@19.2.6(@types/react@19.2.18)(react@19.2.6))(react@19.2.6)(sass@1.97.3))(nuxt@4.6.4(0785abd869cc9a53a8f5ce4d4bf5790c))(react@19.2.6)(svelte@5.59.1)(vue@3.5.46(typescript@7.1.2))
       '@vercel/geistdocs':
-        specifier: 4.0.0
-        version: 4.0.0(5768bae7bb6b59376baa5f4cab0da001)
+        specifier: 4.2.2
+        version: 4.2.2(5768bae7bb6b59376baa5f4cab0da001)
       fumadocs-core:
         specifier: 16.2.2
         version: 16.2.2(@types/react-dom@19.2.3(@types/react@19.2.18))(@types/react@19.2.18)(algoliasearch@5.48.1)(lucide-react@0.555.0(@types/react@19.2.18)(react@19.2.6))(next@16.5.3(@babel/core@7.29.7(@types/babel__core@7.20.5)(supports-color@10.2.2))(@opentelemetry/api@1.9.1)(@playwright/test@1.61.1)(@types/node@22.19.19)(@types/react-dom@19.2.3(@types/react@19.2.18))(@types/react@19.2.18)(react-dom@19.2.6(@types/react@19.2.18)(react@19.2.6))(react@19.2.6)(sass@1.97.3))(react-dom@19.2.6(@types/react@19.2.18)(react@19.2.6))(react@19.2.6)(supports-color@10.2.2)
@@ -17432,8 +17432,8 @@ packages:
       ws:
         optional: true
 
-  '@vercel/geistdocs@4.0.0':
-    resolution: {integrity: sha512-xiAbPmI0quFZMG0SFPepYjLeDJUMF41NJMh/fIaEjtTuOPhxkHbYDdA5aueR/2RvZhtHFFlD+7XVkND5ncz7TQ==}
+  '@vercel/geistdocs@4.2.2':
+    resolution: {integrity: sha512-gj+5mLfp+wK4+oXKynQhmUoJFy2ecyOVzOSDrGRl+GbuyZIUmZiS1cLc4gnPbVzd/vvyshtrkQLb+GQc3suTMw==}
     hasBin: true
     peerDependencies:
       '@types/mermaid': '*'
@@ -43173,7 +43173,7 @@ snapshots:
       '@types/ws': 8.18.2
       ws: 8.23.0
 
-  '@vercel/geistdocs@4.0.0(5768bae7bb6b59376baa5f4cab0da001)':
+  '@vercel/geistdocs@4.2.2(5768bae7bb6b59376baa5f4cab0da001)':
     dependencies:
       '@ai-sdk/react': 3.0.223(@types/react@19.2.18)(react@19.2.6)(zod@4.6.7)
       '@clack/prompts': 0.11.0
@@ -48098,7 +48098,7 @@ snapshots:
 
   foreground-child@3.3.1:
     dependencies:
-      cross-spawn: 7.0.6
+      cross-spawn: 7.1.2
       signal-exit: 4.1.0
 
   fork-ts-checker-webpack-plugin@9.0.2(typescript@5.7.2)(webpack@5.97.1(@swc/core@1.15.3(@swc/helpers@0.5.23))(cssnano@9.9.0(postcss@8.5.33))(esbuild@0.28.2)(lightningcss@1.32.0)(postcss@8.5.33)(uglify-js@3.19.3)):
