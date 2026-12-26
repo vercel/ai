@@ -1,0 +1,212 @@
+---
+title: OpenRelay
+description: Use the OpenRelay OpenAI compatible API with the AI SDK.
+---
+
+# OpenRelay Provider
+
+[OpenRelay](https://app.openrelay.inc) serves open models through an
+OpenAI-compatible Chat Completions and Embeddings API. It is a paid service
+with public sign-up, and there is no provider package to install: use it
+through the `@ai-sdk/openai-compatible` module.
+
+## Setup
+
+Install the OpenAI Compatible provider:
+
+<InstallPackages packages="@ai-sdk/openai-compatible" />
+
+Create an account in the [OpenRelay console](https://app.openrelay.inc),
+create an API key (keys start with `or_`), and set it as a server-side
+environment variable. Accounts are prepaid, so add funds before the first
+call:
+
+```bash
+export OPENRELAY_API_KEY=or_...
+```
+
+See the [OpenRelay authentication guide](https://docs.openrelay.inc/docs/inference/authentication)
+for details.
+
+## Provider Instance
+
+Create an OpenRelay provider instance with `createOpenAICompatible`:
+
+```ts
+import { createOpenAICompatible } from '@ai-sdk/openai-compatible';
+
+const openrelay = createOpenAICompatible({
+  name: 'openrelay',
+  apiKey: process.env.OPENRELAY_API_KEY,
+  baseURL: 'https://inference.openrelay.inc/v1',
+  supportsStructuredOutputs: true,
+});
+```
+
+The `apiKey` setting sends the key as a Bearer token in the `Authorization`
+header. `supportsStructuredOutputs: true` sends structured-output requests
+as `response_format` with type `json_schema`. You do not need to set
+`includeUsage`: the final chunk of a stream carries `usage` whether or not
+`stream_options.include_usage` is sent.
+
+## Language Models
+
+### Generate Text
+
+Use `generateText` to generate text with the model:
+
+```ts
+import { generateText } from 'ai';
+
+const { text } = await generateText({
+  model: openrelay('openrelay/deepseek-v4.1-flash'),
+  prompt: 'Explain what a context window is in two sentences.',
+  maxOutputTokens: 4096,
+});
+
+console.log(text);
+```
+
+`maxOutputTokens` also counts reasoning tokens, so set it high enough for
+the reasoning and the answer.
+
+### Stream Text
+
+Use `streamText` to stream text as it is generated:
+
+```ts
+import { streamText } from 'ai';
+
+const result = streamText({
+  model: openrelay('openrelay/deepseek-v4.1-flash'),
+  prompt: 'Name three uses of a hash map.',
+  maxOutputTokens: 4096,
+});
+
+for await (const textPart of result.textStream) {
+  process.stdout.write(textPart);
+}
+
+console.log(await result.usage);
+```
+
+### Tool Calling
+
+OpenRelay chat models support tool calling with OpenAI `tools`:
+
+```ts
+import { generateText, isStepCount, tool } from 'ai';
+import { z } from 'zod';
+
+const result = await generateText({
+  model: openrelay('openrelay/kimi-k3.1-pro'),
+  tools: {
+    weather: tool({
+      description: 'Get the current temperature for a city',
+      inputSchema: z.object({ city: z.string() }),
+      execute: async ({ city }) => ({ city, temperatureCelsius: 18 }),
+    }),
+  },
+  stopWhen: isStepCount(3),
+  prompt: 'What is the temperature in Paris?',
+  maxOutputTokens: 4096,
+});
+
+console.log(result.text);
+```
+
+### Structured Output
+
+Structured output uses `response_format` with type `json_schema` (strict)
+or `json_object`, and works on all four chat models:
+
+```ts
+import { generateText, Output } from 'ai';
+import { z } from 'zod';
+
+const { output } = await generateText({
+  model: openrelay('openrelay/deepseek-v4.1-flash'),
+  output: Output.object({
+    schema: z.object({
+      name: z.string(),
+      ingredients: z.array(z.string()),
+    }),
+  }),
+  prompt: 'Generate a simple pasta recipe.',
+  maxOutputTokens: 4096,
+});
+
+console.log(output);
+```
+
+### Reasoning
+
+Reasoning is returned in `reasoning_content`, which the provider maps to
+reasoning parts. Kimi K3.1 Pro and DeepSeek V4.1 Flash accept a
+`reasoning_effort` of `none`, `low`, `high`, or `max`, which the AI SDK's
+`reasoning` setting sends as is:
+
+```ts
+import { generateText } from 'ai';
+
+const { text } = await generateText({
+  model: openrelay('openrelay/deepseek-v4.1-flash'),
+  reasoning: 'none',
+  prompt: 'Name three prime numbers.',
+  maxOutputTokens: 4096,
+});
+
+console.log(text);
+```
+
+## Embedding Models
+
+Create an embedding model with the `.embeddingModel()` factory method and
+use it with `embed`:
+
+```ts
+import { embed } from 'ai';
+
+const { embedding } = await embed({
+  model: openrelay.embeddingModel('openrelay/bge-m3'),
+  value: 'sunny day at the beach',
+});
+
+console.log(embedding.length);
+```
+
+The `openrelay/bge-m3` model returns 1,024-dimension vectors.
+
+## Supported Models and Capabilities
+
+OpenRelay exposes the following model IDs:
+
+| Type      | Model IDs                                                                                                      |
+| --------- | -------------------------------------------------------------------------------------------------------------- |
+| Chat      | `openrelay/kimi-k3.1-pro`, `openrelay/deepseek-v4.1-flash`, `openrelay/glm-5.3-flash`, `openrelay/gemma-4-31b` |
+| Embedding | `openrelay/bge-m3`                                                                                             |
+
+Supported capabilities include text generation and streaming (with `usage`
+in the final stream chunk), tool calling and structured output (strict JSON
+Schema and JSON object) on all four chat models, reasoning content with
+`reasoning_effort` control on Kimi K3.1 Pro and DeepSeek V4.1 Flash, and
+embeddings with `openrelay/bge-m3`.
+
+Cached prompt tokens are reported in
+`usage.prompt_tokens_details.cached_tokens` in the API response.
+
+`GET /v1/models` is not served on the inference host yet. The
+[public price list](https://api.openrelay.inc/v1/public/pricing) needs no
+API key, and the [OpenRelay models documentation](https://docs.openrelay.inc/docs/inference/models)
+lists the current model IDs.
+
+## Resources
+
+- [OpenRelay AI SDK guide](https://docs.openrelay.inc/docs/inference/ai-sdk)
+- [OpenRelay quickstart](https://docs.openrelay.inc/docs/inference/quickstart)
+- [OpenRelay authentication](https://docs.openrelay.inc/docs/inference/authentication)
+- [OpenRelay Chat Completions](https://docs.openrelay.inc/docs/inference/chat-completions)
+- [OpenRelay streaming](https://docs.openrelay.inc/docs/inference/streaming)
+- [OpenRelay models](https://docs.openrelay.inc/docs/inference/models)
+- [OpenRelay pricing](https://docs.openrelay.inc/docs/inference/pricing)
+- [AI SDK OpenAI Compatible provider](/providers/openai-compatible-providers)
