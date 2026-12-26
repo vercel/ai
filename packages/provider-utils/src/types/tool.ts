@@ -373,27 +373,52 @@ export type Tool<
  * `ExecutableTool<Tool<...>>` so that `.execute` is non-nullable without
  * needing `isExecutableTool` or a `!` assertion at the call site.
  */
-// Note: overload order is important for auto-completion.
-// The "with execute" overload comes first so calls that include an
-// `execute` function get the narrowed return type. Calls without
-// `execute` fall through to the overloads below.
-export function tool<INPUT, OUTPUT, CONTEXT extends Context>(
-  tool: Tool<INPUT, OUTPUT, CONTEXT> & {
+// Overloads are used so the return type narrows to `ExecutableTool` when an
+// `execute` function is provided, even if the caller passes explicit type
+// arguments. All overloads take the same `ToolDefinition`, so `execute` and the
+// other callbacks stay contextually typed when `noImplicitAny` is disabled.
+// `ToolDefinition` keeps `outputSchema` and `execute` optional even when
+// `OUTPUT` is still `never`.
+type ToolDefinition<
+  INPUT,
+  OUTPUT,
+  CONTEXT extends Context | unknown | never,
+> = (
+  | Omit<
+      FunctionTool<INPUT, any, CONTEXT>,
+      'outputSchema' | 'execute' | 'toModelOutput'
+    >
+  | Omit<
+      DynamicTool<INPUT, any, CONTEXT>,
+      'outputSchema' | 'execute' | 'toModelOutput'
+    >
+  | Omit<
+      ProviderDefinedTool<INPUT, any, CONTEXT>,
+      'outputSchema' | 'execute' | 'toModelOutput'
+    >
+  | Omit<
+      ProviderExecutedTool<INPUT, any, CONTEXT>,
+      'outputSchema' | 'execute' | 'toModelOutput'
+    >
+) & {
+  outputSchema?: FlexibleSchema<OUTPUT>;
+  execute?: ToolExecuteFunction<INPUT, OUTPUT, CONTEXT>;
+  toModelOutput?: Tool<INPUT, OUTPUT, CONTEXT>['toModelOutput'];
+};
+
+export function tool<INPUT, OUTPUT = never, CONTEXT extends Context = Context>(
+  tool: ToolDefinition<INPUT, OUTPUT, CONTEXT> & {
     execute: ToolExecuteFunction<INPUT, OUTPUT, CONTEXT>;
   },
 ): ExecutableTool<Tool<INPUT, OUTPUT, CONTEXT>>;
-export function tool<INPUT, OUTPUT, CONTEXT extends Context>(
-  tool: Tool<INPUT, OUTPUT, CONTEXT>,
+export function tool<INPUT, OUTPUT = never, CONTEXT extends Context = Context>(
+  tool: ToolDefinition<INPUT, OUTPUT, CONTEXT>,
 ): Tool<INPUT, OUTPUT, CONTEXT>;
-export function tool<INPUT, CONTEXT extends Context>(
-  tool: Tool<INPUT, never, CONTEXT>,
-): Tool<INPUT, never, CONTEXT>;
-export function tool<OUTPUT, CONTEXT extends Context>(
-  tool: Tool<never, OUTPUT, CONTEXT>,
-): Tool<never, OUTPUT, CONTEXT>;
-export function tool<CONTEXT extends Context>(
-  tool: Tool<never, never, CONTEXT>,
-): Tool<never, never, CONTEXT>;
+export function tool<INPUT>(
+  tool: ToolDefinition<INPUT, unknown, Context> & {
+    execute: ToolExecuteFunction<INPUT, unknown, Context>;
+  },
+): ExecutableTool<Tool<INPUT, unknown, Context>>;
 export function tool(tool: any): any {
   return tool;
 }
