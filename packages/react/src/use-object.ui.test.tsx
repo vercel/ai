@@ -452,6 +452,40 @@ describe('text stream', () => {
     });
   });
 
+  // #26749: remove .fails when late validation no longer dispatches onFinish.
+  it.fails('should skip a stale onFinish when a new submission finishes during async validation', async () => {
+    const validating = Promise.withResolvers<void>();
+    const resume = Promise.withResolvers<void>();
+    const schema = z.object({ content: z.string() }).refine(async value => {
+      if (value.content === 'first') {
+        validating.resolve();
+        await resume.promise;
+      }
+      return true;
+    });
+    const onFinish = vi.fn();
+    server.urls['/api/use-object'].response = [
+      { type: 'stream-chunks', chunks: ['{"content":"first"}'] },
+      { type: 'stream-chunks', chunks: ['{"content":"second"}'] },
+    ];
+    const { result } = renderHook(() =>
+      useObject({ api: '/api/use-object', schema, onFinish }),
+    );
+
+    await act(async () => {
+      const first = Promise.resolve(result.current.submit('first'));
+      await validating.promise;
+      await Promise.resolve(result.current.submit('second'));
+      resume.resolve();
+      await first;
+    });
+
+    expect(result.current.object).toEqual({ content: 'second' });
+    expect(onFinish.mock.calls).toEqual([
+      [{ object: { content: 'second' }, error: undefined }],
+    ]);
+  });
+
   it('should surface rejected asynchronous onFinish callbacks', async () => {
     server.urls['/api/use-object'].response = {
       type: 'stream-chunks',
