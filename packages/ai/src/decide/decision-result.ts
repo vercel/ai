@@ -3,6 +3,7 @@ import type {
   Experimental_EvaluationModelV4 as EvaluationModelV4,
   Experimental_DecisionModelV4Result as DecisionModelV4Result,
   Experimental_DecisionModelV4Question as DecisionQuestion,
+  LanguageModelV4Source,
 } from '@ai-sdk/provider';
 
 export type DecisionModel = string | DecisionModelV4 | EvaluationModelV4;
@@ -34,6 +35,7 @@ export type DecisionResult<QUESTIONS extends Record<string, DecisionQuestion>> =
       totalTokens: number | undefined;
     };
     readonly warnings: DecisionModelV4Result['warnings'];
+    readonly sources: LanguageModelV4Source[];
     readonly rounding: DecisionModelV4Result['rounding'];
     readonly providerMetadata: DecisionModelV4Result['providerMetadata'];
     readonly response: NonNullable<DecisionModelV4Result['response']> & {
