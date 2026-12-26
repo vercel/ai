@@ -1,5 +1,64 @@
 # @ai-sdk/alibaba
 
+## 2.0.111
+
+### Patch Changes
+
+- Updated dependencies [b6942d3]
+  - @ai-sdk/provider-utils@5.0.99
+
+## 2.0.110
+
+### Patch Changes
+
+- Updated dependencies [9bd9af3]
+- Updated dependencies [07cec96]
+  - @ai-sdk/provider-utils@5.0.98
+
+## 2.0.109
+
+### Patch Changes
+
+- Updated dependencies [645ac88]
+- Updated dependencies [e281018]
+  - @ai-sdk/provider-utils@5.0.97
+
+## 2.0.108
+
+### Patch Changes
+
+- 35de659: feat(alibaba): support audio file parts as `input_audio` content
+- Updated dependencies [d4d07c1]
+- Updated dependencies [38a108e]
+  - @ai-sdk/provider-utils@5.0.96
+
+## 2.0.107
+
+### Patch Changes
+
+- Updated dependencies [afb8e01]
+  - @ai-sdk/provider@4.0.43
+  - @ai-sdk/provider-utils@5.0.95
+
+## 2.0.106
+
+### Patch Changes
+
+- Updated dependencies [759022f]
+- Updated dependencies [ea7d695]
+- Updated dependencies [759022f]
+  - @ai-sdk/provider-utils@5.0.94
+  - @ai-sdk/provider@4.0.42
+
+## 2.0.105
+
+### Patch Changes
+
+- fcf320a: Add model-aware typed `providerOptions` across all model types for Tier 3 providers.
+- Updated dependencies [0aa9b3f]
+  - @ai-sdk/provider@4.0.41
+  - @ai-sdk/provider-utils@5.0.93
+
 ## 2.0.104
 
 ### Patch Changes

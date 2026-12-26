@@ -36,9 +36,10 @@ describe('prepareMetaResponsesCallOptions', () => {
 
       expect(options.providerOptions).toEqual({
         meta: {
-          forceReasoning: true,
           reasoningSummary: 'detailed',
+          systemMessageMode: 'developer',
           store: false,
+          include: ['reasoning.encrypted_content'],
         },
       });
       expect(warnings).toEqual([]);
@@ -48,9 +49,9 @@ describe('prepareMetaResponsesCallOptions', () => {
       const { options } = prepare({
         providerOptions: {
           meta: {
-            forceReasoning: true,
             reasoningEffort: 'high',
             reasoningSummary: 'auto',
+            systemMessageMode: 'system',
             store: true,
             safetyIdentifier: 'user-1',
           },
@@ -60,9 +61,9 @@ describe('prepareMetaResponsesCallOptions', () => {
 
       expect(options.providerOptions).toEqual({
         meta: {
-          forceReasoning: true,
           reasoningEffort: 'high',
           reasoningSummary: 'auto',
+          systemMessageMode: 'system',
           store: true,
           safetyIdentifier: 'user-1',
         },
@@ -70,17 +71,19 @@ describe('prepareMetaResponsesCallOptions', () => {
       });
     });
 
-    it('applies the defaults to providerOptions.openai when meta is absent', () => {
+    it('adopts options from providerOptions.openai when meta is absent', () => {
       const { options } = prepare({
         providerOptions: { openai: { reasoningEffort: 'low' } },
       });
 
       expect(options.providerOptions).toEqual({
-        openai: {
-          forceReasoning: true,
+        openai: { reasoningEffort: 'low' },
+        meta: {
           reasoningEffort: 'low',
           reasoningSummary: 'detailed',
+          systemMessageMode: 'developer',
           store: false,
+          include: ['reasoning.encrypted_content'],
         },
       });
     });
@@ -95,10 +98,11 @@ describe('prepareMetaResponsesCallOptions', () => {
 
       expect(options.providerOptions).toEqual({
         meta: {
-          forceReasoning: true,
           reasoningEffort: 'high',
           reasoningSummary: 'detailed',
+          systemMessageMode: 'developer',
           store: false,
+          include: ['reasoning.encrypted_content'],
         },
         openai: { reasoningEffort: 'low' },
       });
@@ -112,100 +116,38 @@ describe('prepareMetaResponsesCallOptions', () => {
       expect(options.providerOptions?.meta?.reasoningSummary).toBeNull();
     });
 
-    it('does not add reasoning defaults when reasoning is not forced', () => {
-      const { options, warnings } = prepare({
-        reasoning: 'none',
-        providerOptions: { meta: { forceReasoning: false } },
-      });
-
-      expect(options.reasoning).toBe('none');
-      expect(options.providerOptions).toEqual({
-        meta: { forceReasoning: false, store: false },
-      });
-      expect(warnings).toEqual([]);
-    });
-
-    it('keeps the store default of the API with previousResponseId', () => {
+    it('keeps the store default of the API with previousResponseId and omits encrypted reasoning include', () => {
       const { options } = prepare({
         providerOptions: { meta: { previousResponseId: 'resp_1' } },
       });
 
       expect(options.providerOptions?.meta).not.toHaveProperty('store');
+      expect(options.providerOptions?.meta).not.toHaveProperty('include');
     });
-  });
 
-  describe('stored responses', () => {
-    const storedTurn: LanguageModelV4Prompt = [
-      userMessage,
-      {
-        role: 'assistant',
-        content: [
-          {
-            type: 'reasoning',
-            text: '',
-            providerOptions: { meta: { itemId: 'rs_1' } },
+    it('does not auto-add encrypted reasoning include when store is false with previousResponseId', () => {
+      const { options } = prepare({
+        providerOptions: {
+          meta: { store: false, previousResponseId: 'resp_1' },
+        },
+      });
+
+      expect(options.providerOptions?.meta?.store).toBe(false);
+      expect(options.providerOptions?.meta).not.toHaveProperty('include');
+    });
+
+    it('preserves explicit include entries without duplicating reasoning.encrypted_content', () => {
+      const { options } = prepare({
+        providerOptions: {
+          meta: {
+            include: ['reasoning.encrypted_content'],
           },
-          {
-            type: 'text',
-            text: 'Fixed.',
-            providerOptions: { meta: { itemId: 'msg_1' } },
-          },
-        ],
-      },
-      userMessage,
-    ];
+        },
+      });
 
-    const storeWarning = {
-      type: 'other',
-      message: expect.stringContaining(
-        'store: true sends earlier assistant text and reasoning as item references',
-      ),
-    };
-
-    it('warns when store is enabled and earlier Meta items are replayed', () => {
-      expect(
-        prepare({
-          prompt: storedTurn,
-          providerOptions: { meta: { store: true } },
-        }).warnings,
-      ).toEqual([storeWarning]);
-    });
-
-    it('warns when store is enabled under providerOptions.openai', () => {
-      expect(
-        prepare({
-          prompt: storedTurn,
-          providerOptions: { openai: { store: true } },
-        }).warnings,
-      ).toEqual([storeWarning]);
-    });
-
-    it('does not warn with the store default', () => {
-      expect(prepare({ prompt: storedTurn }).warnings).toEqual([]);
-    });
-
-    it('does not warn with previousResponseId', () => {
-      expect(
-        prepare({
-          prompt: storedTurn,
-          providerOptions: {
-            meta: { store: true, previousResponseId: 'resp_1' },
-          },
-        }).warnings,
-      ).toEqual([]);
-    });
-
-    it('does not warn when no earlier Meta items are replayed', () => {
-      expect(
-        prepare({
-          prompt: [
-            userMessage,
-            { role: 'assistant', content: [{ type: 'text', text: 'Fixed.' }] },
-            userMessage,
-          ],
-          providerOptions: { meta: { store: true } },
-        }).warnings,
-      ).toEqual([]);
+      expect(options.providerOptions?.meta?.include).toEqual([
+        'reasoning.encrypted_content',
+      ]);
     });
   });
 
@@ -229,7 +171,8 @@ describe('prepareMetaResponsesCallOptions', () => {
     it('maps top-level reasoning "none" to "minimal"', () => {
       const { options, warnings } = prepare({ reasoning: 'none' });
 
-      expect(options.reasoning).toBe('minimal');
+      expect(options.providerOptions?.meta?.reasoningEffort).toBe('minimal');
+      expect(options.reasoning).toBeUndefined();
       expect(warnings).toEqual([
         {
           type: 'compatibility',
@@ -249,7 +192,7 @@ describe('prepareMetaResponsesCallOptions', () => {
     ])('keeps top-level reasoning "max" for %s', modelId => {
       const { options, warnings } = prepare({ reasoning: 'max' }, modelId);
 
-      expect(options.reasoning).toBe('max');
+      expect(options.providerOptions?.meta?.reasoningEffort).toBe('max');
       expect(warnings).toEqual([]);
     });
 
@@ -258,7 +201,7 @@ describe('prepareMetaResponsesCallOptions', () => {
       modelId => {
         const { options, warnings } = prepare({ reasoning: 'max' }, modelId);
 
-        expect(options.reasoning).toBe('xhigh');
+        expect(options.providerOptions?.meta?.reasoningEffort).toBe('xhigh');
         expect(warnings).toEqual([
           {
             type: 'compatibility',
@@ -273,7 +216,7 @@ describe('prepareMetaResponsesCallOptions', () => {
     it('keeps top-level reasoning "max" for unlisted model IDs', () => {
       const { options, warnings } = prepare({ reasoning: 'max' }, 'muse-next');
 
-      expect(options.reasoning).toBe('max');
+      expect(options.providerOptions?.meta?.reasoningEffort).toBe('max');
       expect(warnings).toEqual([]);
     });
 
@@ -494,7 +437,7 @@ describe('prepareMetaResponsesCallOptions', () => {
     function prepareReasoning(
       providerOptions: Record<string, Record<string, string>>,
     ) {
-      const [message] = prepare({
+      return prepare({
         prompt: [
           {
             role: 'assistant',
@@ -504,20 +447,18 @@ describe('prepareMetaResponsesCallOptions', () => {
             ],
           },
         ],
-      }).options.prompt;
-
-      return message.content[0];
+      });
     }
 
     it('adopts reasoning that Meta encrypted', () => {
-      expect(
-        prepareReasoning({
-          openai: {
-            itemId: 'rs_1',
-            reasoningEncryptedContent: 'Q-PaDgabc',
-          },
-        }),
-      ).toEqual({
+      const result = prepareReasoning({
+        openai: {
+          itemId: 'rs_1',
+          reasoningEncryptedContent: 'Q-PaDgabc',
+        },
+      });
+
+      expect(result.options.prompt[0].content[0]).toEqual({
         type: 'reasoning',
         text: '',
         providerOptions: {
@@ -527,28 +468,34 @@ describe('prepareMetaResponsesCallOptions', () => {
           },
           meta: {
             itemId: 'rs_1',
+            reasoningContent: null,
             reasoningEncryptedContent: 'Q-PaDgabc',
           },
         },
       });
+      expect(result.warnings).toEqual([]);
     });
 
     it('adopts Meta reasoning without an item ID', () => {
-      expect(
-        prepareReasoning({
-          openai: { reasoningEncryptedContent: 'Q-PaDgabc' },
-        }),
-      ).toMatchObject({
+      const result = prepareReasoning({
+        openai: { reasoningEncryptedContent: 'Q-PaDgabc' },
+      });
+
+      expect(result.options.prompt[0].content[0]).toMatchObject({
         providerOptions: {
-          meta: { reasoningEncryptedContent: 'Q-PaDgabc' },
+          meta: {
+            reasoningContent: null,
+            reasoningEncryptedContent: 'Q-PaDgabc',
+          },
         },
       });
+      expect(result.warnings).toEqual([]);
     });
 
-    it('adopts every part of a reasoning item that Meta encrypted', () => {
+    it('adopts every part of a reasoning item that Meta encrypted and skips unrelated reasoning', () => {
       // A streamed reasoning item with several summary parts carries the
       // encrypted content on its last part only.
-      const [message] = prepare({
+      const result = prepare({
         prompt: [
           {
             role: 'assistant',
@@ -584,15 +531,21 @@ describe('prepareMetaResponsesCallOptions', () => {
             ],
           },
         ],
-      }).options.prompt;
+      });
 
-      expect(message.content).toEqual([
+      expect(result.options.prompt[0].content).toEqual([
         {
           type: 'reasoning',
           text: 'First summary.',
           providerOptions: {
             openai: { itemId: 'rs_1' },
-            meta: { itemId: 'rs_1' },
+            meta: {
+              itemId: 'rs_1',
+              reasoningContent: null,
+              reasoningSummary: [
+                { type: 'summary_text', text: 'First summary.' },
+              ],
+            },
           },
         },
         {
@@ -600,7 +553,13 @@ describe('prepareMetaResponsesCallOptions', () => {
           text: 'Second summary.',
           providerOptions: {
             openai: { itemId: 'rs_1', reasoningEncryptedContent: null },
-            meta: { itemId: 'rs_1' },
+            meta: {
+              itemId: 'rs_1',
+              reasoningContent: null,
+              reasoningSummary: [
+                { type: 'summary_text', text: 'Second summary.' },
+              ],
+            },
           },
         },
         {
@@ -608,28 +567,42 @@ describe('prepareMetaResponsesCallOptions', () => {
           text: 'Third summary.',
           providerOptions: {
             openai: { itemId: 'rs_1', reasoningEncryptedContent: 'Q-PaDgabc' },
-            meta: { itemId: 'rs_1', reasoningEncryptedContent: 'Q-PaDgabc' },
+            meta: {
+              itemId: 'rs_1',
+              reasoningContent: null,
+              reasoningEncryptedContent: 'Q-PaDgabc',
+              reasoningSummary: [
+                { type: 'summary_text', text: 'Third summary.' },
+              ],
+            },
           },
-        },
-        {
-          type: 'reasoning',
-          text: 'Summary of another item.',
-          providerOptions: { openai: { itemId: 'rs_2' } },
         },
         { type: 'text', text: 'Done.' },
       ]);
+      expect(result.warnings).toEqual([
+        {
+          type: 'other',
+          message:
+            'Skipping reasoning part without Meta encrypted reasoning content.',
+        },
+      ]);
     });
 
-    it('leaves reasoning from other providers alone', () => {
-      const providerOptions = {
+    it('skips reasoning from other providers with a warning', () => {
+      const result = prepareReasoning({
         openai: { itemId: 'rs_1', reasoningEncryptedContent: 'gAAAAabc' },
-      };
-
-      expect(prepareReasoning(providerOptions)).toEqual({
-        type: 'reasoning',
-        text: '',
-        providerOptions,
       });
+
+      expect(result.options.prompt[0].content).toEqual([
+        { type: 'text', text: 'Done.' },
+      ]);
+      expect(result.warnings).toEqual([
+        {
+          type: 'other',
+          message:
+            'Skipping reasoning part without Meta encrypted reasoning content.',
+        },
+      ]);
     });
 
     it('prefers reasoning recorded under providerOptions.meta', () => {
@@ -638,10 +611,18 @@ describe('prepareMetaResponsesCallOptions', () => {
         openai: { reasoningEncryptedContent: 'Q-PaDgold' },
       };
 
-      expect(prepareReasoning(providerOptions)).toEqual({
+      expect(
+        prepareReasoning(providerOptions).options.prompt[0].content[0],
+      ).toEqual({
         type: 'reasoning',
         text: '',
-        providerOptions,
+        providerOptions: {
+          meta: {
+            reasoningContent: null,
+            reasoningEncryptedContent: 'Q-PaDgnew',
+          },
+          openai: { reasoningEncryptedContent: 'Q-PaDgold' },
+        },
       });
     });
   });
@@ -663,9 +644,6 @@ describe('prepareMetaResponsesCallOptions', () => {
       },
     ];
 
-    const prepared = prepare({ prompt }).options.prompt;
-
-    expect(prepared).toEqual(prompt);
-    prepared.forEach((message, index) => expect(message).toBe(prompt[index]));
+    expect(prepare({ prompt }).options.prompt).toEqual(prompt);
   });
 });

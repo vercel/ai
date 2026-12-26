@@ -1143,4 +1143,76 @@ describe('toUIMessageStream', () => {
       expect(warningLogger).not.toHaveBeenCalled();
     });
   });
+
+  it('maps reset-step parts to reset-step chunks and drops retracted parts from onEnd', async () => {
+    const onEnd = vi.fn();
+
+    const chunks = await convertReadableStreamToArray(
+      toUIMessageStream({
+        stream: convertArrayToReadableStream<TextStreamPart<{}>>([
+          { type: 'start' },
+          { type: 'start-step', request: {}, warnings: [] },
+          { type: 'text-start', id: 'text-1' },
+          { type: 'text-delta', id: 'text-1', text: 'Kept' },
+          { type: 'text-end', id: 'text-1' },
+          { type: 'text-start', id: 'text-2' },
+          { type: 'text-delta', id: 'text-2', text: 'Retracted' },
+          { type: 'reset-step' },
+          { type: 'text-start', id: 'text-1' },
+          { type: 'text-delta', id: 'text-1', text: 'Kept' },
+          { type: 'text-end', id: 'text-1' },
+          { type: 'text-start', id: 'text-3' },
+          { type: 'text-delta', id: 'text-3', text: ' Retried' },
+          { type: 'text-end', id: 'text-3' },
+          testStep,
+          {
+            type: 'finish',
+            finishReason: 'stop',
+            rawFinishReason: undefined,
+            totalUsage: {
+              inputTokens: 1,
+              outputTokens: 2,
+              totalTokens: 3,
+              inputTokenDetails: {
+                noCacheTokens: undefined,
+                cacheReadTokens: undefined,
+                cacheWriteTokens: undefined,
+              },
+              outputTokenDetails: {
+                textTokens: undefined,
+                reasoningTokens: undefined,
+              },
+            },
+          },
+        ]),
+        onEnd,
+      }),
+    );
+
+    expect(chunks.map(chunk => chunk.type)).toEqual([
+      'start',
+      'start-step',
+      'text-start',
+      'text-delta',
+      'text-end',
+      'text-start',
+      'text-delta',
+      'reset-step',
+      'text-start',
+      'text-delta',
+      'text-end',
+      'text-start',
+      'text-delta',
+      'text-end',
+      'finish-step',
+      'finish',
+    ]);
+
+    expect(onEnd).toHaveBeenCalledTimes(1);
+    expect(onEnd.mock.calls[0][0].responseMessage.parts).toEqual([
+      { type: 'step-start' },
+      { type: 'text', text: 'Kept', state: 'done' },
+      { type: 'text', text: ' Retried', state: 'done' },
+    ]);
+  });
 });

@@ -1,15 +1,16 @@
 'use client';
 
 import {
-  type KeyboardEvent,
-  type ReactNode,
-  useId,
-  useRef,
-  useState,
-} from 'react';
+  CodeBlockTab,
+  CodeBlockTabs,
+  CodeBlockTabsList,
+  CodeBlockTabsTrigger,
+} from '@vercel/geistdocs/components/code-block-tabs';
+import type { ReactNode } from 'react';
 
 /**
- * Positional tabs matching the legacy ai-sdk.dev API:
+ * Positional tabs matching the legacy ai-sdk.dev API, rendered with the
+ * Geistdocs code block tabs:
  * `<Tabs items={['a', 'b']}><Tab>…</Tab><Tab>…</Tab></Tabs>`
  */
 export const Tabs = ({
@@ -21,79 +22,31 @@ export const Tabs = ({
   children: ReactNode;
   label?: string;
 }) => {
-  const [active, setActive] = useState(0);
   const panels = Array.isArray(children) ? children : [children];
-  const id = useId();
-  const tabRefs = useRef<(HTMLButtonElement | null)[]>([]);
-
-  const selectTab = (index: number) => {
-    const nextIndex = (index + items.length) % items.length;
-    setActive(nextIndex);
-    tabRefs.current[nextIndex]?.focus();
-  };
-
-  const handleKeyDown = (event: KeyboardEvent<HTMLButtonElement>) => {
-    if (event.key === 'ArrowRight') {
-      event.preventDefault();
-      selectTab(active + 1);
-    } else if (event.key === 'ArrowLeft') {
-      event.preventDefault();
-      selectTab(active - 1);
-    } else if (event.key === 'Home') {
-      event.preventDefault();
-      selectTab(0);
-    } else if (event.key === 'End') {
-      event.preventDefault();
-      selectTab(items.length - 1);
-    }
-  };
 
   return (
-    <div className="not-prose my-4 rounded-md border border-gray-alpha-400">
-      <div
-        className="flex flex-row gap-1 border-gray-alpha-400 border-b px-2 pt-2"
-        aria-label={label}
-        aria-orientation="horizontal"
-        role="tablist"
-      >
-        {items.map((item, index) => (
-          <button
-            aria-selected={index === active}
-            aria-controls={`${id}-panel-${index}`}
-            className={`rounded-t-md px-3 py-1.5 text-sm ${
-              index === active
-                ? 'font-medium text-gray-1000 shadow-[inset_0_-2px_0_0_var(--ds-gray-1000)]'
-                : 'text-gray-900 hover:text-gray-1000'
-            }`}
-            id={`${id}-tab-${index}`}
-            key={item}
-            onClick={() => setActive(index)}
-            onKeyDown={handleKeyDown}
-            ref={element => {
-              tabRefs.current[index] = element;
-            }}
-            role="tab"
-            tabIndex={index === active ? 0 : -1}
-            type="button"
-          >
+    <CodeBlockTabs className="my-4" defaultValue={items[0]}>
+      <CodeBlockTabsList aria-label={label}>
+        {items.map(item => (
+          <CodeBlockTabsTrigger key={item} value={item}>
             {item}
-          </button>
+          </CodeBlockTabsTrigger>
         ))}
-      </div>
-      {panels.map((panel, index) => (
-        <div
-          aria-labelledby={`${id}-tab-${index}`}
-          className="p-4 outline-none [&_figure]:my-0 [&_pre]:my-0"
-          hidden={index !== active}
-          id={`${id}-panel-${index}`}
-          key={`${id}-panel-${index}`}
-          role="tabpanel"
-          tabIndex={index === active ? 0 : -1}
+      </CodeBlockTabsList>
+      {items.map((item, index) => (
+        // Keep inactive panels in the HTML so their content stays crawlable.
+        <CodeBlockTab
+          className="data-[state=inactive]:hidden"
+          forceMount
+          key={item}
+          value={item}
         >
-          {panel}
-        </div>
+          {/* CodeBlockTab resets the bottom margin of every direct child div;
+              the wrapper limits that to the last block in mixed content. */}
+          <div className="[&>*:last-child]:mb-0">{panels[index]}</div>
+        </CodeBlockTab>
       ))}
-    </div>
+    </CodeBlockTabs>
   );
 };
 

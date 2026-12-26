@@ -8,21 +8,12 @@ import { mergeObjects } from '../util/merge-objects';
 export function defaultSettingsMiddleware({
   settings,
 }: {
-  settings: Partial<{
-    maxOutputTokens?: LanguageModelV4CallOptions['maxOutputTokens'];
-    temperature?: LanguageModelV4CallOptions['temperature'];
-    stopSequences?: LanguageModelV4CallOptions['stopSequences'];
-    topP?: LanguageModelV4CallOptions['topP'];
-    topK?: LanguageModelV4CallOptions['topK'];
-    presencePenalty?: LanguageModelV4CallOptions['presencePenalty'];
-    frequencyPenalty?: LanguageModelV4CallOptions['frequencyPenalty'];
-    responseFormat?: LanguageModelV4CallOptions['responseFormat'];
-    seed?: LanguageModelV4CallOptions['seed'];
-    tools?: LanguageModelV4CallOptions['tools'];
-    toolChoice?: LanguageModelV4CallOptions['toolChoice'];
-    headers?: LanguageModelV4CallOptions['headers'];
-    providerOptions?: LanguageModelV4CallOptions['providerOptions'];
-  }>;
+  settings: Partial<
+    Omit<
+      LanguageModelV4CallOptions,
+      'prompt' | 'abortSignal' | 'includeRawChunks'
+    >
+  >;
 }): LanguageModelMiddleware {
   return {
     specificationVersion: 'v4',

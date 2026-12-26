@@ -1,5 +1,154 @@
 # @ai-sdk/rsc
 
+## 3.0.211
+
+### Patch Changes
+
+- 117f41e: chore: update test configuration for pnpm global virtual store
+- Updated dependencies [a49fdd1]
+  - ai@7.1.20
+
+## 3.0.210
+
+### Patch Changes
+
+- Updated dependencies [b6942d3]
+- Updated dependencies [58718c8]
+  - @ai-sdk/provider-utils@5.0.99
+  - ai@7.1.19
+
+## 3.0.209
+
+### Patch Changes
+
+- Updated dependencies [b76cfed]
+- Updated dependencies [f1338f1]
+- Updated dependencies [c3e7b1f]
+  - ai@7.1.18
+
+## 3.0.208
+
+### Patch Changes
+
+- Updated dependencies [14e5a14]
+- Updated dependencies [1e1b321]
+- Updated dependencies [dd0b991]
+- Updated dependencies [3297dfe]
+- Updated dependencies [fdcbe05]
+- Updated dependencies [9bd9af3]
+- Updated dependencies [18f20c1]
+- Updated dependencies [07cec96]
+  - ai@7.1.17
+  - @ai-sdk/provider-utils@5.0.98
+
+## 3.0.207
+
+### Patch Changes
+
+- Updated dependencies [ea8c63b]
+- Updated dependencies [94bffe0]
+- Updated dependencies [ce6307f]
+- Updated dependencies [0d9be52]
+- Updated dependencies [645ac88]
+- Updated dependencies [56d8d1e]
+- Updated dependencies [61a6a13]
+- Updated dependencies [e281018]
+- Updated dependencies [9224ff8]
+- Updated dependencies [4175d36]
+  - ai@7.1.16
+  - @ai-sdk/provider-utils@5.0.97
+
+## 3.0.206
+
+### Patch Changes
+
+- Updated dependencies [824f1f5]
+- Updated dependencies [bb46f0c]
+  - ai@7.1.15
+
+## 3.0.205
+
+### Patch Changes
+
+- Updated dependencies [808ed47]
+- Updated dependencies [d4d07c1]
+- Updated dependencies [85e5691]
+- Updated dependencies [94e47c0]
+- Updated dependencies [74b142e]
+- Updated dependencies [81bdf5a]
+- Updated dependencies [38a108e]
+- Updated dependencies [298c5ff]
+  - ai@7.1.14
+  - @ai-sdk/provider-utils@5.0.96
+
+## 3.0.204
+
+### Patch Changes
+
+- Updated dependencies [24f345b]
+  - ai@7.1.13
+
+## 3.0.203
+
+### Patch Changes
+
+- Updated dependencies [56dde4b]
+- Updated dependencies [56dde4b]
+  - ai@7.1.12
+
+## 3.0.202
+
+### Patch Changes
+
+- Updated dependencies [afb8e01]
+  - @ai-sdk/provider@4.0.43
+  - ai@7.1.11
+  - @ai-sdk/provider-utils@5.0.95
+
+## 3.0.201
+
+### Patch Changes
+
+- ai@7.1.10
+
+## 3.0.200
+
+### Patch Changes
+
+- Updated dependencies [105c6d3]
+  - ai@7.1.9
+
+## 3.0.199
+
+### Patch Changes
+
+- Updated dependencies [759022f]
+- Updated dependencies [8f17ea9]
+- Updated dependencies [96916f5]
+- Updated dependencies [ea7d695]
+- Updated dependencies [1a4307a]
+- Updated dependencies [759022f]
+- Updated dependencies [05fc2d1]
+  - @ai-sdk/provider-utils@5.0.94
+  - @ai-sdk/provider@4.0.42
+  - ai@7.1.8
+
+## 3.0.198
+
+### Patch Changes
+
+- ai@7.1.7
+
+## 3.0.197
+
+### Patch Changes
+
+- Updated dependencies [0aa9b3f]
+- Updated dependencies [f91a433]
+  - ai@7.1.6
+  - @ai-sdk/provider@4.0.41
+  - @ai-sdk/provider-utils@5.0.93
+
 ## 3.0.196
 
 ### Patch Changes

@@ -2,6 +2,7 @@ import {
   UnsupportedFunctionalityError,
   type TranscriptionModelV4StreamPart,
   type JSONObject,
+  type ModelProviderOptionsInput,
   type SharedV4AudioFormat,
 } from '@ai-sdk/provider';
 import {
@@ -55,11 +56,15 @@ const originalGenerateCallId = createIdGenerator({
  *
  * @returns A result object that contains the streaming transcript and final transcript metadata.
  */
-export function streamTranscription({
+export function streamTranscription<
+  MODEL extends TranscriptionModel = TranscriptionModel,
+  const OPTIONS extends ModelProviderOptionsInput<MODEL, OPTIONS> =
+    ModelProviderOptionsInput<MODEL, never>,
+>({
   model,
   audio,
   inputAudioFormat,
-  providerOptions = {},
+  providerOptions: providerOptionsInput,
   abortSignal,
   headers,
   includeRawChunks,
@@ -72,7 +77,7 @@ export function streamTranscription({
   /**
    * The transcription model to use.
    */
-  model: TranscriptionModel;
+  model: MODEL;
 
   /**
    * Raw audio chunks to transcribe.
@@ -87,7 +92,7 @@ export function streamTranscription({
   /**
    * Additional provider-specific options.
    */
-  providerOptions?: ProviderOptions;
+  providerOptions?: OPTIONS;
 
   /**
    * Abort signal.
@@ -117,6 +122,7 @@ export function streamTranscription({
     generateCallId?: () => string;
   };
 }): StreamTranscriptionResult {
+  const providerOptions = (providerOptionsInput ?? {}) as ProviderOptions;
   const resolvedModel = resolveTranscriptionModel(model);
   if (!resolvedModel) {
     throw new Error('Model could not be resolved');
@@ -224,11 +230,13 @@ export function streamTranscription({
       responses: [currentResponseMetadata()],
     });
 
-  // When the consumer cancels `fullStream` early, we abort the model pipe below
-  // with a defined reason via this controller. Relying on the default cancel
-  // cascade aborts the pipe with an `undefined` reason, which surfaces as a
-  // spurious unhandled rejection on Node.js 26 when the transform drops chunks.
-  const pipeAbortController = new AbortController();
+  // Aborted when the consumer cancels `fullStream` so a pending or active
+  // doStream() call receives cancellation via its abortSignal. Do not pass this
+  // signal to pipeTo(): aborting pipeTo() synchronously inside
+  // transformer.cancel() re-entrantly aborts transform.writable while readable
+  // cancellation is in progress. TransformStream already propagates readable
+  // cancellation to transform.writable and through pipeTo().
+  const cancelAbortController = new AbortController();
 
   // `Transformer.cancel` is part of the Streams spec (and supported at runtime),
   // but not yet reflected in the ambient `Transformer` type, so widen it here.
@@ -324,7 +332,7 @@ export function streamTranscription({
     },
 
     cancel(reason) {
-      pipeAbortController.abort(
+      cancelAbortController.abort(
         reason ?? new Error('Transcription stream was cancelled.'),
       );
     },
@@ -353,10 +361,20 @@ export function streamTranscription({
         inputAudioFormat,
         providerOptions,
         // merged so cancelling fullStream also aborts a still-pending doStream
-        abortSignal: mergeAbortSignals(abortSignal, pipeAbortController.signal),
+        abortSignal: mergeAbortSignals(
+          abortSignal,
+          cancelAbortController.signal,
+        ),
         headers: headersWithUserAgent,
         includeRawChunks,
       });
+
+      if (cancelAbortController.signal.aborted) {
+        await result.stream
+          .cancel(cancelAbortController.signal.reason)
+          .catch(() => {});
+        throw cancelAbortController.signal.reason;
+      }
 
       response = {
         timestamp: result.response?.timestamp ?? startedAt,
@@ -364,9 +382,7 @@ export function streamTranscription({
         headers: result.response?.headers,
       };
 
-      await result.stream.pipeTo(transform.writable, {
-        signal: pipeAbortController.signal,
-      });
+      await result.stream.pipeTo(transform.writable);
     },
   }).catch(async error => {
     const reason =

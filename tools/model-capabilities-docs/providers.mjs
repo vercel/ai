@@ -291,6 +291,8 @@ export const providers = [
         id: 'openai-image',
         capability: 'image',
         columns: [
+          ['Generation Formats', 'outputFormats', values => values.join(', ')],
+          ['Complexity', 'complexity'],
           [
             'Sizes',
             'sizes',

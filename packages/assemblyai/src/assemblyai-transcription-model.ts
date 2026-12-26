@@ -13,7 +13,7 @@ import {
   combineHeaders,
   convertBase64ToUint8Array,
   createJsonResponseHandler,
-  extractResponseHeaders,
+  getFromApi,
   parseProviderOptions,
   postJsonToApi,
   postToApi,
@@ -286,55 +286,40 @@ export class AssemblyAITranscriptionModel implements TranscriptionModelV4 {
   ): Promise<{
     transcript: z.infer<typeof assemblyaiTranscriptionResponseSchema>;
     rawTranscript: unknown;
-    responseHeaders: Record<string, string>;
+    responseHeaders: Record<string, string> | undefined;
   }> {
     const pollingInterval =
       this.config.pollingInterval ?? this.POLLING_INTERVAL_MS;
-
-    // Honor a caller-provided fetch (proxy, auth injection, tests) for the
-    // polling GETs, matching the upload/submit calls that use config.fetch.
-    const fetchImpl = this.config.fetch ?? globalThis.fetch;
 
     while (true) {
       if (abortSignal?.aborted) {
         throw new Error('Transcription request was aborted');
       }
 
-      const response = await fetchImpl(
-        this.config.url({
+      const {
+        value: transcript,
+        rawValue: rawTranscript,
+        responseHeaders,
+      } = await getFromApi({
+        url: this.config.url({
           path: `/v2/transcript/${transcriptId}`,
           modelId: this.modelId,
         }),
-        {
-          method: 'GET',
-          headers: combineHeaders(
-            await resolve(this.config.headers),
-            headers,
-          ) as HeadersInit,
-          signal: abortSignal,
-        },
-      );
-
-      if (!response.ok) {
-        throw await assemblyaiFailedResponseHandler({
-          response,
-          url: this.config.url({
-            path: `/v2/transcript/${transcriptId}`,
-            modelId: this.modelId,
-          }),
-          requestBodyValues: {},
-        });
-      }
-
-      const rawTranscript = await response.json();
-      const transcript =
-        assemblyaiTranscriptionResponseSchema.parse(rawTranscript);
+        validateUrl: false,
+        headers: combineHeaders(await resolve(this.config.headers), headers),
+        failedResponseHandler: assemblyaiFailedResponseHandler,
+        successfulResponseHandler: createJsonResponseHandler(
+          assemblyaiTranscriptionResponseSchema,
+        ),
+        abortSignal,
+        fetch: this.config.fetch,
+      });
 
       if (transcript.status === 'completed') {
         return {
           transcript,
           rawTranscript,
-          responseHeaders: extractResponseHeaders(response),
+          responseHeaders,
         };
       }
 

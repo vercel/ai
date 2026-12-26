@@ -9,6 +9,7 @@ import { asSchema } from '@ai-sdk/provider-utils';
 import {
   anthropicTools,
   prepareTools as prepareAnthropicTools,
+  sanitizeJsonSchema,
 } from '@ai-sdk/anthropic/internal';
 import {
   isAnthropicModel as detectAnthropicModel,
@@ -28,6 +29,7 @@ export async function prepareTools({
   reasoningBudgetTokens,
   disableParallelToolUse,
   rejectsForcedToolUse = false,
+  strictSchemaEnforcement,
 }: {
   tools: LanguageModelV4CallOptions['tools'];
   toolChoice?: LanguageModelV4CallOptions['toolChoice'];
@@ -36,6 +38,7 @@ export async function prepareTools({
   reasoningBudgetTokens?: number;
   disableParallelToolUse?: boolean;
   rejectsForcedToolUse?: boolean;
+  strictSchemaEnforcement?: boolean;
 }): Promise<{
   toolConfig: AmazonBedrockToolConfiguration;
   additionalTools: Record<string, unknown> | undefined;
@@ -229,7 +232,9 @@ export async function prepareTools({
           ? { strict: tool.strict }
           : {}),
         inputSchema: {
-          json: tool.inputSchema as JSONObject,
+          json: (strictSchemaEnforcement && supportsStrictForTool && tool.strict
+            ? sanitizeJsonSchema(tool.inputSchema)
+            : tool.inputSchema) as JSONObject,
         },
       },
     });

@@ -95,7 +95,9 @@ const languageModelDefinitions = {
     reasoning: true,
     logprobs: true,
   },
-} satisfies Record<string, CerebrasLanguageModelRow>;
+} as const satisfies Record<string, CerebrasLanguageModelRow>;
+
+export type CerebrasLanguageModelDefinitions = typeof languageModelDefinitions;
 
 /** Maps a matrix row to its entry. Nothing here inspects the model ID. */
 function createLanguageModelEntry(
