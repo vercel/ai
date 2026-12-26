@@ -345,15 +345,7 @@ return { accepted: result.accepted };
               orderId: { type: 'string' },
               paymentId: { type: 'string' },
             },
-            [keyword]: [
-              { type: 'object',
-          properties: {
-            amount: { type: 'number' },
-            orderId: { type: 'string' },
-            paymentId: { type: 'string' },
-          },
-          allOf: [{ required: ['amount'] }],
-          oneOf: [{ required: ['orderId'] }, { required: ['paymentId'] }],
+            [keyword]: [{ required: ['orderId'] }, { required: ['paymentId'] }],
         }),
         execute: async () => ({}),
       }),
