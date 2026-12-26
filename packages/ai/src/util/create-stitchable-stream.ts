@@ -111,11 +111,14 @@ export function createStitchableStream<T>(): {
         isClosed = true;
         waitForNewStream.resolve();
 
-        for (const { reader, onCancel } of innerStreams) {
-          onCancel?.();
-          await reader.cancel();
-        }
+        const streamsToCancel = innerStreams;
         innerStreams = [];
+        await Promise.all(
+          streamsToCancel.map(async ({ reader, onCancel }) => {
+            onCancel?.();
+            await reader.cancel();
+          }),
+        );
       },
     }),
     addStream: (
