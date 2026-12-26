@@ -1,0 +1,132 @@
+---
+title: Scavio
+description: Real-time search and page-extraction tools for the AI SDK.
+---
+
+# Scavio
+
+[Scavio](https://scavio.dev) is a real-time data API built for AI agents: 2,400+ endpoints on 337 platforms, from search engines and marketplaces to retailers, social networks and real-estate portals. The [`@scavio/ai-sdk`](https://www.npmjs.com/package/@scavio/ai-sdk) package gives the AI SDK all of them through three tools, plus named tools for the most common sources:
+
+- **Extract** any web page as Markdown, plain text or raw HTML (`scavioExtract`)
+- **Google** web search (`scavioSearch`)
+- **YouTube** search, video detail, channel, comments and transcript (`scavioYoutubeSearch`, `scavioYoutubeVideo`, `scavioYoutubeChannel`, `scavioYoutubeComments`, `scavioYoutubeTranscript`)
+- **Reddit** post search (`scavioRedditSearch`)
+- **Amazon** product search and seller offers (`scavioAmazonSearch`, `scavioAmazonOffers`)
+- **Walmart** product search (`scavioWalmartSearch`)
+- **TikTok** video search (`scavioTiktokSearch`)
+- **Instagram** user search (`scavioInstagramSearch`)
+
+- **Every endpoint** through `scavioAgentTools()`: `search_tools`, `get_tool_details` and `call_tool`, or every endpoint of named platforms as its own tool with `scavioPlatformTools()`
+
+Credits are not uniform: most calls cost 1, YouTube search costs 2 and transcript
+costs 5, and Instagram user search typically costs 2. `scavioExtract` is
+priced by the `mode` you ask for, not per call: 1 credit on `normal` and
+`advanced`, 2 on `ultra`. A page that fails to fetch is not billed.
+
+Learn more in the [Scavio documentation](https://scavio.dev/docs/vercel).
+
+## Setup
+
+The Scavio tools are available in the `@scavio/ai-sdk` module. You can install it with:
+
+<InstallPackages packages="@scavio/ai-sdk" />
+
+`ai` and `zod` are peer dependencies.
+
+Set your Scavio API key:
+
+```bash
+export SCAVIO_API_KEY=sk_live_your_api_key
+```
+
+You can get your API key from the [Scavio dashboard](https://dashboard.scavio.dev/sign-up).
+
+## Examples
+
+### `generateText` with a single tool
+
+```ts
+import { generateText, stepCountIs } from 'ai';
+import { openai } from '@ai-sdk/openai';
+import { scavioSearch } from '@scavio/ai-sdk';
+
+const { text } = await generateText({
+  model: openai('gpt-5.5'),
+  tools: { scavio_search: scavioSearch({ maxResults: 5 }) },
+  stopWhen: stepCountIs(3),
+  prompt: 'What did Vercel announce at their most recent Ship conference?',
+});
+
+console.log(text);
+```
+
+### Search, then read the page
+
+`scavioExtract` turns any URL into clean Markdown, so the model can search first and read the result it picks:
+
+```ts
+import { generateText, stepCountIs } from 'ai';
+import { openai } from '@ai-sdk/openai';
+import { scavioSearch, scavioExtract } from '@scavio/ai-sdk';
+
+const { text } = await generateText({
+  model: openai('gpt-5.5'),
+  tools: {
+    scavio_search: scavioSearch({ maxResults: 5 }),
+    scavio_extract: scavioExtract(),
+  },
+  stopWhen: stepCountIs(5),
+  prompt: 'Find the AI SDK changelog and summarize the last release.',
+});
+
+console.log(text);
+```
+
+### Every endpoint
+
+`scavioAgentTools()` returns three tools that reach every Scavio endpoint: the model searches for the right one, reads its inputs and calls it. Searching and reading details are free and make no request; calling a tool bills that endpoint's credits, stated in its description. An input the API refuses comes back with the tool's schema and is not charged. Needs `ai` 5 or later.
+
+```ts
+import { generateText, stepCountIs } from 'ai';
+import { openai } from '@ai-sdk/openai';
+import { scavioAgentTools, scavioPlatformTools } from '@scavio/ai-sdk';
+
+const { text } = await generateText({
+  model: openai('gpt-5-mini'),
+  tools: await scavioAgentTools(),
+  stopWhen: stepCountIs(6),
+  prompt: 'What is Costco charging for regular gas near 98052?',
+});
+
+// Or every endpoint of a few platforms as its own tool: scavio_costco_gas, scavio_walmart_reviews, ...
+const tools = await scavioPlatformTools(['costco', 'walmart']);
+```
+
+Keep platform lists short: each tool's definition is sent to the model on every step, which is what the three agent tools avoid.
+
+### `generateText` with all named tools
+
+Use `scavioTools()` to pass every named tool at once and let the model pick the right source:
+
+```ts
+import { generateText, stepCountIs } from 'ai';
+import { openai } from '@ai-sdk/openai';
+import { scavioTools } from '@scavio/ai-sdk';
+
+const { text } = await generateText({
+  model: openai('gpt-5.5'),
+  tools: scavioTools(),
+  stopWhen: stepCountIs(5),
+  prompt: 'Compare prices for a mechanical keyboard on Amazon and Walmart.',
+});
+
+console.log(text);
+```
+
+Each tool factory accepts an optional config object with `apiKey` (falls back to the `SCAVIO_API_KEY` environment variable) and `maxResults` (defaults to 10). `maxResults` trims long result lists before they reach the model; `scavioExtract` returns page content rather than a list, so it ignores that option.
+
+## Additional Resources
+
+- [Scavio Documentation](https://scavio.dev/docs/vercel)
+- [GitHub Repository](https://github.com/scavio-ai/scavio-ai)
+- [Scavio Dashboard](https://dashboard.scavio.dev/sign-up)
