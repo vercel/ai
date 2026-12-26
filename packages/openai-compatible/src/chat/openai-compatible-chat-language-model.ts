@@ -47,6 +47,7 @@ import {
 } from '../utils/to-camel-case';
 import {
   defaultOpenAICompatibleErrorStructure,
+  type OpenAICompatibleErrorData,
   type ProviderErrorStructure,
 } from '../openai-compatible-error';
 import { convertOpenAICompatibleChatUsage } from './convert-openai-compatible-chat-usage';
@@ -727,7 +728,7 @@ export class OpenAICompatibleChatLanguageModel implements LanguageModelV4 {
             metadataExtractor?.processChunk(chunk.rawValue);
 
             // handle error chunks:
-            if ('error' in chunk.value) {
+            if (isOpenAICompatibleErrorChunk(chunk.value)) {
               finishReason = { unified: 'error', raw: undefined };
               rawFinishReason = undefined;
               controller.enqueue({
@@ -737,11 +738,7 @@ export class OpenAICompatibleChatLanguageModel implements LanguageModelV4 {
               return;
             }
 
-            // TODO we lost type safety on Chunk, most likely due to the error schema. MUST FIX
-            // remove this workaround when the issue is fixed
-            const value = chunk.value as ZodInfer<
-              ReturnType<typeof chunkBaseSchema>
-            >;
+            const value = chunk.value;
 
             // Extract and emit response metadata once. Usually it comes in the
             // first chunk, but some providers prepend a placeholder chunk with
@@ -1137,3 +1134,24 @@ const chunkBaseSchema = () =>
 const createOpenAICompatibleChatChunkSchema = <ERROR_SCHEMA extends $ZodType>(
   errorSchema: ERROR_SCHEMA,
 ) => z.union([chunkBaseSchema(), errorSchema]);
+
+type OpenAICompatibleChunk =
+  | ZodInfer<ReturnType<typeof chunkBaseSchema>>
+  | OpenAICompatibleErrorData;
+
+/**
+ * Narrows a parsed chunk to the error shape. The base chunk schema is loose, so
+ * `in` checks do not narrow the union; this guard restores type safety without
+ * weakening the loose parsing of extra provider fields.
+ */
+function isOpenAICompatibleErrorChunk(
+  value: OpenAICompatibleChunk,
+): value is OpenAICompatibleErrorData {
+  return (
+    typeof value === 'object' &&
+    value !== null &&
+    'error' in value &&
+    typeof value.error === 'object' &&
+    value.error !== null
+  );
+}
