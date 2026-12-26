@@ -1171,4 +1171,38 @@ console.log(text);`,
     websiteUrl: 'https://clawfetch.ai',
     npmUrl: 'https://www.npmjs.com/package/@clawfetch/ai-sdk',
   },
+  {
+    slug: 'serpapi',
+    name: 'SerpApi',
+    description:
+      'Search the web, find recent news, look up places, and compare products using SerpApi.',
+    packageName: 'serpapi-search-tools',
+    tags: ['search', 'web', 'news', 'maps', 'shopping'],
+    apiKeyEnvName: 'SERPAPI_API_KEY',
+    installCommand: {
+      pnpm: 'pnpm add serpapi-search-tools ai',
+      npm: 'npm install serpapi-search-tools ai',
+      yarn: 'yarn add serpapi-search-tools ai',
+      bun: 'bun add serpapi-search-tools ai',
+    },
+    codeExample: `import { generateText, isStepCount } from 'ai';
+import { createSearchTools } from 'serpapi-search-tools';
+
+const search = await createSearchTools('vercel-ai');
+const tools = { web_search: search.webSearch() };
+
+const { text } = await generateText({
+  model: 'openai/gpt-5-mini',
+  prompt: 'What changed in the latest TypeScript release? Cite the release notes.',
+  tools,
+  stopWhen: isStepCount(3),
+});
+
+console.log(text);`,
+    docsUrl:
+      'https://github.com/serpapi/serpapi-search-tools-javascript#vercel-ai-sdk',
+    apiKeyUrl: 'https://serpapi.com/manage-api-key',
+    websiteUrl: 'https://serpapi.com',
+    npmUrl: 'https://www.npmjs.com/package/serpapi-search-tools',
+  },
 ];
