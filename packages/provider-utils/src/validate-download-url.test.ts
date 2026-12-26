@@ -389,6 +389,40 @@ describe('validateDownloadUrl', () => {
     });
   });
 
+  describe('6to4 IPv6 addresses (2002::/16)', () => {
+    // 6to4 encodes the IPv4 address in the second and third hextets, not the
+    // last 32 bits, so it needs separate handling from IPv4-mapped/NAT64 forms.
+    it('should block 6to4 2002:7f00:1::1 (127.0.0.1)', () => {
+      expect(() =>
+        validateDownloadUrl('http://[2002:7f00:0001::1]/file'),
+      ).toThrow(DownloadError);
+    });
+
+    it('should block 6to4 2002:a9fe:a9fe::1 (169.254.169.254 metadata)', () => {
+      expect(() =>
+        validateDownloadUrl('http://[2002:a9fe:a9fe::1]/file'),
+      ).toThrow(DownloadError);
+    });
+
+    it('should block 6to4 2002:0a00:1::1 (10.0.0.1)', () => {
+      expect(() =>
+        validateDownloadUrl('http://[2002:0a00:0001::1]/file'),
+      ).toThrow(DownloadError);
+    });
+
+    it('should block 6to4 2002:c0a8:101::5 (192.168.1.1)', () => {
+      expect(() =>
+        validateDownloadUrl('http://[2002:c0a8:0101::5]/file'),
+      ).toThrow(DownloadError);
+    });
+
+    it('should allow 6to4 with a public embedded IPv4 (8.8.8.8)', () => {
+      expect(() =>
+        validateDownloadUrl('http://[2002:0808:0808::1]/file'),
+      ).not.toThrow();
+    });
+  });
+
   // Additional reserved/internal IPv4 ranges that must not be reachable.
   describe('additional reserved IPv4 ranges', () => {
     it('should block 100.64.0.0/10 (CGNAT)', () => {
