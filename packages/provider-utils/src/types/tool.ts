@@ -411,6 +411,27 @@ export function tool<INPUT, OUTPUT = never, CONTEXT extends Context = Context>(
     execute: ToolExecuteFunction<INPUT, OUTPUT, CONTEXT>;
   },
 ): ExecutableTool<Tool<INPUT, OUTPUT, CONTEXT>>;
+// Older `tool<OUTPUT, CONTEXT>` and `tool<CONTEXT>` forms for tools without input.
+export function tool<OUTPUT, CONTEXT extends Context>(
+  tool: ToolDefinition<never, OUTPUT, CONTEXT> & {
+    inputSchema: FlexibleSchema<never>;
+  },
+): Tool<never, OUTPUT, CONTEXT>;
+export function tool<CONTEXT extends Context>(
+  tool: ToolDefinition<never, never, CONTEXT> & {
+    inputSchema: FlexibleSchema<never>;
+  },
+): Tool<never, never, CONTEXT>;
+
+// Older `tool<INPUT, CONTEXT>` form for an input-only tool with a typed context.
+export function tool<INPUT, CONTEXT extends Context>(
+  tool: ToolDefinition<INPUT, never, CONTEXT> & {
+    contextSchema: FlexibleSchema<CONTEXT>;
+    execute?: undefined;
+    outputSchema?: undefined;
+  },
+): Tool<INPUT, never, CONTEXT>;
+
 export function tool<INPUT, OUTPUT = never, CONTEXT extends Context = Context>(
   tool: ToolDefinition<INPUT, OUTPUT, CONTEXT>,
 ): Tool<INPUT, OUTPUT, CONTEXT>;

@@ -271,4 +271,83 @@ describe('tool() inference with noImplicitAny disabled', () => {
       },
     );
   }
+
+  for (const noImplicitAny of [false, true]) {
+    it(
+      'keeps the context typed with two explicit type arguments for an input-only tool (noImplicitAny: ' +
+        noImplicitAny +
+        ')',
+      { timeout: 60_000 },
+      async () => {
+        const diagnostics = await checkToolTypes({
+          noImplicitAny,
+          sourceText:
+            preamble +
+            [
+              'const lookup = tool<{ data: string }, { userId: string }>({',
+              '  inputSchema: z.object({ data: z.string() }),',
+              '  contextSchema: z.object({ userId: z.string() }),',
+              '  onInputStart: ({ context }) => {',
+              '    const userId: string = context.userId;',
+              '  },',
+              '  onInputDelta: ({ context }) => {',
+              '    const userId: string = context.userId;',
+              '  },',
+              '  onInputAvailable: ({ context }) => {',
+              '    const userId: string = context.userId;',
+              '  },',
+              '});',
+              '',
+              'const same: Expect<',
+              '  Mutual<typeof lookup, Tool<{ data: string }, never, { userId: string }>>',
+              '> = true;',
+              '',
+            ].join('\n'),
+        });
+
+        expect(diagnostics).toEqual([]);
+      },
+    );
+
+    it(
+      'keeps the context typed with the older output and context or context-only type arguments (noImplicitAny: ' +
+        noImplicitAny +
+        ')',
+      { timeout: 60_000 },
+      async () => {
+        const diagnostics = await checkToolTypes({
+          noImplicitAny,
+          sourceText:
+            preamble +
+            [
+              'const noInput = tool<string, { userId: string }>({',
+              '  inputSchema: z.never(),',
+              '  outputSchema: z.string(),',
+              '  contextSchema: z.object({ userId: z.string() }),',
+              '  onInputAvailable: ({ context }) => {',
+              '    const userId: string = context.userId;',
+              '  },',
+              '});',
+              'const noInputSame: Expect<',
+              '  Mutual<typeof noInput, Tool<never, string, { userId: string }>>',
+              '> = true;',
+              '',
+              'const contextOnly = tool<{ userId: string }>({',
+              '  inputSchema: z.never(),',
+              '  contextSchema: z.object({ userId: z.string() }),',
+              '  onInputAvailable: ({ context }) => {',
+              '    const userId: string = context.userId;',
+              '  },',
+              '});',
+              'const contextOnlySame: Expect<',
+              '  Mutual<typeof contextOnly, Tool<never, never, { userId: string }>>',
+              '> = true;',
+              '',
+            ].join('\n'),
+        });
+
+        expect(diagnostics).toEqual([]);
+      },
+    );
+  }
 });
