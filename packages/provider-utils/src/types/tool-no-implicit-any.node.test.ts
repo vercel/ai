@@ -63,11 +63,14 @@ async function checkToolTypes({
 const preamble = [
   "import { tool } from './tool';",
   "import { z } from 'zod/v4';",
+  "import type { Tool } from './tool';",
   '',
   'type IsAny<T> = 0 extends 1 & T ? true : false;',
   'type AssertNotAny<T extends false> = T;',
   'type Mutual<A, B> = [A] extends [B] ? ([B] extends [A] ? true : false) : false;',
   'type Expect<T extends true> = T;',
+  'type HasExecute<T> = T extends { execute: (...args: any[]) => any } ? true : false;',
+  'type InferOutput<T> = T extends Tool<any, infer OUTPUT> ? OUTPUT : never;',
   '',
 ].join('\n');
 
@@ -124,6 +127,142 @@ describe('tool() inference with noImplicitAny disabled', () => {
               '    return args.data + context.userId;',
               '  },',
               '});',
+              '',
+            ].join('\n'),
+        });
+
+        expect(diagnostics).toEqual([]);
+      },
+    );
+  }
+
+  for (const noImplicitAny of [false, true]) {
+    it(
+      'keeps execute guaranteed with three explicit type arguments (noImplicitAny: ' +
+        noImplicitAny +
+        ')',
+      { timeout: 60_000 },
+      async () => {
+        const diagnostics = await checkToolTypes({
+          noImplicitAny,
+          sourceText:
+            preamble +
+            [
+              'const lookup = tool<{ data: string }, string, { userId: string }>({',
+              '  inputSchema: z.object({ data: z.string() }),',
+              '  contextSchema: z.object({ userId: z.string() }),',
+              '  execute: (input, { context }) => input.data + context.userId,',
+              '});',
+              '',
+              'lookup.execute(',
+              "  { data: 'hello' },",
+              "  { context: { userId: 'fixture' }, toolCallId: 'fixture', messages: [] },",
+              ');',
+              'const guaranteed: Expect<HasExecute<typeof lookup>> = true;',
+              'const output: Expect<Mutual<InferOutput<typeof lookup>, string>> = true;',
+              '',
+            ].join('\n'),
+        });
+
+        expect(diagnostics).toEqual([]);
+      },
+    );
+
+    it(
+      'keeps execute optional without execute and three explicit type arguments (noImplicitAny: ' +
+        noImplicitAny +
+        ')',
+      { timeout: 60_000 },
+      async () => {
+        const diagnostics = await checkToolTypes({
+          noImplicitAny,
+          sourceText:
+            preamble +
+            [
+              'const lookup = tool<{ data: string }, string, { userId: string }>({',
+              '  inputSchema: z.object({ data: z.string() }),',
+              '  contextSchema: z.object({ userId: z.string() }),',
+              '  outputSchema: z.string(),',
+              '});',
+              '',
+              'const plain: Expect<',
+              '  Mutual<typeof lookup, Tool<{ data: string }, string, { userId: string }>>',
+              '> = true;',
+              '// @ts-expect-error execute is optional when it is not provided',
+              'lookup.execute(',
+              "  { data: 'hello' },",
+              "  { context: { userId: 'fixture' }, toolCallId: 'fixture', messages: [] },",
+              ');',
+              '',
+            ].join('\n'),
+        });
+
+        expect(diagnostics).toEqual([]);
+      },
+    );
+
+    it(
+      'keeps execute guaranteed with two explicit type arguments (noImplicitAny: ' +
+        noImplicitAny +
+        ')',
+      { timeout: 60_000 },
+      async () => {
+        const diagnostics = await checkToolTypes({
+          noImplicitAny,
+          sourceText:
+            preamble +
+            [
+              'const lookup = tool<{ data: string }, string>({',
+              '  inputSchema: z.object({ data: z.string() }),',
+              '  execute: input => input.data,',
+              '});',
+              '',
+              "lookup.execute({ data: 'hello' }, { toolCallId: 'fixture', messages: [], context: {} });",
+              'const guaranteed: Expect<HasExecute<typeof lookup>> = true;',
+              'const output: Expect<Mutual<InferOutput<typeof lookup>, string>> = true;',
+              '',
+              'const plain = tool<{ data: string }, string>({',
+              '  inputSchema: z.object({ data: z.string() }),',
+              '  outputSchema: z.string(),',
+              '});',
+              'const same: Expect<',
+              '  Mutual<typeof plain, Tool<{ data: string }, string, {}>>',
+              '> = true;',
+              '// @ts-expect-error execute is optional when it is not provided',
+              "plain.execute({ data: 'hello' }, { toolCallId: 'fixture', messages: [], context: {} });",
+              '',
+            ].join('\n'),
+        });
+
+        expect(diagnostics).toEqual([]);
+      },
+    );
+
+    it(
+      'keeps execute guaranteed with one explicit type argument (noImplicitAny: ' +
+        noImplicitAny +
+        ')',
+      { timeout: 60_000 },
+      async () => {
+        const diagnostics = await checkToolTypes({
+          noImplicitAny,
+          sourceText:
+            preamble +
+            [
+              'const lookup = tool<{ data: string }>({',
+              '  inputSchema: z.object({ data: z.string() }),',
+              '  execute: input => input.data,',
+              '});',
+              '',
+              "lookup.execute({ data: 'hello' }, { toolCallId: 'fixture', messages: [], context: {} });",
+              'const guaranteed: Expect<HasExecute<typeof lookup>> = true;',
+              '',
+              'const plain = tool<{ data: string }>({',
+              '  inputSchema: z.object({ data: z.string() }),',
+              '});',
+              'const same: Expect<',
+              '  Mutual<typeof plain, Tool<{ data: string }, never, {}>>',
+              '> = true;',
               '',
             ].join('\n'),
         });

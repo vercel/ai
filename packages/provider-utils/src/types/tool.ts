@@ -373,11 +373,12 @@ export type Tool<
  * `ExecutableTool<Tool<...>>` so that `.execute` is non-nullable without
  * needing `isExecutableTool` or a `!` assertion at the call site.
  */
-// A single signature is used instead of overloads so `execute` and the other
-// callbacks stay contextually typed when `noImplicitAny` is disabled.
+// Overloads are used so the return type narrows to `ExecutableTool` when an
+// `execute` function is provided, even if the caller passes explicit type
+// arguments. All overloads take the same `ToolDefinition`, so `execute` and the
+// other callbacks stay contextually typed when `noImplicitAny` is disabled.
 // `ToolDefinition` keeps `outputSchema` and `execute` optional even when
-// `OUTPUT` is still `never`, and `EXECUTE` captures the provided `execute`
-// so the return type can narrow to `ExecutableTool`.
+// `OUTPUT` is still `never`.
 type ToolDefinition<
   INPUT,
   OUTPUT,
@@ -405,17 +406,19 @@ type ToolDefinition<
   toModelOutput?: Tool<INPUT, OUTPUT, CONTEXT>['toModelOutput'];
 };
 
-export function tool<
-  INPUT,
-  OUTPUT = never,
-  CONTEXT extends Context = Context,
-  EXECUTE = unknown,
->(
-  tool: ToolDefinition<INPUT, OUTPUT, CONTEXT> &
-    Partial<Record<'execute', EXECUTE>>,
-): [EXECUTE] extends [(...args: any[]) => any]
-  ? ExecutableTool<Tool<INPUT, OUTPUT, CONTEXT>>
-  : Tool<INPUT, OUTPUT, CONTEXT>;
+export function tool<INPUT, OUTPUT = never, CONTEXT extends Context = Context>(
+  tool: ToolDefinition<INPUT, OUTPUT, CONTEXT> & {
+    execute: ToolExecuteFunction<INPUT, OUTPUT, CONTEXT>;
+  },
+): ExecutableTool<Tool<INPUT, OUTPUT, CONTEXT>>;
+export function tool<INPUT, OUTPUT = never, CONTEXT extends Context = Context>(
+  tool: ToolDefinition<INPUT, OUTPUT, CONTEXT>,
+): Tool<INPUT, OUTPUT, CONTEXT>;
+export function tool<INPUT>(
+  tool: ToolDefinition<INPUT, unknown, Context> & {
+    execute: ToolExecuteFunction<INPUT, unknown, Context>;
+  },
+): ExecutableTool<Tool<INPUT, unknown, Context>>;
 export function tool(tool: any): any {
   return tool;
 }
