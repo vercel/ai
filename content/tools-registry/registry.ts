@@ -1171,4 +1171,36 @@ console.log(text);`,
     websiteUrl: 'https://clawfetch.ai',
     npmUrl: 'https://www.npmjs.com/package/@clawfetch/ai-sdk',
   },
+  {
+    slug: 'sidequest',
+    name: 'SideQuest',
+    description:
+      'Hire verified real people for real-world tasks your agent cannot do online: phone calls, store and shelf checks, item and property inspections, errands, pickups and first-person video. Each task is paid up front and held until you approve the photo, answer or call-recording proof. Use readOnly mode to let an agent check quests and proof without posting.',
+    packageName: 'sidequestpays',
+    tags: ['human-in-the-loop', 'real-world', 'tasks', 'verification'],
+    apiKeyEnvName: 'SIDEQUEST_API_KEY',
+    installCommand: {
+      pnpm: 'pnpm add sidequestpays ai',
+      npm: 'npm install sidequestpays ai',
+      yarn: 'yarn add sidequestpays ai',
+      bun: 'bun add sidequestpays ai',
+    },
+    codeExample: `import { generateText, isStepCount } from 'ai';
+import { sidequestTools } from 'sidequestpays/ai';
+
+// Set SIDEQUEST_API_KEY on the server.
+const { text } = await generateText({
+  model: 'openai/gpt-5-mini',
+  tools: sidequestTools(),
+  stopWhen: isStepCount(5),
+  prompt:
+    'Have someone check whether Blue Bottle Coffee on Market St in San Francisco is open right now. Spend no more than $10.',
+});
+
+console.log(text);`,
+    docsUrl: 'https://sidequestpays.com/docs#ai-sdk',
+    apiKeyUrl: 'https://sidequestpays.com/api-key',
+    websiteUrl: 'https://sidequestpays.com',
+    npmUrl: 'https://www.npmjs.com/package/sidequestpays',
+  },
 ];
