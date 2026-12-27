@@ -31,7 +31,10 @@ export type HarnessAgentPromptSubmissionEvent = Omit<
  * queued prompt or a later turn's context when resolving historical turns.
  */
 export function findLatestPromptSubmission(options: {
-  log: Pick<HarnessAgentLog, 'getSubmissions' | 'getLatestTurn'>;
+  log: Pick<
+    HarnessAgentLog,
+    'getSubmissions' | 'getLatestTurn' | 'getTurns' | 'isSubmissionWithdrawn'
+  >;
   submissionIds?: readonly string[];
 }): HarnessAgentPromptSubmissionEvent | undefined {
   const { log, submissionIds } = options;
@@ -56,10 +59,28 @@ export function findLatestPromptSubmission(options: {
     }
   }
 
+  /*
+   * Only inherit from a prompt that actually started an earlier turn and was
+   * not withdrawn, so queued-and-withdrawn or never-started prompts cannot
+   * lend their `prepareCall` contexts or tool permissions to a steering turn.
+   */
+  const startedPromptIds = new Set<string>();
+  for (const turn of log.getTurns()) {
+    for (const submission of turn.submissions) {
+      if (submission.data.type === 'prompt') {
+        startedPromptIds.add(submission.id);
+      }
+    }
+  }
+
   const start = submissions.findIndex(submission => submission.id === ids[0]);
   for (let index = start - 1; index >= 0; index--) {
     const candidate = submissions[index];
-    if (candidate.data.type === 'prompt') {
+    if (
+      candidate.data.type === 'prompt' &&
+      startedPromptIds.has(candidate.id) &&
+      !log.isSubmissionWithdrawn({ submissionId: candidate.id })
+    ) {
       return candidate as HarnessAgentPromptSubmissionEvent;
     }
   }

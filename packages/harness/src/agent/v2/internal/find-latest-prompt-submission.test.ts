@@ -33,25 +33,61 @@ function steer(id: string): HarnessV2LogSubmissionEvent {
 function createTestLog(options: {
   submissions: HarnessAgentLogSubmissionEvent[];
   turnSubmissions?: HarnessV2LogSubmissionEvent[];
-}): Pick<HarnessAgentLog, 'getSubmissions' | 'getLatestTurn'> {
-  const { submissions, turnSubmissions } = options;
+  earlierTurnSubmissions?: ReadonlyArray<HarnessV2LogSubmissionEvent[]>;
+  withdrawnIds?: readonly string[];
+}): Pick<
+  HarnessAgentLog,
+  'getSubmissions' | 'getLatestTurn' | 'getTurns' | 'isSubmissionWithdrawn'
+> {
+  const {
+    submissions,
+    turnSubmissions,
+    earlierTurnSubmissions,
+    withdrawnIds = [],
+  } = options;
+  const withdrawn = new Set(withdrawnIds);
+  const makeTurn = ({
+    id,
+    items,
+  }: {
+    id: string;
+    items: HarnessV2LogSubmissionEvent[];
+  }) => ({
+    submissions: items,
+    steps: [],
+    start: {
+      type: 'turn-start' as const,
+      id: `turn-start:${id}`,
+      data: {
+        turnId: id,
+        submissionIds: items.map(submission => submission.id),
+      },
+    },
+  });
+  const defaultEarlier: ReadonlyArray<HarnessV2LogSubmissionEvent[]> =
+    earlierTurnSubmissions ??
+    submissions
+      .filter(
+        (submission): submission is HarnessAgentPromptSubmissionEvent =>
+          submission.data.type === 'prompt' && !withdrawn.has(submission.id),
+      )
+      .map(submission => [submission]);
+  const turns = [
+    ...defaultEarlier.map((items, index) =>
+      makeTurn({ id: `earlier-${index}`, items }),
+    ),
+    ...(turnSubmissions == null
+      ? []
+      : [makeTurn({ id: 'test', items: turnSubmissions })]),
+  ];
   return {
     getSubmissions: () => submissions,
     getLatestTurn: () =>
       turnSubmissions == null
         ? undefined
-        : {
-            submissions: turnSubmissions,
-            steps: [],
-            start: {
-              type: 'turn-start',
-              id: 'turn-start:test',
-              data: {
-                turnId: 'test',
-                submissionIds: turnSubmissions.map(submission => submission.id),
-              },
-            },
-          },
+        : makeTurn({ id: 'test', items: turnSubmissions }),
+    getTurns: () => turns,
+    isSubmissionWithdrawn: ({ submissionId }) => withdrawn.has(submissionId),
   };
 }
 
@@ -126,5 +162,20 @@ describe('findLatestPromptSubmission', () => {
         submissionIds: ['not-loaded', 'late'],
       }),
     ).toBeUndefined();
+  });
+
+  test('skips withdrawn and never-started prompts when inheriting context', () => {
+    const withdrawnPrompt = prompt('withdrawn-privileged');
+    const neverStartedPrompt = prompt('never-started-privileged');
+    const log = createTestLog({
+      submissions: [first, withdrawnPrompt, neverStartedPrompt, late],
+      earlierTurnSubmissions: [[first]],
+      turnSubmissions: [late],
+      withdrawnIds: [withdrawnPrompt.id],
+    });
+    expect(findLatestPromptSubmission({ log })).toBe(first);
+    expect(findLatestPromptSubmission({ log, submissionIds: ['late'] })).toBe(
+      first,
+    );
   });
 });
