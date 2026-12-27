@@ -74,6 +74,24 @@ const { text } = await generateText({
   model: scrokroad('deepseek-v4.1-flash-1214'),
   prompt: 'Write a vegetarian lasagna recipe for 4 people.',
 });
+
+console.log(text);
+```
+
+Use `streamText` to print the text as it arrives:
+
+```ts
+import { scrokroad } from '@scrokroad/ai-sdk-provider';
+import { streamText } from 'ai';
+
+const result = streamText({
+  model: scrokroad('deepseek-v4.1-flash-1214'),
+  prompt: 'Write a haiku about open source.',
+});
+
+for await (const textPart of result.textStream) {
+  process.stdout.write(textPart);
+}
 ```
 
 The [models page](https://scrokroad.com/models) has the current model IDs and prices. Any model ID can be passed as a string.
