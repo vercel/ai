@@ -284,6 +284,49 @@ function createSchemaContext(root: JsonSchema, limit: number): SchemaContext {
   };
 }
 
+// A closed branch can narrow a parent enum, but redeclaring its type
+// does not remove the parent's constraint. Only visit keys it declares.
+function withParentEnums(parent: JsonSchema, branch: JsonSchema): JsonSchema {
+  if (
+    branch.additionalProperties !== false ||
+    !isRecord(branch.properties) ||
+    !isRecord(parent.properties)
+  ) {
+    return branch;
+  }
+
+  let properties: JsonSchema | undefined;
+  for (const [key, field] of Object.entries(branch.properties)) {
+    const inherited = parent.properties[key];
+    if (
+      !isRecord(inherited) ||
+      !Array.isArray(inherited.enum) ||
+      !isRecord(field) ||
+      field.const !== undefined ||
+      field.$ref !== undefined ||
+      (field.type !== 'string' &&
+        field.type !== 'number' &&
+        field.type !== 'boolean')
+    ) {
+      continue;
+    }
+
+    const allowed = Array.isArray(field.enum) ? new Set(field.enum) : undefined;
+    const values = inherited.enum.filter(
+      value => typeof value === field.type && (!allowed || allowed.has(value)),
+    );
+    if (values.length === 0) continue;
+
+    properties ??= { ...branch.properties };
+    properties[key] = {
+      ...field,
+      enum: values,
+      default: values.includes(field.default) ? field.default : undefined,
+    };
+  }
+  return properties ? { ...branch, properties } : branch;
+}
+
 function schemaToType(schema: JsonSchema, limit: number, offset: number) {
   // Keep small signatures inline. Retry large ones with shared definitions
   // before falling back to unknown for just this input or output.
@@ -313,6 +356,7 @@ function schemaToTypeInner(schema: JsonSchema, context: SchemaContext): string {
   }
 
   const expand = (part: JsonSchema) => {
+    part = withParentEnums(schema, part);
     context.charge(1);
     return canExpand(context) ? schemaToTypeInner(part, context) : 'unknown';
   };
@@ -515,6 +559,7 @@ function sampleFromSchemaInner(
   }
 
   const expand = (part: JsonSchema) => {
+    part = withParentEnums(schema, part);
     if (!canExpand(context)) throw catalogLimitExceeded;
     return sampleFromSchemaInner(part, context);
   };
