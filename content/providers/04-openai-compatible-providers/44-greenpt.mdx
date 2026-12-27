@@ -30,14 +30,16 @@ const greenpt = createOpenAICompatible({
 });
 
 const { text } = await generateText({
-  model: greenpt('glm-5.3'),
+  model: greenpt('deepseek-v4.1-flash-1214'),
   prompt: 'What is the capital of France?',
 });
 
 console.log(text);
 ```
 
-This example uses the default EU endpoint. For US inference, set `baseURL` to
-`https://api.us.greenpt.ai/v1`. Check [region availability](https://docs.greenpt.ai/regions)
-before switching endpoints. You can list the available model IDs by calling
-`GET /models` on your chosen base URL with the same bearer token.
+The example uses the EU-only DeepSeek snapshot. To use GLM on the same endpoint,
+set `model` to `greenpt('glm-5.4')`. Check [available model IDs](https://docs.greenpt.ai/models)
+for your key before switching models.
+
+For US inference, set `baseURL` to `https://api.us.greenpt.ai/v1` and choose a model
+from the [US catalog](https://docs.greenpt.ai/regions).
