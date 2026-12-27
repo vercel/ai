@@ -370,6 +370,66 @@ return { accepted: result.accepted };
     },
   );
 
+  describe('parent requirements alongside a closed object branch', () => {
+    const text = { type: 'string' as const };
+    const parent = {
+      type: 'object' as const,
+      properties: { message: text, hidden: text },
+      required: ['message'],
+    };
+    const email = {
+      type: 'object' as const,
+      properties: { message: text, email: text },
+      required: ['email'],
+      additionalProperties: false,
+    };
+    const phone = {
+      type: 'object' as const,
+      properties: { phone: text },
+      required: ['phone'],
+    };
+
+    it.each(['anyOf', 'oneOf'] as const)(
+      'requires message in both orders of mixed %s branches',
+      keyword => {
+        for (const branches of [
+          [email, phone],
+          [phone, email],
+        ]) {
+          const { description } = createCodeModeTool({
+            notify: tool({
+              inputSchema: jsonSchema({ ...parent, [keyword]: branches }),
+              execute: async () => ({}),
+            }),
+          });
+          expect(description).toContain('{ message: string; email: string; }');
+          expect(description).toContain('{ message: string; phone: string; }');
+          expect(description).not.toContain('hidden');
+          expect(description).toContain(
+            branches[0] === email
+              ? 'tools.notify({"message":"string","email":"string"})'
+              : 'tools.notify({"message":"string","phone":"string"})',
+          );
+        }
+      },
+    );
+
+    it('keeps both parent and branch requirements in a closed allOf', () => {
+      const { description } = createCodeModeTool({
+        notify: tool({
+          inputSchema: jsonSchema({ ...parent, allOf: [email] }),
+          execute: async () => ({}),
+        }),
+      });
+      expect(description).toContain(
+        'notify: (input: { message: string; email: string; })',
+      );
+      expect(description).toContain(
+        'tools.notify({"message":"string","email":"string"})',
+      );
+    });
+  });
+
   it('uses an allowed property name to satisfy minProperties', () => {
     const { description } = createCodeModeTool({
       lookup: tool({
