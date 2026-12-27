@@ -21,7 +21,7 @@ import type {
   LanguageModelUsage,
 } from '../types';
 import {
-  createAsyncIterableStream,
+  asAsyncIterableStream,
   type AsyncIterableStream,
 } from '../util/async-iterable-stream';
 import {
@@ -273,7 +273,7 @@ const arrayOutputStrategy = <ELEMENT>(
     ) {
       let publishedElements = 0;
 
-      return createAsyncIterableStream(
+      return asAsyncIterableStream(
         originalStream.pipeThrough(
           new TransformStream<ObjectStreamPart<ELEMENT[]>, ELEMENT>({
             transform(chunk, controller) {
