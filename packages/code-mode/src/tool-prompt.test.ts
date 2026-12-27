@@ -400,6 +400,98 @@ return { accepted: result.accepted };
     },
   );
 
+  it.each(['anyOf', 'oneOf'] as const)(
+    'keeps sibling allOf fields with %s, with and without parent properties',
+    keyword => {
+      const object = (key: string) => ({
+        type: 'object' as const,
+        properties: { [key]: { type: 'string' as const } },
+        required: [key],
+      });
+      const delivery = {
+        [keyword]: [object('email'), object('phone')],
+        allOf: [object('tag')],
+      };
+      const { description } = createCodeModeTool({
+        notify: tool({
+          inputSchema: jsonSchema({ ...object('message'), ...delivery }),
+          execute: async () => ({}),
+        }),
+        deliver: tool({
+          inputSchema: jsonSchema(delivery),
+          execute: async () => ({}),
+        }),
+      });
+
+      const type =
+        '({ email: string; } | { phone: string; }) & { tag: string; }';
+      expect(description).toContain(
+        `notify: (input: { message: string; } & ${type})`,
+      );
+      expect(description).toContain(`deliver: (input: ${type})`);
+      expect(description).toContain(
+        'tools.notify({"message":"string","email":"string","tag":"string"})',
+      );
+      expect(description).toContain(
+        'tools.deliver({"email":"string","tag":"string"})',
+      );
+    },
+  );
+
+  it('requires parent fields on the object branch while preserving null', () => {
+    const { description } = createCodeModeTool({
+      notify: tool({
+        inputSchema: jsonSchema({
+          type: 'object',
+          required: ['value'],
+          properties: {
+            value: {
+              type: ['object', 'null'],
+              properties: { message: { type: 'string' } },
+              required: ['message'],
+              anyOf: [
+                {
+                  type: 'object',
+                  properties: { email: { type: 'string' } },
+                  required: ['email'],
+                },
+                { type: 'null' },
+              ],
+            },
+          },
+        }),
+        execute: async () => ({}),
+      }),
+    });
+
+    expect(description).toContain(
+      'value: ({ message: string; } | null) & ({ email: string; } | null);',
+    );
+    expect(description).toContain(
+      'tools.notify({"value":{"message":"string","email":"string"}})',
+    );
+  });
+
+  it('keeps primitive allOf samples for constrained strings and referenced enums', () => {
+    const { description } = createCodeModeTool({
+      paint: tool({
+        inputSchema: jsonSchema({
+          type: 'object',
+          required: ['name', 'color'],
+          properties: {
+            name: { allOf: [{ type: 'string' }, { minLength: 2 }] },
+            color: { allOf: [{ $ref: '#/$defs/color' }] },
+          },
+          $defs: { color: { type: 'string', enum: ['red', 'blue'] } },
+        }),
+        execute: async () => ({}),
+      }),
+    });
+    expect(description).toContain(
+      'tools.paint({"name":"string","color":"red"})',
+    );
+  });
+
   it('parenthesizes union branches inside allOf and samples merged object properties', () => {
     const object = (key: string) => ({
       type: 'object' as const,
