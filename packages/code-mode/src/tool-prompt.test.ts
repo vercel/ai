@@ -334,6 +334,42 @@ return { accepted: result.accepted };
     },
   );
 
+  it.each(['anyOf', 'oneOf'] as const)(
+    'keeps parent requirements for fields declared by closed %s branches',
+    keyword => {
+      const branch = (key: string) => ({
+        type: 'object' as const,
+        properties: {
+          message: { type: 'string' as const },
+          [key]: { type: 'string' as const },
+        },
+        required: [key],
+        additionalProperties: false,
+      });
+      const { description } = createCodeModeTool({
+        notify: tool({
+          inputSchema: jsonSchema({
+            type: 'object',
+            properties: {
+              message: { type: 'string' },
+              hidden: { type: 'string' },
+            },
+            required: ['message'],
+            [keyword]: [branch('email'), branch('phone')],
+          }),
+          execute: async () => ({}),
+        }),
+      });
+
+      expect(description).toContain(
+        'notify: (input: { message: string; email: string; } | { message: string; phone: string; })',
+      );
+      expect(description).toContain(
+        'tools.notify({"message":"string","email":"string"})',
+      );
+    },
+  );
+
   it('uses an allowed property name to satisfy minProperties', () => {
     const { description } = createCodeModeTool({
       lookup: tool({

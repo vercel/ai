@@ -312,9 +312,29 @@ function schemaToTypeInner(schema: JsonSchema, context: SchemaContext): string {
     return 'unknown';
   }
 
+  let parentRequired: Set<string> | undefined;
   const expand = (part: JsonSchema) => {
     context.charge(1);
-    return canExpand(context) ? schemaToTypeInner(part, context) : 'unknown';
+    if (!canExpand(context)) return 'unknown';
+
+    // A closed branch can inherit requirements for keys it declares, but
+    // intersecting the whole parent would expose forbidden properties.
+    if (
+      schema.$ref === undefined &&
+      (schema.anyOf !== undefined || schema.oneOf !== undefined) &&
+      part.additionalProperties === false &&
+      isRecord(part.properties) &&
+      Array.isArray(schema.required)
+    ) {
+      parentRequired ??= requiredProperties([schema]);
+      const required = requiredProperties([part]);
+      for (const key of Object.keys(part.properties)) {
+        if (parentRequired.has(key)) required.add(key);
+      }
+      return schemaToTypeInner({ ...part, required: [...required] }, context);
+    }
+
+    return schemaToTypeInner(part, context);
   };
 
   const ref = firstString(schema.$ref);
