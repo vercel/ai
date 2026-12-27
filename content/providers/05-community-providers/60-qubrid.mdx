@@ -1,0 +1,65 @@
+---
+title: Qubrid
+description: Learn how to use the Qubrid provider for the AI SDK.
+---
+
+# Qubrid Provider
+
+[Qubrid AI](https://www.qubrid.com) serves open models such as GPT-OSS, Nemotron, Qwen, DeepSeek, GLM, Kimi and MiniMax through one API. The [Qubrid provider](https://github.com/QubridAI-Inc/ai-sdk-provider) has language and embedding model support for the AI SDK.
+
+## Setup
+
+The Qubrid provider is available in the `@qubrid/ai-sdk-provider` module. You can install it with:
+
+<InstallPackages packages="@qubrid/ai-sdk-provider" />
+
+## Provider Instance
+
+You can import the default provider instance `qubrid` from `@qubrid/ai-sdk-provider`:
+
+```ts
+import { qubrid } from '@qubrid/ai-sdk-provider';
+```
+
+For custom settings, import `createQubrid`:
+
+```ts
+import { createQubrid } from '@qubrid/ai-sdk-provider';
+
+const qubrid = createQubrid({
+  apiKey: process.env.QUBRID_API_KEY,
+});
+```
+
+- **apiKey** _string_: your API key. Defaults to the `QUBRID_API_KEY` environment variable.
+- **baseURL** _string_: a different URL prefix. Defaults to `https://api.qubrid.com/v1`.
+- **headers** _Record&lt;string,string&gt;_: custom headers for every request.
+- **fetch** _FetchFunction_: a custom fetch implementation.
+
+## Language Models
+
+```ts
+import { qubrid } from '@qubrid/ai-sdk-provider';
+import { generateText } from 'ai';
+
+const { text } = await generateText({
+  model: qubrid('openai/gpt-oss-120b'),
+  prompt: 'Write a vegetarian lasagna recipe for 4 people.',
+});
+```
+
+Use any chat model ID from the [model list](https://www.qubrid.com/models). Language models also work with `streamText`, tools and structured output. Set how much a model thinks with the `reasoning` option.
+
+What a call cost, in US dollars, is in `providerMetadata.qubrid.costUsd`. Streamed replies don't include it.
+
+## Embedding Models
+
+```ts
+import { qubrid } from '@qubrid/ai-sdk-provider';
+import { embed } from 'ai';
+
+const { embedding } = await embed({
+  model: qubrid.embeddingModel('BAAI/bge-large-en-v1.5'),
+  value: 'sunny day at the beach',
+});
+```
