@@ -616,6 +616,41 @@ return { accepted: result.accepted };
         expect(prompt).not.toContain('Tool call examples:');
       });
 
+      it('renders later input types before large output types', () => {
+        const tools = Object.fromEntries(
+          Array.from({ length: 20 }, (_, i) => [
+            `lookup${i}`,
+            tool({
+              inputSchema: jsonSchema({
+                type: 'object',
+                properties: Object.fromEntries(
+                  Array.from({ length: 50 }, (_, j) => [
+                    `input${j}`,
+                    { type: 'string' },
+                  ]),
+                ),
+              }),
+              outputSchema: jsonSchema({
+                type: 'object',
+                properties: Object.fromEntries(
+                  Array.from({ length: 200 }, (_, j) => [
+                    `field${j}`,
+                    { type: 'string' },
+                  ]),
+                ),
+              }),
+              execute: async () => ({}),
+            }),
+          ]),
+        );
+        const prompt = catalog(tools);
+
+        expect(prompt).not.toContain('lookup19: (input: unknown)');
+        expect(prompt).toContain('input49?: string;');
+        expect(prompt).toContain('field199?: string;');
+        expect(prompt.length).toBeLessThanOrEqual(96 * 1024);
+      });
+
       it('skips names that cannot fit without publishing partial calls', () => {
         const lookup = tool({
           inputSchema: z.string(),
