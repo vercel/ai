@@ -49,11 +49,11 @@ export class GoogleFiles implements FilesV4 {
   async uploadFile(
     options: FilesV4UploadFileCallOptions,
   ): Promise<FilesV4UploadFileResult> {
-    const googleOptions = (await parseProviderOptions({
+    const googleOptions = await parseProviderOptions({
       provider: 'google',
       providerOptions: options.providerOptions,
       schema: googleFilesUploadOptionsSchema,
-    })) as GoogleFilesUploadOptions | undefined;
+    });
 
     const getHeaders = async () =>
       combineHeaders(await resolve(this.config.headers), options.headers);
@@ -71,7 +71,9 @@ export class GoogleFiles implements FilesV4 {
 
     const baseOrigin = this.config.baseURL.replace(/\/v1beta$/, '');
 
-    const initResponse = await fetchFn(`${baseOrigin}/upload/v1beta/files`, {
+    const uploadEndpoint = `${baseOrigin}/upload/v1beta/files`;
+
+    const initResponse = await fetchFn(uploadEndpoint, {
       method: 'POST',
       headers: {
         ...(await getHeaders()),
@@ -123,11 +125,17 @@ export class GoogleFiles implements FilesV4 {
       });
     }
 
-    const uploadResult = (await uploadResponse.json()) as {
-      file: GoogleFileResource;
-    };
+    const { value: uploadResult } = await createJsonResponseHandler(
+      googleFileUploadResponseSchema,
+    )({
+      response: uploadResponse,
+      // The upload URL grants access to the upload session, so errors report
+      // the endpoint instead.
+      url: uploadEndpoint,
+      requestBodyValues: {},
+    });
 
-    let file = uploadResult.file;
+    let file: GoogleFileResource = uploadResult.file;
 
     const pollIntervalMs = googleOptions?.pollIntervalMs ?? 2000;
     const pollTimeoutMs = googleOptions?.pollTimeoutMs ?? 300000;
@@ -206,7 +214,7 @@ function ensureArrayBufferBacked(data: Uint8Array): Uint8Array<ArrayBuffer> {
 type GoogleFileResource = {
   name: string;
   displayName?: string | null;
-  mimeType: string;
+  mimeType?: string | null;
   sizeBytes?: string | null;
   createTime?: string | null;
   updateTime?: string | null;
@@ -216,21 +224,26 @@ type GoogleFileResource = {
   state: string;
 };
 
+const googleFileSchema = () =>
+  z.object({
+    name: z.string(),
+    displayName: z.string().nullish(),
+    mimeType: z.string().nullish(),
+    sizeBytes: z.string().nullish(),
+    createTime: z.string().nullish(),
+    updateTime: z.string().nullish(),
+    expirationTime: z.string().nullish(),
+    sha256Hash: z.string().nullish(),
+    uri: z.string(),
+    state: z.string(),
+  });
+
 const googleFileResponseSchema = lazySchema(() =>
-  zodSchema(
-    z.object({
-      name: z.string(),
-      displayName: z.string().nullish(),
-      mimeType: z.string(),
-      sizeBytes: z.string().nullish(),
-      createTime: z.string().nullish(),
-      updateTime: z.string().nullish(),
-      expirationTime: z.string().nullish(),
-      sha256Hash: z.string().nullish(),
-      uri: z.string(),
-      state: z.string(),
-    }),
-  ),
+  zodSchema(googleFileSchema()),
+);
+
+const googleFileUploadResponseSchema = lazySchema(() =>
+  zodSchema(z.object({ file: googleFileSchema() })),
 );
 
 const googleFilesUploadOptionsSchema = lazySchema(() =>

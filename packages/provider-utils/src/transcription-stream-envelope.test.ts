@@ -1,4 +1,4 @@
-import type { Experimental_TranscriptionModelV4StreamPart } from '@ai-sdk/provider';
+import type { TranscriptionModelV4StreamPart } from '@ai-sdk/provider';
 import { describe, expect, it } from 'vitest';
 import {
   parseTranscriptionStreamClientFrame,
@@ -274,7 +274,7 @@ describe('serializeTranscriptionStreamPart', () => {
 });
 
 describe('parseTranscriptionStreamPart', () => {
-  it.each<Experimental_TranscriptionModelV4StreamPart>([
+  it.each<TranscriptionModelV4StreamPart>([
     { type: 'stream-start', warnings: [] },
     { type: 'transcript-delta', id: 'seg-1', delta: 'Hel' },
     { type: 'transcript-partial', id: 'seg-1', text: 'Hel' },

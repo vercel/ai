@@ -950,11 +950,7 @@ describe('polling', () => {
     }).transcription() as GladiaTranscriptionModel;
 
     const restored = GladiaTranscriptionModel[WORKFLOW_DESERIALIZE](
-      GladiaTranscriptionModel[WORKFLOW_SERIALIZE](
-        configured,
-      ) as unknown as Parameters<
-        (typeof GladiaTranscriptionModel)[typeof WORKFLOW_DESERIALIZE]
-      >[0],
+      GladiaTranscriptionModel[WORKFLOW_SERIALIZE](configured),
     );
 
     server.urls[initiateFixture.result_url].response = {

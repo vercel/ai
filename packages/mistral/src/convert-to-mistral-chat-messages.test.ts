@@ -3,7 +3,7 @@ import { describe, it, expect } from 'vitest';
 
 describe('user messages', () => {
   it('should convert messages with image parts', async () => {
-    const result = convertToMistralChatMessages([
+    const { messages: result } = convertToMistralChatMessages([
       {
         role: 'user',
         content: [
@@ -21,7 +21,7 @@ describe('user messages', () => {
   });
 
   it('should convert messages with image parts from Uint8Array', async () => {
-    const result = convertToMistralChatMessages([
+    const { messages: result } = convertToMistralChatMessages([
       {
         role: 'user',
         content: [
@@ -55,7 +55,7 @@ describe('user messages', () => {
   });
 
   it('should convert messages with PDF file parts using URL', () => {
-    const result = convertToMistralChatMessages([
+    const { messages: result } = convertToMistralChatMessages([
       {
         role: 'user',
         content: [
@@ -76,7 +76,7 @@ describe('user messages', () => {
   });
 
   it('should convert messages with PDF file parts from Uint8Array', () => {
-    const result = convertToMistralChatMessages([
+    const { messages: result } = convertToMistralChatMessages([
       {
         role: 'user',
         content: [
@@ -110,7 +110,7 @@ describe('user messages', () => {
   });
 
   it('should convert messages with reasoning content', () => {
-    const result = convertToMistralChatMessages([
+    const { messages: result } = convertToMistralChatMessages([
       {
         role: 'assistant',
         content: [
@@ -148,7 +148,7 @@ describe('user messages', () => {
   });
 
   it('should preserve the ordering of interleaved reasoning and text content', () => {
-    const result = convertToMistralChatMessages([
+    const { messages: result } = convertToMistralChatMessages([
       {
         role: 'assistant',
         content: [
@@ -188,7 +188,7 @@ describe('user messages', () => {
 
 describe('tool calls', () => {
   it('should stringify arguments to tool calls', () => {
-    const result = convertToMistralChatMessages([
+    const { messages: result } = convertToMistralChatMessages([
       {
         role: 'assistant',
         content: [
@@ -241,7 +241,7 @@ describe('tool calls', () => {
   });
 
   it('should handle text output format', () => {
-    const result = convertToMistralChatMessages([
+    const { messages: result } = convertToMistralChatMessages([
       {
         role: 'assistant',
         content: [
@@ -294,7 +294,7 @@ describe('tool calls', () => {
   });
 
   it('should handle content output format', () => {
-    const result = convertToMistralChatMessages([
+    const { messages: result, warnings } = convertToMistralChatMessages([
       {
         role: 'assistant',
         content: [
@@ -347,17 +347,201 @@ describe('tool calls', () => {
           ],
         },
         {
-          "content": "[{"type":"text","text":"Here is the result:"},{"type":"file","data":{"type":"data","data":"base64data"},"mediaType":"image/png"}]",
+          "content": [
+            {
+              "text": "Here is the result:",
+              "type": "text",
+            },
+            {
+              "image_url": "data:image/png;base64,base64data",
+              "type": "image_url",
+            },
+          ],
           "name": "image-tool",
           "role": "tool",
           "tool_call_id": "tool-call-id-3",
         },
       ]
     `);
+    expect(warnings).toEqual([]);
+  });
+
+  it('should convert PDF and image URLs and data in content tool outputs', () => {
+    const { messages, warnings } = convertToMistralChatMessages([
+      {
+        role: 'tool',
+        content: [
+          {
+            type: 'tool-result',
+            toolCallId: 'tool-call-id-pdf',
+            toolName: 'read-file',
+            output: {
+              type: 'content',
+              value: [
+                {
+                  type: 'file',
+                  data: {
+                    type: 'url',
+                    url: new URL('https://example.com/document.pdf'),
+                  },
+                  mediaType: 'application/pdf',
+                },
+                {
+                  type: 'file',
+                  data: {
+                    type: 'data',
+                    data: new Uint8Array([0, 1, 2, 3]),
+                  },
+                  mediaType: 'application/pdf',
+                },
+                {
+                  type: 'file',
+                  data: {
+                    type: 'url',
+                    url: new URL('https://example.com/image.png'),
+                  },
+                  mediaType: 'image/png',
+                },
+              ],
+            },
+          },
+        ],
+      },
+    ]);
+
+    expect(messages).toEqual([
+      {
+        role: 'tool',
+        name: 'read-file',
+        tool_call_id: 'tool-call-id-pdf',
+        content: [
+          {
+            type: 'document_url',
+            document_url: 'https://example.com/document.pdf',
+          },
+          {
+            type: 'document_url',
+            document_url: 'data:application/pdf;base64,AAECAw==',
+          },
+          {
+            type: 'image_url',
+            image_url: 'https://example.com/image.png',
+          },
+        ],
+      },
+    ]);
+    expect(warnings).toEqual([]);
+  });
+
+  it.each(['text/plain', 'text', 'text/*', 'image'])(
+    'should drop and warn for %s content output files',
+    mediaType => {
+      const filePart = {
+        type: 'file' as const,
+        data: { type: 'data' as const, data: 'aGVsbG8=' },
+        mediaType,
+      };
+
+      const { messages, warnings } = convertToMistralChatMessages([
+        {
+          role: 'tool',
+          content: [
+            {
+              type: 'tool-result',
+              toolCallId: 'tool-call-id-unsupported',
+              toolName: 'read-file',
+              output: { type: 'content', value: [filePart] },
+            },
+          ],
+        },
+      ]);
+
+      expect(messages).toEqual([
+        {
+          role: 'tool',
+          name: 'read-file',
+          tool_call_id: 'tool-call-id-unsupported',
+          content: [],
+        },
+      ]);
+      expect(warnings).toEqual([
+        {
+          type: 'other',
+          message: `unsupported tool content part type: file with media type: ${mediaType}`,
+        },
+      ]);
+    },
+  );
+
+  it('should drop and warn for reference, text file, and custom parts while preserving supported parts', () => {
+    const referencePart = {
+      type: 'file' as const,
+      data: {
+        type: 'reference' as const,
+        reference: { mistral: 'file-123' },
+      },
+      mediaType: 'application/pdf',
+    };
+    const textFilePart = {
+      type: 'file' as const,
+      data: { type: 'text' as const, text: 'plain text content' },
+      mediaType: 'text/plain',
+    };
+    const customPart = {
+      type: 'custom' as const,
+      providerOptions: { mistral: { custom: true } },
+    };
+
+    const { messages, warnings } = convertToMistralChatMessages([
+      {
+        role: 'tool',
+        content: [
+          {
+            type: 'tool-result',
+            toolCallId: 'tool-call-id-other',
+            toolName: 'read-file',
+            output: {
+              type: 'content',
+              value: [
+                { type: 'text', text: 'Kept text' },
+                referencePart,
+                textFilePart,
+                customPart,
+              ],
+            },
+          },
+        ],
+      },
+    ]);
+
+    expect(messages).toEqual([
+      {
+        role: 'tool',
+        name: 'read-file',
+        tool_call_id: 'tool-call-id-other',
+        content: [{ type: 'text', text: 'Kept text' }],
+      },
+    ]);
+    expect(warnings).toEqual([
+      {
+        type: 'other',
+        message:
+          'unsupported tool content part type: file with data type: reference',
+      },
+      {
+        type: 'other',
+        message:
+          'unsupported tool content part type: file with data type: text',
+      },
+      {
+        type: 'other',
+        message: 'unsupported custom tool content part',
+      },
+    ]);
   });
 
   it('should handle error output format', () => {
-    const result = convertToMistralChatMessages([
+    const { messages: result } = convertToMistralChatMessages([
       {
         role: 'assistant',
         content: [
@@ -412,7 +596,7 @@ describe('tool calls', () => {
 
 describe('assistant messages', () => {
   it('should add prefix true to trailing assistant messages', () => {
-    const result = convertToMistralChatMessages([
+    const { messages: result } = convertToMistralChatMessages([
       {
         role: 'user',
         content: [{ type: 'text', text: 'Hello' }],
@@ -431,7 +615,7 @@ describe('top-level-only media type resolution', () => {
   const pngBase64 = 'iVBORw0KGgo=';
 
   it('passes full image/png through unchanged for inline data', () => {
-    const result = convertToMistralChatMessages([
+    const { messages: result } = convertToMistralChatMessages([
       {
         role: 'user',
         content: [
@@ -451,7 +635,7 @@ describe('top-level-only media type resolution', () => {
   });
 
   it('detects image subtype from inline bytes for top-level "image"', () => {
-    const result = convertToMistralChatMessages([
+    const { messages: result } = convertToMistralChatMessages([
       {
         role: 'user',
         content: [
@@ -491,7 +675,7 @@ describe('top-level-only media type resolution', () => {
   });
 
   it('normalizes image/* wildcard via detection', () => {
-    const result = convertToMistralChatMessages([
+    const { messages: result } = convertToMistralChatMessages([
       {
         role: 'user',
         content: [
@@ -512,7 +696,7 @@ describe('top-level-only media type resolution', () => {
 
   describe('tool argument and output serialization resilience', () => {
     it('preserves string tool call arguments without double-stringifying', () => {
-      const result = convertToMistralChatMessages([
+      const { messages: result } = convertToMistralChatMessages([
         {
           role: 'assistant',
           content: [
@@ -546,7 +730,7 @@ describe('top-level-only media type resolution', () => {
     it.each(['{"query":', 'unparseable'])(
       'preserves malformed argument replay: %s',
       input => {
-        const result = convertToMistralChatMessages([
+        const { messages: result } = convertToMistralChatMessages([
           {
             role: 'assistant',
             content: [
@@ -582,7 +766,7 @@ describe('top-level-only media type resolution', () => {
       const cyclicInput: any = { id: 12345678901234567890n };
       cyclicInput.self = cyclicInput;
 
-      const result = convertToMistralChatMessages([
+      const { messages: result } = convertToMistralChatMessages([
         {
           role: 'assistant',
           content: [
@@ -609,7 +793,7 @@ describe('top-level-only media type resolution', () => {
       const cyclicOutput: any = { count: 999999999999999999n };
       cyclicOutput.self = cyclicOutput;
 
-      const result = convertToMistralChatMessages([
+      const { messages: result } = convertToMistralChatMessages([
         {
           role: 'tool',
           content: [
@@ -634,7 +818,7 @@ describe('top-level-only media type resolution', () => {
     it('preserves reused non-circular objects in tool outputs', () => {
       const shared = { city: 'Paris' };
 
-      const result = convertToMistralChatMessages([
+      const { messages: result } = convertToMistralChatMessages([
         {
           role: 'tool',
           content: [

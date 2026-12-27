@@ -9,6 +9,7 @@
 import { waitForSleep } from '@workflow/vitest';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { start } from 'workflow/api';
+import { getWorld } from 'workflow/runtime';
 
 import {
   agentBasicE2e,
@@ -16,6 +17,7 @@ import {
   agentGenerateUndefinedFailureE2e,
   agentErrorToolE2e,
   agentInstructionsStringE2e,
+  agentModelCallFailureE2e,
   agentModelRetriesE2e,
   agentMultiStepE2e,
   agentOnFinishE2e,
@@ -35,6 +37,7 @@ import {
   agentToolApprovalE2e,
   agentToolCallE2e,
   agentToolInputSchemaE2e,
+  agentToolMessagesE2e,
 } from './test/agent-e2e-workflows.js';
 
 afterEach(() => {
@@ -100,12 +103,51 @@ describe('WorkflowAgent integration', { timeout: 120_000 }, () => {
       });
     });
 
+    it('tags the stream parts of a model step and names the execution it continued with', async () => {
+      const run = await start(agentBasicE2e, ['hello world']);
+      const partsPromise = collectStream<{
+        type: string;
+        attemptId?: string;
+        commitAttemptId?: string;
+      }>(run.readable);
+      await run.returnValue;
+      const parts = await partsPromise;
+
+      const reset = parts.find(part => part.type === 'reset-step');
+      const commit = parts.find(part => part.commitAttemptId != null);
+      expect(reset?.attemptId).toEqual(expect.any(String));
+      expect(commit?.commitAttemptId).toBe(reset?.attemptId);
+      expect(parts.indexOf(reset!)).toBe(0);
+
+      const modelParts = parts.slice(0, parts.indexOf(commit!));
+      expect(modelParts.length).toBeGreaterThan(1);
+      expect(
+        modelParts.every(part => part.attemptId === reset?.attemptId),
+      ).toBe(true);
+    });
+
     it('retries model calls within one durable step attempt', async () => {
       const run = await start(agentModelRetriesE2e, []);
 
       await expect(run.returnValue).resolves.toBe(
         'model-attempts=3;step-attempt=1',
       );
+    });
+
+    it('calls the model once and rejects with its error when the model call fails', async () => {
+      const state = globalThis as { __failingModelCalls?: number };
+      state.__failingModelCalls = 0;
+
+      const run = await start(agentModelCallFailureE2e, []);
+
+      // The workflow runtime may run the model step again, but a failed
+      // model call is not a reason to: only SDK retries apply to it.
+      await expect(run.returnValue).resolves.toEqual({
+        rejected: true,
+        name: 'AI_APICallError',
+        message: 'model call rejected (call 1, step attempt 1)',
+      });
+      expect(state.__failingModelCalls).toBe(1);
     });
 
     it('surfaces stream error data without retrying the model step', async () => {
@@ -127,7 +169,7 @@ describe('WorkflowAgent integration', { timeout: 120_000 }, () => {
         callbackErrors: [terminal],
       });
       expect(chunks.filter(chunk => chunk.type === 'error')).toEqual([
-        { type: 'error', error: terminal },
+        { type: 'error', error: terminal, attemptId: expect.any(String) },
       ]);
     });
 
@@ -138,6 +180,45 @@ describe('WorkflowAgent integration', { timeout: 120_000 }, () => {
       expect(rv.lastStepText).toBe('The sum is 10');
     });
 
+    it('writes to the stream from the steps that run anyway', async () => {
+      const run = await start(agentToolCallE2e, [3, 7]);
+      const partsPromise = collectStream<{ type: string }>(run.readable);
+      await run.returnValue;
+      const parts = await partsPromise;
+
+      const stepNames = (
+        await (await getWorld()).steps.list({ runId: run.runId })
+      ).data
+        .map(step => step.stepName.split('//').at(-1) ?? '')
+        .filter(name => !name.endsWith('WorkflowAgentTelemetry'));
+
+      // Two model calls and one tool call. The tool call that the first model
+      // step left to the workflow is written while the tool runs, the tool
+      // result by the second model step, and one step ends the stream.
+      expect([...stepNames].sort()).toEqual(
+        [
+          'doStreamStep',
+          'writeStreamParts',
+          'addNumbers',
+          'doStreamStep',
+          'writeStreamParts',
+        ].sort(),
+      );
+
+      // The order on the stream is the order the UI needs.
+      const types = parts.map(part => part.type);
+      const order = [
+        'tool-call',
+        'tool-result',
+        'finish-step',
+        'start-step',
+        'reset-step',
+        'finish',
+      ].map(type => types.lastIndexOf(type));
+      expect(order).toEqual([...order].sort((a, b) => a - b));
+      expect(order.every(index => index >= 0)).toBe(true);
+    });
+
     it('multiple sequential tool calls', async () => {
       const run = await start(agentMultiStepE2e, []);
       const rv = await run.returnValue;
@@ -146,6 +227,29 @@ describe('WorkflowAgent integration', { timeout: 120_000 }, () => {
         lastStepText: 'All done!',
       });
     });
+
+    it.each([
+      // The first tool call sees the user message, the second also the
+      // first assistant message and its tool result.
+      { mode: 'stream', expected: [1, 3] },
+      { mode: 'generate', expected: [1, 3] },
+      { mode: 'stream', agentSetting: false, expected: [0, 0] },
+      { mode: 'generate', agentSetting: false, expected: [0, 0] },
+      { mode: 'stream', callSetting: false, expected: [0, 0] },
+      {
+        mode: 'stream',
+        agentSetting: false,
+        callSetting: true,
+        expected: [1, 3],
+      },
+    ] as const)(
+      'tool steps receive the conversation unless it is excluded ($mode, agent=$agentSetting, call=$callSetting)',
+      async ({ expected, ...input }) => {
+        const run = await start(agentToolMessagesE2e, [input]);
+        const rv = await run.returnValue;
+        expect(rv).toEqual({ text: 'All done!', messageCounts: expected });
+      },
+    );
 
     it('tool error recovery', async () => {
       const run = await start(agentErrorToolE2e, []);

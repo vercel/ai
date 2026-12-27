@@ -11,22 +11,25 @@ import {
   createTraceTreeReporter,
 } from '@ai-sdk/harness/agent';
 import { claudeCode } from '@ai-sdk/harness-claude-code';
-import { createVercelSandbox } from '@ai-sdk/sandbox-vercel';
 import type { InferUITools, UIMessage } from 'ai';
+import { getOrCreateTUISandboxSession } from '../../lib/sandbox';
 
 export const weatherApprovalClaudeCodeHarnessAgent = new HarnessAgent({
   harness: claudeCode,
+  getSandboxSession: getOrCreateTUISandboxSession,
   instructions: weatherInstructions,
   skills: [weatherForecastSkill, weatherCodesSkill],
   tools: { get_weather: weatherTool },
   toolApproval: {
     get_weather: 'user-approval',
   },
-  permissionMode: 'allow-edits',
-  sandbox: createVercelSandbox({
-    runtime: 'node24',
-    ports: [4000],
-  }),
+  builtinToolApprovalPolicy: {
+    status: 'user-approval',
+    overrides: {
+      fileReads: { status: 'approved' },
+      fileEdits: { status: 'approved' },
+    },
+  },
   sandboxConfig: {
     onSession: async ({ session, sessionWorkDir, abortSignal }) => {
       await session.writeTextFile({
@@ -36,7 +39,6 @@ export const weatherApprovalClaudeCodeHarnessAgent = new HarnessAgent({
       });
     },
   },
-  debug: { enabled: true },
   telemetry: {
     integrations: [
       createTraceTreeReporter(),

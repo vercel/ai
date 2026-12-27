@@ -1,4 +1,4 @@
-import { z } from 'zod/v4';
+import { z, type ZodInfer } from './zod';
 import type { FireworksModelIds } from './fireworks-model-catalog';
 
 // https://docs.fireworks.ai/docs/serverless-models#chat-models
@@ -27,6 +27,6 @@ export const fireworksLanguageModelOptions = z.object({
   reasoningHistory: z.enum(['disabled', 'interleaved', 'preserved']).optional(),
 });
 
-export type FireworksLanguageModelOptions = z.infer<
+export type FireworksLanguageModelOptions = ZodInfer<
   typeof fireworksLanguageModelOptions
 >;

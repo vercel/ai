@@ -394,7 +394,7 @@ describe('Gemma model system instructions', () => {
         { role: 'system', content: 'You are a helpful assistant.' },
         { role: 'user', content: [{ type: 'text', text: 'Hello' }] },
       ],
-      { isGemmaModel: true },
+      { systemInstructionAsUserMessage: true },
     );
 
     expect(result).toMatchInlineSnapshot(`
@@ -426,7 +426,7 @@ describe('Gemma model system instructions', () => {
         { role: 'system', content: 'Be concise.' },
         { role: 'user', content: [{ type: 'text', text: 'Hi' }] },
       ],
-      { isGemmaModel: true },
+      { systemInstructionAsUserMessage: true },
     );
 
     expect(result).toMatchInlineSnapshot(`
@@ -459,7 +459,7 @@ describe('Gemma model system instructions', () => {
         { role: 'system', content: 'You are helpful.' },
         { role: 'user', content: [{ type: 'text', text: 'Hello' }] },
       ],
-      { isGemmaModel: false },
+      { systemInstructionAsUserMessage: false },
     );
 
     expect(result).toMatchInlineSnapshot(`
@@ -488,7 +488,7 @@ describe('Gemma model system instructions', () => {
   it('should handle Gemma model with system instruction but no user messages', async () => {
     const result = convertToGoogleMessages(
       [{ role: 'system', content: 'You are helpful.' }],
-      { isGemmaModel: true },
+      { systemInstructionAsUserMessage: true },
     );
 
     expect(result).toMatchInlineSnapshot(`
@@ -599,6 +599,45 @@ describe('user messages', () => {
         },
       ],
     });
+  });
+
+  it('should include imageMetadata on base and mask image parts', () => {
+    const result = convertToGoogleMessages([
+      {
+        role: 'user',
+        content: [
+          {
+            type: 'file',
+            data: { type: 'data', data: 'AQID' },
+            mediaType: 'image/png',
+            providerOptions: {
+              google: { imageMetadata: { referenceType: 'BASE_IMAGE' } },
+            },
+          },
+          {
+            type: 'file',
+            data: { type: 'data', data: 'BAUG' },
+            mediaType: 'image/png',
+            providerOptions: {
+              google: { imageMetadata: { referenceType: 'MASK' } },
+            },
+          },
+          { type: 'text', text: 'Replace the mug inside the mask.' },
+        ],
+      },
+    ]);
+
+    expect(result.contents[0].parts).toEqual([
+      {
+        inlineData: { mimeType: 'image/png', data: 'AQID' },
+        imageMetadata: { referenceType: 'BASE_IMAGE' },
+      },
+      {
+        inlineData: { mimeType: 'image/png', data: 'BAUG' },
+        imageMetadata: { referenceType: 'MASK' },
+      },
+      { text: 'Replace the mug inside the mask.' },
+    ]);
   });
 
   describe('videoMetadata', () => {
@@ -785,6 +824,175 @@ describe('user messages', () => {
         });
       },
     );
+  });
+
+  describe('mediaProcessing', () => {
+    const fileUri =
+      'https://generativelanguage.googleapis.com/v1beta/files/video';
+
+    it.each<{
+      name: string;
+      data: LanguageModelV4FilePart['data'];
+      mediaProcessing: 'AGENTIC' | 'STATIC';
+      expected: object;
+    }>([
+      {
+        name: 'YouTube URL with AGENTIC',
+        data: {
+          type: 'url',
+          url: new URL('https://www.youtube.com/watch?v=example'),
+        },
+        mediaProcessing: 'AGENTIC',
+        expected: {
+          fileData: {
+            mimeType: 'video/mp4',
+            fileUri: 'https://www.youtube.com/watch?v=example',
+          },
+        },
+      },
+      {
+        name: 'uploaded file reference with AGENTIC',
+        data: { type: 'reference', reference: { google: fileUri } },
+        mediaProcessing: 'AGENTIC',
+        expected: { fileData: { mimeType: 'video/mp4', fileUri } },
+      },
+      {
+        name: 'binary data with STATIC',
+        data: { type: 'data', data: new Uint8Array([0, 1, 2, 3]) },
+        mediaProcessing: 'STATIC',
+        expected: { inlineData: { mimeType: 'video/mp4', data: 'AAECAw==' } },
+      },
+    ])(
+      'should include mediaProcessing for $name',
+      ({ data, mediaProcessing, expected }) => {
+        const result = convertToGoogleMessages([
+          {
+            role: 'user',
+            content: [
+              {
+                type: 'file',
+                data,
+                mediaType: 'video/mp4',
+                providerOptions: { google: { mediaProcessing } },
+              },
+            ],
+          },
+        ]);
+
+        expect(result.contents[0].parts[0]).toEqual({
+          ...expected,
+          mediaProcessing,
+        });
+      },
+    );
+
+    it.each([
+      { providerOptionsNames: ['google'], namespace: 'google' },
+      {
+        providerOptionsNames: ['googleVertex', 'vertex'],
+        namespace: 'googleVertex',
+      },
+      { providerOptionsNames: ['googleVertex', 'vertex'], namespace: 'vertex' },
+      { providerOptionsNames: ['googleVertex', 'vertex'], namespace: 'google' },
+    ])(
+      'should resolve $namespace mediaProcessing with $providerOptionsNames',
+      ({ providerOptionsNames, namespace }) => {
+        const result = convertToGoogleMessages(
+          [
+            {
+              role: 'user',
+              content: [
+                {
+                  type: 'file',
+                  data: {
+                    type: 'url',
+                    url: new URL(
+                      'https://storage.googleapis.com/bucket/video.mp4',
+                    ),
+                  },
+                  mediaType: 'video/mp4',
+                  providerOptions: {
+                    [namespace]: { mediaProcessing: 'AGENTIC' },
+                  },
+                },
+              ],
+            },
+          ],
+          { providerOptionsNames },
+        );
+
+        expect(result.contents[0].parts[0]).toEqual({
+          fileData: {
+            mimeType: 'video/mp4',
+            fileUri: 'https://storage.googleapis.com/bucket/video.mp4',
+          },
+          mediaProcessing: 'AGENTIC',
+        });
+      },
+    );
+
+    it('should include mediaProcessing on tool-result file parts', () => {
+      const result = convertToGoogleMessages([
+        {
+          role: 'tool',
+          content: [
+            {
+              type: 'tool-result',
+              toolCallId: 'call-1',
+              toolName: 'load_video',
+              output: {
+                type: 'content',
+                value: [
+                  {
+                    type: 'file',
+                    data: { type: 'data', data: 'AAECAw==' },
+                    mediaType: 'video/mp4',
+                    providerOptions: {
+                      google: { mediaProcessing: 'AGENTIC' },
+                    },
+                  },
+                ],
+              },
+            },
+          ],
+        },
+      ]);
+
+      expect(result.contents[0].parts[0]).toEqual({
+        functionResponse: {
+          id: 'call-1',
+          name: 'load_video',
+          response: {
+            name: 'load_video',
+            content: 'Tool executed successfully.',
+          },
+          parts: [
+            {
+              inlineData: { mimeType: 'video/mp4', data: 'AAECAw==' },
+              mediaProcessing: 'AGENTIC',
+            },
+          ],
+        },
+      });
+    });
+
+    it('should reject invalid mediaProcessing values', () => {
+      expect(() =>
+        convertToGoogleMessages([
+          {
+            role: 'user',
+            content: [
+              {
+                type: 'file',
+                data: { type: 'data', data: 'AAECAw==' },
+                mediaType: 'video/mp4',
+                providerOptions: { google: { mediaProcessing: 'INVALID' } },
+              },
+            ],
+          },
+        ]),
+      ).toThrow();
+    });
   });
 
   it('should convert file parts with provider reference to fileData', async () => {
@@ -2275,7 +2483,7 @@ describe('server tool combination round-trip', () => {
           ],
         },
       ],
-      { isGemini3Model: true },
+      { requiresThoughtSignatures: true },
     );
 
     expect(result.contents).toEqual([
@@ -2533,7 +2741,7 @@ describe('Gemini 3 missing thoughtSignature mitigation', () => {
   it('injects skip_thought_signature_validator and emits a warning for Gemini 3 when a tool-call has no signature', () => {
     const onWarning = vi.fn();
     const result = convertToGoogleMessages(promptWithToolCallMissingSignature, {
-      isGemini3Model: true,
+      requiresThoughtSignatures: true,
       onWarning,
     });
 
@@ -2582,7 +2790,7 @@ describe('Gemini 3 missing thoughtSignature mitigation', () => {
         },
       ],
       {
-        isGemini3Model: true,
+        requiresThoughtSignatures: true,
         providerOptionsNames: ['googleVertex', 'vertex'],
         onWarning,
       },
@@ -2646,7 +2854,7 @@ describe('Gemini 3 missing thoughtSignature mitigation', () => {
           ],
         },
       ],
-      { isGemini3Model: true, onWarning },
+      { requiresThoughtSignatures: true, onWarning },
     );
 
     expect(result.contents[0].parts[2]).toStrictEqual({
@@ -2711,7 +2919,7 @@ describe('Gemini 3 missing thoughtSignature mitigation', () => {
           ],
         },
       ],
-      { isGemini3Model: true, onWarning },
+      { requiresThoughtSignatures: true, onWarning },
     );
 
     expect(result.contents[0].parts[3]).toStrictEqual({
@@ -2754,7 +2962,7 @@ describe('Gemini 3 missing thoughtSignature mitigation', () => {
           ],
         },
       ],
-      { isGemini3Model: true, onWarning },
+      { requiresThoughtSignatures: true, onWarning },
     );
 
     expect(result.contents[0].parts).toStrictEqual([
@@ -2782,7 +2990,7 @@ describe('Gemini 3 missing thoughtSignature mitigation', () => {
   it('does NOT inject the sentinel for non-Gemini-3 models', () => {
     const onWarning = vi.fn();
     const result = convertToGoogleMessages(promptWithToolCallMissingSignature, {
-      isGemini3Model: false,
+      requiresThoughtSignatures: false,
       onWarning,
     });
 
@@ -2812,7 +3020,7 @@ describe('Gemini 3 missing thoughtSignature mitigation', () => {
           ],
         },
       ],
-      { isGemini3Model: true, onWarning },
+      { requiresThoughtSignatures: true, onWarning },
     );
 
     const assistant = result.contents.find(c => c.role === 'model');
@@ -2841,7 +3049,7 @@ describe('Gemini 3 missing thoughtSignature mitigation', () => {
         },
       ],
       {
-        isGemini3Model: true,
+        requiresThoughtSignatures: true,
         providerOptionsNames: ['googleVertex', 'vertex'],
         onWarning,
       },
@@ -2874,7 +3082,7 @@ describe('Gemini 3 missing thoughtSignature mitigation', () => {
           ],
         },
       ],
-      { isGemini3Model: true, onWarning },
+      { requiresThoughtSignatures: true, onWarning },
     );
 
     const assistant = result.contents.find(c => c.role === 'model');
@@ -2913,7 +3121,7 @@ describe('Gemini 3 missing thoughtSignature mitigation', () => {
           ],
         },
       ],
-      { isGemini3Model: true, onWarning },
+      { requiresThoughtSignatures: true, onWarning },
     );
 
     expect(onWarning).toHaveBeenCalledTimes(1);

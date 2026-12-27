@@ -107,6 +107,8 @@ try {
         {
           packages: ['.'],
           overrides: { ...overrides, zod: version },
+          // This consumer doesn't inherit the root workspace's release-age exclusions.
+          minimumReleaseAgeExclude: ['@vercel/oidc@6.0.4'],
         },
         null,
         2,

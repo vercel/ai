@@ -21,10 +21,11 @@
   },
   "scripts": {
     "build": "konsistent-convention emit",
-    "type-check": "tsc --noEmit"
+    "type-check": "tsc --noEmit",
+    "lint:types": "cd ../.. && oxlint --type-aware tools/konsistent-provider"
   },
   "dependencies": {
-    "@konsistent/convention": "1.0.0-beta.12"
+    "@konsistent/convention": "1.0.0-beta.15"
   },
   "peerDependencies": {
     "zod": "^4"
@@ -32,8 +33,8 @@
   "devDependencies": {
     "@types/node": "22.19.19",
     "@vercel/ai-tsconfig": "workspace:*",
-    "typescript": "6.0.3",
-    "zod": "^4.1.8"
+    "typescript": "7.1.2",
+    "zod": "4.6.7"
   },
   "engines": {
     "node": ">=22"

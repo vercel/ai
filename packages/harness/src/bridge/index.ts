@@ -20,6 +20,7 @@ import {
 } from './bridge-auth';
 
 export { HarnessBridgeCapabilityUnsupportedError } from './harness-bridge-capability-unsupported-error';
+export { isRecord } from './is-record';
 export { isWriteProtectedPath } from './is-write-protected-path';
 export {
   convertHarnessToolModelOutput,
@@ -543,6 +544,7 @@ export async function runBridge<TStart extends { type: 'start' }>(
         .map(line => line.trim())
         .filter(Boolean);
       eventLog = lines.map(line => ({
+        // oxlint-disable-next-line ai-sdk/no-direct-json-parse -- event log written by this bridge; only `seq` is read.
         seq: (JSON.parse(line) as { seq: number }).seq,
         line,
       }));
@@ -737,14 +739,8 @@ export async function runBridge<TStart extends { type: 'start' }>(
           cb,
         );
       };
-    process.stdout.write = patch(
-      'stdout',
-      rawStdoutWrite,
-    ) as typeof process.stdout.write;
-    process.stderr.write = patch(
-      'stderr',
-      rawStderrWrite,
-    ) as typeof process.stderr.write;
+    process.stdout.write = patch('stdout', rawStdoutWrite);
+    process.stderr.write = patch('stderr', rawStderrWrite);
   };
 
   // ─── inbound routing ────────────────────────────────────────────────
@@ -873,7 +869,7 @@ export async function runBridge<TStart extends { type: 'start' }>(
         };
         currentUserMessages = userMessages;
         try {
-          await onStart(msg as TStart, turn);
+          await onStart(msg, turn);
         } catch (err) {
           emitError({ error: err, message: 'bridge turn failed' });
         } finally {
@@ -1058,6 +1054,7 @@ export async function runBridge<TStart extends { type: 'start' }>(
       try {
         const text =
           typeof raw === 'string' ? raw : Buffer.from(raw).toString('utf8');
+        // oxlint-disable-next-line ai-sdk/no-direct-json-parse -- frames come from the authenticated host; tool results may contain keys that the secure parser rejects.
         parsed = JSON.parse(text) as TStart | InboundControl;
       } catch (err) {
         sendControl(ws, {

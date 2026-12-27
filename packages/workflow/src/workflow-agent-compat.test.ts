@@ -16,8 +16,6 @@ import {
   tool,
   toolSearch,
   type Experimental_LanguageModelStreamPart,
-  type ToolSet,
-  type UIMessageChunk,
 } from 'ai';
 import { MockLanguageModelV4, convertArrayToReadableStream } from 'ai/test';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -33,10 +31,8 @@ import { WorkflowAgent } from './workflow-agent.js';
  * WorkflowAgent writes chunks to an optional writable instead of returning a reader.
  */
 function createMockWritable() {
-  const chunks: Experimental_LanguageModelStreamPart<ToolSet>[] = [];
-  const writable = new WritableStream<
-    Experimental_LanguageModelStreamPart<ToolSet>
-  >({
+  const chunks: Experimental_LanguageModelStreamPart[] = [];
+  const writable = new WritableStream<Experimental_LanguageModelStreamPart>({
     write(chunk) {
       chunks.push(chunk);
     },
@@ -2822,7 +2818,7 @@ describe('WorkflowAgent (ToolLoopAgent compat)', () => {
           },
         });
 
-        const { writable, chunks } = createMockWritable();
+        const { writable } = createMockWritable();
         const result = await agent.stream({
           messages: [{ role: 'user' as const, content: 'test' }],
           writable,

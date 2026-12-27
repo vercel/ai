@@ -60,6 +60,36 @@ describe('BlackForestLabsImageModel', () => {
         body: { id: 'req-123', polling_url: 'https://api.example.com/poll' },
       },
     },
+    'https://api.example.com/v1/flux-3.1-image': {
+      response: {
+        type: 'json-value',
+        body: { id: 'req-123', polling_url: 'https://api.example.com/poll' },
+      },
+    },
+    'https://api.example.com/v1/flux-3.2-image': {
+      response: {
+        type: 'json-value',
+        body: { id: 'req-123', polling_url: 'https://api.example.com/poll' },
+      },
+    },
+    'https://api.example.com/v1/flux-4': {
+      response: {
+        type: 'json-value',
+        body: { id: 'req-123', polling_url: 'https://api.example.com/poll' },
+      },
+    },
+    'https://api.example.com/v1/flux-4-image': {
+      response: {
+        type: 'json-value',
+        body: { id: 'req-123', polling_url: 'https://api.example.com/poll' },
+      },
+    },
+    'https://api.example.com/v1/flux-3-image-klein-2': {
+      response: {
+        type: 'json-value',
+        body: { id: 'req-123', polling_url: 'https://api.example.com/poll' },
+      },
+    },
     'https://api.example.com/v1/flux-3-image-klein': {
       response: {
         type: 'json-value',
@@ -157,6 +187,11 @@ describe('BlackForestLabsImageModel', () => {
     it.each([
       {
         modelId: 'flux-3-image',
+        supportsFileInputs: true,
+        supportsMaskInputs: false,
+      },
+      {
+        modelId: 'flux-3.1-image',
         supportsFileInputs: true,
         supportsMaskInputs: false,
       },
@@ -1462,6 +1497,7 @@ describe('BlackForestLabsImageModel', () => {
       { safetyTolerance: -1 },
       { safetyTolerance: 1.5 },
       { resolution: '8k' },
+      { resolution: '2MP' },
       { version: 'unknown' },
     ])(
       'rejects invalid provider options %j before submission',
@@ -1587,6 +1623,201 @@ describe('BlackForestLabsImageModel', () => {
         isRetryable: true,
         message: 'Service unavailable',
       });
+    });
+  });
+
+  describe('FLUX 3.1 Image', () => {
+    const modelId = 'flux-3.1-image';
+    const callOptions: Parameters<BlackForestLabsImageModel['doGenerate']>[0] =
+      {
+        prompt,
+        n: 1,
+        files: undefined,
+        mask: undefined,
+        size: undefined,
+        aspectRatio: undefined,
+        seed: undefined,
+        providerOptions: {},
+      };
+
+    it('leaves mode, resolution and aspect ratio defaults to the endpoint', async () => {
+      const result = await createBasicModel({ modelId }).doGenerate(
+        callOptions,
+      );
+      expect(await server.calls[0].requestBodyJson).toEqual({ prompt });
+      expect(result.warnings).toEqual([]);
+    });
+
+    it.each(['fast', 'quality'] as const)('sends mode %s', async mode => {
+      const result = await createBasicModel({ modelId }).doGenerate({
+        ...callOptions,
+        aspectRatio: '16:9',
+        providerOptions: {
+          blackForestLabs: {
+            mode,
+            resolution: '2MP',
+            outputFormat: 'png',
+            safetyTolerance: 3,
+          },
+        },
+      });
+      expect(await server.calls[0].requestBodyJson).toEqual({
+        prompt,
+        aspect_ratio: '16:9',
+        resolution: '2MP',
+        mode,
+        output_format: 'png',
+        safety_tolerance: 3,
+      });
+      expect(result.warnings).toEqual([]);
+    });
+
+    it.each([
+      '1MP',
+      '2MP',
+      '4MP',
+      '8MP',
+      '12MP',
+      '16MP',
+      '1k',
+      '2k',
+      '4k',
+      'hd',
+      'fhd',
+      'qhd',
+      'uhd',
+      'match_first_image',
+      'auto',
+    ])('sends resolution %s', async resolution => {
+      await createBasicModel({ modelId }).doGenerate({
+        ...callOptions,
+        providerOptions: { blackForestLabs: { resolution } },
+      });
+      expect(await server.calls[0].requestBodyJson).toEqual({
+        prompt,
+        resolution,
+      });
+    });
+
+    it('sends exact dimensions for size and drops resolution and aspect ratio', async () => {
+      const result = await createBasicModel({ modelId }).doGenerate({
+        ...callOptions,
+        size: '2560x1080',
+        aspectRatio: '21:9',
+        providerOptions: { blackForestLabs: { resolution: '4k' } },
+      });
+      expect(await server.calls[0].requestBodyJson).toEqual({
+        prompt,
+        width: 2560,
+        height: 1080,
+      });
+      expect(result.warnings).toEqual([]);
+    });
+
+    it('sends reference images in the images array', async () => {
+      await createBasicModel({ modelId }).doGenerate({
+        ...callOptions,
+        files: [
+          { type: 'url', url: 'https://example.com/reference.png' },
+          { type: 'file', data: 'dGVzdA==', mediaType: 'image/png' },
+        ],
+      });
+      expect(await server.calls[0].requestBodyJson).toEqual({
+        prompt,
+        images: ['https://example.com/reference.png', 'dGVzdA=='],
+      });
+    });
+
+    it('omits seed and steps, which the endpoint rejects, with warnings', async () => {
+      const result = await createBasicModel({ modelId }).doGenerate({
+        ...callOptions,
+        seed: 42,
+        providerOptions: {
+          blackForestLabs: { steps: 8, grounding: true },
+        },
+      });
+      expect(await server.calls[0].requestBodyJson).toEqual({ prompt });
+      expect(result.warnings).toEqual([
+        { type: 'unsupported', feature: 'seed' },
+        { type: 'unsupported', feature: 'blackForestLabs.grounding' },
+        { type: 'unsupported', feature: 'blackForestLabs.steps' },
+      ]);
+    });
+
+    it.each([
+      { resolution: '1.5k' },
+      { resolution: '768sq' },
+      { mode: 'turbo' },
+      { width: 256, height: 256 },
+      { width: 1024 },
+    ])(
+      'rejects invalid provider options %j before submission',
+      async blackForestLabs => {
+        await expect(
+          createBasicModel({ modelId }).doGenerate({
+            ...callOptions,
+            providerOptions: { blackForestLabs },
+          }),
+        ).rejects.toThrow();
+        expect(server.calls).toHaveLength(0);
+      },
+    );
+
+    it.each(['flux-3.2-image', 'flux-4', 'flux-4-image'])(
+      'uses the FLUX 3.1 Image format for unknown model ID %s',
+      async unknownModelId => {
+        const result = await createBasicModel({
+          modelId: unknownModelId,
+        }).doGenerate({
+          ...callOptions,
+          seed: 42,
+          providerOptions: {
+            blackForestLabs: { mode: 'fast', resolution: '2MP' },
+          },
+        });
+        expect(server.calls[0].requestUrl).toBe(
+          `https://api.example.com/v1/${unknownModelId}`,
+        );
+        expect(await server.calls[0].requestBodyJson).toEqual({
+          prompt,
+          resolution: '2MP',
+          mode: 'fast',
+        });
+        expect(result.warnings).toEqual([
+          { type: 'unsupported', feature: 'seed' },
+        ]);
+      },
+    );
+
+    it('keeps the Klein format for flux-3-image-klein variants', async () => {
+      const result = await createBasicModel({
+        modelId: 'flux-3-image-klein-2',
+      }).doGenerate({
+        ...callOptions,
+        seed: 42,
+        providerOptions: { blackForestLabs: { steps: 8, mode: 'fast' } },
+      });
+      expect(await server.calls[0].requestBodyJson).toEqual({
+        prompt,
+        seed: 42,
+        steps: 8,
+      });
+      expect(result.warnings).toEqual([
+        { type: 'unsupported', feature: 'blackForestLabs.mode' },
+      ]);
+    });
+
+    it('warns that mode is unsupported on flux-3-image', async () => {
+      const result = await createBasicModel({
+        modelId: 'flux-3-image',
+      }).doGenerate({
+        ...callOptions,
+        providerOptions: { blackForestLabs: { mode: 'fast' } },
+      });
+      expect(await server.calls[0].requestBodyJson).toEqual({ prompt });
+      expect(result.warnings).toEqual([
+        { type: 'unsupported', feature: 'blackForestLabs.mode' },
+      ]);
     });
   });
 

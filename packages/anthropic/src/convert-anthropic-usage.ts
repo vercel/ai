@@ -1,4 +1,8 @@
-import type { JSONObject, LanguageModelV4Usage } from '@ai-sdk/provider';
+import type {
+  JSONObject,
+  JSONValue,
+  LanguageModelV4Usage,
+} from '@ai-sdk/provider';
 
 /**
  * Represents a single iteration in the usage breakdown.
@@ -22,6 +26,7 @@ export type AnthropicUsageIteration = {
   input_tokens: number;
   output_tokens: number;
   cache_creation_input_tokens?: number | null;
+  cache_creation?: JSONValue;
   cache_read_input_tokens?: number | null;
 };
 

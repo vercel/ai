@@ -25,8 +25,7 @@ run(async () => {
     const usage = await result.usage;
     const cached = usage.inputTokenDetails.cacheReadTokens ?? 0;
     console.log(
-      `run ${i}: inputTokens=${usage.inputTokens} cachedInputTokens=${cached} ` +
-        `${cached > 0 ? '← cache hit' : ''}`,
+      `run ${i}: inputTokens=${usage.inputTokens} cachedInputTokens=${cached} ${cached > 0 ? '← cache hit' : ''}`,
     );
   }
 });

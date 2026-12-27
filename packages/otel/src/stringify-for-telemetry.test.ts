@@ -130,6 +130,99 @@ describe('stringifyForTelemetry', () => {
       `"[{"role":"system","content":"You are a helpful assistant."},{"role":"user","content":[{"type":"file","data":"iVBOR///","mediaType":"image/png"},{"type":"file","data":"https://example.com/image.jpg","mediaType":"image/jpeg"}]},{"role":"assistant","content":[{"type":"text","text":"I see the images!"}]}]"`,
     );
   });
+
+  it('should convert Uint8Array files inside tool-result content outputs to base64 strings', () => {
+    const bytes = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0xff, 0xff]);
+    const result = stringifyForTelemetry([
+      {
+        role: 'tool',
+        content: [
+          {
+            type: 'tool-result',
+            toolCallId: 'call_1',
+            toolName: 'viewImage',
+            output: {
+              type: 'content',
+              value: [
+                { type: 'text', text: 'See file' },
+                {
+                  type: 'file',
+                  mediaType: 'image/png',
+                  data: { type: 'data', data: bytes },
+                },
+              ],
+            },
+          },
+        ],
+      },
+    ]);
+
+    expect(result).toBe(
+      JSON.stringify([
+        {
+          role: 'tool',
+          content: [
+            {
+              type: 'tool-result',
+              toolCallId: 'call_1',
+              toolName: 'viewImage',
+              output: {
+                type: 'content',
+                value: [
+                  { type: 'text', text: 'See file' },
+                  {
+                    type: 'file',
+                    mediaType: 'image/png',
+                    data: { type: 'data', data: 'iVBOR///' },
+                  },
+                ],
+              },
+            },
+          ],
+        },
+      ]),
+    );
+  });
+
+  it('should keep tool-result content files that are not binary as they are', () => {
+    const prompt: LanguageModelV4Prompt = [
+      {
+        role: 'tool',
+        content: [
+          {
+            type: 'tool-result',
+            toolCallId: 'call_1',
+            toolName: 'viewFiles',
+            output: {
+              type: 'content',
+              value: [
+                {
+                  type: 'file',
+                  mediaType: 'image/png',
+                  data: { type: 'data', data: 'iVBOR///' },
+                },
+                {
+                  type: 'file',
+                  mediaType: 'image/jpeg',
+                  data: {
+                    type: 'url',
+                    url: new URL('https://example.com/image.jpg'),
+                  },
+                },
+                {
+                  type: 'file',
+                  mediaType: 'text/plain',
+                  data: { type: 'text', text: 'hello' },
+                },
+              ],
+            },
+          },
+        ],
+      },
+    ];
+
+    expect(stringifyForTelemetry(prompt)).toBe(JSON.stringify(prompt));
+  });
 });
 
 describe('stringifyDecisionStateForTelemetry', () => {

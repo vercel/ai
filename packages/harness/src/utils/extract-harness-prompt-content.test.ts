@@ -14,11 +14,19 @@ const extract = (prompt: HarnessV1Prompt) =>
   extractHarnessPromptContent({ prompt });
 
 describe('harnessPromptContentSchema', () => {
-  it('accepts normalized text and image prompts', () => {
+  it('accepts normalized text, image, and image-url prompts', () => {
     for (const prompt of [
       'hello',
       [{ type: 'text', text: 'hello' }],
       [{ type: 'image', data: 'iVBORw0KGgo=', mediaType: 'image/png' }],
+      [{ type: 'image-url', url: 'https://example.com/a.png' }],
+      [
+        {
+          type: 'image-url',
+          url: 'https://example.com/a.png',
+          mediaType: 'image/png',
+        },
+      ],
     ]) {
       expect(() => harnessPromptContentSchema.parse(prompt)).not.toThrow();
     }
@@ -80,13 +88,65 @@ describe('extractHarnessPromptContent', () => {
     ]);
   });
 
+  it('preserves remote HTTP(S) image URLs in content order', () => {
+    expect(
+      extract({
+        role: 'user',
+        content: [
+          { type: 'text', text: 'Before' },
+          {
+            type: 'file',
+            mediaType: 'image/png',
+            data: { type: 'url', url: new URL('https://example.com/a.png') },
+          },
+          {
+            type: 'file',
+            mediaType: 'image',
+            data: new URL('http://example.com/b.jpg'),
+          },
+          {
+            type: 'file',
+            mediaType: 'image/*',
+            data: 'https://example.com/c.webp',
+          },
+          {
+            type: 'image',
+            image: new URL('https://example.com/d.png'),
+          },
+          {
+            type: 'image',
+            image: 'https://example.com/e.png',
+            mediaType: 'image/png',
+          },
+          { type: 'text', text: 'After' },
+        ],
+      }),
+    ).toEqual([
+      { type: 'text', text: 'Before' },
+      {
+        type: 'image-url',
+        url: 'https://example.com/a.png',
+        mediaType: 'image/png',
+      },
+      { type: 'image-url', url: 'http://example.com/b.jpg' },
+      { type: 'image-url', url: 'https://example.com/c.webp' },
+      { type: 'image-url', url: 'https://example.com/d.png' },
+      {
+        type: 'image-url',
+        url: 'https://example.com/e.png',
+        mediaType: 'image/png',
+      },
+      { type: 'text', text: 'After' },
+    ]);
+  });
+
   it.each([
     {
-      name: 'remote image URLs',
+      name: 'unsupported URL protocols',
       part: {
         type: 'file',
         mediaType: 'image/png',
-        data: { type: 'url', url: new URL('https://example.com/a.png') },
+        data: { type: 'url', url: new URL('file:///tmp/a.png') },
       },
     },
     {
@@ -139,6 +199,53 @@ describe('extractHarnessPromptContent', () => {
         role: 'user',
         content: [{ type: 'audio', data: 'audio-data' }],
       } as unknown as HarnessV1Prompt),
+    ).toThrow(HarnessCapabilityUnsupportedError);
+  });
+
+  it('extracts text and image file parts from HarnessV2UserMessage', () => {
+    expect(
+      extractHarnessPromptContent({
+        prompt: {
+          content: [
+            { type: 'text', text: 'Describe' },
+            {
+              type: 'file',
+              mediaType: 'image/png',
+              data: { type: 'data', data: png },
+            },
+            {
+              type: 'file',
+              mediaType: 'image/jpeg',
+              data: { type: 'url', url: 'https://example.com/photo.jpg' },
+            },
+          ],
+          harnessOptions: { claudeCode: { isSynthetic: true } },
+        },
+      }),
+    ).toEqual([
+      { type: 'text', text: 'Describe' },
+      { type: 'image', data: png, mediaType: 'image/png' },
+      {
+        type: 'image-url',
+        url: 'https://example.com/photo.jpg',
+        mediaType: 'image/jpeg',
+      },
+    ]);
+  });
+
+  it('rejects non-image file parts in HarnessV2UserMessage', () => {
+    expect(() =>
+      extractHarnessPromptContent({
+        prompt: {
+          content: [
+            {
+              type: 'file',
+              mediaType: 'application/pdf',
+              data: { type: 'data', data: 'JVBERi0=' },
+            },
+          ],
+        },
+      }),
     ).toThrow(HarnessCapabilityUnsupportedError);
   });
 });

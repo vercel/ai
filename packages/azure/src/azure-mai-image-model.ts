@@ -60,7 +60,11 @@ export class AzureMaiImageModel implements ImageModelV4 {
       headers,
       abortSignal,
     }: Parameters<ImageModelV4['doGenerate']>[0],
-    { autoAspectRatio, webGrounding }: AzureImageModelMaiOptions = {},
+    {
+      autoAspectRatio,
+      webGrounding,
+      background,
+    }: AzureImageModelMaiOptions = {},
   ): Promise<Awaited<ReturnType<ImageModelV4['doGenerate']>>> {
     const currentDate = this.config._internal?.currentDate?.() ?? new Date();
     const warnings: SharedV4Warning[] = [];
@@ -101,6 +105,7 @@ export class AzureMaiImageModel implements ImageModelV4 {
       height: dimensions?.height,
       auto_aspect_ratio: autoAspectRatio,
       web_grounding: webGrounding,
+      background,
     };
     const requestOptions = {
       headers: combineHeaders(await resolve(this.config.headers), headers),
@@ -190,7 +195,7 @@ function addTokens(a: number | undefined, b: number | undefined) {
 }
 
 function parseSize(size: `${number}x${number}` | undefined) {
-  if (size == null) return undefined;
+  if (size == null) return;
   const [width, height] = size.split('x').map(Number);
   return { width, height };
 }
@@ -198,7 +203,7 @@ function parseSize(size: `${number}x${number}` | undefined) {
 // Keeps the default 1024x1024 pixel budget, raising the short side to 768.
 export function dimensionsForAspectRatio(aspectRatio: string) {
   const [w, h] = aspectRatio.split(':').map(Number);
-  if (!(w > 0 && h > 0)) return undefined;
+  if (!(w > 0 && h > 0)) return;
 
   const ratio = w / h;
   let width = Math.sqrt(DEFAULT_PIXELS * ratio);

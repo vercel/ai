@@ -8,7 +8,6 @@ import {
 import type { Context } from '@ai-sdk/provider-utils';
 import {
   DefaultGeneratedFile,
-  type LanguageModelUsage,
   type ModelMessage,
   type StepResult,
   type ToolSet,
@@ -228,7 +227,7 @@ export async function buildModelStepResult(
           content.push({
             type: 'tool-approval-request',
             approvalId: part.approvalId,
-            toolCall: toolCall as StepResult<ToolSet>['toolCalls'][number],
+            toolCall: toolCall,
           });
         break;
       }
@@ -282,9 +281,7 @@ export async function buildModelStepResult(
     }
   }
 
-  const toolResults = content.filter(
-    part => part.type === 'tool-result',
-  ) as StepResult<ToolSet, any>['toolResults'];
+  const toolResults = content.filter(part => part.type === 'tool-result');
 
   return {
     callId: opts.callId ?? 'workflow-agent',
@@ -317,22 +314,20 @@ export async function buildModelStepResult(
     dynamicToolResults: toolResults.filter(result => result.dynamic === true),
     finishReason: finish?.finishReason ?? 'other',
     rawFinishReason: finish?.rawFinishReason,
-    usage:
-      finish?.usage ??
-      ({
-        inputTokens: 0,
-        inputTokenDetails: {
-          noCacheTokens: undefined,
-          cacheReadTokens: undefined,
-          cacheWriteTokens: undefined,
-        },
-        outputTokens: 0,
-        outputTokenDetails: {
-          textTokens: undefined,
-          reasoningTokens: undefined,
-        },
-        totalTokens: 0,
-      } as LanguageModelUsage),
+    usage: finish?.usage ?? {
+      inputTokens: 0,
+      inputTokenDetails: {
+        noCacheTokens: undefined,
+        cacheReadTokens: undefined,
+        cacheWriteTokens: undefined,
+      },
+      outputTokens: 0,
+      outputTokenDetails: {
+        textTokens: undefined,
+        reasoningTokens: undefined,
+      },
+      totalTokens: 0,
+    },
     performance:
       modelCallPerformance == null
         ? {

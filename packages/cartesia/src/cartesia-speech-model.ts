@@ -23,10 +23,7 @@ import type {
   CartesiaSpeechOutputFormat,
   CartesiaSpeechSampleRate,
 } from './cartesia-speech-api-types';
-import type {
-  CartesiaSpeechModelId,
-  CartesiaSpeechVoiceId,
-} from './cartesia-speech-options';
+import type { CartesiaSpeechModelId } from './cartesia-speech-options';
 
 interface CartesiaSpeechModelConfig extends CartesiaConfig {
   _internal?: {
@@ -205,7 +202,7 @@ export class CartesiaSpeechModel implements SpeechModelV4 {
       transcript: text,
       voice: {
         mode: 'id',
-        id: voice as CartesiaSpeechVoiceId,
+        id: voice,
       },
       output_format: outputFormatObject,
     };

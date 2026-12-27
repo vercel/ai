@@ -2,7 +2,7 @@ import ChatIdProvider from '@/components/chat-id-provider';
 import ClaudeCodeHarnessChat from '@/components/claude-code-harness-chat';
 
 export const metadata = {
-  title: 'Claude Code — AI SDK Checkout',
+  title: 'Claude Code — AI SDK Coding',
 };
 
 const STORAGE_KEY = 'harness-claude-code-ai-sdk-coding-chat-id';
@@ -12,7 +12,7 @@ export default function HarnessClaudeCodeAiSdkCodingPage() {
     <ChatIdProvider storageKey={STORAGE_KEY}>
       <ClaudeCodeHarnessChat
         apiRoute="/api/harness/claude-code/ai-sdk-coding"
-        exampleLabel="AI SDK Checkout"
+        exampleLabel="AI SDK Coding"
       />
     </ChatIdProvider>
   );

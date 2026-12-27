@@ -245,7 +245,7 @@ describe('SseMCPTransport', () => {
     expect(error).toBeInstanceOf(MCPClientError);
     expect({
       message: (error as Error).message,
-      cause: ((error as { cause?: Error }).cause as Error | undefined)?.message,
+      cause: (error as { cause?: Error }).cause?.message,
     }).toMatchInlineSnapshot(`
       {
         "cause": "JSON parsing failed: Text: {"jsonrpc":"2.0","id":1,"result":{"__proto__":{"polluted":true}}}.

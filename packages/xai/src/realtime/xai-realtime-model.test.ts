@@ -60,14 +60,13 @@ describe('XaiRealtimeModel', () => {
 
   describe('doCreateClientSecret', () => {
     it('includes the model as a query param on the WebSocket URL', async () => {
-      const mockFetch = vi.fn().mockResolvedValue({
-        ok: true,
-        json: async () => ({ value: 'secret', expires_at: 123 }),
-      });
+      const mockFetch = vi
+        .fn()
+        .mockResolvedValue(
+          new Response(JSON.stringify({ value: 'secret', expires_at: 123 })),
+        );
 
-      const result = await createModel(
-        mockFetch as unknown as typeof fetch,
-      ).doCreateClientSecret({});
+      const result = await createModel(mockFetch).doCreateClientSecret({});
 
       // xAI selects the voice model from the `model` query param; without it
       // the model choice is silently ignored.

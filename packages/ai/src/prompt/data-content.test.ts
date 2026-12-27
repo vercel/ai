@@ -72,18 +72,14 @@ describe('convertDataContentToUint8Array', () => {
 
   it('converts cross-realm Uint8Array to Uint8Array', () => {
     const realmBytes = vm.runInNewContext('new Uint8Array([1, 2, 3])');
-    const result = convertDataContentToUint8Array(
-      realmBytes as unknown as Uint8Array,
-    );
+    const result = convertDataContentToUint8Array(realmBytes);
     expect(result).toBeInstanceOf(Uint8Array);
     expect(Array.from(result)).toEqual([1, 2, 3]);
   });
 
   it('converts cross-realm ArrayBuffer to Uint8Array', () => {
     const realmBuffer = vm.runInNewContext('new Uint8Array([1, 2, 3]).buffer');
-    const result = convertDataContentToUint8Array(
-      realmBuffer as unknown as ArrayBuffer,
-    );
+    const result = convertDataContentToUint8Array(realmBuffer);
     expect(result).toBeInstanceOf(Uint8Array);
     expect(Array.from(result)).toEqual([1, 2, 3]);
   });

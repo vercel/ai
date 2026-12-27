@@ -26,15 +26,15 @@ export async function createHarnessToolModelOutputFixture(): Promise<HarnessTool
   const names = Object.keys(COLORS);
   for (let index = names.length - 1; index > 0; index--) {
     const swap = randomInt(index + 1);
-    [names[index], names[swap]] = [names[swap]!, names[index]!];
+    [names[index], names[swap]] = [names[swap], names[index]];
   }
   const expectedColors = Object.fromEntries(
-    QUADRANTS.map((quadrant, index) => [quadrant, names[index]!]),
+    QUADRANTS.map((quadrant, index) => [quadrant, names[index]]),
   );
   const size = 256;
   const half = size / 2;
   const tile = (quadrant: string) => {
-    const [r, g, b] = COLORS[expectedColors[quadrant]!]!;
+    const [r, g, b] = COLORS[expectedColors[quadrant]];
     return sharp({
       create: {
         width: half,
@@ -57,7 +57,7 @@ export async function createHarnessToolModelOutputFixture(): Promise<HarnessTool
   })
     .composite(
       QUADRANTS.map((quadrant, index) => ({
-        input: tiles[index]!,
+        input: tiles[index],
         left: quadrant.endsWith('right') ? half : 0,
         top: quadrant.startsWith('bottom') ? half : 0,
       })),

@@ -130,6 +130,114 @@ describe('captureACPStream', () => {
       },
     ]);
   });
+
+  it('delivers filtered extension updates immediately when no known update is pending', async () => {
+    const delivered: Array<{
+      sessionId: string | undefined;
+      rawUpdate: unknown;
+    }> = [];
+    const extension = sessionUpdateMessage({
+      sessionUpdate: 'subagent_spawned',
+      agentId: 'sub-1',
+    });
+    const captured = captureACPStream({
+      stream: streamFromMessages({ messages: [extension] }),
+      onFilteredSessionUpdate: event => {
+        delivered.push(event);
+        return true;
+      },
+    });
+
+    expect(await readAll({ stream: captured.stream })).toEqual([]);
+    expect(delivered).toEqual([
+      {
+        sessionId: 'session-1',
+        rawUpdate: {
+          sessionUpdate: 'subagent_spawned',
+          agentId: 'sub-1',
+        },
+      },
+    ]);
+    expect(captured.capture.drainRawValues()).toEqual([]);
+  });
+
+  it('keeps filtered extension updates buffered when the handler declines delivery', async () => {
+    const extension = sessionUpdateMessage({
+      sessionUpdate: 'subagent_spawned',
+      agentId: 'sub-1',
+    });
+    const captured = captureACPStream({
+      stream: streamFromMessages({ messages: [extension] }),
+      onFilteredSessionUpdate: () => false,
+    });
+
+    expect(await readAll({ stream: captured.stream })).toEqual([]);
+    expect(captured.capture.drainLeadingFilteredRawValues()).toEqual([
+      {
+        sessionUpdate: 'subagent_spawned',
+        agentId: 'sub-1',
+      },
+    ]);
+    expect(captured.capture.drainRawValues()).toEqual([]);
+  });
+
+  it('preserves wire ordering when a known update is still pending ahead of filtered updates', async () => {
+    const delivered: Array<unknown> = [];
+    const known = sessionUpdateMessage({
+      sessionUpdate: 'agent_message_chunk',
+      messageId: 'message-1',
+      content: { type: 'text', text: 'Working...' },
+    });
+    const extension1 = sessionUpdateMessage({
+      sessionUpdate: 'subagent_spawned',
+      agentId: 'sub-1',
+    });
+    const extension2 = sessionUpdateMessage({
+      sessionUpdate: 'subagent_state_update',
+      agentId: 'sub-1',
+      state: 'running',
+    });
+    const captured = captureACPStream({
+      stream: streamFromMessages({
+        messages: [known, extension1, extension2],
+      }),
+      onFilteredSessionUpdate: ({ rawUpdate }) => {
+        delivered.push(rawUpdate);
+        return true;
+      },
+    });
+
+    expect(await readAll({ stream: captured.stream })).toEqual([known]);
+    expect(delivered).toEqual([]);
+    expect(captured.capture.drainLeadingFilteredRawValues()).toEqual([]);
+    expect(
+      captured.capture.takeForUpdate({
+        update: {
+          sessionUpdate: 'agent_message_chunk',
+          messageId: 'message-1',
+          content: { type: 'text', text: 'Working...' },
+        },
+      }),
+    ).toEqual({
+      precedingRawValues: [],
+      rawUpdate: {
+        sessionUpdate: 'agent_message_chunk',
+        messageId: 'message-1',
+        content: { type: 'text', text: 'Working...' },
+      },
+    });
+    expect(captured.capture.drainLeadingFilteredRawValues()).toEqual([
+      {
+        sessionUpdate: 'subagent_spawned',
+        agentId: 'sub-1',
+      },
+      {
+        sessionUpdate: 'subagent_state_update',
+        agentId: 'sub-1',
+        state: 'running',
+      },
+    ]);
+  });
 });
 
 function sessionUpdateMessage(update: Record<string, unknown>): AnyMessage {

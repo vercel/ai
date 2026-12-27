@@ -11,18 +11,25 @@ import {
   createTraceTreeReporter,
 } from '@ai-sdk/harness/agent';
 import { codex } from '@ai-sdk/harness-codex';
+import { getOrCreateHarnessSandboxSession } from '@/util/harness-sandbox-session';
 import type { InferUITools, UIMessage } from 'ai';
 
 export const weatherApprovalCodexHarnessAgent = new HarnessAgent({
   harness: codex,
+  getSandboxSession: getOrCreateHarnessSandboxSession,
   instructions: weatherInstructions,
   skills: [weatherForecastSkill, weatherCodesSkill],
   tools: { get_weather: weatherTool },
   toolApproval: {
     get_weather: 'user-approval',
   },
-  // Codex harness currently only supports the default of "allow-all".
-  // permissionMode: 'allow-edits',
+  builtinToolApprovalPolicy: {
+    status: 'user-approval',
+    overrides: {
+      fileReads: { status: 'approved' },
+      fileEdits: { status: 'approved' },
+    },
+  },
   sandboxConfig: {
     onSession: async ({ session, sessionWorkDir, abortSignal }) => {
       await session.writeTextFile({
@@ -32,7 +39,6 @@ export const weatherApprovalCodexHarnessAgent = new HarnessAgent({
       });
     },
   },
-  debug: { enabled: true },
   telemetry: {
     integrations: [
       createTraceTreeReporter(),

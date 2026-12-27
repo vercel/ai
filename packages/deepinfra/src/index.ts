@@ -11,3 +11,5 @@ export type {
 export type { OpenAICompatibleErrorData as DeepInfraErrorData } from '@ai-sdk/openai-compatible';
 export type { DeepInfraImageModelOptions } from './deepinfra-image-model-options';
 export { VERSION } from './version';
+
+export { deepInfraModelCapabilities } from './deepinfra-model-capabilities';

@@ -494,7 +494,7 @@ import { perplexity } from '@ai-sdk/perplexity';
 import { experimental_decide as decide } from 'ai';
 
 const result = await decide({
-  model: perplexity.decisionModel('pplx-decider-latest'),
+  model: perplexity.decisionModel('pplx-decider-v1.3'),
   state: { review: 'Great sound, but the battery stopped charging.' },
   questions: {
     defect: {
@@ -539,7 +539,7 @@ base64 data URLs:
 
 ```ts
 const result = await decide({
-  model: perplexity.decisionModel('pplx-decider-latest'),
+  model: perplexity.decisionModel('pplx-decider-v1.3'),
   state: [
     { type: 'text', text: 'Inspect the product for damage.' },
     { type: 'json', value: { product: 'glass vase' } },
@@ -628,7 +628,7 @@ import {
 import { experimental_decide as decide } from 'ai';
 
 const result = await decide({
-  model: perplexity.decisionModel('pplx-decider-latest'),
+  model: perplexity.decisionModel('pplx-decider-v1.3'),
   state: 'https://en.wikipedia.org/wiki/James_Webb_Space_Telescope',
   questions: {
     launched: {
@@ -672,6 +672,8 @@ for search, page-fetching, and failure behavior.
 
 | Model                                  | Boolean   | Choice    | Score     | Box       | Image Input | Reasoning | Max Output Tokens |
 | -------------------------------------- | --------- | --------- | --------- | --------- | ----------- | --------- | ----------------- |
+| `pplx-decider-v1.3`                    | <Check /> | <Check /> | <Check /> | <Cross /> | <Check />   | <Cross /> | <Cross />         |
+| `pplx-decider-flash-v1.3`              | <Check /> | <Check /> | <Check /> | <Cross /> | <Check />   | <Cross /> | <Cross />         |
 | `pplx-decider-v1.2`                    | <Check /> | <Check /> | <Check /> | <Cross /> | <Check />   | <Cross /> | <Cross />         |
 | `pplx-decider-flash-v1.2`              | <Check /> | <Check /> | <Check /> | <Cross /> | <Check />   | <Cross /> | <Cross />         |
 | `pplx-decider-latest`                  | <Check /> | <Check /> | <Check /> | <Cross /> | <Check />   | <Cross /> | <Cross />         |
@@ -684,6 +686,9 @@ for search, page-fetching, and failure behavior.
 {/* model-capabilities:perplexity-decision:end */}
 
 ## Model Capabilities
+
+Use `perplexityModelCapabilities(modelId)` from `@ai-sdk/perplexity` to look up a model's
+declared capabilities and provider options, grouped by endpoint.
 
 {/* model-capabilities:perplexity-language:start */}
 

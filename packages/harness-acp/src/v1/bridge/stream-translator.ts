@@ -1,4 +1,5 @@
 import type { HarnessV1StreamPart } from '@ai-sdk/harness';
+import { isRecord } from '@ai-sdk/harness/bridge';
 import type { PromptResponse, SessionUpdate } from '@agentclientprotocol/sdk';
 import type {
   ACPToolCall,
@@ -992,10 +993,6 @@ function getStringProperty({
   if (!isRecord(value)) return undefined;
   const propertyValue = value[property];
   return typeof propertyValue === 'string' ? propertyValue : undefined;
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return value != null && typeof value === 'object' && !Array.isArray(value);
 }
 
 function mapACPUsage({

@@ -227,6 +227,7 @@ describe('GatewayFetchMetadata', () => {
         'embedding',
         'decision',
         'evaluation',
+        'extraction',
         'image',
         'language',
         'realtime',
@@ -238,7 +239,7 @@ describe('GatewayFetchMetadata', () => {
       server.urls['https://api.example.com/*'].response = {
         type: 'json-value',
         body: {
-          models: knownTypes.map((type, i) => ({
+          models: knownTypes.map(type => ({
             id: `model-${type}`,
             name: `Model ${type}`,
             specification: {

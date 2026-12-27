@@ -34,9 +34,7 @@ export class ChatComponent {
     });
   }
 
-  isToolPart(
-    part: UIMessagePart<UIDataTypes, UITools>,
-  ): part is ToolUIPart<UITools> {
+  isToolPart(part: UIMessagePart<UIDataTypes, UITools>): part is ToolUIPart {
     return isToolUIPart(part);
   }
 

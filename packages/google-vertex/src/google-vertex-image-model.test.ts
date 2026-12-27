@@ -29,8 +29,9 @@ function prepareJsonResponse({
   usage?: {
     promptTokenCount: number;
     candidatesTokenCount: number;
+    candidatesTokensDetails?: Array<{ modality: string; tokenCount: number }>;
     totalTokenCount: number;
-  };
+  } | null;
   headers?: Record<string, string>;
 } = {}) {
   server.urls[TEST_URL].response = {
@@ -51,7 +52,7 @@ function prepareJsonResponse({
           finishReason: 'STOP',
         },
       ],
-      usageMetadata: usage,
+      usageMetadata: usage ?? undefined,
     },
   };
 }
@@ -144,7 +145,7 @@ describe('GoogleVertexImageModel', () => {
     });
 
     it('should use the language model endpoint and extract generated images', async () => {
-      prepareJsonResponse({});
+      prepareJsonResponse({ usage: null });
 
       const result = await model.doGenerate({
         prompt: 'A beautiful sunset',
@@ -298,12 +299,17 @@ describe('GoogleVertexImageModel', () => {
     });
 
     it('should include usage and response metadata', async () => {
+      const usage = {
+        promptTokenCount: 20,
+        candidatesTokenCount: 200,
+        candidatesTokensDetails: [
+          { modality: 'IMAGE', tokenCount: 180 },
+          { modality: 'TEXT', tokenCount: 20 },
+        ],
+        totalTokenCount: 220,
+      };
       prepareJsonResponse({
-        usage: {
-          promptTokenCount: 20,
-          candidatesTokenCount: 200,
-          totalTokenCount: 220,
-        },
+        usage,
         headers: { 'request-id': 'test-request-id' },
       });
       const testDate = new Date('2024-03-15T12:00:00Z');
@@ -329,6 +335,10 @@ describe('GoogleVertexImageModel', () => {
         inputTokens: 20,
         outputTokens: 200,
         totalTokens: 220,
+      });
+      expect(result.providerMetadata).toStrictEqual({
+        googleVertex: { images: [{}], usageMetadata: usage },
+        vertex: { images: [{}], usageMetadata: usage },
       });
       expect(result.response).toStrictEqual({
         timestamp: testDate,

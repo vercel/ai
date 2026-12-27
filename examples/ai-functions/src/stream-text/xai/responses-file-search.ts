@@ -4,7 +4,7 @@ import { run } from '../../lib/run';
 
 run(async () => {
   const result = streamText({
-    model: xai.responses('grok-4-1-fast-reasoning'),
+    model: xai.responses('grok-4.7'),
     prompt: 'What documents do you have access to?',
     tools: {
       file_search: xai.tools.fileSearch({

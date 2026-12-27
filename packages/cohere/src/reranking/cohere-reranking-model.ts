@@ -17,6 +17,7 @@ import {
   cohereRerankingModelOptionsSchema,
   type CohereRerankingModelId,
 } from './cohere-reranking-model-options';
+import type { CohereRerankingProviderMetadata } from './cohere-reranking-provider-metadata';
 type CohereRerankingConfig = {
   provider: string;
   baseURL: string;
@@ -83,6 +84,14 @@ export class CohereRerankingModel implements RerankingModelV4 {
         top_n: topN,
         max_tokens_per_doc: rerankingOptions?.maxTokensPerDoc,
         priority: rerankingOptions?.priority,
+        relevant_spans:
+          rerankingOptions?.relevantSpans != null
+            ? {
+                mode: 'enabled',
+                threshold: rerankingOptions.relevantSpans.threshold,
+                max_spans: rerankingOptions.relevantSpans.maxSpans,
+              }
+            : undefined,
       } satisfies CohereRerankingInput,
       failedResponseHandler: cohereFailedResponseHandler,
       successfulResponseHandler: createJsonResponseHandler(
@@ -97,6 +106,16 @@ export class CohereRerankingModel implements RerankingModelV4 {
         index: result.index,
         relevanceScore: result.relevance_score,
       })),
+      ...(rerankingOptions?.relevantSpans != null && {
+        providerMetadata: {
+          cohere: {
+            relevantSpans: response.results.map(result => ({
+              index: result.index,
+              spans: result.relevant_spans ?? [],
+            })),
+          },
+        } satisfies CohereRerankingProviderMetadata,
+      }),
       warnings,
       response: {
         id: response.id ?? undefined,

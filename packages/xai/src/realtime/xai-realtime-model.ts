@@ -1,9 +1,13 @@
 import {
+  createJsonResponseHandler,
+  lazySchema,
+  postJsonToApi,
   type Resolvable,
   resolve,
   resolveWith,
   removeUndefinedEntries,
   type FetchFunction,
+  zodSchema,
 } from '@ai-sdk/provider-utils';
 import type {
   Experimental_RealtimeModelV4 as RealtimeModelV4,
@@ -15,11 +19,22 @@ import type {
   Experimental_RealtimeModelV4SessionConfig as RealtimeModelV4SessionConfig,
   Experimental_RealtimeModelV4SessionIntent as RealtimeModelV4SessionIntent,
 } from '@ai-sdk/provider';
+import { xaiFailedResponseHandler } from '../xai-error';
+import { z } from '../zod';
 import {
   buildXaiSessionConfig,
   parseXaiRealtimeServerEvent,
   serializeXaiRealtimeClientEvent,
 } from './xai-realtime-event-mapper';
+
+const xaiClientSecretResponseSchema = lazySchema(() =>
+  zodSchema(
+    z.object({
+      value: z.string(),
+      expires_at: z.number().nullish(),
+    }),
+  ),
+);
 
 export type XaiRealtimeModelConfig = {
   provider: string;
@@ -49,7 +64,6 @@ export class XaiRealtimeModel implements RealtimeModelV4 {
   async doCreateClientSecret(
     options: RealtimeModelV4ClientSecretOptions,
   ): Promise<RealtimeModelV4ClientSecretResult> {
-    const fetchFn = this.config.fetch ?? fetch;
     const url = `${this.config.baseURL}/realtime/client_secrets`;
 
     const body: Record<string, unknown> = {};
@@ -57,26 +71,16 @@ export class XaiRealtimeModel implements RealtimeModelV4 {
       body.expires_after = { seconds: options.expiresAfterSeconds };
     }
 
-    const response = await fetchFn(url, {
-      method: 'POST',
-      headers: {
-        ...(await resolve(this.config.headers)),
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify(body),
+    const { value: data } = await postJsonToApi({
+      url,
+      headers: await resolve(this.config.headers),
+      body,
+      failedResponseHandler: xaiFailedResponseHandler,
+      successfulResponseHandler: createJsonResponseHandler(
+        xaiClientSecretResponseSchema,
+      ),
+      fetch: this.config.fetch,
     });
-
-    if (!response.ok) {
-      const text = await response.text();
-      throw new Error(
-        `xAI realtime client secret request failed: ${response.status} ${text}`,
-      );
-    }
-
-    const data = (await response.json()) as {
-      value: string;
-      expires_at?: number;
-    };
 
     return {
       token: data.value,
@@ -84,7 +88,7 @@ export class XaiRealtimeModel implements RealtimeModelV4 {
       // WebSocket URL. Without it the model choice is silently ignored and the
       // server falls back to its default voice model.
       url: `wss://${new URL(this.config.baseURL).host}/v1/realtime?model=${encodeURIComponent(this.modelId)}`,
-      expiresAt: data.expires_at,
+      expiresAt: data.expires_at ?? undefined,
     };
   }
 

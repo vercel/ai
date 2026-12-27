@@ -3,6 +3,7 @@ import {
   NoSuchModelError,
   type LanguageModelV4,
   type ProviderV4,
+  type WithProviderOptions,
 } from '@ai-sdk/provider';
 import {
   type Resolvable,
@@ -12,11 +13,18 @@ import {
   withUserAgentSuffix,
   type FetchFunction,
 } from '@ai-sdk/provider-utils';
-import type { DeepSeekChatModelId } from './chat/deepseek-chat-language-model-options';
+import type {
+  DeepSeekChatModelId,
+  DeepSeekLanguageModelChatOptions,
+} from './chat/deepseek-chat-language-model-options';
 import { DeepSeekChatLanguageModel } from './chat/deepseek-chat-language-model';
+import type { DeepSeekModelProviderOptions } from './deepseek-provider-options';
 import { DeepSeekFiles } from './files/deepseek-files';
 import { DeepSeekResponsesLanguageModel } from './responses/deepseek-responses-language-model';
-import type { DeepSeekResponsesModelId } from './responses/deepseek-responses-language-model-options';
+import type {
+  DeepSeekLanguageModelResponsesOptions,
+  DeepSeekResponsesModelId,
+} from './responses/deepseek-responses-language-model-options';
 import { deepseekTools } from './tool';
 import { VERSION } from './version';
 
@@ -44,27 +52,46 @@ export interface DeepSeekProviderSettings {
   fetch?: FetchFunction;
 }
 
+type DeepSeekTypedLanguageModel<
+  OPTIONS,
+  MODEL_ID extends string = string,
+> = WithProviderOptions<
+  LanguageModelV4,
+  { deepseek?: DeepSeekModelProviderOptions<OPTIONS, MODEL_ID> }
+>;
+
 export interface DeepSeekProvider extends ProviderV4 {
   /**
    * Creates a DeepSeek model for text generation.
    */
-  (modelId: DeepSeekChatModelId): LanguageModelV4;
+  <MODEL_ID extends DeepSeekChatModelId>(
+    modelId: MODEL_ID,
+  ): DeepSeekTypedLanguageModel<DeepSeekLanguageModelChatOptions, MODEL_ID>;
 
   /**
    * Creates a DeepSeek model for text generation.
    */
-  languageModel(modelId: DeepSeekChatModelId): LanguageModelV4;
+  languageModel<MODEL_ID extends DeepSeekChatModelId>(
+    modelId: MODEL_ID,
+  ): DeepSeekTypedLanguageModel<DeepSeekLanguageModelChatOptions, MODEL_ID>;
 
   /**
    * Creates a DeepSeek chat model for text generation.
    */
-  chat(modelId: DeepSeekChatModelId): LanguageModelV4;
+  chat<MODEL_ID extends DeepSeekChatModelId>(
+    modelId: MODEL_ID,
+  ): DeepSeekTypedLanguageModel<DeepSeekLanguageModelChatOptions, MODEL_ID>;
 
   /**
    * Creates a DeepSeek model that uses the Responses API. Supports
    * server-side tools such as `deepseek.tools.webSearch()`.
    */
-  responses(modelId: DeepSeekResponsesModelId): LanguageModelV4;
+  responses<MODEL_ID extends DeepSeekResponsesModelId>(
+    modelId: MODEL_ID,
+  ): DeepSeekTypedLanguageModel<
+    DeepSeekLanguageModelResponsesOptions,
+    MODEL_ID
+  >;
 
   /**
    * DeepSeek server-side tools for use with the Responses API.

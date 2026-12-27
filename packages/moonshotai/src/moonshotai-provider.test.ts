@@ -41,7 +41,7 @@ describe('MoonshotAIProvider', () => {
   describe('createMoonshotAI', () => {
     it('should create a MoonshotAIProvider instance with default options', () => {
       const provider = createMoonshotAI();
-      const model = provider('model-id');
+      provider('model-id');
 
       const constructorCall = MoonshotAIChatLanguageModelMock.mock.calls[0];
       const config = constructorCall[1];
@@ -61,7 +61,7 @@ describe('MoonshotAIProvider', () => {
         headers: { 'Custom-Header': 'value' },
       };
       const provider = createMoonshotAI(options);
-      const model = provider('model-id');
+      provider('model-id');
 
       const constructorCall = MoonshotAIChatLanguageModelMock.mock.calls[0];
       const config = constructorCall[1];

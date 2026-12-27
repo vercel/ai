@@ -28,7 +28,7 @@ describe('Google Vertex Edge Auth', () => {
   const setupAtobStub = (credentials: typeof mockCredentials) => {
     vi.stubGlobal(
       'atob',
-      vi.fn().mockImplementation(str => {
+      vi.fn().mockImplementation(() => {
         const payload = {
           alg: 'RS256',
           typ: 'JWT',
@@ -63,10 +63,12 @@ describe('Google Vertex Edge Auth', () => {
     vi.stubGlobal('crypto', mockCrypto);
 
     // Mock fetch
-    global.fetch = vi.fn().mockResolvedValue({
-      ok: true,
-      json: () => Promise.resolve({ access_token: 'mock.jwt.token' }),
-    });
+    global.fetch = vi
+      .fn()
+      .mockImplementation(
+        async () =>
+          new Response(JSON.stringify({ access_token: 'mock.jwt.token' })),
+      );
 
     setupAtobStub(mockCredentials);
   });
@@ -78,14 +80,14 @@ describe('Google Vertex Edge Auth', () => {
 
   it('should generate a valid JWT token', async () => {
     // Mock successful token exchange
-    global.fetch = vi.fn().mockResolvedValue({
-      ok: true,
-      json: () =>
-        Promise.resolve({
+    global.fetch = vi.fn().mockResolvedValue(
+      new Response(
+        JSON.stringify({
           access_token:
             'eyJhbGciOiJSUzI1NiIsInR5cCI6IkpXVCIsImtpZCI6InRlc3Qta2V5LWlkIn0.eyJpc3MiOiJ0ZXN0QHRlc3QuaWFtLmdzZXJ2aWNlYWNjb3VudC5jb20iLCJzY29wZSI6Imh0dHBzOi8vd3d3Lmdvb2dsZWFwaXMuY29tL2F1dGgvY2xvdWQtcGxhdGZvcm0iLCJhdWQiOiJodHRwczovL29hdXRoMi5nb29nbGVhcGlzLmNvbS90b2tlbiIsImlhdCI6MTYxNjE2MTYxNiwiZXhwIjoxNjE2MTY1MjE2fQ.signature',
         }),
-    });
+      ),
+    );
 
     const token = await generateAuthToken(mockCredentials);
 
@@ -126,7 +128,7 @@ describe('Google Vertex Edge Auth', () => {
       ok: false,
       status: 400,
       statusText: 'Bad Request',
-      json: () => Promise.resolve({ error: 'invalid_grant' }),
+      text: async () => JSON.stringify({ error: 'invalid_grant' }),
     });
 
     const invalidCredentials = {
@@ -145,10 +147,12 @@ describe('Google Vertex Edge Auth', () => {
     process.env.GOOGLE_PRIVATE_KEY_ID = mockCredentials.privateKeyId;
 
     // Mock successful token exchange
-    global.fetch = vi.fn().mockResolvedValue({
-      ok: true,
-      json: () => Promise.resolve({ access_token: 'mock.jwt.token' }),
-    });
+    global.fetch = vi
+      .fn()
+      .mockImplementation(
+        async () =>
+          new Response(JSON.stringify({ access_token: 'mock.jwt.token' })),
+      );
 
     const token = await generateAuthToken();
     expect(token).toBeTruthy();
@@ -195,10 +199,12 @@ describe('Google Vertex Edge Auth', () => {
     process.env.GOOGLE_PRIVATE_KEY_ID = mockCredentials.privateKeyId;
 
     // Mock successful token exchange
-    global.fetch = vi.fn().mockResolvedValue({
-      ok: true,
-      json: () => Promise.resolve({ access_token: 'mock.jwt.token' }),
-    });
+    global.fetch = vi
+      .fn()
+      .mockImplementation(
+        async () =>
+          new Response(JSON.stringify({ access_token: 'mock.jwt.token' })),
+      );
 
     const tokenWithKeyId = await generateAuthToken();
     expect(tokenWithKeyId).toBeTruthy();
@@ -223,10 +229,12 @@ describe('Google Vertex Edge Auth', () => {
     process.env.GOOGLE_PRIVATE_KEY_ID = mockCredentials.privateKeyId;
 
     // Mock successful token exchange
-    global.fetch = vi.fn().mockResolvedValue({
-      ok: true,
-      json: () => Promise.resolve({ access_token: 'mock.jwt.token' }),
-    });
+    global.fetch = vi
+      .fn()
+      .mockImplementation(
+        async () =>
+          new Response(JSON.stringify({ access_token: 'mock.jwt.token' })),
+      );
 
     const token = await generateAuthToken();
     expect(token).toBeTruthy();
@@ -254,7 +262,7 @@ describe('Google Vertex Edge Auth', () => {
       ok: false,
       statusText: 'Unauthorized',
       status: 401,
-      json: () => Promise.resolve({ error: 'unauthorized' }),
+      text: async () => JSON.stringify({ error: 'unauthorized' }),
     });
 
     await expect(generateAuthToken(mockCredentials)).rejects.toThrow(
@@ -270,10 +278,12 @@ describe('Google Vertex Edge Auth', () => {
     setupAtobStub(credentialsWithoutKeyId);
 
     // Mock successful token exchange
-    global.fetch = vi.fn().mockResolvedValue({
-      ok: true,
-      json: () => Promise.resolve({ access_token: 'mock.jwt.token' }),
-    });
+    global.fetch = vi
+      .fn()
+      .mockImplementation(
+        async () =>
+          new Response(JSON.stringify({ access_token: 'mock.jwt.token' })),
+      );
 
     const token = await generateAuthToken(credentialsWithoutKeyId);
     expect(token).toBeTruthy();
@@ -288,10 +298,12 @@ describe('Google Vertex Edge Auth', () => {
   });
 
   it('should include correct user-agent header', async () => {
-    const mockFetch = vi.fn().mockResolvedValue({
-      ok: true,
-      json: () => Promise.resolve({ access_token: 'mock.jwt.token' }),
-    });
+    const mockFetch = vi
+      .fn()
+      .mockImplementation(
+        async () =>
+          new Response(JSON.stringify({ access_token: 'mock.jwt.token' })),
+      );
     global.fetch = mockFetch;
 
     await generateAuthToken(mockCredentials);

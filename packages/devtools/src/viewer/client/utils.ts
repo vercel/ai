@@ -474,8 +474,7 @@ export function buildTraceSpans(
       const stepLabel = functionId || step.model_id || 'LLM call';
       const stepSublabel = functionId ? step.model_id : undefined;
 
-      const contentParts: ContentPart[] =
-        (output?.content as ContentPart[] | undefined) ?? [];
+      const contentParts: ContentPart[] = output?.content ?? [];
       const hasSubParts = contentParts.length > 0 || step.error;
 
       const tokenInfo = usage
@@ -483,13 +482,11 @@ export function buildTraceSpans(
             input:
               typeof usage.inputTokens === 'number'
                 ? usage.inputTokens
-                : ((usage.inputTokens as InputTokenBreakdown | undefined)
-                    ?.total ?? 0),
+                : (usage.inputTokens?.total ?? 0),
             output:
               typeof usage.outputTokens === 'number'
                 ? usage.outputTokens
-                : ((usage.outputTokens as OutputTokenBreakdown | undefined)
-                    ?.total ?? 0),
+                : (usage.outputTokens?.total ?? 0),
           }
         : undefined;
 
@@ -642,7 +639,7 @@ export function buildTraceSpans(
           const args = part.input ?? part.args;
           const argPreview =
             args && typeof args === 'object'
-              ? Object.entries(args as Record<string, unknown>)
+              ? Object.entries(args)
                   .slice(0, 3)
                   .map(([, v]) => {
                     const previewText =

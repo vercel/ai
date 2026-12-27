@@ -1,9 +1,4 @@
 export {
-  type VercelSandboxSettings,
-  createVercelSandbox,
-  VercelSandboxProvider,
-} from './vercel-legacy-sandbox-provider';
-export {
   createVercelNetworkSandboxSession,
   resumeVercelNetworkSandboxSession,
   createVercelSandboxSessionFromNativeSandbox,

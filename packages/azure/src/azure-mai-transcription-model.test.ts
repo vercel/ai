@@ -400,7 +400,7 @@ describe('MAI connection settings', () => {
     ).rejects.toSatisfy(
       error =>
         InvalidArgumentError.isInstance(error) &&
-        (error as InvalidArgumentError).argument === 'webSocket',
+        error.argument === 'webSocket',
     );
     expect(MockWebSocket.instances).toHaveLength(0);
   });

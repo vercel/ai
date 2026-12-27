@@ -995,7 +995,7 @@ describe('streamText types', () => {
         prompt: 'Hello',
         tools: mixedTools,
         toolsContext: { weather: { weatherApiKey: 'k' } },
-        runtimeContext: { tenantId: 'acme' } as RC,
+        runtimeContext: { tenantId: 'acme' },
         toolApproval: ({ runtimeContext }) => {
           expectTypeOf(runtimeContext).toEqualTypeOf<RC>();
           return 'not-applicable';
@@ -1007,7 +1007,7 @@ describe('streamText types', () => {
         prompt: 'Hello',
         tools: mixedTools,
         toolsContext: { weather: { weatherApiKey: 'k' } },
-        runtimeContext: { tenantId: 'acme' } as RC,
+        runtimeContext: { tenantId: 'acme' },
         toolApproval: {
           weather: (_input, { runtimeContext }) => {
             expectTypeOf(runtimeContext).toEqualTypeOf<RC>();

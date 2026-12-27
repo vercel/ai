@@ -28,7 +28,7 @@ describe('wrapImageModel', () => {
         }),
         middleware: {
           specificationVersion: 'v4',
-          overrideModelId: ({ model }) => 'override-model',
+          overrideModelId: () => 'override-model',
         },
       });
 
@@ -71,7 +71,7 @@ describe('wrapImageModel', () => {
         }),
         middleware: {
           specificationVersion: 'v4',
-          overrideProvider: ({ model }) => 'override-provider',
+          overrideProvider: () => 'override-provider',
         },
       });
 
@@ -312,7 +312,7 @@ describe('wrapImageModel', () => {
   });
 
   it('should support models that use "this" context in maxImagesPerCall', async () => {
-    let maxImagesPerCallThis: unknown = undefined;
+    let maxImagesPerCallThis: unknown;
 
     class MockImageModelWithThisContext extends MockImageModelV4 {
       readonly value = 42;
@@ -439,7 +439,7 @@ describe('wrapImageModel', () => {
           const result = await doGenerate();
           return {
             ...result,
-            wrapped: `wrapGenerate1(${(result as any).wrapped ?? 'result'})`,
+            wrapped: `wrapGenerate1(${result.wrapped ?? 'result'})`,
           };
         });
 
@@ -449,7 +449,7 @@ describe('wrapImageModel', () => {
           const result = await doGenerate();
           return {
             ...result,
-            wrapped: `wrapGenerate2(${(result as any).wrapped ?? 'result'})`,
+            wrapped: `wrapGenerate2(${result.wrapped ?? 'result'})`,
           };
         });
 

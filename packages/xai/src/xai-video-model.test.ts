@@ -520,6 +520,49 @@ describe('XaiVideoModel', () => {
       });
     });
 
+    it('should warn and omit last_frame and keyframes for grok-imagine-video-1.5-lite', async () => {
+      const model = createModel({ modelId: 'grok-imagine-video-1.5-lite' });
+
+      const result = await model.doStart({
+        ...defaultOptions,
+        frameImages: [
+          {
+            frameType: 'last_frame',
+            image: { type: 'url', url: 'https://example.com/end.png' },
+          },
+        ],
+        providerOptions: {
+          xai: {
+            keyframes: [
+              {
+                imageUrl: 'https://example.com/middle.png',
+                timestampSeconds: 2.5,
+              },
+            ],
+          },
+        },
+      });
+
+      const body = await server.calls[0].requestBodyJson;
+      expect(body).toMatchObject({ model: 'grok-imagine-video-1.5-lite' });
+      expect(body).not.toHaveProperty('last_frame');
+      expect(body).not.toHaveProperty('keyframes');
+      expect(result.warnings).toMatchInlineSnapshot(`
+        [
+          {
+            "details": "xAI only supports keyframes with "grok-imagine-video-1.5".",
+            "feature": "keyframes",
+            "type": "unsupported",
+          },
+          {
+            "details": "xAI only supports last_frame with "grok-imagine-video-1.5". The last frame was ignored.",
+            "feature": "frameImages",
+            "type": "unsupported",
+          },
+        ]
+      `);
+    });
+
     it('should pass headers', async () => {
       const model = createModel({
         headers: () => ({
@@ -783,6 +826,20 @@ describe('XaiVideoModel', () => {
         resolution: '1920x1080',
       });
 
+      expect(result.warnings).toEqual([]);
+    });
+
+    it('should not warn about 1080p with grok-imagine-video-1.5-lite', async () => {
+      const model = createModel({ modelId: 'grok-imagine-video-1.5-lite' });
+
+      const result = await model.doStart({
+        ...defaultOptions,
+        resolution: '1920x1080',
+      });
+
+      expect(await server.calls[0].requestBodyJson).toMatchObject({
+        resolution: '1080p',
+      });
       expect(result.warnings).toEqual([]);
     });
 

@@ -135,7 +135,7 @@ export function createUIMessageStream<UI_MESSAGE extends UIMessage>({
     safeEnqueue({
       type: 'error',
       errorText,
-    } as InferUIMessageChunk<UI_MESSAGE>);
+    });
   }
 
   try {

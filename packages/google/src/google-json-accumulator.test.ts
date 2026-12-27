@@ -757,6 +757,51 @@ describe('GoogleJSONAccumulator', () => {
       expect(result.text).toBe(result.finalJSON);
     });
 
+    it('should treat a path ending in {} as the end of an object', () => {
+      const result = accumulate([
+        [
+          {
+            jsonPath: '$.destination.to',
+            stringValue: 'board',
+            willContinue: true,
+          },
+        ],
+        [{ jsonPath: '$.destination.to', stringValue: '' }],
+        [{ jsonPath: '$.destination{}' }],
+        [{ jsonPath: '$.items[0].name', stringValue: 'a', willContinue: true }],
+        [{ jsonPath: '$.items[0].name', stringValue: '' }],
+        [{ jsonPath: '$.items[0]{}' }],
+        [{ jsonPath: '$.options{}' }],
+        [{ jsonPath: '$.prompt', stringValue: 'a fox', willContinue: true }],
+        [{ jsonPath: '$.prompt', stringValue: '' }],
+      ]);
+
+      expect(result.finalJSON).toBe(
+        '{"destination":{"to":"board"},"items":[{"name":"a"}],"options":{},"prompt":"a fox"}',
+      );
+      expect(result.text).toBe(result.finalJSON);
+    });
+
+    it('should handle nested empty objects and empty objects inside arrays terminated with {}', () => {
+      const result = accumulate([
+        [{ jsonPath: '$.nested.empty{}' }],
+        [{ jsonPath: '$.nested{}' }],
+        [{ jsonPath: '$.items[0]{}' }],
+        [{ jsonPath: '$.items[1]{}' }],
+        [{ jsonPath: '$.items[]' }],
+      ]);
+
+      expect(result.finalJSON).toBe('{"nested":{"empty":{}},"items":[{},{}]}');
+      expect(result.text).toBe(result.finalJSON);
+    });
+
+    it('should not strip {} from paths that carry a value', () => {
+      const result = accumulate([[{ jsonPath: '$.key{}', stringValue: 'a' }]]);
+
+      expect(result.finalJSON).toBe('{"key{}":"a"}');
+      expect(result.text).toBe(result.finalJSON);
+    });
+
     it('should ignore a string terminator', () => {
       const result = accumulate([
         [{ jsonPath: '$.location', stringValue: 'Boston', willContinue: true }],
@@ -800,6 +845,7 @@ describe('GoogleJSONAccumulator', () => {
       const result = accumulate([
         [{ jsonPath: '$' }],
         [{ jsonPath: '$[]' }],
+        [{ jsonPath: '${}' }],
         [{ jsonPath: '$.id', stringValue: 'x' }],
       ]);
 

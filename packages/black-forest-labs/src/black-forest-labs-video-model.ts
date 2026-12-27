@@ -31,11 +31,15 @@ import {
   bflFailedResponseHandler,
   isTrustedUrl,
 } from './black-forest-labs-api';
+import { getBlackForestLabsVideoModelEntry } from './black-forest-labs-model-catalog';
 import {
+  blackForestLabsFlux3VideoModelOptionsSchema,
   blackForestLabsVideoModelOptionsSchema,
   type BlackForestLabsVideoModelOptions,
 } from './black-forest-labs-video-model-options';
 import {
+  blackForestLabsLatestVideoAspectRatios,
+  blackForestLabsLatestVideoResolutions,
   blackForestLabsVideoAspectRatios,
   blackForestLabsVideoResolutions,
   type BlackForestLabsVideoModelId,
@@ -48,8 +52,35 @@ const MAX_DURATION_SECONDS = 20;
 /** Keyframe counts above this need an explicit duration when untimed. */
 const UNTIMED_KEYFRAMES_NEEDING_DURATION = 3;
 
-const allowedAspectRatios = new Set<string>(blackForestLabsVideoAspectRatios);
-const allowedResolutions = new Set<string>(blackForestLabsVideoResolutions);
+/**
+ * FLUX 3 selects the task with a `mode` discriminator and takes keyframes. The
+ * latest API (FLUX 3.1 video onward) infers the task from a `start_frame` or
+ * typed `references`, and uses `mode` for its speed and quality trade-off.
+ */
+const videoApis = {
+  'flux-3-video': {
+    label: 'FLUX 3 video',
+    aspectRatios: new Set<string>(blackForestLabsVideoAspectRatios),
+    resolutions: blackForestLabsVideoResolutions,
+  },
+  latest: {
+    label: 'FLUX 3.1 video',
+    aspectRatios: new Set<string>(blackForestLabsLatestVideoAspectRatios),
+    resolutions: blackForestLabsLatestVideoResolutions,
+  },
+} as const;
+
+/**
+ * Pixel count of each latest-API tier at 16:9. A tier keeps its pixel count
+ * across aspect ratios (`fhd` is 1920 × 1088 at 16:9 and 1440 × 1440 at 1:1),
+ * so a `{width}x{height}` maps to the tier nearest its pixel count.
+ */
+const latestResolutionTierPixels = {
+  hd: 1280 * 720,
+  fhd: 1920 * 1080,
+  qhd: 2560 * 1440,
+  uhd: 3840 * 2160,
+} as const;
 
 /**
  * Statuses that end the poll without a video.
@@ -63,6 +94,12 @@ const TERMINAL_FAILURE_STATUSES = new Set([
 ]);
 
 type BlackForestLabsVideoKeyframe = string | [number, string];
+
+type BlackForestLabsVideoReference = {
+  type: 'image' | 'video' | 'audio';
+  url?: string;
+  base64?: string;
+};
 
 interface BlackForestLabsVideoModelConfig {
   provider: string;
@@ -87,15 +124,19 @@ type BlackForestLabsVideoOperation = {
 type BlackForestLabsVideoDoGenerateOptions = VideoModelV4CallOptions;
 
 /**
- * The API takes a named tier (`hd`/`fhd`) while the top-level `resolution` is
- * `{width}x{height}`, so a caller may reasonably pass either.
+ * The API takes a named tier (`hd`, `fhd`, ...) while the top-level
+ * `resolution` is `{width}x{height}`, so a caller may reasonably pass either.
  */
 function resolveTopLevelResolution(
   resolution: string,
+  modelApi: keyof typeof videoApis,
 ): { tier: string; derived: boolean } | undefined {
   const named = resolution.toLowerCase();
-  if (allowedResolutions.has(named)) {
-    return { tier: named, derived: false };
+  const namedTier = videoApis[modelApi].resolutions.find(
+    tier => tier === named,
+  );
+  if (namedTier != null) {
+    return { tier: namedTier, derived: false };
   }
 
   const match = resolution.match(/^(\d+)x(\d+)$/);
@@ -103,11 +144,78 @@ function resolveTopLevelResolution(
     return undefined;
   }
 
-  const shorterSide = Math.min(Number(match[1]), Number(match[2]));
-  return {
-    tier: shorterSide <= 720 ? 'hd' : 'fhd',
-    derived: shorterSide !== 720 && shorterSide !== 1080,
-  };
+  const width = Number(match[1]);
+  const height = Number(match[2]);
+
+  if (modelApi === 'flux-3-video') {
+    const shorterSide = Math.min(width, height);
+    return {
+      tier: shorterSide <= 720 ? 'hd' : 'fhd',
+      derived: shorterSide !== 720 && shorterSide !== 1080,
+    };
+  }
+
+  const pixels = width * height;
+  const [tier, tierPixels] = Object.entries(latestResolutionTierPixels).reduce(
+    (nearest, candidate) =>
+      Math.abs(pixels - candidate[1]) < Math.abs(pixels - nearest[1])
+        ? candidate
+        : nearest,
+  );
+  return { tier, derived: pixels !== tierPixels };
+}
+
+function quoteTiers(
+  tiers: readonly string[],
+  conjunction: 'and' | 'or',
+): string {
+  const quoted = tiers.map(tier => `"${tier}"`);
+  return quoted.length > 2
+    ? `${quoted.slice(0, -1).join(', ')}, ${conjunction} ${quoted[quoted.length - 1]}`
+    : quoted.join(` ${conjunction} `);
+}
+
+/**
+ * Duration is whole seconds between 5 and 20, or omitted to let the API pick
+ * one that matches the content.
+ */
+function resolveDuration(
+  requested: number | undefined,
+  label: string,
+  warnings: Array<SharedV4Warning>,
+): number | undefined {
+  if (requested == null) {
+    return undefined;
+  }
+
+  let duration = requested;
+  if (!Number.isInteger(duration)) {
+    const rounded = Math.round(duration);
+    warnings.push({
+      type: 'unsupported',
+      feature: 'duration',
+      details: `${label} requires a whole number of seconds. The requested duration of ${requested} was rounded to ${rounded}.`,
+    });
+    duration = rounded;
+  }
+
+  if (duration > MAX_DURATION_SECONDS) {
+    warnings.push({
+      type: 'unsupported',
+      feature: 'duration',
+      details: `${label} supports at most ${MAX_DURATION_SECONDS} seconds. The requested duration of ${requested} was clamped to ${MAX_DURATION_SECONDS}.`,
+    });
+    duration = MAX_DURATION_SECONDS;
+  } else if (duration < MIN_DURATION_SECONDS) {
+    warnings.push({
+      type: 'unsupported',
+      feature: 'duration',
+      details: `${label} requires at least ${MIN_DURATION_SECONDS} seconds. The requested duration of ${requested} was clamped to ${MIN_DURATION_SECONDS}.`,
+    });
+    duration = MIN_DURATION_SECONDS;
+  }
+
+  return duration;
 }
 
 function nonImageFrameMediaType(file: VideoModelV4File): string | undefined {
@@ -129,9 +237,8 @@ function nonImageFrameMediaType(file: VideoModelV4File): string | undefined {
 function getDraftEnhanceArgs(
   options: BlackForestLabsVideoDoGenerateOptions,
   bflOptions: BlackForestLabsVideoModelOptions,
+  warnings: Array<SharedV4Warning>,
 ) {
-  const warnings: Array<SharedV4Warning> = [];
-
   const pinnedByBundle: Array<[feature: string, isSet: boolean]> = [
     ['prompt', (options.prompt?.trim().length ?? 0) > 0],
     [
@@ -226,6 +333,102 @@ function toBlackForestLabsFile(file: VideoModelV4File): string {
   return Buffer.from(file.data).toString('base64');
 }
 
+/**
+ * Inline reference data is sent as a data URI: the API reads an audio
+ * reference's format from its media type, and raw base64 audio as WAV.
+ */
+function toLatestReference(
+  file: VideoModelV4File,
+  type: BlackForestLabsVideoReference['type'],
+): BlackForestLabsVideoReference {
+  return file.type === 'url'
+    ? { type, url: file.url }
+    : {
+        type,
+        base64: `data:${file.mediaType};base64,${toBlackForestLabsFile(file)}`,
+      };
+}
+
+/**
+ * The latest API infers the task from its media: a single opening
+ * `start_frame` for image-to-video, or typed `references` that the prompt cites
+ * as IMAGE_n, VIDEO_n, or AUDIO_n by their order within a type. It rejects a
+ * request that sends both.
+ */
+function getLatestInputs(
+  options: BlackForestLabsVideoDoGenerateOptions,
+  warnings: Array<SharedV4Warning>,
+): { start_frame?: string; references?: BlackForestLabsVideoReference[] } {
+  const firstFrameImage = options.frameImages?.find(
+    frame => frame.frameType === 'first_frame',
+  )?.image;
+  let startFrame = firstFrameImage ?? options.image;
+
+  if (startFrame != null && nonImageFrameMediaType(startFrame) != null) {
+    warnings.push({
+      type: 'unsupported',
+      feature: firstFrameImage != null ? 'frameImages' : 'image',
+      details:
+        `FLUX 3.1 video only accepts an image as the start frame; the "${startFrame.mediaType}" file was ignored. ` +
+        'Pass videos and audio as inputReferences instead.',
+    });
+    startFrame = undefined;
+  }
+
+  if (options.frameImages?.some(frame => frame.frameType === 'last_frame')) {
+    warnings.push({
+      type: 'unsupported',
+      feature: 'frameImages',
+      details:
+        'FLUX 3.1 video does not support a last_frame. The last_frame was ignored.',
+    });
+  }
+
+  const references: BlackForestLabsVideoReference[] = [];
+  for (const file of options.inputReferences ?? []) {
+    const topLevelMediaType =
+      file.mediaType != null ? getTopLevelMediaType(file.mediaType) : undefined;
+
+    if (topLevelMediaType == null) {
+      warnings.push({
+        type: 'compatibility',
+        feature: 'inputReferences',
+        details:
+          'FLUX 3.1 video needs the type of each reference, so the reference with no mediaType was sent as an image. ' +
+          'Pass { url, mediaType } to send a video or audio reference.',
+      });
+      references.push(toLatestReference(file, 'image'));
+    } else if (
+      topLevelMediaType === 'image' ||
+      topLevelMediaType === 'video' ||
+      topLevelMediaType === 'audio'
+    ) {
+      references.push(toLatestReference(file, topLevelMediaType));
+    } else {
+      warnings.push({
+        type: 'unsupported',
+        feature: 'inputReferences',
+        details: `FLUX 3.1 video accepts image, video, and audio references; the "${file.mediaType}" reference was ignored.`,
+      });
+    }
+  }
+
+  if (startFrame == null) {
+    return references.length > 0 ? { references } : {};
+  }
+
+  if (references.length > 0) {
+    warnings.push({
+      type: 'unsupported',
+      feature: 'inputReferences',
+      details:
+        'FLUX 3.1 video cannot combine a start frame with references. The references were ignored.',
+    });
+  }
+
+  return { start_frame: toBlackForestLabsFile(startFrame) };
+}
+
 export class BlackForestLabsVideoModel implements VideoModelV4 {
   readonly specificationVersion = 'v4';
   readonly maxVideosPerCall = 1;
@@ -255,22 +458,38 @@ export class BlackForestLabsVideoModel implements VideoModelV4 {
 
   private async getArgs(options: BlackForestLabsVideoDoGenerateOptions) {
     const warnings: Array<SharedV4Warning> = [];
+    const modelApi = getBlackForestLabsVideoModelEntry(this.modelId)
+      .requestConfig.video.modelApi;
+    const { label, aspectRatios, resolutions } = videoApis[modelApi];
 
-    const bflOptions = (await parseProviderOptions({
+    const bflOptions = await parseProviderOptions({
       provider: 'blackForestLabs',
       providerOptions: options.providerOptions,
-      schema: blackForestLabsVideoModelOptionsSchema,
-    })) as BlackForestLabsVideoModelOptions | undefined;
+      schema:
+        modelApi === 'latest'
+          ? blackForestLabsVideoModelOptionsSchema
+          : blackForestLabsFlux3VideoModelOptionsSchema,
+    });
 
-    if (bflOptions?.draftCache != null) {
-      return getDraftEnhanceArgs(options, bflOptions);
+    if (modelApi === 'flux-3-video' && bflOptions?.mode != null) {
+      warnings.push({
+        type: 'unsupported',
+        feature: 'mode',
+        details:
+          'FLUX 3 video does not support mode. Use providerOptions.blackForestLabs.draft for a fast preview. ' +
+          'The mode option was ignored.',
+      });
+    }
+
+    if (modelApi === 'flux-3-video' && bflOptions?.draftCache != null) {
+      return getDraftEnhanceArgs(options, bflOptions, warnings);
     }
 
     if (options.fps != null) {
       warnings.push({
         type: 'unsupported',
         feature: 'fps',
-        details: 'FLUX 3 video does not support a custom frame rate.',
+        details: `${label} does not support a custom frame rate.`,
       });
     }
 
@@ -278,7 +497,7 @@ export class BlackForestLabsVideoModel implements VideoModelV4 {
       warnings.push({
         type: 'unsupported',
         feature: 'seed',
-        details: 'FLUX 3 video does not accept a seed.',
+        details: `${label} does not accept a seed.`,
       });
     }
 
@@ -286,8 +505,7 @@ export class BlackForestLabsVideoModel implements VideoModelV4 {
       warnings.push({
         type: 'unsupported',
         feature: 'n',
-        details:
-          'FLUX 3 video generates a single video per call. Only 1 video will be generated.',
+        details: `${label} generates a single video per call. Only 1 video will be generated.`,
       });
     }
 
@@ -295,14 +513,14 @@ export class BlackForestLabsVideoModel implements VideoModelV4 {
     // a top-level value only has to be resolved when it is the sole source.
     let resolution: string | undefined = bflOptions?.resolution;
     if (options.resolution != null) {
-      const resolved = resolveTopLevelResolution(options.resolution);
+      const resolved = resolveTopLevelResolution(options.resolution, modelApi);
       if (resolution != null) {
         if (resolved == null) {
           warnings.push({
             type: 'unsupported',
             feature: 'resolution',
             details:
-              `Unrecognized resolution "${options.resolution}". FLUX 3 video supports "hd" and "fhd", ` +
+              `Unrecognized resolution "${options.resolution}". ${label} supports ${quoteTiers(resolutions, 'and')}, ` +
               `so providerOptions.blackForestLabs.resolution ("${resolution}") was used instead.`,
           });
         }
@@ -311,8 +529,8 @@ export class BlackForestLabsVideoModel implements VideoModelV4 {
           type: 'unsupported',
           feature: 'resolution',
           details:
-            `Unrecognized resolution "${options.resolution}". FLUX 3 video supports ` +
-            '"hd" and "fhd", or a {width}x{height} value to map onto one.',
+            `Unrecognized resolution "${options.resolution}". ${label} supports ` +
+            `${quoteTiers(resolutions, 'and')}, or a {width}x{height} value to map onto one.`,
         });
       } else {
         resolution = resolved.tier;
@@ -321,7 +539,7 @@ export class BlackForestLabsVideoModel implements VideoModelV4 {
             type: 'compatibility',
             feature: 'resolution',
             details:
-              `FLUX 3 video renders at "hd" or "fhd"; the requested resolution ` +
+              `${label} renders at ${quoteTiers(resolutions, 'or')}; the requested resolution ` +
               `"${options.resolution}" was mapped to "${resolved.tier}".`,
           });
         }
@@ -331,17 +549,72 @@ export class BlackForestLabsVideoModel implements VideoModelV4 {
     // Aspect ratio: the provider option can also express `auto`, so it wins.
     let aspectRatio: string | undefined = bflOptions?.aspectRatio;
     if (aspectRatio == null && options.aspectRatio != null) {
-      if (allowedAspectRatios.has(options.aspectRatio)) {
+      if (aspectRatios.has(options.aspectRatio)) {
         aspectRatio = options.aspectRatio;
       } else {
         warnings.push({
           type: 'unsupported',
           feature: 'aspectRatio',
           details:
-            `FLUX 3 video does not support the aspect ratio "${options.aspectRatio}". ` +
+            `${label} does not support the aspect ratio "${options.aspectRatio}". ` +
             'Using the provider default (auto).',
         });
       }
+    }
+
+    const duration = resolveDuration(options.duration, label, warnings);
+
+    if (modelApi === 'latest') {
+      if (options.generateAudio === false) {
+        warnings.push({
+          type: 'unsupported',
+          feature: 'generateAudio',
+          details:
+            'FLUX 3.1 video always renders synchronized audio. generateAudio: false was ignored.',
+        });
+      }
+
+      if (bflOptions?.keyframes != null) {
+        warnings.push({
+          type: 'unsupported',
+          feature: 'keyframes',
+          details:
+            'FLUX 3.1 video takes a single start frame instead of keyframes. Pass it as `image` or a ' +
+            '`first_frame` frameImage. providerOptions.blackForestLabs.keyframes was ignored.',
+        });
+      }
+
+      if (bflOptions?.draft === true) {
+        warnings.push({
+          type: 'unsupported',
+          feature: 'draft',
+          details:
+            "FLUX 3.1 video has no draft pass. Set providerOptions.blackForestLabs.mode to 'fast' for a " +
+            'quicker render. The draft option was ignored.',
+        });
+      }
+
+      if (bflOptions?.draftCache != null) {
+        warnings.push({
+          type: 'unsupported',
+          feature: 'draftCache',
+          details:
+            'FLUX 3.1 video cannot enhance a FLUX 3 draft. The draftCache option was ignored.',
+        });
+      }
+
+      const body: Record<string, unknown> = {
+        prompt: options.prompt ?? '',
+        mode: bflOptions?.mode,
+        aspect_ratio: aspectRatio,
+        duration,
+        resolution,
+        version: bflOptions?.version,
+        safety_tolerance: bflOptions?.safetyTolerance,
+        ...getLatestInputs(options, warnings),
+      };
+
+      return { body, warnings };
     }
 
     // Resolve first/last frame inputs. A standalone `image` is treated as the
@@ -480,37 +753,6 @@ export class BlackForestLabsVideoModel implements VideoModelV4 {
               'FLUX 3 video continues from a single video. Only the first video reference was used.',
           });
         }
-      }
-    }
-
-    // Duration: whole seconds between 5 and 20, or omitted to let the API pick
-    // one that matches the content.
-    let duration = options.duration;
-    if (duration != null) {
-      if (!Number.isInteger(duration)) {
-        const rounded = Math.round(duration);
-        warnings.push({
-          type: 'unsupported',
-          feature: 'duration',
-          details: `FLUX 3 video requires a whole number of seconds. The requested duration of ${duration} was rounded to ${rounded}.`,
-        });
-        duration = rounded;
-      }
-
-      if (duration > MAX_DURATION_SECONDS) {
-        warnings.push({
-          type: 'unsupported',
-          feature: 'duration',
-          details: `FLUX 3 video supports at most ${MAX_DURATION_SECONDS} seconds. The requested duration of ${options.duration} was clamped to ${MAX_DURATION_SECONDS}.`,
-        });
-        duration = MAX_DURATION_SECONDS;
-      } else if (duration < MIN_DURATION_SECONDS) {
-        warnings.push({
-          type: 'unsupported',
-          feature: 'duration',
-          details: `FLUX 3 video requires at least ${MIN_DURATION_SECONDS} seconds. The requested duration of ${options.duration} was clamped to ${MIN_DURATION_SECONDS}.`,
-        });
-        duration = MIN_DURATION_SECONDS;
       }
     }
 

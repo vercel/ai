@@ -5,15 +5,13 @@ description: Learn how to translate speech with the AI SDK.
 
 # Translation
 
-<Note type="warning">Speech translation is an experimental feature.</Note>
-
 The AI SDK provides the
-[`experimental_streamTranslate`](/docs/reference/ai-sdk-core/stream-translate)
+[`streamSpeechTranslation`](/docs/reference/ai-sdk-core/stream-speech-translation)
 function to translate live speech into another language. Translation is a
 streaming-only modality: models translate live source audio into
 target-language audio and text.
 
-`experimental_streamTranslate` is built on the speech translation model
+`streamSpeechTranslation` is built on the speech translation model
 specification (`Experimental_SpeechTranslationModelV4`).
 
 <Note>
@@ -25,10 +23,10 @@ specification (`Experimental_SpeechTranslationModelV4`).
 
 ```ts
 import { openai } from '@ai-sdk/openai';
-import { experimental_streamTranslate as streamTranslate } from 'ai';
+import { streamSpeechTranslation } from 'ai';
 
-const result = streamTranslate({
-  model: openai.translation('gpt-realtime-translate'),
+const result = streamSpeechTranslation({
+  model: openai.speechTranslation('gpt-realtime-translate'),
   audio: audioStream, // ReadableStream<Uint8Array | string>
   inputAudioFormat: { type: 'audio/pcm', rate: 24000 },
   targetLanguage: 'es',
@@ -109,10 +107,10 @@ audio chunks. When absent, the provider default output format is used.
 
 ```ts highlight="8"
 import { openai } from '@ai-sdk/openai';
-import { experimental_streamTranslate as streamTranslate } from 'ai';
+import { streamSpeechTranslation } from 'ai';
 
-const result = streamTranslate({
-  model: openai.translation('gpt-realtime-translate'),
+const result = streamSpeechTranslation({
+  model: openai.speechTranslation('gpt-realtime-translate'),
   audio: audioStream,
   inputAudioFormat: { type: 'audio/pcm', rate: 24000 },
   outputAudioFormat: { type: 'audio/pcm', rate: 24000 },
@@ -127,10 +125,10 @@ set using the `providerOptions` parameter.
 
 ```ts highlight="9-13"
 import { openai } from '@ai-sdk/openai';
-import { experimental_streamTranslate as streamTranslate } from 'ai';
+import { streamSpeechTranslation } from 'ai';
 
-const result = streamTranslate({
-  model: openai.translation('gpt-realtime-translate'),
+const result = streamSpeechTranslation({
+  model: openai.speechTranslation('gpt-realtime-translate'),
   audio: audioStream,
   inputAudioFormat: { type: 'audio/pcm', rate: 24000 },
   targetLanguage: 'es',
@@ -148,10 +146,10 @@ Pass an `abortSignal` to cancel the translation:
 
 ```ts highlight="9"
 import { openai } from '@ai-sdk/openai';
-import { experimental_streamTranslate as streamTranslate } from 'ai';
+import { streamSpeechTranslation } from 'ai';
 
-const result = streamTranslate({
-  model: openai.translation('gpt-realtime-translate'),
+const result = streamSpeechTranslation({
+  model: openai.speechTranslation('gpt-realtime-translate'),
   audio: audioStream,
   inputAudioFormat: { type: 'audio/pcm', rate: 24000 },
   targetLanguage: 'es',
@@ -161,7 +159,7 @@ const result = streamTranslate({
 
 ### Error Handling
 
-When `experimental_streamTranslate` cannot produce a translation — no `audio`
+When `streamSpeechTranslation` cannot produce a translation — no `audio`
 part was emitted and the final output text is empty, or the stream ends
 without a finish event — it errors with a
 [`AI_NoTranslationGeneratedError`](/docs/reference/ai-sdk-errors/ai-no-translation-generated-error).
@@ -175,14 +173,11 @@ The error preserves the following information to help you log the issue:
 
 ```ts
 import { openai } from '@ai-sdk/openai';
-import {
-  experimental_streamTranslate as streamTranslate,
-  NoTranslationGeneratedError,
-} from 'ai';
+import { NoTranslationGeneratedError, streamSpeechTranslation } from 'ai';
 
 try {
-  const result = streamTranslate({
-    model: openai.translation('gpt-realtime-translate'),
+  const result = streamSpeechTranslation({
+    model: openai.speechTranslation('gpt-realtime-translate'),
     audio: audioStream,
     inputAudioFormat: { type: 'audio/pcm', rate: 24000 },
     targetLanguage: 'es',

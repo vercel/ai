@@ -29,7 +29,7 @@ export default function Chat() {
         return toUIMessageStream({ stream: result.stream });
       },
 
-      reconnectToStream: async ({ chatId }) => {
+      reconnectToStream: async () => {
         throw new Error('Not implemented');
       },
     } satisfies ChatTransport<UIMessage>,

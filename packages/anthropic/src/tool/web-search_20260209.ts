@@ -11,6 +11,15 @@ export const webSearch_20260209ArgsSchema = lazySchema(() =>
       maxUses: z.number().optional(),
       allowedDomains: z.array(z.string()).optional(),
       blockedDomains: z.array(z.string()).optional(),
+      allowedCallers: z
+        .array(
+          z.enum([
+            'direct',
+            'code_execution_20250825',
+            'code_execution_20260120',
+          ]),
+        )
+        .optional(),
       userLocation: z
         .object({
           type: z.literal('approximate'),
@@ -91,6 +100,15 @@ const factory = createProviderExecutedToolFactory<
      * Optional list of domains that Claude should avoid when searching.
      */
     blockedDomains?: string[];
+
+    /**
+     * Specifies which callers are allowed to invoke this tool.
+     * Defaults to `['code_execution_20260120']` (dynamic filtering). Set to
+     * `['direct']` to disable dynamic filtering (e.g. for Zero Data Retention).
+     */
+    allowedCallers?: Array<
+      'direct' | 'code_execution_20250825' | 'code_execution_20260120'
+    >;
 
     /**
      * Optional user location information to provide geographically relevant search results.

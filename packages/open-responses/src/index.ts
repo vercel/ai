@@ -21,3 +21,10 @@ export type {
   /** @deprecated Use `OpenResponsesLanguageModelOptions` instead. */
   OpenResponsesLanguageModelOptions as OpenResponsesOptions,
 } from './responses/open-responses-language-model-options';
+export type { OpenResponsesTransformRequestBody } from './responses/open-responses-config';
+export type {
+  OpenResponsesProviderMetadata,
+  OpenResponsesReasoningProviderMetadata,
+  OpenResponsesTextProviderMetadata,
+  OpenResponsesToolCallProviderMetadata,
+} from './responses/open-responses-provider-metadata';

@@ -49,6 +49,6 @@ export const fileSearch = createProviderExecutedToolFactory<
   GoogleFileSearchToolArgs
 >({
   id: 'google.file_search',
-  inputSchema: lazySchema(() => zodSchema(z.object({}))),
+  inputSchema: lazySchema(() => zodSchema(z.looseObject({}))),
   outputSchema: lazySchema(() => zodSchema(z.object({}))),
 });

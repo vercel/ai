@@ -2,6 +2,8 @@ export {
   WorkflowAgent,
   Output,
   type CompatibleLanguageModel,
+  type WorkflowAgentModel,
+  type WorkflowAgentModelFactory,
   type DownloadFunction,
   type WorkflowAgentOptions,
   type WorkflowAgentStreamOptions,
@@ -42,6 +44,8 @@ export type { WorkflowAgentTimeoutConfiguration } from './workflow-agent-timeout
 export {
   createModelCallToUIChunkTransform,
   toUIMessageChunk,
+  type CreateModelCallToUIChunkTransformOptions,
+  type WorkflowToUIMessageChunkOptions,
 } from './to-ui-message-chunk.js';
 
 export type { ModelCallStreamPart } from './do-stream-step.js';

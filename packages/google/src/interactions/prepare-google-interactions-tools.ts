@@ -6,6 +6,7 @@ import type {
   GoogleInteractionsTool,
   GoogleInteractionsToolChoice,
 } from './google-interactions-prompt';
+import type { GoogleInteractionsToolOptions } from './google-interactions-system-message-options';
 
 export type PrepareGoogleInteractionsToolsResult = {
   tools: Array<GoogleInteractionsTool> | undefined;
@@ -70,6 +71,12 @@ export function prepareGoogleInteractionsTools({
 
   for (const tool of normalized) {
     if (tool.type === 'function') {
+      const googleOptions = tool.providerOptions?.google as
+        | GoogleInteractionsToolOptions
+        | undefined;
+      if (googleOptions?.omitFromRequestTools === true) {
+        continue;
+      }
       interactionsTools.push({
         type: 'function',
         name: tool.name,
@@ -80,7 +87,7 @@ export function prepareGoogleInteractionsTools({
     }
 
     if (tool.type === 'provider') {
-      const args = (tool.args ?? {}) as Record<string, unknown>;
+      const args = tool.args ?? {};
       switch (tool.id) {
         case 'google.google_search': {
           const searchTypesArg = args.searchTypes as

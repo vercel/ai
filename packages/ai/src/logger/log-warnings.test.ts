@@ -41,7 +41,7 @@ describe('logWarnings', () => {
         {
           type: 'other',
           message: 'Test warning',
-        } as SharedV4Warning,
+        },
       ];
 
       logWarnings({ warnings, provider: 'providerX', model: 'modelY' });
@@ -75,7 +75,7 @@ describe('logWarnings', () => {
       expect(mockConsoleInfo).not.toHaveBeenCalled();
 
       logWarnings({
-        warnings: [{ type: 'other', message: 'foo' } as SharedV4Warning],
+        warnings: [{ type: 'other', message: 'foo' }],
         provider: 'p1',
         model: 'm1',
       });
@@ -94,7 +94,7 @@ describe('logWarnings', () => {
         {
           type: 'other',
           message: 'Test warning',
-        } as SharedV4Warning,
+        },
       ];
 
       const options = { warnings, provider: 'pp', model: 'mm' };
@@ -171,12 +171,8 @@ describe('logWarnings', () => {
     });
 
     it('should only emit the information note on the first non-empty call', () => {
-      const first: Warning[] = [
-        { type: 'other', message: '1' } as SharedV4Warning,
-      ];
-      const second: Warning[] = [
-        { type: 'other', message: '2' } as SharedV4Warning,
-      ];
+      const first: Warning[] = [{ type: 'other', message: '1' }];
+      const second: Warning[] = [{ type: 'other', message: '2' }];
 
       logWarnings({ warnings: first, provider: 'a', model: 'b' });
       logWarnings({ warnings: second, provider: 'a', model: 'b' });
@@ -207,9 +203,7 @@ describe('logWarnings', () => {
 
       try {
         logWarnings({
-          warnings: [
-            { type: 'other', message: 'Test warning' } as SharedV4Warning,
-          ],
+          warnings: [{ type: 'other', message: 'Test warning' }],
           provider: 'provider',
           model: 'model',
         });
@@ -237,7 +231,7 @@ describe('logWarnings', () => {
       expect(mockConsoleInfo).not.toHaveBeenCalled();
 
       logWarnings({
-        warnings: [{ type: 'other', message: 't1' } as SharedV4Warning],
+        warnings: [{ type: 'other', message: 't1' }],
         provider: 'prov',
         model: 'mod',
       });
@@ -249,7 +243,7 @@ describe('logWarnings', () => {
       expect(mockProcessEmitWarning).toHaveBeenCalledTimes(2);
 
       logWarnings({
-        warnings: [{ type: 'other', message: 't2' } as SharedV4Warning],
+        warnings: [{ type: 'other', message: 't2' }],
         provider: 'prov',
         model: 'mod',
       });
@@ -319,7 +313,7 @@ describe('logWarnings', () => {
 
     it('should include warning even with "unknown provider" and "unknown model"', () => {
       logWarnings({
-        warnings: [{ type: 'other', message: 'messx' } as SharedV4Warning],
+        warnings: [{ type: 'other', message: 'messx' }],
         provider: 'unknown provider',
         model: 'unknown model',
       });
@@ -487,7 +481,7 @@ describe('logWarnings', () => {
       expect(mockProcessEmitWarning).not.toHaveBeenCalled();
 
       logWarnings({
-        warnings: [{ type: 'other', message: 'foo' } as SharedV4Warning],
+        warnings: [{ type: 'other', message: 'foo' }],
         provider: 'abc',
         model: 'bbb',
       });
@@ -495,7 +489,7 @@ describe('logWarnings', () => {
       expect(mockProcessEmitWarning).toHaveBeenCalledTimes(2);
 
       logWarnings({
-        warnings: [{ type: 'other', message: 'bar' } as SharedV4Warning],
+        warnings: [{ type: 'other', message: 'bar' }],
         provider: 'abc',
         model: 'bbb',
       });
@@ -508,7 +502,7 @@ describe('logWarnings', () => {
       globalThis.AI_SDK_LOG_WARNINGS = customLogger;
 
       logWarnings({
-        warnings: [{ type: 'other', message: 'Message' } as SharedV4Warning],
+        warnings: [{ type: 'other', message: 'Message' }],
         provider: 'provV',
         model: 'modZ',
       });
@@ -525,7 +519,7 @@ describe('logWarnings', () => {
           {
             type: 'other',
             message: 'Suppressed',
-          } as SharedV4Warning,
+          },
         ],
         provider: 'notProv',
         model: 'notModel',

@@ -140,6 +140,9 @@ export function buildOpenAILiveSessionConfig(
         }
       : {}),
     ...(options.input !== undefined ? { input: options.input } : {}),
+    ...(options.speechEagerness !== undefined
+      ? { speech_eagerness: options.speechEagerness }
+      : {}),
     ...(options.store !== undefined ? { store: options.store } : {}),
   };
 }

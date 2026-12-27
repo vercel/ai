@@ -1,10 +1,7 @@
 import { describe, it, expect, vi, beforeEach, type Mock } from 'vitest';
+import { DecisionBasetenModel } from './baseten-decision-model';
 import { createBaseten } from './baseten-provider';
-import {
-  LanguageModelV4,
-  EmbeddingModelV4,
-  NoSuchModelError,
-} from '@ai-sdk/provider';
+import { NoSuchModelError } from '@ai-sdk/provider';
 import { loadApiKey } from '@ai-sdk/provider-utils';
 import {
   OpenAICompatibleChatLanguageModel,
@@ -85,7 +82,7 @@ describe('BasetenProvider', () => {
   describe('createBaseten', () => {
     it('should create a BasetenProvider instance with default options', () => {
       const provider = createBaseten();
-      const model = provider.chatModel('deepseek-ai/DeepSeek-V3-0324');
+      provider.chatModel('deepseek-ai/DeepSeek-V3-0324');
 
       const constructorCall =
         OpenAICompatibleChatLanguageModelMock.mock.calls[0];
@@ -108,7 +105,7 @@ describe('BasetenProvider', () => {
         headers: { 'Custom-Header': 'value' },
       };
       const provider = createBaseten(options);
-      const model = provider.chatModel('deepseek-ai/DeepSeek-V3-0324');
+      provider.chatModel('deepseek-ai/DeepSeek-V3-0324');
 
       const constructorCall =
         OpenAICompatibleChatLanguageModelMock.mock.calls[0];
@@ -567,7 +564,7 @@ describe('BasetenProvider', () => {
   describe('URL construction', () => {
     it('should use default baseURL when no modelURL is provided', () => {
       const provider = createBaseten();
-      const model = provider.chatModel('test-model');
+      provider.chatModel('test-model');
 
       const constructorCall =
         OpenAICompatibleChatLanguageModelMock.mock.calls[0];
@@ -580,7 +577,7 @@ describe('BasetenProvider', () => {
       const provider = createBaseten({
         baseURL: 'https://custom.baseten.co/v1',
       });
-      const model = provider.chatModel('test-model');
+      provider.chatModel('test-model');
 
       const constructorCall =
         OpenAICompatibleChatLanguageModelMock.mock.calls[0];
@@ -594,7 +591,7 @@ describe('BasetenProvider', () => {
         modelURL:
           'https://model-123.api.baseten.co/environments/production/sync/v1',
       });
-      const model = provider.chatModel();
+      provider.chatModel();
 
       const constructorCall =
         OpenAICompatibleChatLanguageModelMock.mock.calls[0];
@@ -609,7 +606,7 @@ describe('BasetenProvider', () => {
   describe('Headers', () => {
     it('should include Authorization header with API key', () => {
       const provider = createBaseten();
-      const model = provider.chatModel('test-model');
+      provider.chatModel('test-model');
 
       const constructorCall =
         OpenAICompatibleChatLanguageModelMock.mock.calls[0];
@@ -623,7 +620,7 @@ describe('BasetenProvider', () => {
       const provider = createBaseten({
         headers: { 'Custom-Header': 'custom-value' },
       });
-      const model = provider.chatModel('test-model');
+      provider.chatModel('test-model');
 
       const constructorCall =
         OpenAICompatibleChatLanguageModelMock.mock.calls[0];
@@ -640,7 +637,7 @@ describe('BasetenProvider', () => {
         .mockResolvedValue(new Response('{}', { status: 200 }));
 
       const provider = createBaseten({ fetch: fetchMock });
-      const model = provider.chatModel('test-model');
+      provider.chatModel('test-model');
 
       const constructorCall =
         OpenAICompatibleChatLanguageModelMock.mock.calls[0];
@@ -697,6 +694,38 @@ describe('BasetenProvider', () => {
 
       const model2 = provider('test-model');
       expect(model2).toBeInstanceOf(OpenAICompatibleChatLanguageModel);
+    });
+  });
+
+  describe('decisionModel', () => {
+    it('should call the Model APIs System One endpoint and ignore modelURL', async () => {
+      const fetch = vi.fn<typeof globalThis.fetch>().mockResolvedValue(
+        new Response(
+          JSON.stringify({
+            answers: { refund: { type: 'noul', noul: 0.9 } },
+            usage: { input_tokens: 12, output_tokens: 1 },
+          }),
+          { headers: { 'content-type': 'application/json' } },
+        ),
+      );
+      const provider = createBaseten({
+        modelURL:
+          'https://model-123.api.baseten.co/environments/production/sync/v1',
+        fetch,
+      });
+      const model = provider.decisionModel(
+        'decision-models/baseten-groundhog-latest',
+      );
+
+      expect(model).toBeInstanceOf(DecisionBasetenModel);
+      expect(model.provider).toBe('baseten.decision');
+      await model.doDecide({
+        state: [{ type: 'text', text: 'Please refund me.' }],
+        questions: { refund: { type: 'boolean' } },
+      });
+      expect(fetch.mock.calls[0][0]).toBe(
+        'https://inference.baseten.co/v1/systemone',
+      );
     });
   });
 });

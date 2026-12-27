@@ -16,13 +16,13 @@ export type GmicloudErrorData = z.infer<typeof gmicloudErrorDataSchema>;
 
 function unwrapDetailsMessage(details: string | null | undefined) {
   if (details == null || details === '') {
-    return undefined;
+    return;
   }
   let parsed: unknown;
   try {
     parsed = secureJsonParse(details);
   } catch {
-    return undefined;
+    return;
   }
   const message = (parsed as { error?: { message?: unknown } })?.error?.message;
   return typeof message === 'string' && message.trim() !== ''

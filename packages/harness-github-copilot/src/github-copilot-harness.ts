@@ -18,7 +18,7 @@ import {
   type ACPAuthenticationMode,
   type ACPResolveHostToolCall,
 } from '@ai-sdk/harness-acp';
-import { tool } from '@ai-sdk/provider-utils';
+import { isRecord, tool } from '@ai-sdk/provider-utils';
 import { z } from 'zod/v4';
 import {
   normalizeGitHubHost,
@@ -74,6 +74,11 @@ export type GitHubCopilotHarnessSettings = {
    * milliseconds up to 2 seconds.
    */
   readonly reconnect?: SandboxChannelReconnectOptions;
+  /**
+   * WebSocket ping interval in milliseconds. Defaults to 20_000. Set to 0 to
+   * disable. Two unanswered pings terminate the socket and trigger reconnect.
+   */
+  readonly keepAliveMs?: number;
   // TODO: Remove in the next major version.
   /**
    * @deprecated Sandbox bridge authentication now uses adapter-generated
@@ -511,6 +516,7 @@ export function createGitHubCopilot(
      */
     writeProtectedPaths: [
       '.github/hooks',
+      '.github/mcp.json',
       '.github/copilot',
       '.github/skills',
       '.github/agents',
@@ -529,6 +535,7 @@ export function createGitHubCopilot(
     startupTimeoutMs: settings.startupTimeoutMs,
     hostDisconnectTimeoutMs: settings.hostDisconnectTimeoutMs,
     reconnect: settings.reconnect,
+    keepAliveMs: settings.keepAliveMs,
     mintBridgeToken: settings.mintBridgeToken,
   });
 
@@ -589,13 +596,9 @@ const resolveGitHubCopilotHostToolCall: ACPResolveHostToolCall = ({
   toolNames,
 }) => {
   const rawInput = toolCall.rawInput;
-  if (toolCall.name != null || !isRecord(rawInput)) return undefined;
+  if (toolCall.name != null || !isRecord(rawInput)) return;
   const toolName = toolNames.find(
     name => toolCall.title === `${serverName}-${name}`,
   );
   return toolName == null ? undefined : { toolName, input: rawInput };
 };
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return value != null && typeof value === 'object' && !Array.isArray(value);
-}

@@ -42,7 +42,7 @@ run(async () => {
     });
 
     await rerank({
-      model: cohere.reranking('rerank-v4.0-pro'),
+      model: cohere.reranking('rerank-v5.0-pro'),
       documents: ['sunny day at the beach', 'rainy afternoon in the city'],
       query: 'Where can I enjoy the sunshine?',
       runtimeContext,

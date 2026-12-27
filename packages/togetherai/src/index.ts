@@ -15,3 +15,5 @@ export type {
   TogetherAIImageModelOptions as TogetherAIImageProviderOptions,
 } from './togetherai-image-model-options';
 export { VERSION } from './version';
+
+export { togetheraiModelCapabilities } from './togetherai-model-capabilities';

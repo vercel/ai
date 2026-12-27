@@ -2,7 +2,7 @@ import ChatIdProvider from '@/components/chat-id-provider';
 import ACPHarnessChat from '@/components/acp-harness-chat';
 
 export const metadata = {
-  title: 'Cursor — AI SDK Checkout',
+  title: 'Cursor — AI SDK Coding',
 };
 
 const STORAGE_KEY = 'harness-cursor-ai-sdk-coding-chat-id';
@@ -12,7 +12,7 @@ export default function CursorAiSdkCodingPage() {
     <ChatIdProvider storageKey={STORAGE_KEY}>
       <ACPHarnessChat
         apiRoute="/api/harness/cursor/ai-sdk-coding"
-        exampleLabel="AI SDK Checkout"
+        exampleLabel="AI SDK Coding"
         harnessLabel="Cursor"
       />
     </ChatIdProvider>

@@ -8,7 +8,7 @@ import {
 } from '@ai-sdk/harness-acp';
 import { commonTool, type HarnessV1PortEndpoint } from '@ai-sdk/harness';
 import { createCredentialRequestTransformation } from '@ai-sdk/harness/utils';
-import { secureJsonParse } from '@ai-sdk/provider-utils';
+import { isRecord, secureJsonParse } from '@ai-sdk/provider-utils';
 import { z } from 'zod';
 import { codexACPAskUserQuestions } from './codex-acp-question-tool';
 
@@ -49,7 +49,7 @@ const resolveCodexACPHostToolCall: ACPResolveHostToolCall = ({
     !toolNames.includes(rawInput.tool) ||
     !isRecord(rawInput.arguments)
   ) {
-    return undefined;
+    return;
   }
   return { toolName: rawInput.tool, input: rawInput.arguments };
 };
@@ -97,6 +97,7 @@ const codexConfigSchema = z.object({
   model_provider: z.string().optional(),
   model_providers: z
     .record(
+      z.string(),
       z.object({
         base_url: z.string().optional(),
       }),
@@ -233,9 +234,13 @@ function resolveCodexACPConfig({
   const parsedConfig =
     serializedConfig == null
       ? undefined
-      : z.record(z.unknown()).safeParse(secureJsonParse(serializedConfig));
+      : z
+          .record(z.string(), z.unknown())
+          .safeParse(secureJsonParse(serializedConfig));
   const config = parsedConfig?.success ? parsedConfig.data : {};
-  const parsedFeatures = z.record(z.boolean()).safeParse(config.features);
+  const parsedFeatures = z
+    .record(z.string(), z.boolean())
+    .safeParse(config.features);
 
   return {
     ...config,
@@ -270,8 +275,4 @@ function resolveCodexACPBaseUrl({
     } catch {}
   }
   return 'https://api.openai.com/v1';
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return value != null && typeof value === 'object' && !Array.isArray(value);
 }

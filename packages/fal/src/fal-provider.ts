@@ -1,10 +1,12 @@
 import {
   NoSuchModelError,
   type Experimental_VideoModelV4,
+  type ExtensibleProviderOptions,
   type ImageModelV4,
   type ProviderV4,
   type SpeechModelV4,
   type TranscriptionModelV4,
+  type WithProviderOptions,
 } from '@ai-sdk/provider';
 import {
   resolveWith,
@@ -14,12 +16,16 @@ import {
   type FetchFunction,
 } from '@ai-sdk/provider-utils';
 import { FalImageModel } from './fal-image-model';
+import type { FalImageModelOptions } from './fal-image-model-options';
 import type { FalImageModelId } from './fal-image-settings';
+import type { FalTranscriptionModelOptions } from './fal-transcription-model-options';
 import type { FalTranscriptionModelId } from './fal-transcription-options';
 import { FalTranscriptionModel } from './fal-transcription-model';
+import type { FalSpeechModelOptions } from './fal-speech-model-options';
 import type { FalSpeechModelId } from './fal-speech-settings';
 import { FalSpeechModel } from './fal-speech-model';
 import { FalVideoModel } from './fal-video-model';
+import type { FalVideoModelOptions } from './fal-video-model-options';
 import type { FalVideoModelId } from './fal-video-settings';
 import { VERSION } from './version';
 
@@ -48,36 +54,53 @@ export interface FalProviderSettings {
   fetch?: FetchFunction;
 }
 
+type FalTypedModel<MODEL, OPTIONS> = WithProviderOptions<
+  MODEL,
+  { fal?: ExtensibleProviderOptions<OPTIONS> }
+>;
+
 export interface FalProvider extends ProviderV4 {
   /**
    * Creates a model for image generation.
    */
-  image(modelId: FalImageModelId): ImageModelV4;
+  image(
+    modelId: FalImageModelId,
+  ): FalTypedModel<ImageModelV4, FalImageModelOptions>;
 
   /**
    * Creates a model for image generation.
    */
-  imageModel(modelId: FalImageModelId): ImageModelV4;
+  imageModel(
+    modelId: FalImageModelId,
+  ): FalTypedModel<ImageModelV4, FalImageModelOptions>;
 
   /**
    * Creates a model for transcription.
    */
-  transcription(modelId: FalTranscriptionModelId): TranscriptionModelV4;
+  transcription(
+    modelId: FalTranscriptionModelId,
+  ): FalTypedModel<TranscriptionModelV4, Partial<FalTranscriptionModelOptions>>;
 
   /**
    * Creates a model for video generation.
    */
-  video(modelId: FalVideoModelId): Experimental_VideoModelV4;
+  video(
+    modelId: FalVideoModelId,
+  ): FalTypedModel<Experimental_VideoModelV4, FalVideoModelOptions>;
 
   /**
    * Creates a model for video generation.
    */
-  videoModel(modelId: FalVideoModelId): Experimental_VideoModelV4;
+  videoModel(
+    modelId: FalVideoModelId,
+  ): FalTypedModel<Experimental_VideoModelV4, FalVideoModelOptions>;
 
   /**
    * Creates a model for speech generation.
    */
-  speech(modelId: FalSpeechModelId): SpeechModelV4;
+  speech(
+    modelId: FalSpeechModelId,
+  ): FalTypedModel<SpeechModelV4, FalSpeechModelOptions>;
 
   /**
    * @deprecated Use `embeddingModel` instead.

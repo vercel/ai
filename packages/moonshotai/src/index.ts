@@ -13,3 +13,5 @@ export type {
   MoonshotAILanguageModelOptions as MoonshotAIProviderOptions,
 } from './moonshotai-chat-options';
 export { VERSION } from './version';
+
+export { moonshotaiModelCapabilities } from './moonshotai-model-capabilities';

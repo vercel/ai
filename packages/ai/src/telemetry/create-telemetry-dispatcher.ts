@@ -167,11 +167,8 @@ export function createTelemetryDispatcher({
         Callback<InferTelemetryEvent<TelemetryEvent<KEY>>>
       >
     ).map(
-      callback =>
-        ((event: TelemetryEvent<KEY>) =>
-          callback(augmentEvent(event, telemetryMetadata))) as Callback<
-          TelemetryEvent<KEY>
-        >,
+      callback => (event: TelemetryEvent<KEY>) =>
+        callback(augmentEvent(event, telemetryMetadata)),
     );
 
     if (integrationCallbacks.length === 0) {
@@ -258,6 +255,18 @@ export function createTelemetryDispatcher({
       'experimental_onDecideEnd',
       'experimental_onEvaluateEnd',
     ),
+    experimental_onExtractStart: mergeTelemetryCallback(
+      'experimental_onExtractStart',
+    ),
+    experimental_onExtractionModelCallStart: mergeTelemetryCallback(
+      'experimental_onExtractionModelCallStart',
+    ),
+    experimental_onExtractionModelCallEnd: mergeTelemetryCallback(
+      'experimental_onExtractionModelCallEnd',
+    ),
+    experimental_onExtractEnd: mergeTelemetryCallback(
+      'experimental_onExtractEnd',
+    ),
     experimental_onStreamTranscriptionStart: mergeTelemetryCallback(
       'experimental_onStreamTranscriptionStart',
     ),
@@ -320,7 +329,7 @@ export function createTelemetryDispatcher({
      * delegating to the underlying tool.
      */
     executeTool: async ({ execute, ...event }) => {
-      const augmentedEvent = augmentEvent(event, telemetryMetadata);
+      const augmentedEvent = augmentEvent(event, telemetryMetadata, true);
 
       let wrappedExecute = execute;
       for (const executeWrapper of executeToolWrappers) {

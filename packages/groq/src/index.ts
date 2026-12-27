@@ -10,3 +10,5 @@ export type {
 export type { GroqTranscriptionModelOptions } from './groq-transcription-model-options';
 export { browserSearch } from './tool/browser-search';
 export { VERSION } from './version';
+
+export { groqModelCapabilities } from './groq-model-capabilities';

@@ -1,0 +1,254 @@
+{
+  "top_logprobs": 0,
+  "temperature": 1,
+  "top_p": 1,
+  "safety_identifier": "ai-sdk-e2e-test",
+  "service_tier": "default",
+  "model": "muse-ember-1.1",
+  "reasoning": {
+    "effort": "low",
+    "summary": "detailed"
+  },
+  "background": false,
+  "tools": [
+    {
+      "type": "web_search",
+      "search_context_size": "low"
+    }
+  ],
+  "tool_choice": "auto",
+  "truncation": "disabled",
+  "id": "resp_6b19cb7a40fbf6a8d9504295",
+  "object": "response",
+  "status": "completed",
+  "created_at": 1796852602,
+  "completed_at": 1796852607,
+  "error": null,
+  "incomplete_details": null,
+  "output": [
+    {
+      "type": "reasoning",
+      "id": "rs_6b19cb7a40fbf6a8d9504295:rs_88e908f3-491e-4423-8867-b0c058163673",
+      "encrypted_content": "Q-PaDgEEwuoA9odpEOj1hTrZWf98G5wy7Mh6V9RtRWvND5T0dCb38f7SCtHSRl2sSst91OE0D78EexoQcbya3H-gD8t9mlmn72yvl8BNVRx4dGfKfQqFfaEBFKkRiDd0T26FPb2FuzsN98w5--bqBcprs_hn13U4TcsFvdOPJJ0cAx2p9nIHPASh3cD2P_UmTa42FAlaJHlmM5zYTGHWxEy7RwY4x5ZQXxuhVoMpsJ9aYXrlKgK2I4l_UqVAP9guClx2D4yH4XlXxCQH3PR7jYiRQ9MSsJOs-9Blr0msVqXKigTG_P3pddFnmLmjnAECrijHzzwjgTQSDthLWAk59uFOysPMP2iNj_dPlcNb28U8YTuayL4lbWewUu3JJ3jIQWr51KqV34PP5EgUw2c-OLmK90Udl7vItBiMdtPlIPVgosokUqq6hZCesCTLH4dn0gvN78YXNPVblAWL0V_RIACRBtKyrcIfZvoErP-1tPsXNL949YEF18EX4QIYorCXlI6-pC2mk8X0arZmYJQGcPFSIlQCfL0qRcyOlLDDCxOM8Hfeh3AhaBACOQmpG2S38ODW4UNU-1zooCM82NAZNjZubeCcReqoUdMk3r0BBxlU32Rq34ltXiWoVZgP4ZQliVLYE0DASMcldycCapL-4DprWcvbcFyxb2VwQ_k4OF7z0Ab8m4MjlTp9OjCnMnZRiEljbJ0YDEsFhY5kg9ovWnPz828fh06f9bK44hN2hbwBSEnINSfSg1C6mnl_Uz8uMtPv2Uiw3J28scbJfXgTrxI3cvgLzBZuQEcbt8AymG4KUFfdTNWcJ0Xv0g9ShSHpOd78BVVph6Bx2CIGNIvSEOaFT0j3DC14NZcGEE0-Jky3gyBzfzNUzBEmCV_QvBpCUKiVchKhC5VvYblwFQQK3L7BILSem_6wK7AUidHH7d_cTyCn7I5iSsdv17dXmPOLbQ6R2g_-IwJOPb_UYqsFXxR5ayGC3P2lf59Wx9jdT5GxlhHsJmQL8n1gZRq7Zri_CcfvsEdhgscedmrNwKnN_3caBO0eBB1Ur7W4DClFMPXB00tEnHRHLu5QGLVhZSsnbmiKOKrt7DyObjcnTjchtpr_arph6-Yfo0WYipFOWlkUsPayW5FimEsYEAmefujAAJ8JEYgT2bh0NjlrQ_LW-Kc1ZvsscZCDE4shQBui1S2AHdys3p84opjtT7I_6Sw-AcxplRmsjG3WFR_STQHk0BWzfbb7bT-w8nYIIBuELKqkbaYHBW8A6bqAoWwa2Z1Rm442NwuNm05ZeF2iTLhzkze6ePQ9srsMiggi6WYX5TAAG-RjKFv7WIC8XkK8aAJy1U5MeLgXGJ72jW96Qw_7aNBKCoFv3Xdsg00iAu9riE5uO6HEhEapVmt8FifTwtEygkbW4G3DeoctPj1SOA",
+      "summary": [],
+      "status": "completed"
+    },
+    {
+      "type": "message",
+      "id": "rs_73c584d5-9868-47b8-9494-cb18e617adf8",
+      "role": "assistant",
+      "content": [
+        {
+          "type": "output_text",
+          "text": "Checking nodejs.org for the current stable release — I'll search for the latest version and cite it in one sentence.",
+          "annotations": [],
+          "logprobs": []
+        }
+      ],
+      "phase": "commentary",
+      "status": "completed"
+    },
+    {
+      "type": "web_search_call",
+      "id": "ws_call_0d247682-eaf7-4f3c-b74f-fc5b8b09c16f",
+      "status": "completed",
+      "action": {
+        "type": "search",
+        "query": "site:nodejs.org latest stable Node.js version",
+        "sources": [
+          {
+            "type": "url",
+            "url": "https://nodejs.org/en/blog/release/v26.0.0"
+          },
+          {
+            "type": "url",
+            "url": "https://nodejs.org/en/blog/release/v26.12.1"
+          },
+          {
+            "type": "url",
+            "url": "https://nodejs.org/en/blog/release/v26.8.1"
+          },
+          {
+            "type": "url",
+            "url": "https://nodejs.org/en/blog/release/v26.5.1"
+          },
+          {
+            "type": "url",
+            "url": "https://nodejs.org/en/blog/release/v25.8.0"
+          },
+          {
+            "type": "url",
+            "url": "https://nodejs.org/en/blog/release/v26.12.0"
+          },
+          {
+            "type": "url",
+            "url": "https://nodejs.org/en/blog/release/v25.3.0"
+          },
+          {
+            "type": "url",
+            "url": "https://nodejs.org/en/blog/release/v26.9.0"
+          },
+          {
+            "type": "url",
+            "url": "https://nodejs.org/en/blog/release/v26.5.0"
+          },
+          {
+            "type": "url",
+            "url": "https://nodejs.org/en/blog/release/v26.13.1"
+          },
+          {
+            "type": "url",
+            "url": "https://nodejs.org/en/blog/release/v26.8.0"
+          },
+          {
+            "type": "url",
+            "url": "https://nodejs.org/en/download/archive/v26.4.0"
+          }
+        ]
+      }
+    },
+    {
+      "type": "reasoning",
+      "id": "rs_6b19cb7a40fbf6a8d9504295:rs_a3d98a68-9d0b-44a4-8da7-5a6d19224dde",
+      "encrypted_content": "Q-PaDgFaWW6s4NNUchXHYVygvLGdIA5OKAWTTn1AcFf3w-_lC_RBmf_Rv_hwfPAzSDMzXG9oYr1xlbyweG_y-kSnRGLKNfxuNRcEoTak43OeWMd7ubeWP09VcKLzliTWNaetLKCIJ5OzkG-WGGeXZXFeXjH3g3y-Xw33hu1FtZJkvgO6Js9hwkHC3jl0YpbPg-QJApPdtl-DAOXlmi3ysfuZSA9WZXWPFkMMHI11JE2RR-5pIkvqD0X67vfmotXGjBUd03vSfpZp-e3b4JBqiw32tp61SjCs6Yb3TQggOMDjz3DhzFBJt5zqneK1viIdVwjDTpt5IPwUGyGv3GHhsso6DHykeIZLPb39gb_o-lWwQruXE53QHegqg_yi8--ko407pJwzOqUAhjqFUQX1GEc1mXE0YAvvQgul5fRLviMZKeF0bT4dHP_osGoi5dEo_fV8DyaIgFb57rAYvvcfnl6WGcPWoafznxL2Wub5ARzOi1UKjOP_zcti-bDLAb1E-UBdcyUOWs0L7QaFSBtz7cjluozDPsb8TOKoOm-6cwZy0RTGDMIu16s_p_0T81WEkZr2MQtYvKPVfQzE5obHZ6se6A7cT0RevZ56w9Pgj4uXQ5L4z3uWpG6Cfbx_daTh--8HW7yrD_bUFmU7Mnmyn-qUvCP9JDlJNNz0wZA5_6nucCDqc4aWDxpJpkLZ4kvencQoVRH9fXaBy8P_otKuuttMv6bQ7AwLTXrvI401ydag_PXX3XAdRyAp3CAP8gsvYljBz2dYqxOtQEO5abMK69ak3Svs6162dHWEbjMf_9n9FyII9dv45md2ev8P_6WX9lyYIj9wrM_IB6ppozT-5hQ_Su_rJSi3ovJOe2OCIFrENnj7zIip_LC7beNa3qE-LJFQ5vfn8rVhe2y6-kR1ehoxsJqn8y0eyosqeLQJ5wd4A8scPdI-CfcvdmIzI_wuNKimrUWIIJALcHJSWpE0CbQM8CKAu-R7O7lNVZuqWxR2J7QAxom9jcwIKEHruAOCBFfsUR4-P7Cab34jVtmNr-hySYYyo0fmIiCAAVrV1Oxlka7ZxtEWDFQLSDvIwcUMj35m4oFtKybwH6EnxE66Z8E4tFaPQNHstNGCUc-NxzHD6a_rwaxzF0kB6_v5Xmzio68ZaWW14s5L-lVdyoEh-ixNTCzciUP6lzwO7f5mkZcGiq1d29fp7kcCNCTndxn7MgyMcjpmzm1b_DH3VF8IZFwmYSvQbd_iaASUE3S8_2FDlohlrKRkf1pdAlpmXWcG9MxXNqh_3DqiCvT8NlQ17wW6jNByTKfb_Ql0b_PPLsLfL9kzhGyG1zQB74Upv8jhN-AsgHemSnR0UTiAb7mMQqWHkKSwhueJXWy9-f7p5Ni1qoRO7mHaES30fgR1d20DJqqYEZfmGcE2ZPHXuA",
+      "summary": [],
+      "status": "completed"
+    },
+    {
+      "type": "web_search_call",
+      "id": "ws_call_62162bc9-eace-4ba5-b583-919c4c6403fb",
+      "status": "completed",
+      "action": {
+        "type": "open_page",
+        "url": "https://nodejs.org/en"
+      }
+    },
+    {
+      "type": "reasoning",
+      "id": "rs_6b19cb7a40fbf6a8d9504295:rs_2584ed9b-aa09-4742-a064-e13a71f05889",
+      "encrypted_content": "Q-PaDgFdMHGjIBYxEmB9VUo9MMIVJoDlbq5sJWQtSE9k0Y3lJTEruwMIr4UGbmlVRzdm8sKVgwpDIYZLWAzbtpmSTeKpUn-z6waK1Qbvcn3dFebLKD63do3HiJD3SZNbfaSV8xOz_SY1S3vDFZvINX3EM99krX9cjLKdhXJ5k1y7XuaX1lO_g2lBvsDlqPbIyFcyIXcNkzsMDn2zXEO8yFLgJWL873tbT9WPjaRvlJ73s8mtvBoqnBb9HGukxC-BIPnIcopa2gFhvEaXJHENN70mYxQJtPzqvnocvaoE02l7oipa4FEWglLhEKxhMgU_8_0Rw8ZQtqMqA6qunNCj1mOblVJEOL2eXKnPEJMsfdjJucWNaZnxf4YylwxTO0JxVoYGLpFCIlLc8e8JZPsZpsaPisopD7LBFI9JxSr05hKELy-fDsI83dT_MuNTebuRgeIHhAySoSL5Vb_1ayfs3wPHXlR5m6TDg10IQKz1MPUfuQSlsFSoyRZObSm6SfC9OZDMyj-csayAUk0gXdDkB6I4Vfa7TUGuo49bRZY4Sj0L61jkIHZwyzh515f22KV_WxfJmdTPDZY8csg3etJ9pWJRTUUi8fx2HWHhQ7soGkR5iFPSah70UKkjrMjau53Bgnzy8Lsj2HbC3SVleSVnoGJJNFpivHBPA5FxVtRxP53D6GNMHobX3XvbM62110DYdDcV3gnXJqLboBnWYIrLaLWb3J2ykolrQyUWJhue56tocq377L-cG0CWm_D2q6R7BaiG8JQ6Yhi40UdVc2cazHbPCstR4IvMqhud0QrDICOMsvmp31HDY7tsIzyOpTMNYtYWgWjKbeY2au8jG9sYSgtxkxEeOPeVIEEW2RFWzmglOXeJEES6HuvBy8am8tLzbxpKwa9RqcmYDpxcdSgWu8khGGFUWiL2j9M9uCbYbSEQPw3w9mTIKSD8MF9esDG_oEF4AB9PoLHISmK--znPHMLszbcHOilK-6LRF7iuBK-3RDeJ7dQm8AzyDIe3s0OEXQPXyeF197w4EvCDZQSV1hfYfSUsHvktKqDdP609Rkrd8UljAALBFHT6UYARy5dveCFDC2iZKwG_RtgsTp-P1_DKAHS7br5qllruWQ3hvtFWGdxuWIAL9lfwBl_Yyl0R28ujEsLjVRned6FQfbQpFQDQrubXcRCrGhqQUy7I6kTMUCzHaB8HTSbp-tNPlkEldbg3L5tmg3gH8j9W-g1jYu9aF8LWJae4Z9YLbjmQGb1X7WSFSpJr_0JM2S4acpJxpOctLVp2yqhKQ7iNNRfEKIcmhOhaQXcUaLxXHdj7UE4TOTvygqfhy21J0HA6_E7HUIMVsVFEWIgBuDja15mgW-StUzO6Rt13n16Kx0yNecbjO0ACBg-0Cbv2P1p63zUZOKbtrprMsTst1EasvQ",
+      "summary": [],
+      "status": "completed"
+    },
+    {
+      "type": "web_search_call",
+      "id": "ws_call_a9f1f8a6-2ac9-4919-a98c-52b0059aaa32",
+      "status": "completed",
+      "action": {
+        "type": "search",
+        "query": "Node.js releases latest LTS version 2026",
+        "sources": [
+          {
+            "type": "url",
+            "url": "https://pandromeda.com/software/nodejs-24230-is-out-new-apis-alpine-tier-2-and-a-new-cve"
+          },
+          {
+            "type": "url",
+            "url": "https://thestacksentinel.com/nodejs/"
+          },
+          {
+            "type": "url",
+            "url": "https://devstrom.net/how-to-update-node-js-version/"
+          },
+          {
+            "type": "url",
+            "url": "https://stackchief.com:443/blog/Which%20Version%20of%20Node.js%20Should%20You%20Use%3F"
+          },
+          {
+            "type": "url",
+            "url": "https://thestacksentinel.com/nodejs/releases/"
+          },
+          {
+            "type": "url",
+            "url": "https://www.techprovidence.com/nodejs-26-14-0-lts-whats-new/"
+          },
+          {
+            "type": "url",
+            "url": "https://blog.thexaris-labs.com/api/pdf/node-26-lts-fetch-https-queued-requests-wrong-trace-context-2026?lang=en"
+          },
+          {
+            "type": "url",
+            "url": "https://dev.to/devtalk94/nodejs-26-lts-upgrade-guide-from-node-22-and-24-491d"
+          },
+          {
+            "type": "url",
+            "url": "http://dev.to/indirectb/nodejs-26-lts-flag-free-temporal-security-patches-and-what-breaks-4bai"
+          },
+          {
+            "type": "url",
+            "url": "https://endoflife.date/nodejs"
+          },
+          {
+            "type": "url",
+            "url": "https://www.codelz.com/node-release-schedule-every-release-lts/"
+          },
+          {
+            "type": "url",
+            "url": "https://www.masaischool.com/blog/nodejs-release-schedule-explained/"
+          }
+        ]
+      }
+    },
+    {
+      "type": "web_search_call",
+      "id": "ws_call_373b8433-47ff-40cb-9f15-4868cf426235",
+      "status": "completed",
+      "action": {
+        "type": "open_page",
+        "url": "https://nodejs.org/en/about/releases"
+      }
+    },
+    {
+      "type": "web_search_call",
+      "id": "ws_call_e88c678c-01cd-4340-957a-2f36e02f6180",
+      "status": "completed",
+      "action": {
+        "type": "open_page",
+        "url": "https://nodejs.org/dist/index.json"
+      }
+    },
+    {
+      "type": "reasoning",
+      "id": "rs_6b19cb7a40fbf6a8d9504295:rs_d1309cb2-7817-4c32-963b-63324a2a617e",
+      "encrypted_content": "Q-PaDgF8CXEP3OxcZZ29M_0rvMksBR82p0k-KBho9T3cji-1TBWs4NLu5-O66AQ-peV7uz0-2V1VrhxA2fZYr4EbrUIbwllPMrYjaD5V4UG3SzcdiMatRtdljyR1ZlUPVx3b3_OtOG2jlkhhLG4kt8_SvxDEVvhExrZkMuHRwQuljonQpGxq3un99gbxZcBRrdxJzDJ9LZgf88CuH8ikySN4tUoIHWl2GEU8jGyr4lLJuoE_Qan3_M5ORB_izoICB6wU0zLKVLKWSzGnKWGfDArIxfyZzY34RmFDHVtoQyDu70R8C1GdLvYxqXpBQyvEjiHNDS7jFqKm9KWN3i9Un-NkGBQDyq1EM1M1t0Y9DY2Get1IoLwJIlyF4ssFr2cidqmgHfD2QWPEwPZN9g8eGtNj8JNTObBaROBw5Zlr8vQylqJGt_8XfFwyX24kyPEsPFzg5y-dKSaVNhjry7TWOeHNJNHWVzbRc7pv6556SMbJ_KA1x5cMYz9JcqTuQS_DJ8Lp8cuNdMb3-lss-H3t4B961UOxoEfHtA5PegU7N0pFe_lTlXU0OcDTpxBntECFbbkTwl7naBRyCf8_VvIuCNk1-ZCxe3LRmB5GngHrSgjb7ma7MTQDqspE_T00XtjK1l6YDI0_Eu_1jz4IxkBCg4AsxjaVqZwLTX3xf6PEeCbQDYoI70OCE4iMgdZzcdTbGr7eEEmwCTCUvlh500M6xdW3NSkIpmyfqDbmIjURd2tAuYDcYsN_JFH9Hk7AJq_X8vxhBc2W_KvSh8GPMv6IT4DXdYIMZFCbd2CVStpN7clOouSu-GApZ3eK4XhmkXrHkaMhGfAuCNfV7Rn-PHom7cY55WwRA-5dCCOKF1A-G90aKfCkxi_TnSJIMboB_6aVueLZU-44VeklxKe3fABkYNY_-kJpCPor9lIjIS6BPnZaWIVcpiDGE32royUXmfdaUQHx3jHH5rI-37Dowbazn2UWWbmNmtJU63XJ22WttF6u6UjrGrdcSLi9ESqpkUEmmE6SodrlUjnpMfPWZ4fIz99CkxP3xi74PzoY_72BvPd_zRPPZqo8R9SGoGsCi2ZICe4q0AFosWH-M_-Nfzq6ygbXO2MbOYP-nUZWV8QfTeSNtUVihT4p_LSpDHxfZIz-hF_PAw2_oyKtUSNgughGopOD9GfzkDq3ToVdCdjLOLA958oQfjBKka_X9_uJF3nrNrH05MY6Cegb3PdbVRGc0nhaoPjyFgg995C_occZ4KB_QSP0bXfjdJL5kJSufHF4TIuqTqxl094-db8HUsMFDROLXVNIVPQE2Z-2Red7rb4bcGdEtEcFwN5dBGlp2cYHyJHw7jz_dCEiE44nnWEP8nSWnFDrldndbFdWx_jw2rO6rNH2KjJU_iu9WHwJ00m9megCnGiFaAcdQwPTyLi5qynCeCXdZmsyYnjADluIRg1SyxBBYFCTXsCm0c3RiMvmojRaOgdcLfiC5ypc2NU1OxFku98436OQMojNsvjG2SNFXwV0fPzazbifA0XNHD6-9la_knSIFbXVsua3JiM0MtHB_NCZs8B7bmWQSz9lsSh9eQOsIlwfUkMr5_LsAL8h1YBkr98ppS7oSAuoZw4bVnNvlXs0dL32YDV8QdtCB6DHjrL2jidrhmf1guofLFkyGwVZDvyEdMBmWuAtPQ2pTI9Nr79pFJ2AT-RlytrM0I_Mu4-HP-tcfJg4R7Eof_QyIs-WDcNF4lbi8nnVNYUzJjNQkZW3AASd1L21RpEfBfznrmi9EGDYbkxUv1ln5empkJSjSAkaoYsvnx5DN1jjc1zXSDLmpCHUYkgkkBNsDFIF9Dwzi55mor_6kX1FZe-GXIeG3-lq544bHYHH9erE_TiUw2W_T6lj1FdkIhwbAFstVWIf7EhpyGwctIX2J2NbeMuEfZpTkFyzPAKG66FBHLQLHYF5GivqfuY1IBZ5jNhYHY0P6CDj56Ro2drZ86jUHRjnvuXx1La5c8gX6Hmlc5aBVw7rdw32pnWxzBTucn7W7OzTSzuDMfADML-mmO9WslTLpbZ8didIvOe8RFbfQA0h11870Jr9fSzEpuGoulPkTpBzs2znv7tef2JMIP6IFsZWLabPcCwCUNirrg8725CxmHB9TZ5mG5MWI5I7s2N2FiRIPRnnBQPAOdLEH6i1ce94XgkNIxF1trgvruMqaIWfkO5Wwao3bMQNkJZqfXFLkxDZmFTKQ8NoYxWJ1XBiPDbFBb2t44lw6q_ORreY-8omKOIuSAegYfzmdD7J8YCfmPYPacdWb5OpczX9Zi3352KU869a3R_4hEzwsUGvERXm_qEtmZJPkSxi-vKcVYKwr2tRMr705Bbd7Hs4D5wgQNJwYLQQ-ilyH2VgwXg8QtGqCNTlvqAhvv6SQThgJx98qSoKAzHwp5AupCwk4N7FjcSNLzZlql5rSc_dQtQGXXeCwtB0BRtKJSILKCPguTbBY60RkN5WlrI8m6jM3Rc9rii2vcyFMH8tulhkoN3QZkTgFeEd07LbKxsdZBR1w8F-4lK73Vjk7Nllel0mATSuFSQKCImuDTGUXMhS3m9PknoG-v4VB7y_QdfPqcyllDUH5_FtwVkgU8LNxFTb90DoPNMxhEQGUtMGX0eqwNgjEL3mmJLddidUbNj36o7uS4PkSayC9wiIz71OdmMaSx0YlQt2k1f6djEE_8cZ6lvxcI-JGKsxbQ1rUCGd-w3KyoE9Ov4GtI_oDgb5DaeZlig7oKBMJOwjnM3ANR55MtA6f51f1X80nmVfirqJ6j0",
+      "summary": [],
+      "status": "completed"
+    },
+    {
+      "type": "message",
+      "id": "msg_63183111-f028-4106-bd4b-5690ccb6d9e2",
+      "role": "assistant",
+      "content": [
+        {
+          "type": "output_text",
+          "text": "The latest stable Node.js major version is 26.",
+          "annotations": [
+            {
+              "type": "url_citation",
+              "url": "https://nodejs.org/en/about/releases",
+              "start_index": 0,
+              "end_index": 45,
+              "title": "Node.js — Node.js Releases"
+            }
+          ],
+          "logprobs": []
+        }
+      ],
+      "status": "completed"
+    }
+  ],
+  "instructions": null,
+  "usage": {
+    "input_tokens": 16445,
+    "input_tokens_details": {
+      "cached_tokens": 0
+    },
+    "output_tokens": 651,
+    "output_tokens_details": {
+      "reasoning_tokens": 301
+    },
+    "total_tokens": 17096
+  },
+  "parallel_tool_calls": true,
+  "store": false
+}

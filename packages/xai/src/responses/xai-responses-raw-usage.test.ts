@@ -40,14 +40,14 @@ function createResponse(usage: Record<string, unknown>) {
     id: 'resp_123',
     object: 'response',
     status: 'completed',
-    model: 'grok-4-fast-non-reasoning',
+    model: 'grok-4.7',
     output: [],
     usage,
   };
 }
 
 function createModel() {
-  return new XaiResponsesLanguageModel('grok-4-fast-non-reasoning', {
+  return new XaiResponsesLanguageModel('grok-4.7', {
     provider: 'xai.responses',
     baseURL: 'https://api.x.ai/v1',
     headers: () => ({ Authorization: 'Bearer test-key' }),

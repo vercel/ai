@@ -14,7 +14,7 @@ export class TextStreamChatTransport<
   }
 
   protected processResponseStream(
-    stream: ReadableStream<Uint8Array<ArrayBufferLike>>,
+    stream: ReadableStream<Uint8Array>,
   ): ReadableStream<UIMessageChunk> {
     return transformTextToUiMessageStream({
       stream: stream.pipeThrough(

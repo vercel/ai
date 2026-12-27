@@ -3,6 +3,7 @@ import type {
   AssistantModelMessage,
   ToolContent,
   ToolModelMessage,
+  ToolResultPart,
 } from '../prompt';
 import { createToolModelOutput } from '../prompt/create-tool-model-output';
 import { getOwn } from '../util/get-own';
@@ -16,9 +17,11 @@ import { getToolCallInputSchemaInput } from './tool-call';
  */
 export async function toResponseMessages<TOOLS extends ToolSet>({
   content: inputContent,
+  runningToolResults = [],
   tools,
 }: {
   content: Array<ContentPart<TOOLS>>;
+  runningToolResults?: ToolResultPart[];
   tools: TOOLS | undefined;
 }): Promise<Array<AssistantModelMessage | ToolModelMessage>> {
   const responseMessages: Array<AssistantModelMessage | ToolModelMessage> = [];
@@ -159,7 +162,7 @@ export async function toResponseMessages<TOOLS extends ToolSet>({
     });
   }
 
-  const toolResultContent: ToolContent = [];
+  const toolResultContent: ToolContent = [...runningToolResults];
   for (const part of inputContent) {
     if (
       part.type !== 'tool-approval-response' &&

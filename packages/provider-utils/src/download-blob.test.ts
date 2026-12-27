@@ -341,7 +341,7 @@ describe('downloadBlob() SSRF protection', () => {
         status: 302,
         headers: new Headers({ location: 'https://cdn.example.com/image.png' }),
         body: null,
-      } as unknown as Response)
+      })
       .mockResolvedValueOnce(
         createMockStreamResponse({
           body: content,
@@ -381,7 +381,7 @@ describe('downloadBlob() SSRF protection', () => {
         ok: false,
         headers: new Headers(),
         body: null,
-      } as unknown as Response)
+      })
       .mockResolvedValueOnce(
         createMockStreamResponse({
           body: content,
@@ -428,7 +428,7 @@ describe('downloadBlob() SSRF protection', () => {
       ok: false,
       headers: new Headers(),
       body: null,
-    } as unknown as Response);
+    });
     globalThis.fetch = fetchMock;
 
     try {
@@ -451,7 +451,7 @@ describe('downloadBlob() SSRF protection', () => {
       status: 302,
       headers: new Headers({ location: 'https://10.0.0.1/internal' }),
       body: null,
-    } as unknown as Response);
+    });
     globalThis.fetch = fetchMock;
 
     try {

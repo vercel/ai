@@ -1,4 +1,4 @@
-import { z } from 'zod/v4';
+import { z, type ZodInfer } from '../zod';
 
 export type OpenAICompatibleChatModelId = string;
 
@@ -32,6 +32,6 @@ export const openaiCompatibleLanguageModelChatOptions = z.object({
   strictJsonSchema: z.boolean().optional(),
 });
 
-export type OpenAICompatibleLanguageModelChatOptions = z.infer<
+export type OpenAICompatibleLanguageModelChatOptions = ZodInfer<
   typeof openaiCompatibleLanguageModelChatOptions
 >;

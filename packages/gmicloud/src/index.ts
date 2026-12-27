@@ -5,3 +5,5 @@ export type {
 } from './gmicloud-provider';
 export type { GmicloudErrorData } from './gmicloud-error';
 export { VERSION } from './version';
+
+export { gmicloudModelCapabilities } from './gmicloud-model-capabilities';

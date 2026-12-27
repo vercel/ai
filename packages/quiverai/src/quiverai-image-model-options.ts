@@ -89,7 +89,7 @@ export const quiveraiImageModelOptionsSchema = lazySchema(() =>
       presencePenalty: z.number().min(-2).max(2).nullable().optional(),
 
       /**
-       * Maximum number of output tokens (1 - 65536 for Arrow 2 models).
+       * Maximum number of output tokens (1 - 65536 for Arrow 2 and 2.5 SVG endpoints).
        * The legacy upper bound of 131072 is retained for other model IDs.
        */
       maxOutputTokens: z.number().int().min(1).max(131072).optional(),

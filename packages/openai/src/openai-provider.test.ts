@@ -55,7 +55,7 @@ describe('createOpenAI', () => {
       });
 
       expect(fetchMock).toHaveBeenCalledTimes(1);
-      const call = fetchMock.mock.calls[0]!;
+      const call = fetchMock.mock.calls[0];
       expect(call[0]).toBe('https://api.openai.com/v1/embeddings');
     });
 
@@ -73,7 +73,7 @@ describe('createOpenAI', () => {
       });
 
       expect(fetchMock).toHaveBeenCalledTimes(1);
-      const call = fetchMock.mock.calls[0]!;
+      const call = fetchMock.mock.calls[0];
       expect(call[0]).toBe('https://proxy.openai.example/v1/embeddings');
     });
 
@@ -92,7 +92,7 @@ describe('createOpenAI', () => {
       });
 
       expect(fetchMock).toHaveBeenCalledTimes(1);
-      const call = fetchMock.mock.calls[0]!;
+      const call = fetchMock.mock.calls[0];
       expect(call[0]).toBe('https://option.openai.example/v1/embeddings');
     });
 
@@ -150,7 +150,7 @@ describe('createOpenAI', () => {
       } catch {}
 
       expect(fetchMock).toHaveBeenCalledTimes(1);
-      const call = fetchMock.mock.calls[0]!;
+      const call = fetchMock.mock.calls[0];
       expect(call[0]).toBe('https://proxy.openai.example/v1/responses');
     });
 
@@ -176,7 +176,7 @@ describe('createOpenAI', () => {
       } catch {}
 
       expect(fetchMock).toHaveBeenCalledTimes(1);
-      const call = fetchMock.mock.calls[0]!;
+      const call = fetchMock.mock.calls[0];
       expect(call[0]).toBe('https://proxy.openai.example/v1/chat/completions');
     });
   });

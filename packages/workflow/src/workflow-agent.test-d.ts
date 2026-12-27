@@ -7,7 +7,6 @@ import {
   type InferUITools,
   type Instructions,
   type ModelMessage,
-  type ToolSet,
   type UIMessage,
 } from 'ai';
 import type { ModelCallStreamPart } from './do-stream-step.js';
@@ -133,7 +132,7 @@ describe('WorkflowAgent types', () => {
       runtimeContext: { tenantId: 'tenant-1' },
       tools,
       stopWhen: ({ steps }) => {
-        const last = steps[0]!;
+        const last = steps[0];
         expectTypeOf<
           IsAny<typeof last.runtimeContext>
         >().toEqualTypeOf<false>();
@@ -141,12 +140,12 @@ describe('WorkflowAgent types', () => {
           tenantId: string;
         }>();
 
-        const toolCall = last.staticToolCalls[0]!;
+        const toolCall = last.staticToolCalls[0];
         expectTypeOf(toolCall.toolName).toEqualTypeOf<'lookup'>();
         expectTypeOf<IsAny<typeof toolCall.input>>().toEqualTypeOf<false>();
         expectTypeOf(toolCall.input).toEqualTypeOf<{ query: string }>();
 
-        const toolResult = last.staticToolResults[0]!;
+        const toolResult = last.staticToolResults[0];
         expectTypeOf<IsAny<typeof toolResult.output>>().toEqualTypeOf<false>();
         expectTypeOf(toolResult.output).toEqualTypeOf<{ count: number }>();
         return false;
@@ -156,7 +155,7 @@ describe('WorkflowAgent types', () => {
     agent.stream({
       prompt: 'Look something up.',
       stopWhen: ({ steps }) => {
-        const last = steps[0]!;
+        const last = steps[0];
         expectTypeOf<
           IsAny<typeof last.runtimeContext>
         >().toEqualTypeOf<false>();
@@ -164,12 +163,12 @@ describe('WorkflowAgent types', () => {
           tenantId: string;
         }>();
 
-        const toolCall = last.staticToolCalls[0]!;
+        const toolCall = last.staticToolCalls[0];
         expectTypeOf(toolCall.toolName).toEqualTypeOf<'lookup'>();
         expectTypeOf<IsAny<typeof toolCall.input>>().toEqualTypeOf<false>();
         expectTypeOf(toolCall.input).toEqualTypeOf<{ query: string }>();
 
-        const toolResult = last.staticToolResults[0]!;
+        const toolResult = last.staticToolResults[0];
         expectTypeOf<IsAny<typeof toolResult.output>>().toEqualTypeOf<false>();
         expectTypeOf(toolResult.output).toEqualTypeOf<{ count: number }>();
         return false;
@@ -471,12 +470,9 @@ describe('WorkflowAgent types', () => {
   });
 
   it('uses broad callback fields for broad and dynamic tool sets', () => {
-    type BroadStartEvent = Parameters<
-      WorkflowAgentOnToolExecutionStartCallback<ToolSet>
-    >[0];
-    type BroadEndEvent = Parameters<
-      WorkflowAgentOnToolExecutionEndCallback<ToolSet>
-    >[0];
+    type BroadStartEvent =
+      Parameters<WorkflowAgentOnToolExecutionStartCallback>[0];
+    type BroadEndEvent = Parameters<WorkflowAgentOnToolExecutionEndCallback>[0];
     type BroadSuccessEvent = Extract<BroadEndEvent, { success: true }>;
 
     expectTypeOf<BroadStartEvent['toolCall']>().toEqualTypeOf<ToolCall>();

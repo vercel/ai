@@ -47,7 +47,7 @@ function startAuthentication({
     timeoutMs,
     onAuthenticated,
   });
-  return { socket, onAuthenticated, challenge: socket.sent[0]! };
+  return { socket, onAuthenticated, challenge: socket.sent[0] };
 }
 
 function proofFor({

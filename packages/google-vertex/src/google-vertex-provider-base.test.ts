@@ -2,6 +2,7 @@ import type * as ProviderUtilsModule from '@ai-sdk/provider-utils';
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { createGoogleVertex } from './google-vertex-provider-base';
 import {
+  DecisionGoogleModel,
   GoogleInteractionsLanguageModel,
   GoogleLanguageModel,
   GoogleSpeechModel,
@@ -40,6 +41,7 @@ vi.mock('@ai-sdk/provider-utils', async importOriginal => {
 });
 
 vi.mock('@ai-sdk/google/internal', () => ({
+  DecisionGoogleModel: vi.fn(),
   GoogleLanguageModel: vi.fn(),
   GoogleInteractionsLanguageModel: vi.fn(),
   GoogleSpeechModel: vi.fn(),
@@ -149,6 +151,54 @@ describe('google-vertex-provider-base', () => {
     });
 
     expect(() => provider.interactions('gemini-omni-flash-preview')).toThrow(
+      /do not support Express Mode API keys/,
+    );
+  });
+
+  it('should create a decision model targeting the location-scoped decisions resource', () => {
+    const provider = createGoogleVertex({
+      project: 'test-project',
+      location: 'global',
+    });
+    provider.decisionModel('gemini-decision-2');
+
+    expect(DecisionGoogleModel).toHaveBeenCalledWith(
+      'gemini-decision-2',
+      expect.objectContaining({
+        provider: 'google.vertex.decision',
+        // No `/publishers/google` suffix — the decision model appends
+        // `/decisions` to reach `.../locations/{location}/decisions`.
+        baseURL:
+          'https://aiplatform.googleapis.com/v1beta1/projects/test-project/locations/global',
+        headers: expect.any(Function),
+      }),
+    );
+  });
+
+  it('should use the multi-region host for decision models', () => {
+    const provider = createGoogleVertex({
+      project: 'test-project',
+      location: 'eu',
+    });
+    provider.decisionModel('gemini-decision-2');
+
+    expect(DecisionGoogleModel).toHaveBeenCalledWith(
+      'gemini-decision-2',
+      expect.objectContaining({
+        baseURL:
+          'https://aiplatform.eu.rep.googleapis.com/v1beta1/projects/test-project/locations/eu',
+      }),
+    );
+  });
+
+  it('should throw for decision models when an Express Mode API key is set', () => {
+    process.env.GOOGLE_VERTEX_API_KEY = 'test-api-key';
+    const provider = createGoogleVertex({
+      project: 'test-project',
+      location: 'global',
+    });
+
+    expect(() => provider.decisionModel('gemini-decision-2')).toThrow(
       /do not support Express Mode API keys/,
     );
   });

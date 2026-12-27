@@ -9,20 +9,6 @@ import { createUIMessageStreamResponse } from './create-ui-message-stream-respon
 import type { UIMessageStreamOnEndCallback } from './ui-message-stream-on-end-callback';
 import type { UIMessage } from '../ui/ui-messages';
 
-const usage = {
-  inputTokens: {
-    total: 3,
-    noCache: 3,
-    cacheRead: undefined,
-    cacheWrite: undefined,
-  },
-  outputTokens: {
-    total: 1,
-    text: 1,
-    reasoning: undefined,
-  },
-};
-
 function createAbortableModel() {
   return new MockLanguageModelV4({
     doStream: async ({ abortSignal }) => {

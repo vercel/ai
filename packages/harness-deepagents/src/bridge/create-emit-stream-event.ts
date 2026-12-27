@@ -309,7 +309,7 @@ export function createEmitStreamEvent({
           data.output.status === 'error';
         let output: unknown = data.output ?? '';
         if (output && typeof output === 'object' && 'content' in output) {
-          output = (output as { content: unknown }).content;
+          output = output.content;
         }
         emit({
           type: 'tool-result',

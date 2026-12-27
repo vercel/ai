@@ -11,8 +11,6 @@ import { run } from '../../lib/run';
 const messages: ModelMessage[] = [];
 
 run(async () => {
-  let toolResponseAvailable = false;
-
   const result = streamText({
     model: amazonBedrock('us.anthropic.claude-haiku-4-5-20251001-v1:0'),
     maxOutputTokens: 512,
@@ -77,6 +75,5 @@ run(async () => {
     messages.push({ role: 'tool', content: toolResponses });
   }
 
-  toolResponseAvailable = toolCalls.length > 0;
   console.log('Messages:', messages[0].content);
 });

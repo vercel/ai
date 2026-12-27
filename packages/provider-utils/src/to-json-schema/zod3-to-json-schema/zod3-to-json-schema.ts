@@ -6,7 +6,7 @@ import { getRefs } from './refs';
 import { parseAnyDef } from './parsers/any';
 
 const zod3ToJsonSchema = (
-  schema: ZodSchema<any>,
+  schema: ZodSchema,
   options?: Partial<Options> | string,
 ): JsonSchema7Type & {
   $schema?: string;
@@ -16,24 +16,21 @@ const zod3ToJsonSchema = (
 } => {
   const refs = getRefs(options);
 
-  let definitions =
-    typeof options === 'object' && options.definitions
-      ? Object.entries(options.definitions).reduce(
-          (acc: { [key: string]: JsonSchema7Type }, [name, schema]) => ({
-            ...acc,
-            [name]:
-              parseDef(
-                schema._def,
-                {
-                  ...refs,
-                  currentPath: [...refs.basePath, refs.definitionPath, name],
-                },
-                true,
-              ) ?? parseAnyDef(),
-          }),
-          {},
-        )
-      : undefined;
+  let definitions: { [key: string]: JsonSchema7Type } | undefined;
+  if (typeof options === 'object' && options.definitions) {
+    definitions = {};
+    for (const [name, schema] of Object.entries(options.definitions)) {
+      definitions[name] =
+        parseDef(
+          schema._def,
+          {
+            ...refs,
+            currentPath: [...refs.basePath, refs.definitionPath, name],
+          },
+          true,
+        ) ?? parseAnyDef();
+    }
+  }
 
   const name =
     typeof options === 'string'
@@ -42,7 +39,7 @@ const zod3ToJsonSchema = (
         ? undefined
         : options?.name;
 
-  const main =
+  const main: JsonSchema7Type =
     parseDef(
       schema._def,
       name === undefined
@@ -52,7 +49,7 @@ const zod3ToJsonSchema = (
             currentPath: [...refs.basePath, refs.definitionPath, name],
           },
       false,
-    ) ?? (parseAnyDef() as JsonSchema7Type);
+    ) ?? parseAnyDef();
 
   const title =
     typeof options === 'object' &&

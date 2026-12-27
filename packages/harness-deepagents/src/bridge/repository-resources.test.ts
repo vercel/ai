@@ -61,8 +61,8 @@ describe('Deep Agents repository resources', () => {
   async function loadMemory(middlewares: ReturnType<typeof createMiddlewares>) {
     const hook = middlewares.memory.beforeAgent;
     const result = await (typeof hook === 'function'
-      ? hook({} as never, {} as never)
-      : hook?.hook({} as never, {} as never));
+      ? hook({} as never, {})
+      : hook?.hook({} as never, {}));
     return (result as { memoryContents?: Record<string, string> } | undefined)
       ?.memoryContents;
   }
@@ -74,13 +74,13 @@ describe('Deep Agents repository resources', () => {
           {
             skillsMetadata: null,
           } as never,
-          {} as never,
+          {},
         )
       : hook?.hook(
           {
             skillsMetadata: null,
           } as never,
-          {} as never,
+          {},
         ));
     return (
       result as

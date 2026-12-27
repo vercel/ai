@@ -1,3 +1,4 @@
+import { isRecord } from '@ai-sdk/harness/bridge';
 import type { ACPResolvedProviderAuthentication } from './acp-v1-bridge-environment';
 import type { ACPClientApp } from '../../acp-auth';
 import type { ACPAuthentication } from '../acp-v1-settings';
@@ -158,8 +159,4 @@ function asRecord(value: unknown): Readonly<Record<string, unknown>> {
     throw new Error('ACP profile data must resolve to an object.');
   }
   return value;
-}
-
-function isRecord(value: unknown): value is Readonly<Record<string, unknown>> {
-  return value != null && typeof value === 'object' && !Array.isArray(value);
 }

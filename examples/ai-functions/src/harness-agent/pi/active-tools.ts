@@ -1,14 +1,14 @@
-import { HarnessAgent, type HarnessAgentSession } from '@ai-sdk/harness/agent';
-import { createPi } from './_create';
-import { createVercelNetworkSandboxSession } from '@ai-sdk/sandbox-vercel';
+import { HarnessAgent } from '@ai-sdk/harness/agent';
+import { createPi } from '@ai-sdk/harness-pi';
 import { tool } from 'ai';
-import { z } from 'zod';
+import { z } from 'zod/v4';
+import { getHarnessAgentAuth } from '../_auth';
+import { createExampleSandbox } from '../_sandbox';
 import { printFullStream } from '../../lib/print-full-stream';
 import { run } from '../../lib/run';
 
-const pi = createPi();
-
 run(async () => {
+  const sandbox = createExampleSandbox();
   const weather = tool({
     description: 'Get the current temperature for a city.',
     inputSchema: z.object({ city: z.string() }),
@@ -23,19 +23,16 @@ run(async () => {
   });
 
   const agent = new HarnessAgent({
-    harness: pi,
+    auth: getHarnessAgentAuth(),
+    harness: createPi(),
+    getSandboxSession: sandbox.getSandboxSession,
     tools: { weather },
     activeTools: ['weather'],
   });
 
-  const sandboxSession = await createVercelNetworkSandboxSession({
-    runtime: 'node24',
-    timeout: 10 * 60 * 1000,
-    template: await agent.getSandboxTemplate(),
-  });
-  let session: HarnessAgentSession | undefined;
+  let session: Awaited<ReturnType<typeof agent.createSession>> | undefined;
   try {
-    session = await agent.createSession({ sandboxSession });
+    session = await agent.createSession({ sandboxId: sandbox.sandboxId });
     const result = await agent.stream({
       session,
       prompt:
@@ -43,8 +40,23 @@ run(async () => {
     });
 
     await printFullStream({ result });
+    const toolCalls = await result.toolCalls;
+    if (!toolCalls.some(call => call.toolName === 'weather')) {
+      throw new Error('Expected `weather` tool to be called.');
+    }
+    const disallowedCall = toolCalls.find(call => call.toolName !== 'weather');
+    if (disallowedCall != null) {
+      throw new Error(
+        `Unexpected tool call outside activeTools: ${disallowedCall.toolName}`,
+      );
+    }
   } finally {
-    await session?.destroy();
-    await sandboxSession.destroy();
+    if (
+      session != null &&
+      'destroy' in session &&
+      typeof session.destroy === 'function'
+    )
+      await session.destroy();
+    await sandbox.destroy();
   }
 });

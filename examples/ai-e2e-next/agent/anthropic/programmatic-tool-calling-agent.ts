@@ -24,7 +24,7 @@ export const anthropicProgrammaticToolCallingAgent = new ToolLoopAgent({
         container: {
           id: options?.containerId,
         },
-      } satisfies AnthropicLanguageModelOptions as any,
+      } satisfies AnthropicLanguageModelOptions,
     },
   }),
 

@@ -1,7 +1,6 @@
 import {
   anthropic,
   forwardAnthropicContainerIdFromLastStep,
-  type AnthropicLanguageModelOptions,
 } from '@ai-sdk/anthropic';
 import { generateText, isStepCount, tool } from 'ai';
 import { z } from 'zod';
@@ -59,7 +58,7 @@ run(async () => {
       stepIndex++;
       console.log(`\n${'='.repeat(60)}`);
       console.log(`STEP ${stepIndex}`);
-      console.log(`${'='.repeat(60)}`);
+      console.log('='.repeat(60));
 
       console.log('\nRequest body:');
       console.log(JSON.stringify(request.body, null, 2));
@@ -71,7 +70,7 @@ run(async () => {
 
   console.log(`\n${'='.repeat(60)}`);
   console.log('FINAL RESULT');
-  console.log(`${'='.repeat(60)}`);
+  console.log('='.repeat(60));
   console.log('Text:', result.text);
   console.log('Steps:', result.steps.length);
 });

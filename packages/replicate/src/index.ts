@@ -15,3 +15,5 @@ export type {
 } from './replicate-video-model-options';
 export type { ReplicateVideoModelId } from './replicate-video-settings';
 export { VERSION } from './version';
+
+export { replicateModelCapabilities } from './replicate-model-capabilities';

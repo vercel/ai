@@ -13,9 +13,7 @@ class MockHttpChatTransport extends HttpChatTransport<UIMessage> {
   constructor(options: HttpChatTransportInitOptions<UIMessage> = {}) {
     super(options);
   }
-  protected processResponseStream(
-    stream: ReadableStream<Uint8Array<ArrayBufferLike>>,
-  ): ReadableStream<UIMessageChunk> {
+  protected processResponseStream(): ReadableStream<UIMessageChunk> {
     return new ReadableStream();
   }
 }

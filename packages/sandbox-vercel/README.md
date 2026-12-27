@@ -16,7 +16,6 @@ npm i @ai-sdk/sandbox-vercel
 import { createVercelNetworkSandboxSession } from '@ai-sdk/sandbox-vercel';
 
 const networkSandboxSession = await createVercelNetworkSandboxSession({
-  runtime: 'node24',
   ports: [3000],
 });
 const sandboxSession = networkSandboxSession.restricted();

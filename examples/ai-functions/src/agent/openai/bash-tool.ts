@@ -1,9 +1,14 @@
 import { createJustBashNetworkSandboxSession } from '@ai-sdk/sandbox-just-bash';
-import { experimental_createBashTool as createBashTool } from '@ai-sdk/tool-bash';
+import { createBashTool } from '@ai-sdk/tool-bash';
 import { isStepCount, ToolLoopAgent } from 'ai';
 import { run } from '../../lib/run';
 
 run(async () => {
+  const agent = new ToolLoopAgent({
+    model: 'openai/gpt-6-astra',
+    tools: { bash: createBashTool({ timeout: 10_000 }) },
+    stopWhen: isStepCount(15),
+  });
   const session = await createJustBashNetworkSandboxSession();
 
   try {
@@ -15,15 +20,8 @@ run(async () => {
         { product: 'Pears', revenue: 80 },
       ]),
     });
-    const bash = await createBashTool({ sandbox, timeout: 10_000 });
-
-    const agent = new ToolLoopAgent({
-      model: 'openai/gpt-6-astra',
-      tools: { bash },
-      stopWhen: isStepCount(15),
-    });
-
     const result = await agent.generate({
+      experimental_sandbox: sandbox,
       prompt:
         'What is our total sales revenue? Write a short summary to report.md.',
     });

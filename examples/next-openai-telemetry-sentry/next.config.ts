@@ -1,7 +1,11 @@
 import { withSentryConfig } from '@sentry/nextjs';
 
 export default withSentryConfig(
-  {},
+  {
+    experimental: {
+      turbopackDetectGlobalVirtualStore: true,
+    },
+  },
   {
     org: process.env.SENTRY_ORG,
     project: process.env.SENTRY_PROJECT,

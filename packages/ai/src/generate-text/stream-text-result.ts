@@ -4,6 +4,7 @@ import type {
   Context,
   IdGenerator,
   ToolSet,
+  ToolResultPart,
   UserModelMessage,
 } from '@ai-sdk/provider-utils';
 import type { ServerResponse } from 'node:http';
@@ -49,6 +50,7 @@ import type {
   StaticToolResult,
   TypedToolResult,
 } from './tool-result';
+import type { StoppedBy } from './stopped-by';
 
 export type UIMessageStreamOptions<UI_MESSAGE extends UIMessage> = {
   /**
@@ -265,6 +267,17 @@ export interface StreamTextResult<
    * Automatically consumes the stream.
    */
   readonly rawFinishReason: PromiseLike<string | undefined>;
+
+  /**
+   * Why the generation stopped its tool loop. Unlike `finishReason`, which
+   * describes the last model call, it tells whether the model, a stop
+   * condition, a tool without an `execute` function, or a tool approval ended
+   * the loop. `streamText` and `ToolLoopAgent` always set it. Like
+   * `finishReason`, it rejects when the stream is aborted.
+   *
+   * Automatically consumes the stream.
+   */
+  readonly stoppedBy?: PromiseLike<StoppedBy | undefined>;
 
   /**
    * The total token usage of the generated response.
@@ -600,8 +613,16 @@ export type TextStreamStartStepPart = {
   warnings: CallWarning[];
 };
 
+export type TextStreamResetStepPart = {
+  type: 'reset-step';
+};
+
 export type TextStreamFinishStepPart = {
   type: 'finish-step';
+  /** Acknowledgements sent to the model for tools that are still running. */
+  runningToolResults?: ToolResultPart[];
+  /** Client tool calls from earlier steps whose results arrived in this step. */
+  lateToolCallIds?: string[];
   response: Omit<LanguageModelResponseMetadata, 'messages' | 'body'>;
   usage: LanguageModelUsage;
   performance: StepResultPerformance;
@@ -618,6 +639,12 @@ export type TextStreamFinishPart = {
   type: 'finish';
   finishReason: FinishReason;
   rawFinishReason: string | undefined;
+
+  /**
+   * Why the generation stopped its tool loop. `streamText` and
+   * `ToolLoopAgent` always set it.
+   */
+  stoppedBy?: StoppedBy;
   totalUsage: LanguageModelUsage;
 };
 
@@ -662,6 +689,7 @@ export type TextStreamPart<TOOLS extends ToolSet> =
   | TextStreamToolApprovalResponsePart<TOOLS>
   | TextStreamSteeringMessagePart
   | TextStreamStartStepPart
+  | TextStreamResetStepPart
   | TextStreamFinishStepPart
   | TextStreamStartPart
   | TextStreamFinishPart

@@ -154,9 +154,7 @@ const arrayOutputStrategy = <ELEMENT>(
         definitions,
         $defs,
         ...itemSchema
-      } = (await schema.jsonSchema) as JSONSchema7 & {
-        $defs?: JSONSchema7['definitions'];
-      };
+      } = await schema.jsonSchema;
 
       return {
         $schema: 'http://json-schema.org/draft-07/schema#',
@@ -349,7 +347,7 @@ const enumOutputStrategy = <ENUM extends string>(
         };
       }
 
-      const result = value.result as string;
+      const result = value.result;
 
       return enumValues.includes(result as ENUM)
         ? { success: true, value: result as ENUM }
@@ -374,7 +372,7 @@ const enumOutputStrategy = <ENUM extends string>(
         };
       }
 
-      const result = value.result as string;
+      const result = value.result;
       const possibleEnumValues = enumValues.filter(enumValue =>
         enumValue.startsWith(result),
       );
@@ -419,9 +417,9 @@ export function getOutputStrategy<SCHEMA>({
 }): OutputStrategy<any, any, any> {
   switch (output) {
     case 'object':
-      return objectOutputStrategy(asSchema(schema!));
+      return objectOutputStrategy(asSchema(schema));
     case 'array':
-      return arrayOutputStrategy(asSchema(schema!));
+      return arrayOutputStrategy(asSchema(schema));
     case 'enum':
       return enumOutputStrategy(enumValues! as Array<string>);
     case 'no-schema':

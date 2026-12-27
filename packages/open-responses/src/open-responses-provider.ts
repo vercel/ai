@@ -1,8 +1,10 @@
 import {
   type APICallError,
+  type ExtensibleProviderOptions,
   NoSuchModelError,
   type LanguageModelV4,
   type ProviderV4,
+  type WithProviderOptions,
 } from '@ai-sdk/provider';
 import {
   type Resolvable,
@@ -18,16 +20,31 @@ import {
 } from './open-responses-extension';
 import { createOpenResponsesTools } from './open-responses-tools';
 import { OpenResponsesLanguageModel } from './responses/open-responses-language-model';
+import type { OpenResponsesLanguageModelOptions } from './responses/open-responses-language-model-options';
 import { VERSION } from './version';
 import type { OpenResponsesConfig } from './responses/open-responses-config';
 
-export interface OpenResponsesProvider extends ProviderV4 {
-  (modelId: string): LanguageModelV4;
+type OpenResponsesTypedLanguageModel<NAME extends string = string> =
+  string extends NAME
+    ? LanguageModelV4
+    : WithProviderOptions<
+        LanguageModelV4,
+        {
+          [K in NAME]?: ExtensibleProviderOptions<OpenResponsesLanguageModelOptions>;
+        }
+      >;
+
+export interface OpenResponsesProvider<
+  NAME extends string = string,
+> extends ProviderV4 {
+  (modelId: string): OpenResponsesTypedLanguageModel<NAME>;
+
+  languageModel(modelId: string): OpenResponsesTypedLanguageModel<NAME>;
 
   tools: ReturnType<typeof createOpenResponsesTools>;
 }
 
-export interface OpenResponsesProviderSettings {
+export interface OpenResponsesProviderSettings<NAME extends string = string> {
   /**
    * URL for the Open Responses API POST endpoint.
    */
@@ -36,7 +53,7 @@ export interface OpenResponsesProviderSettings {
   /**
    * Provider name. Used as key for provider options and metadata.
    */
-  name: string;
+  name: NAME;
 
   /**
    * API key for authenticating requests.
@@ -47,13 +64,18 @@ export interface OpenResponsesProviderSettings {
   /**
    * Custom headers to include in the requests.
    */
-  headers?: Resolvable<Record<string, string>>;
+  headers?: Resolvable<Record<string, string | undefined>>;
 
   /**
    * Custom fetch implementation. You can use it as a middleware to intercept requests,
    * or to provide a custom fetch implementation for e.g. testing.
    */
   fetch?: FetchFunction;
+
+  /**
+   * Optional ID generator for generated parts such as URL citation sources.
+   */
+  generateId?: () => string;
 
   /**
    * Custom handler for non-successful HTTP responses.
@@ -98,6 +120,19 @@ export interface OpenResponsesProviderSettings {
   userAgentSuffix?: string;
 
   /**
+   * Supported URL patterns by media type that the endpoint can fetch directly.
+   *
+   * @default `{ 'image/*': [/^https?:\/\/.*$/] }`
+   */
+  supportedUrls?: OpenResponsesConfig['supportedUrls'];
+
+  /**
+   * Optional function to transform the request body before sending it to the
+   * endpoint (for example, to inject vendor-specific fields).
+   */
+  transformRequestBody?: OpenResponsesConfig['transformRequestBody'];
+
+  /**
    * Codecs for Open Responses extension tools, items, and streaming events.
    *
    * @experimental This API may change in a future release.
@@ -105,9 +140,9 @@ export interface OpenResponsesProviderSettings {
   experimental_extensions?: readonly OpenResponsesExtensionRegistration[];
 }
 
-export function createOpenResponses(
-  options: OpenResponsesProviderSettings,
-): OpenResponsesProvider {
+export function createOpenResponses<NAME extends string = string>(
+  options: OpenResponsesProviderSettings<NAME>,
+): OpenResponsesProvider<NAME> {
   const providerName = options.name;
   const customToolId = options.customToolId ?? 'open-responses.custom';
   const extensionRegistry = createOpenResponsesExtensionRegistry(
@@ -140,11 +175,13 @@ export function createOpenResponses(
       fetch: options.fetch,
       failedResponseHandler: options.failedResponseHandler,
       getResponseErrorMetadata: options.getResponseErrorMetadata,
-      generateId: () => generateId(),
+      generateId: options.generateId ?? (() => generateId()),
       extensionRegistry,
       strictResponseInput: options.strictResponseInput,
       customToolId,
       structuredOutputs: options.structuredOutputs,
+      supportedUrls: options.supportedUrls,
+      transformRequestBody: options.transformRequestBody,
     });
   };
 
@@ -173,5 +210,5 @@ export function createOpenResponses(
     throw new NoSuchModelError({ modelId, modelType: 'imageModel' });
   };
 
-  return provider as OpenResponsesProvider;
+  return provider;
 }

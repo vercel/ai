@@ -20,7 +20,7 @@ import {
   type FetchFunction,
   type Resolvable,
 } from '@ai-sdk/provider-utils';
-import { z } from 'zod/v4';
+import { z } from './zod';
 import { convertToPerplexityDecisionState } from './convert-to-perplexity-decision-state';
 import {
   perplexityErrorSchema,

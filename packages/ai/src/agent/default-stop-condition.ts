@@ -1,5 +1,9 @@
-import { logWarnings } from '../logger/log-warnings';
-import type { StopCondition } from '../generate-text/stop-condition';
+import { createLogWarnings } from '../logger/create-log-warnings';
+import type { LogWarningsFunction } from '../logger/log-warnings';
+import {
+  withStepLimit,
+  type StopCondition,
+} from '../generate-text/stop-condition';
 
 /**
  * Logs the warning for the default stopWhen condition.
@@ -8,12 +12,14 @@ export function logDefaultStopConditionWarning({
   stepCount,
   provider,
   modelId,
+  onWarning,
 }: {
   stepCount: number;
   provider: string;
   modelId: string;
+  onWarning?: LogWarningsFunction;
 }): void {
-  logWarnings({
+  createLogWarnings(onWarning)({
     provider,
     model: modelId,
     warnings: [
@@ -34,15 +40,21 @@ export function logDefaultStopConditionWarning({
  */
 export function createDefaultStopCondition(
   stepCount: number,
+  onWarning?: LogWarningsFunction,
 ): StopCondition<any, any> {
-  return ({ steps }) => {
+  return withStepLimit(stepCount, ({ steps }) => {
     if (steps.length !== stepCount) {
       return false;
     }
 
     const { provider, modelId } = steps[steps.length - 1].model;
-    logDefaultStopConditionWarning({ stepCount, provider, modelId });
+    logDefaultStopConditionWarning({
+      stepCount,
+      provider,
+      modelId,
+      onWarning,
+    });
 
     return true;
-  };
+  });
 }

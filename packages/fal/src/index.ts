@@ -14,3 +14,5 @@ export type {
 } from './fal-video-model-options';
 export type { FalVideoModelId } from './fal-video-settings';
 export { VERSION } from './version';
+
+export { falModelCapabilities } from './fal-model-capabilities';

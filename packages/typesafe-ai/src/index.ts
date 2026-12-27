@@ -13,3 +13,5 @@ export type { TypeSafeAiDecisionModelOptions } from './typesafe-ai-decision-mode
 /** @deprecated Use `Experimental_TypeSafeAiDecisionModelId` instead. */
 export type Experimental_TypeSafeAiEvaluationModelId =
   TypeSafeAiDecisionModelId;
+
+export { typeSafeAiModelCapabilities } from './typesafe-ai-model-capabilities';

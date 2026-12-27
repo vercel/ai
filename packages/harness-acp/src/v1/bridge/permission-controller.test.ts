@@ -3,7 +3,15 @@ import type {
   RequestPermissionRequest,
   ToolCallUpdate,
 } from '@agentclientprotocol/sdk';
-import { link, mkdir, mkdtemp, rm, symlink, writeFile } from 'node:fs/promises';
+import {
+  link,
+  mkdir,
+  mkdtemp,
+  rm,
+  stat,
+  symlink,
+  writeFile,
+} from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -18,7 +26,12 @@ let workDir: string;
 let otherWorkDir: string;
 
 beforeEach(async () => {
-  sandboxDir = await mkdtemp(path.join(tmpdir(), 'acp-permissions-'));
+  sandboxDir = await mkdtemp(
+    path.join(
+      process.env.AI_SDK_WRITE_PROTECTION_TEST_DIR ?? tmpdir(),
+      'acp-permissions-',
+    ),
+  );
   workDir = path.join(sandboxDir, 'session-1');
   otherWorkDir = path.join(sandboxDir, 'session-2');
   await mkdir(workDir);
@@ -110,7 +123,13 @@ function getApprovalId({ events }: { events: BridgeEvent[] }): string {
 describe('ACP permission controller', () => {
   describe('location resolution', () => {
     beforeEach(async () => {
-      await mkdir(path.join(workDir, 'nested'));
+      await mkdir(path.join(workDir, 'nested/deep'), { recursive: true });
+      await symlink('nested/deep', path.join(workDir, 'deep-internal'), 'dir');
+      await symlink(
+        path.join(workDir, 'nested'),
+        path.join(sandboxDir, 'alias'),
+        'dir',
+      );
       await mkdir(path.join(otherWorkDir, 'nested'));
       await symlink(otherWorkDir, path.join(workDir, 'external'), 'dir');
       await symlink(
@@ -137,6 +156,17 @@ describe('ACP permission controller', () => {
       { location: '..config', trusted: true },
       { location: 'new/nested/file.txt', trusted: true },
       { location: 'internal/new/file.txt', trusted: true },
+      { location: 'deep-internal/../file.txt', trusted: true },
+      { location: 'file with spaces.txt', trusted: true },
+      { location: '~file.txt', trusted: true },
+      { location: 'deep-internal/../../session-2/file.txt', trusted: false },
+      { location: '../alias/../session-2/file.txt', trusted: false },
+      { location: '~', trusted: false },
+      { location: '~/file.txt', trusted: false },
+      { location: ' file.txt', trusted: false },
+      { location: 'file.txt ', trusted: false },
+      { location: '\tfile.txt', trusted: false },
+      { location: 'file.txt\n', trusted: false },
       { location: '../session-2/file.txt', trusted: false },
       { location: '../session-1-other/file.txt', trusted: false },
       { location: 'external/file.txt', trusted: false },
@@ -165,6 +195,22 @@ describe('ACP permission controller', () => {
         ).resolves.toBe(trusted);
       },
     );
+
+    it.each([
+      'deep-internal/../../session-2/file.txt',
+      '../alias/../session-2/file.txt',
+    ])('requires approval for absolute ambiguous path %s', async location => {
+      await expect(
+        areACPToolLocationsTrusted({
+          workDir,
+          toolCall: {
+            toolCallId: 'call-1',
+            kind: 'search',
+            locations: [{ path: `${workDir}/${location}` }],
+          },
+        }),
+      ).resolves.toBe(false);
+    });
 
     it.each([
       {
@@ -446,6 +492,51 @@ describe('ACP permission controller', () => {
   ] as const)(
     '$permissionMode $kind location checks',
     ({ permissionMode, kind }) => {
+      it.each([
+        'internal/../../session-2/file.txt',
+        '../alias/../session-2/file.txt',
+        '~',
+        '~/file.txt',
+        ' ../session-2/file.txt',
+        'file.txt ',
+        '\tfile.txt',
+        'file.txt\n',
+      ])('requires approval for ambiguous location %j', async location => {
+        await mkdir(path.join(workDir, 'nested/deep'), { recursive: true });
+        await symlink('nested/deep', path.join(workDir, 'internal'), 'dir');
+        await symlink(
+          path.join(workDir, 'nested'),
+          path.join(sandboxDir, 'alias'),
+          'dir',
+        );
+        const fake = createFakeTurn();
+        const controller = createACPPermissionController({
+          turn: fake.turn,
+          workDir,
+          sessionId: 'session-1',
+          permissionMode,
+          hasPermissionModeMapping: false,
+          emitToolCall: () => {},
+          claimHostToolPermission: async () => undefined,
+        });
+        const request = controller.requestPermission(
+          permissionRequest({
+            toolCallId: 'call-1',
+            kind,
+            toolCall: {
+              locations: [{ path: 'file.txt' }, { path: location }],
+            },
+          }),
+        );
+        const approvalId = await vi.waitFor(() =>
+          getApprovalId({ events: fake.events }),
+        );
+        fake.respond({ approvalId, approved: false });
+        await expect(request).resolves.toEqual({
+          outcome: { outcome: 'selected', optionId: 'reject-once' },
+        });
+      });
+
       it.each(['absolute', 'relative', 'mixed'] as const)(
         'requires approval for %s locations outside the workspace',
         async locationType => {
@@ -797,6 +888,49 @@ describe('ACP permission controller', () => {
     });
 
     describe.each(['edit', 'delete', 'move'] as const)('%s', kind => {
+      it('requires approval for a case-equivalent existing protected file', async ({
+        skip,
+      }) => {
+        await writeFile(path.join(workDir, '.github/mcp.json'), '{}');
+        const exact = await stat(path.join(workDir, '.github/mcp.json'));
+        const variant = await stat(
+          path.join(workDir, '.GITHUB/MCP.JSON'),
+        ).catch(() => undefined);
+        if (
+          variant == null ||
+          exact.dev !== variant.dev ||
+          exact.ino !== variant.ino
+        ) {
+          skip();
+          return;
+        }
+        const fake = createFakeTurn();
+        const controller = createACPPermissionController({
+          turn: fake.turn,
+          workDir,
+          sessionId: 'session-1',
+          permissionMode: 'allow-edits',
+          hasPermissionModeMapping: false,
+          writeProtectedPaths: ['.github/mcp.json'],
+          emitToolCall: () => {},
+          claimHostToolPermission: async () => undefined,
+        });
+        const request = controller.requestPermission(
+          permissionRequest({
+            toolCallId: 'case-variant',
+            kind,
+            toolCall: { locations: [{ path: '.GITHUB/MCP.JSON' }] },
+          }),
+        );
+        const approvalId = await vi.waitFor(() =>
+          getApprovalId({ events: fake.events }),
+        );
+        fake.respond({ approvalId, approved: false });
+        await expect(request).resolves.toEqual({
+          outcome: { outcome: 'selected', optionId: 'reject-once' },
+        });
+      });
+
       it.each([
         { approved: true, expectedOptionId: 'allow-once' },
         { approved: false, expectedOptionId: 'reject-once' },
@@ -835,11 +969,33 @@ describe('ACP permission controller', () => {
     });
 
     it.each([
-      { permissionMode: 'allow-edits', kind: 'edit' },
-      { permissionMode: 'allow-reads', kind: 'edit' },
+      {
+        permissionMode: 'allow-edits',
+        kind: 'edit',
+        protectedPath: '.claude',
+        location: '.claude/settings.json',
+      },
+      {
+        permissionMode: 'allow-reads',
+        kind: 'edit',
+        protectedPath: '.claude',
+        location: '.claude/settings.json',
+      },
+      ...(['edit', 'delete', 'move'] as const).map(kind => ({
+        permissionMode: 'allow-edits' as const,
+        kind,
+        protectedPath: '.github/mcp.json',
+        location: '.github/mcp.json',
+      })),
+      ...(['edit', 'delete', 'move'] as const).map(kind => ({
+        permissionMode: 'allow-edits' as const,
+        kind,
+        protectedPath: '.github/mcp.json',
+        location: '.github/MCP.JSON',
+      })),
     ] as const)(
-      'requests approval for configured paths with $permissionMode $kind',
-      async ({ permissionMode, kind }) => {
+      'requests approval for $location with $permissionMode $kind',
+      async ({ permissionMode, kind, protectedPath, location }) => {
         const fake = createFakeTurn();
         const controller = createACPPermissionController({
           turn: fake.turn,
@@ -847,7 +1003,7 @@ describe('ACP permission controller', () => {
           sessionId: 'session-1',
           permissionMode,
           hasPermissionModeMapping: false,
-          writeProtectedPaths: ['.claude'],
+          writeProtectedPaths: [protectedPath],
           emitToolCall: () => {},
           claimHostToolPermission: async () => undefined,
         });
@@ -855,7 +1011,7 @@ describe('ACP permission controller', () => {
           permissionRequest({
             toolCallId: 'call-1',
             kind,
-            toolCall: { locations: [{ path: '.claude/settings.json' }] },
+            toolCall: { locations: [{ path: location }] },
           }),
         );
         const approvalId = await vi.waitFor(() =>

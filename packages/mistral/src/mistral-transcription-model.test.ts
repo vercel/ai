@@ -369,7 +369,7 @@ describe('doGenerate', () => {
     expect(server.calls[0].requestUserAgent).toContain(
       'ai-sdk-mistral/0.0.0-test',
     );
-    expect(customFetch.mock.calls[0]![1]?.signal).toBe(abortController.signal);
+    expect(customFetch.mock.calls[0][1]?.signal).toBe(abortController.signal);
   });
 
   it('should use a custom base URL and fetch implementation', async () => {
@@ -390,7 +390,7 @@ describe('doGenerate', () => {
     });
 
     expect(customFetch).toHaveBeenCalledOnce();
-    expect(customFetch.mock.calls[0]![0]).toBe(
+    expect(customFetch.mock.calls[0][0]).toBe(
       'https://custom.mistral.example/v2/audio/transcriptions',
     );
   });

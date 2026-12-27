@@ -1,5 +1,6 @@
 import {
   InvalidResponseDataError,
+  UnsupportedFunctionalityError,
   type LanguageModelV4,
   type LanguageModelV4CallOptions,
   type LanguageModelV4Content,
@@ -33,6 +34,7 @@ import {
   createOpenAIProviderStreamError,
   throwIfOpenAIStreamErrorBeforeOutput,
 } from '../openai-stream-error';
+import { removeUnsupportedPromptCacheBreakpoints } from '../remove-unsupported-prompt-cache-breakpoints';
 import { resolveOpenAIReasoningEffort } from '../resolve-openai-reasoning-effort';
 import {
   convertOpenAIChatUsage,
@@ -152,6 +154,15 @@ export class OpenAIChatLanguageModel implements LanguageModelV4 {
 
     if (
       requiresNoReasoningEffort &&
+      modelCapabilities.reasoning.efforts?.includes('none') === false
+    ) {
+      throw new UnsupportedFunctionalityError({
+        functionality: `function tools with ${this.modelId} in the Chat Completions API; use the Responses API instead`,
+      });
+    }
+
+    if (
+      requiresNoReasoningEffort &&
       isCustomReasoning(reasoning) &&
       reasoning !== 'none'
     ) {
@@ -200,12 +211,18 @@ export class OpenAIChatLanguageModel implements LanguageModelV4 {
 
     const { messages, warnings: messageWarnings } =
       await convertToOpenAIChatMessages({
-        prompt,
+        prompt: removeUnsupportedPromptCacheBreakpoints({
+          prompt,
+          providerOptionsNames,
+          support: modelCapabilities.promptCache.breakpoints,
+          warnings,
+        }),
         systemMessageMode:
           openaiOptions.systemMessageMode ??
           (isReasoningModel
             ? 'developer'
             : modelRequestConfig.systemMessageMode),
+        providerOptionsNames,
       });
 
     warnings.push(...messageWarnings);
@@ -491,7 +508,7 @@ export class OpenAIChatLanguageModel implements LanguageModelV4 {
         type: 'tool-call' as const,
         toolCallId: toolCall.id || generateId(),
         toolName: toolCall.function.name,
-        input: toolCall.function.arguments!,
+        input: toolCall.function.arguments,
       });
     }
 

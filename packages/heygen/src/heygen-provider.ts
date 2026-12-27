@@ -1,8 +1,10 @@
 import {
   NoSuchModelError,
+  type ExtensibleProviderOptions,
   type ProviderV4,
   type Experimental_DecisionModelV4 as DecisionModelV4,
   type Experimental_VideoModelV4 as VideoModelV4,
+  type WithProviderOptions,
 } from '@ai-sdk/provider';
 import {
   resolveWith,
@@ -13,8 +15,12 @@ import {
   type FetchFunction,
 } from '@ai-sdk/provider-utils';
 import { DecisionHeyGenModel } from './heygen-decision-model';
-import type { HeyGenDecisionModelId } from './heygen-decision-model-options';
+import type {
+  HeyGenDecisionModelId,
+  HeyGenDecisionModelOptions,
+} from './heygen-decision-model-options';
 import { HeyGenVideoModel } from './heygen-video-model';
+import type { HeyGenVideoModelOptions } from './heygen-video-model-options';
 import type { HeyGenVideoModelId } from './heygen-video-settings';
 import { VERSION } from './version';
 
@@ -29,11 +35,22 @@ export interface HeyGenProviderSettings {
   fetch?: FetchFunction;
 }
 
+type HeyGenTypedModel<MODEL, OPTIONS> = WithProviderOptions<
+  MODEL,
+  { heygen?: ExtensibleProviderOptions<OPTIONS> }
+>;
+
 export interface HeyGenProvider extends ProviderV4 {
-  video(modelId: HeyGenVideoModelId): VideoModelV4;
-  videoModel(modelId: HeyGenVideoModelId): VideoModelV4;
+  video(
+    modelId: HeyGenVideoModelId,
+  ): HeyGenTypedModel<VideoModelV4, HeyGenVideoModelOptions>;
+  videoModel(
+    modelId: HeyGenVideoModelId,
+  ): HeyGenTypedModel<VideoModelV4, HeyGenVideoModelOptions>;
   /** Creates an experimental decision model using the HeyGen Decision API. */
-  decisionModel(modelId: HeyGenDecisionModelId): DecisionModelV4;
+  decisionModel(
+    modelId: HeyGenDecisionModelId,
+  ): HeyGenTypedModel<DecisionModelV4, HeyGenDecisionModelOptions>;
 }
 
 export function createHeyGen(

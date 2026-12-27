@@ -392,7 +392,7 @@ describe('options.onStart', () => {
 
     await embed({
       model: new MockEmbeddingModelV4({
-        doEmbed: async ({ values }) => {
+        doEmbed: async () => {
           callOrder.push('doEmbed');
           return { embeddings: [dummyEmbedding], warnings: [] };
         },
@@ -573,7 +573,7 @@ describe('options.onEnd', () => {
 
     await embed({
       model: new MockEmbeddingModelV4({
-        doEmbed: async ({ values }) => {
+        doEmbed: async () => {
           callOrder.push('doEmbed');
           return { embeddings: [dummyEmbedding], warnings: [] };
         },
@@ -633,7 +633,7 @@ describe('options.onStart and onEnd together', () => {
 
     await embed({
       model: new MockEmbeddingModelV4({
-        doEmbed: async ({ values }) => {
+        doEmbed: async () => {
           callOrder.push('doEmbed');
           return { embeddings: [dummyEmbedding], warnings: [] };
         },

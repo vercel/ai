@@ -1,109 +1,242 @@
-import { HarnessCapabilityUnsupportedError } from '@ai-sdk/harness';
-import { createMCPClient, type MCPClient } from '@ai-sdk/mcp';
-import { z } from 'zod/v4';
-import type { FxTool } from './fx-runtime';
+import type {
+  HarnessV2ToolExecutionValue,
+  HarnessV2TurnSettings,
+} from '@ai-sdk/harness';
+import {
+  createMCPClient,
+  type MCPClient,
+  type ListToolsResult,
+} from '@ai-sdk/mcp';
+import type { JSONValue } from '@ai-sdk/provider';
+import { createMcpAdapter } from 'libfx/mcp';
+import type { FxHostTool, FxToolResult } from 'libfx/node';
 
-type FxMcpServerConfig = {
-  url: string;
-  type?: 'http' | 'sse' | 'streamableHttp';
-  headers?: Record<string, string>;
+/**
+ * Serializable discovery snapshot; executable tools and connections never enter
+ * this value, so it can be restored without contacting a server.
+ */
+export type FxMcpCatalog = {
+  /**
+   * Servers in configuration order, which also determines instruction order.
+   */
+  servers: Array<{
+    /**
+     * Local configuration key, not the server's self-reported identity.
+     */
+    name: string;
+    /**
+     * Instructions from the recorded initialization handshake.
+     */
+    instructions?: string;
+    /**
+     * Original definitions paired with stable, model-facing names.
+     */
+    tools: Array<{
+      /**
+       * Name resolved by this adapter before the model sees the tool.
+       */
+      name: string;
+      /**
+       * Original MCP definition, retained for native tool reconstruction.
+       */
+      definition: ListToolsResult['tools'][number];
+    }>;
+  }>;
 };
 
-const fxMcpServerConfigSchema = z.looseObject({
-  url: z.string(),
-  type: z.enum(['http', 'sse', 'streamableHttp']).optional(),
-  headers: z.record(z.string(), z.string()).optional(),
-  disabled: z.boolean().optional(),
-});
-
-function parseFxMcpServerConfig({
-  serverName,
-  config,
-}: {
-  serverName: string;
-  config: unknown;
-}): FxMcpServerConfig | undefined {
-  if (
-    typeof config === 'object' &&
-    config != null &&
-    'disabled' in config &&
-    config.disabled === true
-  )
-    return undefined;
-  const parsed = fxMcpServerConfigSchema.safeParse(config);
-  if (parsed.success) return parsed.data;
-  const issue = parsed.error.issues[0];
-  if (
-    issue.path.length === 0 ||
-    ['url', 'type'].includes(String(issue.path[0]))
-  ) {
-    throw new HarnessCapabilityUnsupportedError({
-      harnessId: 'fx',
-      message: `fx MCP server ${serverName} must use an HTTP or SSE URL. Command/stdio servers are not supported.`,
-    });
-  }
-  throw new Error(
-    `Invalid fx MCP server ${serverName} field ${issue.path.join('.')}: ${issue.message}`,
-  );
-}
-
+/**
+ * Turn-local native MCP access with discovery separated from executable tools.
+ * Creating tools from a catalog does not open connections.
+ */
 export type FxMcpRuntime = {
-  tools: FxTool[];
-  instructions: string;
+  discover(options: { abortSignal: AbortSignal }): Promise<FxMcpCatalog>;
+  createTools(options: { catalog: FxMcpCatalog }): Promise<FxHostTool[]>;
   close(): Promise<void>;
 };
 
-export async function createFxMcpRuntime(options: {
-  mcpServers?: Record<string, unknown>;
-  abortSignal?: AbortSignal;
-}): Promise<FxMcpRuntime> {
-  const clients: MCPClient[] = [];
-  const tools: FxTool[] = [];
-  const instructions: string[] = [];
-  const packageName: string = 'libfx/mcp';
-  const { createMcpAdapter } = (await import(packageName)) as {
-    createMcpAdapter(
-      client: unknown,
-      options: { prefix: string },
-    ): Promise<{ tools: FxTool[] }>;
-  };
+/**
+ * Owns HTTP clients for one turn. Native libfx naming and conversion are reused
+ * with cached definitions during replay, while real calls connect lazily.
+ */
+export function createFxMcpRuntime(options: {
+  mcpServers: NonNullable<HarnessV2TurnSettings['mcpServers']>;
+  abortSignal: AbortSignal;
+}): FxMcpRuntime {
+  const connections = new Map<string, Promise<MCPClient>>();
+  let closed = false;
   const close = async () => {
-    await Promise.all(clients.map(client => client.close()));
+    if (closed) return;
+    closed = true;
+    options.abortSignal.removeEventListener('abort', onAbort);
+    await Promise.allSettled(
+      [...connections.values()].map(async connection =>
+        (await connection).close(),
+      ),
+    );
   };
-  try {
-    for (const [serverName, rawConfig] of Object.entries(
-      options.mcpServers ?? {},
-    )) {
-      const config = parseFxMcpServerConfig({ serverName, config: rawConfig });
-      if (!config) continue;
-      const client = await createMCPClient({
-        transport: {
-          type: config.type === 'sse' ? 'sse' : 'http',
-          url: config.url,
-          headers: config.headers,
-        },
-        initializationOptions: { signal: options.abortSignal },
-      });
-      clients.push(client);
-      if (client.instructions) instructions.push(client.instructions);
-      const adapter = await createMcpAdapter(
-        {
-          listTools: (input?: { cursor?: string }) =>
-            client.listTools({ params: input }),
-          callTool: (
-            input: { name: string; arguments?: Record<string, unknown> },
-            _unused: unknown,
-            context: { signal: AbortSignal },
-          ) =>
-            client.callTool({ ...input, options: { signal: context.signal } }),
-        },
-        { prefix: `mcp_${serverName.replace(/[^A-Za-z0-9_-]/g, '_')}_` },
-      );
-      tools.push(...adapter.tools);
+  const onAbort = () => {
+    void close();
+  };
+  options.abortSignal.addEventListener('abort', onAbort, { once: true });
+
+  const connect = (name: string): Promise<MCPClient> => {
+    options.abortSignal.throwIfAborted();
+    if (closed) throw new Error('fx MCP runtime is closed.');
+    let connection = connections.get(name);
+    if (connection != null) return connection;
+    const config = options.mcpServers[name];
+    if (
+      config == null ||
+      (config.type !== undefined && config.type !== 'http')
+    ) {
+      throw new Error('fx MCP servers must use Streamable HTTP.');
     }
+    connection = createMCPClient({
+      transport: {
+        type: 'http',
+        url: config.url,
+        headers: config.headers == null ? undefined : { ...config.headers },
+      },
+      initializationOptions: { signal: options.abortSignal },
+    });
+    connections.set(name, connection);
+    return connection;
+  };
+  const prefix = (name: string) =>
+    `mcp_${name.replace(/[^A-Za-z0-9_-]/g, '_')}_`;
+
+  return {
+    async discover({ abortSignal }) {
+      try {
+        const servers: FxMcpCatalog['servers'] = [];
+        for (const name of Object.keys(options.mcpServers)) {
+          const client = await connect(name);
+          const definitions: ListToolsResult['tools'] = [];
+          const adapter = await createMcpAdapter(
+            {
+              listTools: async params => {
+                const page = await client.listTools({
+                  params,
+                  options: { signal: abortSignal },
+                });
+                definitions.push(...page.tools);
+                return page;
+              },
+              callTool: () => {
+                throw new Error('MCP discovery cannot execute tools.');
+              },
+            },
+            { prefix: prefix(name) },
+          );
+          servers.push({
+            name,
+            instructions: client.instructions,
+            tools: adapter.tools.map((tool, index) => ({
+              name: tool.name,
+              definition: definitions[index],
+            })),
+          });
+        }
+        return { servers };
+      } catch (error) {
+        await close();
+        throw error;
+      }
+    },
+    async createTools({ catalog }) {
+      const tools: FxHostTool[] = [];
+      for (const server of catalog.servers) {
+        const adapter = await createMcpAdapter(
+          {
+            listTools: () => ({
+              tools: server.tools.map(tool => tool.definition),
+            }),
+            callTool: async (input, _schema, context) =>
+              (await connect(server.name)).callTool({
+                name: input.name,
+                arguments: input.arguments as Record<string, unknown>,
+                options: {
+                  signal:
+                    context?.signal == null
+                      ? options.abortSignal
+                      : AbortSignal.any([options.abortSignal, context.signal]),
+                },
+              }),
+          },
+          { prefix: prefix(server.name) },
+        );
+        adapter.tools.forEach((tool, index) => {
+          if (tool.name !== server.tools[index].name)
+            throw new Error('fx MCP catalog names changed during replay.');
+          tools.push({ ...tool, writes: true });
+        });
+      }
+      return tools;
+    },
+    close,
+  };
+}
+
+/**
+ * Records native content conversion inside the tool effect, including the rich
+ * content attached to a returned MCP error, so libfx receives it on replay too.
+ */
+export async function executeFxMcpTool(options: {
+  tool: FxHostTool;
+  input: unknown;
+  executionId: string;
+  sessionId: string;
+  abortSignal: AbortSignal;
+}): Promise<HarnessV2ToolExecutionValue> {
+  let result: unknown;
+  let isError = false;
+  try {
+    result = await options.tool.execute(options.input, {
+      executionId: options.executionId,
+      sessionId: options.sessionId,
+      signal: options.abortSignal,
+    });
   } catch (error) {
-    await close().catch(() => {});
-    throw error;
+    if (options.abortSignal.aborted) throw error;
+    const rich =
+      error instanceof Error
+        ? (error as Error & { toolResult?: FxToolResult }).toolResult
+        : undefined;
+    if (rich == null) throw error;
+    result = rich;
+    isError = true;
   }
-  return { tools, instructions: instructions.join('\n\n'), close };
+  const rich =
+    typeof result === 'object' &&
+    result !== null &&
+    'type' in result &&
+    result.type === 'libfx.tool-result'
+      ? (result as FxToolResult)
+      : undefined;
+  return {
+    raw: result as JSONValue,
+    modelOutput: {
+      type: 'content',
+      value: [
+        {
+          type: 'text',
+          text:
+            rich?.text ??
+            (typeof result === 'string' ? result : JSON.stringify(result)),
+        },
+        ...(rich?.images ?? []).flatMap(image =>
+          image.data === undefined
+            ? []
+            : [
+                {
+                  type: 'image-data' as const,
+                  data: image.data,
+                  mediaType: image.mimeType,
+                },
+              ],
+        ),
+      ],
+    },
+    isError,
+  };
 }

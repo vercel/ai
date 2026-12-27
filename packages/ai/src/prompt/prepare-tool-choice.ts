@@ -11,5 +11,5 @@ export function prepareToolChoice({
     ? { type: 'auto' }
     : typeof toolChoice === 'string'
       ? { type: toolChoice }
-      : { type: 'tool' as const, toolName: toolChoice.toolName as string };
+      : { type: 'tool' as const, toolName: toolChoice.toolName };
 }

@@ -1,7 +1,11 @@
 import { createMdxComponents } from '@vercel/geistdocs/mdx';
 import { LogoIconVercelSvg } from '@vercel/geistdocs/assets/logos';
+import type {
+  GeistdocsSourceBundle,
+  GeistdocsSourcePage,
+} from '@vercel/geistdocs/source';
 import type { MDXComponents } from 'mdx/types';
-import type { ComponentProps, ComponentType, JSX } from 'react';
+import type { ComponentProps, ComponentType, JSX, ReactNode } from 'react';
 import { ExampleLinks } from '@/components/docs/example-links';
 import { IndexCards } from '@/components/docs/index-cards';
 import { Check, Cross } from '@/components/docs/inline-icons';
@@ -33,6 +37,7 @@ import { ButtonLink, GithubLink } from '@/components/docs/misc';
 import { Note } from '@/components/docs/note';
 import { PropertiesTable } from '@/components/docs/properties-table';
 import { PreviewSwitchProviders } from '@/components/docs/provider-preview';
+import { DocsReadMore } from '@/components/docs/read-more-section';
 import { resolveDocsHref } from '@/components/docs/resolve-href';
 import { Snippet } from '@/components/docs/snippet';
 import { Steps } from '@/components/docs/steps';
@@ -42,9 +47,13 @@ type LinkComponent = ComponentType<ComponentProps<'a'>>;
 
 export const getMdxComponents = ({
   link,
+  page,
+  source,
   versionPrefix,
 }: {
   link: MDXComponents['a'];
+  page: GeistdocsSourcePage;
+  source: GeistdocsSourceBundle;
   versionPrefix: string;
 }): MDXComponents => {
   const Link = link as LinkComponent;
@@ -59,6 +68,16 @@ export const getMdxComponents = ({
 
   return {
     ...createMdxComponents({ a: VersionedLink }),
+    wrapper: ({ children }: { children?: ReactNode }) => (
+      <>
+        {children}
+        <DocsReadMore
+          page={page}
+          source={source}
+          versionPrefix={versionPrefix}
+        />
+      </>
+    ),
     CodeTemplate: props => (
       <CodeTemplate {...props} versionPrefix={versionPrefix} />
     ),

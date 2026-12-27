@@ -485,7 +485,7 @@ describe('fetchWithValidatedRedirects', () => {
       ok: false,
       headers: new Headers(),
       body: null,
-    } as unknown as Response);
+    });
 
     await expect(
       fetchWithValidatedRedirects({
@@ -506,7 +506,7 @@ describe('fetchWithValidatedRedirects', () => {
         ok: false,
         headers: new Headers(),
         body: null,
-      } as unknown as Response)
+      })
       .mockResolvedValueOnce(okResponse());
 
     const response = await fetchWithValidatedRedirects({

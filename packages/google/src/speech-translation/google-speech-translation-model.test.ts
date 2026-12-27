@@ -849,14 +849,16 @@ describe('doStream', () => {
     expect(audioCancelled).toBe(true);
   });
 
-  it('should be created by the provider translation factory', async () => {
+  it('should be created by the provider speech translation factory', async () => {
     MockWebSocket.instances = [];
     const provider = createGoogle({
       apiKey: 'test-api-key',
       webSocket: MockWebSocket,
     });
 
-    const model = provider.translation('gemini-3.5-live-translate-preview');
+    const model = provider.speechTranslation(
+      'gemini-3.5-live-translate-preview',
+    );
     expect(model.provider).toBe('google.generative-ai.speech-translation');
     expect(model.modelId).toBe('gemini-3.5-live-translate-preview');
 
@@ -869,5 +871,13 @@ describe('doStream', () => {
     void result.stream.cancel();
     const ws = MockWebSocket.instances[0];
     expect(ws.url.toString()).toContain('key=test-api-key');
+  });
+
+  it('should still be created by the deprecated translation factory', () => {
+    const provider = createGoogle({ apiKey: 'test-api-key' });
+
+    const model = provider.translation('gemini-3.5-live-translate-preview');
+    expect(model.provider).toBe('google.generative-ai.speech-translation');
+    expect(model.modelId).toBe('gemini-3.5-live-translate-preview');
   });
 });

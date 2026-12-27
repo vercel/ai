@@ -10,7 +10,6 @@ run(async () => {
     permissionMode: 'allow-all',
   });
   const sandboxSession = await createVercelNetworkSandboxSession({
-    runtime: 'node24',
     ports: [4000],
     timeout: 10 * 60 * 1000,
     template: await agent.getSandboxTemplate(),
@@ -31,7 +30,9 @@ run(async () => {
       throw new Error('Expected asynchronous bash and read_bash calls.');
     }
   } finally {
-    await session?.destroy();
+    if (session && 'destroy' in session) {
+      await session.destroy();
+    }
     await sandboxSession.destroy();
   }
 });
