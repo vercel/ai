@@ -604,4 +604,83 @@ describe('resolveAuthentication', () => {
       }),
     ).rejects.toThrow("unknown `auth` configuration key 'ANTHROPIC_API_KEY'");
   });
+
+  it('adopts a fresher env login token over a stale cached store token without letting stale env overwrite newer store', async () => {
+    const { store, abortController } = await setupEngineStore();
+    const spec: HarnessV2Authentication = {
+      login: {
+        providers: {
+          custom: {
+            envVars: ['CUSTOM_OAUTH_JSON'],
+            decodeEnv({ env }) {
+              const raw = env.CUSTOM_OAUTH_JSON;
+              if (!raw) return;
+              return JSON.parse(raw);
+            },
+            encodeEnv({ token }) {
+              return { CUSTOM_OAUTH_JSON: JSON.stringify(token) };
+            },
+          },
+        },
+      },
+    };
+
+    const staleTime = Date.now() + 300_000;
+    const fresherTime = staleTime + 600_000;
+
+    await store.set({
+      key: 'auth:login:custom',
+      value: {
+        accessToken: 'stale-store-access',
+        refreshToken: 'R2',
+        expiresAt: staleTime,
+      },
+    });
+
+    // Fresher env token supersedes stale store token
+    const adopted = await resolveAuthentication({
+      auth: {
+        mode: 'login',
+        env: {
+          CUSTOM_OAUTH_JSON: JSON.stringify({
+            accessToken: 'fresher-env-access',
+            refreshToken: 'R3',
+            expiresAt: fresherTime,
+          }),
+        },
+      },
+      spec,
+      harnessId: 'test',
+      sessionId: 'sess_1',
+      store,
+      abortSignal: abortController.signal,
+    });
+    expect(adopted.mode).toBe('login');
+    if (adopted.mode === 'login') {
+      expect(adopted.token.accessToken).toBe('fresher-env-access');
+    }
+
+    // Stale env token does NOT overwrite the newer store token
+    const kept = await resolveAuthentication({
+      auth: {
+        mode: 'login',
+        env: {
+          CUSTOM_OAUTH_JSON: JSON.stringify({
+            accessToken: 'stale-env-access',
+            refreshToken: 'R1',
+            expiresAt: staleTime,
+          }),
+        },
+      },
+      spec,
+      harnessId: 'test',
+      sessionId: 'sess_1',
+      store,
+      abortSignal: abortController.signal,
+    });
+    expect(kept.mode).toBe('login');
+    if (kept.mode === 'login') {
+      expect(kept.token.accessToken).toBe('fresher-env-access');
+    }
+  });
 });

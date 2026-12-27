@@ -406,23 +406,29 @@ async function resolveLoginProvider(options: {
   let currentToken: HarnessV2LoginToken | undefined;
 
   const storedToken = parseLoginToken({ value: storedRaw });
+  const envToken = providerConfig.decodeEnv({ env });
   if (storedToken != null) {
-    currentToken = storedToken;
-    origin = 'store';
-  } else {
-    const decoded = providerConfig.decodeEnv({ env });
-    if (decoded != null) {
-      currentToken = decoded;
-      origin = 'env';
-    } else if (
-      readHostUserCredentials &&
-      providerConfig.hostUserStore != null
+    if (
+      envToken != null &&
+      envToken.expiresAt != null &&
+      (storedToken.expiresAt == null ||
+        envToken.expiresAt > storedToken.expiresAt)
     ) {
-      const hostToken = await providerConfig.hostUserStore.read({ env });
-      if (hostToken != null) {
-        currentToken = hostToken;
-        origin = 'host-user-store';
-      }
+      currentToken = envToken;
+      origin = 'env';
+      await store.set({ key: storeKey, value: envToken });
+    } else {
+      currentToken = storedToken;
+      origin = 'store';
+    }
+  } else if (envToken != null) {
+    currentToken = envToken;
+    origin = 'env';
+  } else if (readHostUserCredentials && providerConfig.hostUserStore != null) {
+    const hostToken = await providerConfig.hostUserStore.read({ env });
+    if (hostToken != null) {
+      currentToken = hostToken;
+      origin = 'host-user-store';
     }
   }
 
