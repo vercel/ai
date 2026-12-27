@@ -300,6 +300,48 @@ return { accepted: result.accepted };
     },
   );
 
+  it.each([
+    { keyword: 'anyOf', constraints: {}, type: '2 | 4', sample: 2 },
+    { keyword: 'oneOf', constraints: { default: 4 }, type: '2 | 4', sample: 4 },
+    {
+      keyword: 'anyOf',
+      constraints: { enum: [3.5, 4, 6], default: 3.5 },
+      type: '4',
+      sample: 4,
+    },
+    {
+      keyword: 'oneOf',
+      constraints: { enum: [2, 6], default: 6 },
+      type: '2',
+      sample: 2,
+    },
+  ])(
+    'narrows integer enums in closed $keyword branches to $type with example $sample',
+    ({ keyword, constraints, type, sample }) => {
+      const { description } = createCodeModeTool({
+        check: tool({
+          inputSchema: jsonSchema({
+            type: 'object',
+            properties: { level: { enum: [2, 3.5, 4] } },
+            required: ['level'],
+            [keyword]: [
+              {
+                type: 'object',
+                properties: { level: { type: 'integer', ...constraints } },
+                required: ['level'],
+                additionalProperties: false,
+              },
+            ],
+          }),
+          execute: async () => ({}),
+        }),
+      });
+
+      expect(description).toContain(`check: (input: { level: ${type}; })`);
+      expect(description).toContain(`tools.check({"level":${sample}})`);
+    },
+  );
+
   it('intersects branch enums and ignores defaults outside the intersection', () => {
     const { description } = createCodeModeTool({
       update: tool({

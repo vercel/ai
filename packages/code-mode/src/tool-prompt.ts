@@ -306,6 +306,7 @@ function withParentEnums(parent: JsonSchema, branch: JsonSchema): JsonSchema {
       field.$ref !== undefined ||
       (field.type !== 'string' &&
         field.type !== 'number' &&
+        field.type !== 'integer' &&
         field.type !== 'boolean')
     ) {
       continue;
@@ -313,7 +314,11 @@ function withParentEnums(parent: JsonSchema, branch: JsonSchema): JsonSchema {
 
     const allowed = Array.isArray(field.enum) ? new Set(field.enum) : undefined;
     const values = inherited.enum.filter(
-      value => typeof value === field.type && (!allowed || allowed.has(value)),
+      value =>
+        (field.type === 'integer'
+          ? Number.isInteger(value)
+          : typeof value === field.type) &&
+        (!allowed || allowed.has(value)),
     );
     if (values.length === 0) continue;
 
