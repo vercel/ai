@@ -1,5 +1,11 @@
 # @ai-sdk/test-server
 
+## 2.0.5
+
+### Patch Changes
+
+- 4c55494: chore: remove unnecessary type assertions
+
 ## 2.0.4
 
 ### Patch Changes

@@ -60,7 +60,7 @@ describe('supportsNativeStructuredOutputSchema', () => {
             properties: { children: { items: { $ref: '#/$defs/node' } } },
           },
         },
-      } as JSONSchema7),
+      }),
     ).toBe(false);
   });
 
@@ -100,7 +100,7 @@ describe('supportsNativeStructuredOutputSchema', () => {
               additionalProperties: { type: 'number' },
             },
           },
-        } as JSONSchema7),
+        }),
       ).toBe(false);
     });
 
@@ -177,7 +177,7 @@ describe('supportsNativeStructuredOutputSchema', () => {
           required: ['answer'],
           additionalProperties: false,
           $defs: { Unused: optionalObject(30, 'u') },
-        } as JSONSchema7),
+        }),
       ).toBe(true);
     });
   });

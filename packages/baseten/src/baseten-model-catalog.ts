@@ -4,7 +4,7 @@ import type {
   OpenAICompatibleEmbeddingModelOptions,
 } from '@ai-sdk/openai-compatible';
 import type {
-  ModelCapabilities,
+  ModelCapability,
   ModelEntry,
   ProviderOptionDefinition,
   ProviderOptionDefinitions,
@@ -66,41 +66,114 @@ export const basetenProviderOptions = {
   >,
 } as const satisfies ProviderOptionDefinitions;
 
-const languageModelIds = [
-  'deepseek-ai/DeepSeek-R1-0528',
-  'deepseek-ai/DeepSeek-V3-0324',
-  'deepseek-ai/DeepSeek-V3.1',
-  'moonshotai/Kimi-K2-Instruct-0905',
-  'moonshotai/Kimi-K2-Thinking',
-  'Qwen/Qwen3-235B-A22B-Instruct-2507',
-  'Qwen/Qwen3-Coder-480B-A35B-Instruct',
-  'openai/gpt-oss-120b',
-  'zai-org/GLM-4.6',
-  'zai-org/GLM-4.7',
-] as const;
-
-const documentedLanguageCapabilities: Record<
-  string,
-  NonNullable<ModelCapabilities['language']>
-> = {};
-const unknownLanguageCapabilities: NonNullable<ModelCapabilities['language']> =
-  {
-    inputs: { image: 'unknown', audio: 'unknown' },
-    objectGeneration: 'unknown',
-    tools: { usage: 'unknown', streaming: 'unknown' },
-    reasoning: { support: 'unknown' },
-    sampling: { temperature: 'unknown', topP: 'unknown', logprobs: 'unknown' },
-  };
 export const basetenRequestDefaults = {
   language: { supportsStructuredOutputs: true },
   embedding: { maxEmbeddingsPerCall: 128, supportsParallelCalls: true },
 } as const;
-export function getBasetenLanguageModelEntry(modelId: string) {
+
+type FunctionTools = 'unknown' | false | readonly 'streaming'[];
+
+/**
+ * One row of the language model matrix. Every capability that differs between
+ * models is one flat cell, and every listed model fills in every cell. Nothing
+ * is derived from the model ID.
+ *
+ * Facts that depend on each other share one cell, so a row cannot contradict
+ * itself: a cell is a single value, one of a fixed set of values, or the list
+ * of what the model supports.
+ */
+export type BasetenLanguageModelRow = {
+  image: ModelCapability;
+  objectGeneration: ModelCapability;
+  /**
+   * `false`: the model does not call function tools. Otherwise it does, and
+   * the list holds what it supports on top of that: `streaming` means it
+   * also calls tools in a streamed response. `'unknown'`: not documented.
+   */
+  functionTools: FunctionTools;
+};
+
+/**
+ * Language model matrix: model IDs by capability. To add a model, add a row
+ * and fill in every column.
+ */
+const languageModelDefinitions = {
+  'deepseek-ai/DeepSeek-R1-0528': {
+    image: 'unknown',
+    objectGeneration: 'unknown',
+    functionTools: 'unknown',
+  },
+  'deepseek-ai/DeepSeek-V3-0324': {
+    image: 'unknown',
+    objectGeneration: 'unknown',
+    functionTools: 'unknown',
+  },
+  'deepseek-ai/DeepSeek-V3.1': {
+    image: 'unknown',
+    objectGeneration: 'unknown',
+    functionTools: 'unknown',
+  },
+  'moonshotai/Kimi-K2-Instruct-0905': {
+    image: 'unknown',
+    objectGeneration: 'unknown',
+    functionTools: 'unknown',
+  },
+  'moonshotai/Kimi-K2-Thinking': {
+    image: 'unknown',
+    objectGeneration: 'unknown',
+    functionTools: 'unknown',
+  },
+  'Qwen/Qwen3-235B-A22B-Instruct-2507': {
+    image: 'unknown',
+    objectGeneration: 'unknown',
+    functionTools: 'unknown',
+  },
+  'Qwen/Qwen3-Coder-480B-A35B-Instruct': {
+    image: 'unknown',
+    objectGeneration: 'unknown',
+    functionTools: 'unknown',
+  },
+  'openai/gpt-oss-120b': {
+    image: 'unknown',
+    objectGeneration: 'unknown',
+    functionTools: 'unknown',
+  },
+  'zai-org/GLM-4.6': {
+    image: 'unknown',
+    objectGeneration: 'unknown',
+    functionTools: 'unknown',
+  },
+  'zai-org/GLM-4.7': {
+    image: 'unknown',
+    objectGeneration: 'unknown',
+    functionTools: 'unknown',
+  },
+} satisfies Record<string, BasetenLanguageModelRow>;
+
+/** Maps a matrix row to its entry. Nothing here inspects the model ID. */
+function createLanguageModelEntry(row: BasetenLanguageModelRow) {
   const entry = {
     capabilities: {
       language: {
-        ...(documentedLanguageCapabilities[modelId] ??
-          unknownLanguageCapabilities),
+        inputs: { image: row.image, audio: 'unknown' },
+        objectGeneration: row.objectGeneration,
+        tools: {
+          usage:
+            row.functionTools === 'unknown'
+              ? 'unknown'
+              : row.functionTools !== false,
+          streaming:
+            row.functionTools === 'unknown'
+              ? 'unknown'
+              : row.functionTools !== false &&
+                row.functionTools.includes('streaming'),
+        },
+        reasoning: { support: 'unknown' },
+        sampling: {
+          temperature: 'unknown',
+          topP: 'unknown',
+          logprobs: 'unknown',
+        },
         structuredOutput: { jsonSchema: true },
       },
     },
@@ -117,6 +190,28 @@ export function getBasetenLanguageModelEntry(modelId: string) {
   return entry satisfies ModelEntry<{
     language: typeof basetenRequestDefaults.language;
   }>;
+}
+
+const listedLanguageModelEntries = Object.fromEntries(
+  Object.entries<BasetenLanguageModelRow>(languageModelDefinitions).map(
+    ([modelId, row]) => [modelId, createLanguageModelEntry(row)],
+  ),
+);
+
+/** Row for every language model ID that is not listed in the matrix. */
+const unlistedLanguageModelRow: BasetenLanguageModelRow = {
+  image: 'unknown',
+  objectGeneration: 'unknown',
+  functionTools: 'unknown',
+};
+
+export function getBasetenLanguageModelEntry(modelId: string) {
+  return Object.prototype.hasOwnProperty.call(
+    listedLanguageModelEntries,
+    modelId,
+  )
+    ? listedLanguageModelEntries[modelId]
+    : createLanguageModelEntry(unlistedLanguageModelRow);
 }
 /** Embedding deployments are selected by URL, so a model ID declares no fixed dimensions. */
 export function getBasetenEmbeddingModelEntry(_modelId: string) {
@@ -135,6 +230,47 @@ export function getBasetenEmbeddingModelEntry(_modelId: string) {
     embedding: typeof basetenRequestDefaults.embedding;
   }>;
 }
-export const basetenModelCatalog = Object.fromEntries(
-  languageModelIds.map(id => [id, getBasetenLanguageModelEntry(id)]),
-);
+// These adapter limits apply to custom IDs as well as catalog models.
+export const basetenDecisionModelLimits = {
+  supportedQuestionTypes: ['choice', 'score', 'boolean'],
+  minChoiceOptions: 1,
+  maxChoiceOptions: 255,
+  minScoreLevels: 1,
+  maxScoreLevels: 10,
+  // Each boolean question counts as two options.
+  maxOptions: 512,
+  maxImages: 16,
+} as const;
+
+const decisionModelIds = [
+  'decision-models/baseten-bison-latest',
+  'decision-models/baseten-groundhog-latest',
+  'decision-models/baseten-mammoth-27b-latest',
+  'decision-models/baseten-elephant-9b-latest',
+  'decision-models/baseten-joey-2b-latest',
+] as const;
+
+export function getBasetenDecisionModelEntry(_modelId: string) {
+  return {
+    capabilities: {
+      decision: {
+        questionTypes: { boolean: true, choice: true, score: true, box: false },
+        inputs: { image: true },
+        reasoning: false,
+        maxOutputTokens: false,
+        ...basetenDecisionModelLimits,
+      },
+    },
+  } satisfies ModelEntry;
+}
+
+export const basetenModelCatalog = Object.fromEntries([
+  ...Object.entries(listedLanguageModelEntries),
+  ...decisionModelIds.map(id => [id, getBasetenDecisionModelEntry(id)]),
+]);
+
+/** Known model IDs, derived from the declarations used to build the catalog. */
+export type BasetenModelIds = {
+  language: keyof typeof languageModelDefinitions;
+  decision: (typeof decisionModelIds)[number];
+};

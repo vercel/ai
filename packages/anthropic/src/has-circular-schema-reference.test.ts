@@ -1,4 +1,3 @@
-import type { JSONSchema7 } from '@ai-sdk/provider';
 import { describe, expect, it } from 'vitest';
 import { hasCircularSchemaReference } from './has-circular-schema-reference';
 
@@ -41,7 +40,7 @@ describe('hasCircularSchemaReference', () => {
             properties: { answer: { type: 'string' } },
           },
         },
-      } as JSONSchema7),
+      }),
     ).toBe(false);
   });
 
@@ -70,7 +69,7 @@ describe('hasCircularSchemaReference', () => {
           a: { type: 'object', properties: { b: { $ref: '#/definitions/b' } } },
           b: { type: 'object', properties: { a: { $ref: '#/definitions/a' } } },
         },
-      } as JSONSchema7),
+      }),
     ).toBe(true);
   });
 
@@ -89,7 +88,7 @@ describe('hasCircularSchemaReference', () => {
         type: 'object',
         properties: { name: { type: 'string' } },
         $defs: { node: { items: { $ref: '#/$defs/node' } } },
-      } as JSONSchema7),
+      }),
     ).toBe(false);
   });
 
@@ -107,7 +106,7 @@ describe('hasCircularSchemaReference', () => {
             properties: { next: { $ref: '#/$defs/node' } },
           },
         },
-      } as JSONSchema7),
+      }),
     ).toBe(true);
   });
 
@@ -117,7 +116,7 @@ describe('hasCircularSchemaReference', () => {
         type: 'object',
         default: { $ref: '#' },
         properties: { kind: { enum: [{ $ref: '#' }] } },
-      } as JSONSchema7),
+      }),
     ).toBe(false);
   });
 

@@ -1,24 +1,19 @@
-import { HarnessAgent, type HarnessAgentSession } from '@ai-sdk/harness/agent';
-import { createOpenCode } from './_create';
+import { HarnessAgent } from '@ai-sdk/harness/agent';
+import { createOpenCode } from '@ai-sdk/harness-opencode';
+import { getHarnessAgentAuth } from '../_auth';
+import { createExampleSandbox } from '../_sandbox';
 import { run } from '../../lib/run';
-import { createVercelNetworkSandboxSession } from '@ai-sdk/sandbox-vercel';
-
-const openCode = createOpenCode();
 
 run(async () => {
+  const sandbox = createExampleSandbox();
   const agent = new HarnessAgent({
-    harness: openCode,
+    auth: getHarnessAgentAuth(),
+    harness: createOpenCode(),
+    getSandboxSession: sandbox.getSandboxSession,
   });
 
-  const sandboxSession = await createVercelNetworkSandboxSession({
-    runtime: 'node24',
-    ports: [4000],
-    timeout: 10 * 60 * 1000,
-    template: await agent.getSandboxTemplate(),
-  });
-  let session: HarnessAgentSession | undefined;
   try {
-    session = await agent.createSession({ sandboxSession });
+    const session = await agent.createSession({ sandboxId: sandbox.sandboxId });
     const result = await agent.generate({
       session,
       prompt: 'In one sentence, what is the capital of France?',
@@ -27,7 +22,6 @@ run(async () => {
     console.log('finishReason:', result.finishReason);
     console.log('usage:', result.usage);
   } finally {
-    await session?.destroy();
-    await sandboxSession.destroy();
+    await sandbox.destroy();
   }
 });

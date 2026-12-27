@@ -541,7 +541,7 @@ describe('generateObject', () => {
       it('should return JSON response', async () => {
         const result = await generateObject({
           model: new MockLanguageModelV4({
-            doGenerate: async ({}) => ({
+            doGenerate: async () => ({
               ...dummyResponseValues,
               content: [
                 { type: 'text', text: '{ "content": "Hello, world!" }' },
@@ -573,7 +573,7 @@ describe('generateObject', () => {
       it('should contain provider metadata', async () => {
         const result = await generateObject({
           model: new MockLanguageModelV4({
-            doGenerate: async ({}) => ({
+            doGenerate: async () => ({
               ...dummyResponseValues,
               content: [
                 { type: 'text', text: '{ "content": "Hello, world!" }' },
@@ -630,7 +630,7 @@ describe('generateObject', () => {
       it('should be able to repair a JSONParseError', async () => {
         const result = await generateObject({
           model: new MockLanguageModelV4({
-            doGenerate: async ({}) => {
+            doGenerate: async () => {
               return {
                 ...dummyResponseValues,
                 content: [
@@ -661,7 +661,7 @@ describe('generateObject', () => {
       it('should be able to repair a TypeValidationError', async () => {
         const result = await generateObject({
           model: new MockLanguageModelV4({
-            doGenerate: async ({}) => {
+            doGenerate: async () => {
               return {
                 ...dummyResponseValues,
                 content: [
@@ -692,7 +692,7 @@ describe('generateObject', () => {
       it('should be able to handle repair that returns null', async () => {
         const result = generateObject({
           model: new MockLanguageModelV4({
-            doGenerate: async ({}) => {
+            doGenerate: async () => {
               return {
                 ...dummyResponseValues,
                 content: [
@@ -833,7 +833,7 @@ describe('generateObject', () => {
         try {
           await generateObject({
             model: new MockLanguageModelV4({
-              doGenerate: async ({}) => ({
+              doGenerate: async () => ({
                 ...dummyResponseValues,
                 content: [{ type: 'text', text: '{ "content": 123 }' }],
               }),
@@ -854,7 +854,7 @@ describe('generateObject', () => {
         try {
           await generateObject({
             model: new MockLanguageModelV4({
-              doGenerate: async ({}) => ({
+              doGenerate: async () => ({
                 ...dummyResponseValues,
                 content: [{ type: 'text', text: '{ broken json' }],
               }),
@@ -875,7 +875,7 @@ describe('generateObject', () => {
         try {
           await generateObject({
             model: new MockLanguageModelV4({
-              doGenerate: async ({}) => ({
+              doGenerate: async () => ({
                 ...dummyResponseValues,
                 content: [{ type: 'text', text: '{ broken json' }],
               }),
@@ -897,7 +897,7 @@ describe('generateObject', () => {
         try {
           await generateObject({
             model: new MockLanguageModelV4({
-              doGenerate: async ({}) => ({
+              doGenerate: async () => ({
                 ...dummyResponseValues,
                 content: [],
               }),
@@ -1151,14 +1151,11 @@ describe('generateObject', () => {
       class MockLanguageModelWithImageSupport extends MockLanguageModelV4 {
         constructor() {
           super({
-            supportedUrls: () => {
+            supportedUrls: (): Record<string, RegExp[]> => {
               supportedUrlsCalled = true;
               // Reference 'this' to verify context
               return this.modelId === 'mock-model-id'
-                ? ({ 'image/*': [/^https:\/\/.*$/] } as Record<
-                    string,
-                    RegExp[]
-                  >)
+                ? { 'image/*': [/^https:\/\/.*$/] }
                 : {};
             },
             doGenerate: async () => ({

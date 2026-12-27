@@ -18,7 +18,7 @@ export function getGoogleSpeechInput({
   const turns = options && 'turns' in options ? options.turns : undefined;
   const turnTexts: string[] = [];
   if (Array.isArray(turns) && turns.length > 0) {
-    for (const turn of turns as unknown[]) {
+    for (const turn of turns) {
       if (
         turn == null ||
         typeof turn !== 'object' ||
@@ -43,7 +43,7 @@ export function getGoogleSpeechInput({
     typeof config === 'object' &&
     'speakerVoiceConfigs' in config &&
     Array.isArray(config.speakerVoiceConfigs)
-      ? (config.speakerVoiceConfigs as unknown[])
+      ? config.speakerVoiceConfigs
       : [];
 
   return {

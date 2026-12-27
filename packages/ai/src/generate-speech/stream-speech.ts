@@ -3,6 +3,7 @@ import {
   type Experimental_SpeechModelV4StreamPart,
   type Experimental_SpeechModelV4StreamTextPart,
   type JSONObject,
+  type ModelProviderOptionsInput,
   type SharedV4AudioFormat,
 } from '@ai-sdk/provider';
 import {
@@ -50,7 +51,11 @@ import type {
  *
  * @returns A result object with the audio stream and the final usage and metadata.
  */
-export function streamSpeech({
+export function streamSpeech<
+  MODEL extends SpeechModel = SpeechModel,
+  const OPTIONS extends ModelProviderOptionsInput<MODEL, OPTIONS> =
+    ModelProviderOptionsInput<MODEL, never>,
+>({
   model,
   text,
   voice,
@@ -58,7 +63,7 @@ export function streamSpeech({
   instructions,
   speed,
   language,
-  providerOptions = {},
+  providerOptions: providerOptionsInput,
   abortSignal,
   headers,
   includeRawChunks,
@@ -70,7 +75,7 @@ export function streamSpeech({
   /**
    * The speech model to use.
    */
-  model: SpeechModel;
+  model: MODEL;
 
   /**
    * The text to convert to speech: a complete string, or an array, iterable,
@@ -113,7 +118,7 @@ export function streamSpeech({
   /**
    * Additional provider-specific options.
    */
-  providerOptions?: ProviderOptions;
+  providerOptions?: OPTIONS;
 
   /**
    * Abort signal.
@@ -145,6 +150,7 @@ export function streamSpeech({
     currentDate?: () => Date;
   };
 }): StreamSpeechResult {
+  const providerOptions = (providerOptionsInput ?? {}) as ProviderOptions;
   const resolvedModel = resolveSpeechModel(model);
   if (!resolvedModel) {
     throw new Error('Model could not be resolved');
@@ -206,9 +212,14 @@ export function streamSpeech({
     });
   };
 
-  // Cancelling the output stream aborts the model pipe with a defined reason
-  // (an undefined reason surfaces as an unhandled rejection on newer Node.js).
-  const pipeAbortController = new AbortController();
+  // Aborted when the consumer cancels the output stream so a pending or active
+  // doStream() call receives cancellation via its abortSignal. Do not pass this
+  // signal to pipeTo(): aborting pipeTo() synchronously inside
+  // transformer.cancel() re-entrantly aborts transform.writable while readable
+  // cancellation is in progress, which rejects reader.cancel() or stalls
+  // model-stream cancellation on Node.js 26.15.1+. TransformStream already
+  // propagates readable cancellation to transform.writable and through pipeTo().
+  const cancelAbortController = new AbortController();
   let hasAudio = false;
   let finished = false;
   // Kept so a failed stream reports the provider error that caused it.
@@ -319,7 +330,7 @@ export function streamSpeech({
       // Reject now rather than when the provider reacts to the abort, which
       // may be late while doStream is still pending.
       rejectPendingPromises(cancelReason);
-      pipeAbortController.abort(cancelReason);
+      cancelAbortController.abort(cancelReason);
     },
   };
 
@@ -334,7 +345,6 @@ export function streamSpeech({
     const onAbort = () => {
       const reason = abortSignal.reason;
       rejectPendingPromises(reason);
-      pipeAbortController.abort(reason);
       // Rejects when the pipe already holds the writable; the pipe aborts it.
       transform.writable.abort(reason).catch(() => {});
     };
@@ -357,10 +367,17 @@ export function streamSpeech({
       language,
       providerOptions,
       // merged so cancelling the output stream also aborts a pending doStream
-      abortSignal: mergeAbortSignals(abortSignal, pipeAbortController.signal),
+      abortSignal: mergeAbortSignals(abortSignal, cancelAbortController.signal),
       headers: headersWithUserAgent,
       includeRawChunks,
     });
+
+    if (cancelAbortController.signal.aborted) {
+      await result.stream
+        .cancel(cancelAbortController.signal.reason)
+        .catch(() => {});
+      throw cancelAbortController.signal.reason;
+    }
 
     response = {
       timestamp: result.response?.timestamp ?? startedAt,
@@ -369,9 +386,10 @@ export function streamSpeech({
       body: result.response?.body,
     };
 
-    await result.stream.pipeTo(transform.writable, {
-      signal: pipeAbortController.signal,
-    });
+    await result.stream.pipeTo(
+      transform.writable,
+      abortSignal != null ? { signal: abortSignal } : undefined,
+    );
   })().catch(error => {
     const reason =
       error ?? new Error('Speech stream was cancelled or errored.');

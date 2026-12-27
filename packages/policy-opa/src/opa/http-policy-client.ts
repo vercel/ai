@@ -35,7 +35,7 @@ export function httpPolicyClient(opts: {
     if (underlying) return underlying;
     let mod: OPAModule;
     try {
-      mod = (await import('@open-policy-agent/opa')) as unknown as OPAModule;
+      mod = await import('@open-policy-agent/opa');
     } catch (cause) {
       throw Object.assign(
         new Error(

@@ -261,6 +261,19 @@ describe('model.supportsParallelCalls', () => {
 });
 
 describe('result.embedding', () => {
+  it.each([2, Infinity, null])(
+    'skips empty input with a count limit of %s',
+    async maxEmbeddingsPerCall => {
+      const model = new MockEmbeddingModelV4({ maxEmbeddingsPerCall });
+      const result = await embedMany({ model, values: [] });
+
+      expect(model.doEmbedCalls).toHaveLength(0);
+      expect(result.embeddings).toEqual([]);
+      expect(result.usage).toEqual({ tokens: 0 });
+      expect(result.responses).toEqual([]);
+    },
+  );
+
   it('should generate embeddings', async () => {
     const result = await embedMany({
       model: new MockEmbeddingModelV4({
@@ -526,7 +539,7 @@ describe('options.headers', () => {
 describe('options.providerOptions', () => {
   it('should pass provider options to model', async () => {
     const model = new MockEmbeddingModelV4({
-      doEmbed: async ({ providerOptions }) => {
+      doEmbed: async () => {
         return { embeddings: [[1, 2, 3]], warnings: [] };
       },
     });
@@ -1004,7 +1017,7 @@ describe('options.onStart', () => {
     await embedMany({
       model: new MockEmbeddingModelV4({
         maxEmbeddingsPerCall: 5,
-        doEmbed: async ({ values }) => {
+        doEmbed: async () => {
           callOrder.push('doEmbed');
           return { embeddings: dummyEmbeddings, warnings: [] };
         },
@@ -1197,7 +1210,7 @@ describe('options.onEnd', () => {
     await embedMany({
       model: new MockEmbeddingModelV4({
         maxEmbeddingsPerCall: 5,
-        doEmbed: async ({ values }) => {
+        doEmbed: async () => {
           callOrder.push('doEmbed');
           return { embeddings: dummyEmbeddings, warnings: [] };
         },
@@ -1260,7 +1273,7 @@ describe('options.onStart and onEnd together', () => {
     await embedMany({
       model: new MockEmbeddingModelV4({
         maxEmbeddingsPerCall: 5,
-        doEmbed: async ({ values }) => {
+        doEmbed: async () => {
           callOrder.push('doEmbed');
           return { embeddings: dummyEmbeddings, warnings: [] };
         },

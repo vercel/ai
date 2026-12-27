@@ -2,7 +2,6 @@ import type {
   Arrayable,
   Context,
   Experimental_SandboxSession as SandboxSession,
-  Tool,
   ToolSet,
 } from '@ai-sdk/provider-utils';
 import type {
@@ -17,15 +16,10 @@ import type { InferUIMessageChunk } from '../ui-message-stream';
 import type { UIMessageStreamOnStepEndCallback } from '../ui-message-stream/ui-message-stream-on-step-end-callback';
 import { toUIMessageStream } from '../ui-message-stream/to-ui-message-stream';
 import { convertToModelMessages } from '../ui/convert-to-model-messages';
-import type {
-  InferUIMessageTools,
-  InferUITools,
-  UIMessage,
-  UIDataTypes,
-} from '../ui/ui-messages';
+import type { InferUITools, UIMessage, UIDataTypes } from '../ui/ui-messages';
 import { validateUIMessagesForAgent } from '../ui/validate-ui-messages';
 import {
-  createAsyncIterableStream,
+  asAsyncIterableStream,
   type AsyncIterableStream,
 } from '../util/async-iterable-stream';
 import { InvalidArgumentError } from '../error/invalid-argument-error';
@@ -126,12 +120,7 @@ export async function createAgentUIStream<
     messages: uiMessages,
     // tools are compatible; the casting is required because the context param is
     // not available in ui messages
-    tools: agent.tools as unknown as {
-      [NAME in keyof InferUIMessageTools<UI_MESSAGE> & string]?: Tool<
-        InferUIMessageTools<UI_MESSAGE>[NAME]['input'],
-        InferUIMessageTools<UI_MESSAGE>[NAME]['output']
-      >;
-    },
+    tools: agent.tools,
   });
 
   const modelMessages = await convertToModelMessages(validatedMessages, {
@@ -154,7 +143,7 @@ export async function createAgentUIStream<
   const originalMessages =
     uiMessageStreamOptions.originalMessages ?? validatedMessages;
 
-  return createAsyncIterableStream(
+  return asAsyncIterableStream(
     toUIMessageStream({
       ...uiMessageStreamOptions,
       originalMessages,

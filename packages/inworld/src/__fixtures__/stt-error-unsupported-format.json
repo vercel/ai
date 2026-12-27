@@ -1,0 +1,5 @@
+{
+  "code": 3,
+  "message": "unsupported audio format - only WAV, MP3, OGG, FLAC, M4A, and WebM are supported",
+  "details": []
+}

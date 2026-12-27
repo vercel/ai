@@ -12,8 +12,6 @@ import { run } from '../../lib/run';
 const messages: ModelMessage[] = [];
 
 run(async () => {
-  let toolResponseAvailable = false;
-
   const result = streamText({
     model: cohere('command-a-03-2025'),
     maxOutputTokens: 512,
@@ -82,6 +80,4 @@ run(async () => {
   if (toolResponses.length > 0) {
     messages.push({ role: 'tool', content: toolResponses });
   }
-
-  toolResponseAvailable = toolCalls.length > 0;
 });

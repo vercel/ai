@@ -272,7 +272,7 @@ function isPathBoundary(
   index: number,
   precedingCharacter?: string,
 ): boolean {
-  const character = index === 0 ? precedingCharacter : value[index - 1]!;
+  const character = index === 0 ? precedingCharacter : value[index - 1];
   return character === undefined || /[\s"'`=]/.test(character);
 }
 

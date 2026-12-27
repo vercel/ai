@@ -425,28 +425,34 @@ it('should handle tool choice "tool"', () => {
   });
 });
 
-it('should warn when mixing function and provider-defined tools', () => {
-  const result = prepareTools({
-    tools: [
-      {
-        type: 'function',
-        name: 'testFunction',
-        description: 'A test function',
-        inputSchema: { type: 'object', properties: {} },
-      },
-      {
-        type: 'provider',
-        id: 'google.google_search',
-        name: 'google_search',
-        args: {},
-      },
-    ],
-    modelId: 'gemini-2.5-flash',
-  });
+it.each([
+  'gemini-2.5-flash',
+  'gemini-3-pro-image-preview',
+  'gemini-3.1-flash-image-preview',
+])(
+  'should warn when mixing function and provider-defined tools for %s',
+  modelId => {
+    const result = prepareTools({
+      tools: [
+        {
+          type: 'function',
+          name: 'testFunction',
+          description: 'A test function',
+          inputSchema: { type: 'object', properties: {} },
+        },
+        {
+          type: 'provider',
+          id: 'google.google_search',
+          name: 'google_search',
+          args: {},
+        },
+      ],
+      modelId,
+    });
 
-  expect(result.tools).toEqual([{ googleSearch: {} }]);
+    expect(result.tools).toEqual([{ googleSearch: {} }]);
 
-  expect(result.toolWarnings).toMatchInlineSnapshot(`
+    expect(result.toolWarnings).toMatchInlineSnapshot(`
     [
       {
         "feature": "combination of function and provider-defined tools",
@@ -455,8 +461,9 @@ it('should warn when mixing function and provider-defined tools', () => {
     ]
   `);
 
-  expect(result.toolConfig).toBeUndefined();
-});
+    expect(result.toolConfig).toBeUndefined();
+  },
+);
 
 it('should handle tool choice with mixed tools (provider-defined tools only)', () => {
   const result = prepareTools({

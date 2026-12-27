@@ -153,7 +153,7 @@ function useRealtime(options: UseRealtimeOptions): UseRealtimeReturn {
             : sessionEndpoint != null
               ? { session: sessionEndpoint }
               : {
-                  websocket: websocket as string,
+                  websocket: websocket,
                   protocols: secureJsonParse(protocols) as string[],
                 },
       startupTimeoutMs,

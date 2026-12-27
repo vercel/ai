@@ -28,7 +28,7 @@ import {
   type FetchFunction,
   type ResponseHandler,
 } from '@ai-sdk/provider-utils';
-import { z } from 'zod/v4';
+import { z } from './zod';
 import { xaiFailedResponseHandler } from './xai-error';
 import {
   xaiVideoModelOptionsSchema,

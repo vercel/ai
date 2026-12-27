@@ -64,7 +64,7 @@ describe('download SSRF redirect protection', () => {
           onCancel();
         },
       }),
-    } as unknown as Response);
+    });
     globalThis.fetch = fetchMock;
 
     await expect(
@@ -92,7 +92,7 @@ describe('download SSRF redirect protection', () => {
           onCancel();
         },
       }),
-    } as unknown as Response);
+    });
     globalThis.fetch = fetchMock;
 
     await expect(
@@ -114,7 +114,7 @@ describe('download SSRF redirect protection', () => {
         ok: false,
         headers: new Headers(),
         body: null,
-      } as unknown as Response)
+      })
       .mockResolvedValueOnce({
         ok: true,
         status: 200,
@@ -125,7 +125,7 @@ describe('download SSRF redirect protection', () => {
             controller.close();
           },
         }),
-      } as unknown as Response);
+      });
     globalThis.fetch = fetchMock;
 
     try {
@@ -159,7 +159,7 @@ describe('download SSRF redirect protection', () => {
       ok: false,
       headers: new Headers(),
       body: null,
-    } as unknown as Response);
+    });
     globalThis.fetch = fetchMock;
 
     await expect(
@@ -177,7 +177,7 @@ describe('download SSRF redirect protection', () => {
         status: 302,
         headers: new Headers({ location: 'https://cdn.example.com/image.png' }),
         body: null,
-      } as unknown as Response)
+      })
       .mockResolvedValueOnce({
         ok: true,
         status: 200,
@@ -188,7 +188,7 @@ describe('download SSRF redirect protection', () => {
             controller.close();
           },
         }),
-      } as unknown as Response);
+      });
     globalThis.fetch = fetchMock;
 
     const result = await download({
@@ -231,15 +231,15 @@ describe('download', () => {
           controller.close();
         },
       }),
-    } as unknown as Response);
+    });
 
     const result = await download({
       url: new URL('http://example.com/file'),
     });
 
     expect(result).not.toBeNull();
-    expect(result!.data).toEqual(expectedBytes);
-    expect(result!.mediaType).toBe('application/octet-stream');
+    expect(result.data).toEqual(expectedBytes);
+    expect(result.mediaType).toBe('application/octet-stream');
 
     expect(fetch).toHaveBeenCalledWith(
       'http://example.com/file',
@@ -264,7 +264,7 @@ describe('download', () => {
       status: 404,
       statusText: 'Not Found',
       headers: new Headers(),
-    } as unknown as Response);
+    });
 
     try {
       await download({
@@ -307,7 +307,7 @@ describe('download', () => {
           onCancel();
         },
       }),
-    } as unknown as Response);
+    });
 
     await expect(
       download({ url: new URL('http://example.com/not-found') }),
@@ -334,7 +334,7 @@ describe('download', () => {
           onCancel();
         },
       }),
-    } as unknown as Response);
+    });
 
     await expect(
       download({ url: new URL('http://example.com/large') }),
@@ -357,7 +357,7 @@ describe('download', () => {
           controller.close();
         },
       }),
-    } as unknown as Response);
+    });
 
     try {
       await download({

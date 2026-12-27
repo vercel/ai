@@ -50,8 +50,13 @@ export const createIdGenerator = ({
  */
 export type IdGenerator = () => string;
 
+let defaultIdGenerator: IdGenerator | undefined;
+
 /**
  * Generates a 16-character random string to use for IDs.
  * Not cryptographically secure.
  */
-export const generateId = createIdGenerator();
+export const generateId: IdGenerator = () => {
+  defaultIdGenerator ??= createIdGenerator();
+  return defaultIdGenerator();
+};

@@ -14,9 +14,9 @@ import type {
 
 /** The non-string arm of {@link HarnessV1Prompt} — a single `UserModelMessage`. */
 type HarnessV1UserMessage = Exclude<HarnessV1Prompt, string>;
-type WorkflowSandboxSession = NonNullable<
-  NonNullable<Parameters<HarnessAgent['createSession']>[0]>['sandboxSession']
->;
+type WorkflowSandboxSession = Parameters<
+  HarnessAgent['createSession']
+>[0]['sandboxSession'];
 
 /** A UI-message-stream chunk. Kept structural so this package need not depend on `ai`. */
 export interface HarnessWorkflowChunk {
@@ -43,19 +43,25 @@ export interface HarnessWorkflowStreamResult<OUTPUT = unknown> {
  * The subset of `HarnessAgent` the runner drives. Declared structurally so
  * the engine is decoupled from the concrete agent generics and easy to mock.
  */
+type LegacyHarnessAgentSession = Extract<
+  HarnessAgentSession,
+  { hasUnfinishedTurn: () => boolean }
+>;
+
 export interface HarnessWorkflowAgent<OUTPUT = unknown> {
   /** Whether the agent exposes a parsed output for completed turns. */
   readonly hasOutput?: boolean;
-  createSession(options?: {
+  createSession(options: {
     sessionId?: string;
     resumeFrom?: HarnessV1ResumeSessionState;
     continueFrom?: HarnessV1ContinueTurnState;
-    sandboxSession?: WorkflowSandboxSession;
-  }): Promise<HarnessAgentSession>;
+    sandboxSession: WorkflowSandboxSession;
+    abortSignal?: AbortSignal;
+  }): Promise<LegacyHarnessAgentSession>;
   stream(
     options:
       | {
-          session: HarnessAgentSession;
+          session: LegacyHarnessAgentSession;
           /**
            * The new user turn. A string or an array of user messages — the shape
            * `HarnessAgent.stream` accepts (it collapses an array to its last user
@@ -63,23 +69,31 @@ export interface HarnessWorkflowAgent<OUTPUT = unknown> {
            */
           prompt: string | HarnessV1UserMessage[];
           messages?: undefined;
+          abortSignal?: AbortSignal;
         }
       | {
-          session: HarnessAgentSession;
+          session: LegacyHarnessAgentSession;
           prompt?: undefined;
           messages: HarnessWorkflowModelMessage[];
+          abortSignal?: AbortSignal;
         },
   ): Promise<HarnessWorkflowStreamResult<OUTPUT>>;
   continueStream(options: {
-    session: HarnessAgentSession;
+    session: LegacyHarnessAgentSession;
+    abortSignal?: AbortSignal;
   }): Promise<HarnessWorkflowStreamResult<OUTPUT>>;
 }
 
 export interface RunHarnessAgentOptions<OUTPUT = unknown> {
   readonly agent: HarnessWorkflowAgent<OUTPUT>;
   readonly state: HarnessWorkflowState;
-  readonly sandboxSession?: WorkflowSandboxSession;
+  readonly sandboxSession: WorkflowSandboxSession;
   readonly timeSliceSeconds?: number;
+  /**
+   * Optional signal to cancel the turn. Forwarded to `createSession()`,
+   * `stream()`, and `continueStream()`.
+   */
+  readonly abortSignal?: AbortSignal;
   /**
    * When the run finishes or fails, whether to destroy the harness session.
    * Defaults to `false`: the session is parked and a fresh resume state is
@@ -110,26 +124,56 @@ export interface RunHarnessAgentOptions<OUTPUT = unknown> {
 export async function runHarnessAgent<OUTPUT = unknown>(
   options: RunHarnessAgentOptions<OUTPUT>,
 ): Promise<HarnessWorkflowState<OUTPUT>> {
+  const startedAt = Date.now();
   const { agent, state } = options;
   const destroyOnFinish = options.destroyOnFinish ?? false;
 
-  const session =
-    state.continueFrom != null
-      ? await agent.createSession({
-          sessionId: state.sessionId,
-          continueFrom: state.continueFrom,
-          sandboxSession: options.sandboxSession,
-        })
-      : state.resumeFrom != null
+  const harnessSpecVersion = (
+    agent as { settings?: { harness?: { specificationVersion?: string } } }
+  ).settings?.harness?.specificationVersion;
+  if (harnessSpecVersion === 'harness-v2') {
+    throw new Error(
+      '@ai-sdk/workflow-harness only supports HarnessV1 adapters and is incompatible with HarnessV2. HarnessV2 adapters are natively durable through HarnessAgent with a `world`.',
+    );
+  }
+
+  const abortSignalOption =
+    options.abortSignal != null ? { abortSignal: options.abortSignal } : {};
+
+  let session: LegacyHarnessAgentSession;
+  try {
+    session =
+      state.continueFrom != null
         ? await agent.createSession({
             sessionId: state.sessionId,
-            resumeFrom: state.resumeFrom,
+            continueFrom: state.continueFrom,
             sandboxSession: options.sandboxSession,
+            ...abortSignalOption,
           })
-        : await agent.createSession({
-            sessionId: state.sessionId,
-            sandboxSession: options.sandboxSession,
-          });
+        : state.resumeFrom != null
+          ? await agent.createSession({
+              sessionId: state.sessionId,
+              resumeFrom: state.resumeFrom,
+              sandboxSession: options.sandboxSession,
+              ...abortSignalOption,
+            })
+          : await agent.createSession({
+              sessionId: state.sessionId,
+              sandboxSession: options.sandboxSession,
+              ...abortSignalOption,
+            });
+  } catch (err) {
+    if (!options.abortSignal?.aborted) {
+      throw err;
+    }
+    return {
+      sessionId: state.sessionId,
+      prompt: state.prompt,
+      status: 'failed',
+      ...(state.resumeFrom != null ? { resumeFrom: state.resumeFrom } : {}),
+      error: errorMessage(err),
+    };
+  }
 
   let result: HarnessWorkflowStreamResult<OUTPUT>;
   try {
@@ -138,15 +182,20 @@ export async function runHarnessAgent<OUTPUT = unknown>(
         ? await agent.stream({
             session,
             messages: state.messages,
+            ...abortSignalOption,
           })
         : state.continueFrom != null
-          ? await agent.continueStream({ session })
+          ? await agent.continueStream({
+              session,
+              ...abortSignalOption,
+            })
           : await agent.stream({
               session,
               prompt:
                 typeof state.prompt === 'string'
                   ? state.prompt
                   : [state.prompt],
+              ...abortSignalOption,
             });
   } catch (err) {
     const failedSessionState = await endFailedSession({
@@ -171,17 +220,29 @@ export async function runHarnessAgent<OUTPUT = unknown>(
     Object.keys(streamContext.activeToolInputs).length > 0;
 
   let suspendPromise: Promise<HarnessV1ContinueTurnState> | undefined;
+  /*
+   * The budget starts with the call: attaching to a slow sandbox can take
+   * minutes, and the function instance's own time limit counts them too.
+   */
   const timer =
     options.timeSliceSeconds == null
       ? undefined
-      : setTimeout(() => {
-          if (session.hasUnfinishedTurn()) {
-            suspendPromise = session.suspendTurn();
-          }
-        }, options.timeSliceSeconds * 1000);
+      : setTimeout(
+          () => {
+            if (!options.abortSignal?.aborted && session.hasUnfinishedTurn()) {
+              suspendPromise = session.suspendTurn();
+            }
+          },
+          Math.max(
+            0,
+            options.timeSliceSeconds * 1000 - (Date.now() - startedAt),
+          ),
+        );
   (timer as { unref?: () => void } | undefined)?.unref?.();
 
   let sawError = false;
+  let sawAbort = false;
+  let abortReason: string | undefined;
   // Tracks whether the writable was closed (only on a finished turn). The
   // `finally` then releases the lock only when we did NOT close, since closing
   // already releases it.
@@ -207,6 +268,13 @@ export async function runHarnessAgent<OUTPUT = unknown>(
           skipFirstStartStep = false;
           continue;
         }
+        if (value.type === 'abort') {
+          sawAbort = true;
+          const reason = stringProperty({ chunk: value, key: 'reason' });
+          if (reason != null) {
+            abortReason = reason;
+          }
+        }
         if (value.type === 'error') {
           const errorText = (value as { errorText?: unknown }).errorText;
           /*
@@ -217,7 +285,11 @@ export async function runHarnessAgent<OUTPUT = unknown>(
            * non-abort error is unanticipated and must NOT be silenced: surface
            * it and fail the execution, even mid-suspend.
            */
-          if (suspendPromise != null && isAbortError(errorText)) {
+          if (
+            suspendPromise != null &&
+            !options.abortSignal?.aborted &&
+            isAbortError(errorText)
+          ) {
             continue;
           }
           sawError = true;
@@ -232,6 +304,45 @@ export async function runHarnessAgent<OUTPUT = unknown>(
     } finally {
       if (timer != null) clearTimeout(timer);
       reader.releaseLock();
+    }
+
+    /*
+     * Caller-initiated cancellation permanently stops the turn rather than
+     * pausing it for a later step. Close the workflow output stream so UI
+     * consumers do not stay streaming indefinitely, and end the session
+     * without returning `continueFrom`.
+     */
+    if (sawAbort || options.abortSignal?.aborted) {
+      if (suspendPromise != null) {
+        await suspendPromise.catch(() => undefined);
+      }
+      const message = abortErrorMessage({
+        abortReason,
+        abortSignal: options.abortSignal,
+      });
+      if (!sawAbort && !sawError) {
+        await writer.write({
+          type: 'abort',
+          ...(abortReason != null
+            ? { reason: abortReason }
+            : options.abortSignal?.reason !== undefined
+              ? { reason: errorMessage(options.abortSignal.reason) }
+              : {}),
+        });
+      }
+      await writer.close();
+      writerClosed = true;
+      const failedSessionState = await endFailedSession({
+        session,
+        destroyOnFinish,
+      });
+      return {
+        sessionId: state.sessionId,
+        prompt: state.prompt,
+        status: 'failed',
+        ...failedSessionState,
+        error: message,
+      };
     }
 
     /*
@@ -665,12 +776,14 @@ async function resolveWorkflowWritable(): Promise<
   return getWritable<HarnessWorkflowChunk>();
 }
 
-async function destroyQuietly(session: HarnessAgentSession): Promise<void> {
+async function destroyQuietly(
+  session: LegacyHarnessAgentSession,
+): Promise<void> {
   await session.destroy().catch(() => {});
 }
 
 async function endFailedSession(options: {
-  session: HarnessAgentSession;
+  session: LegacyHarnessAgentSession;
   destroyOnFinish: boolean;
   continueFrom?: HarnessV1ContinueTurnState;
 }): Promise<{
@@ -694,6 +807,19 @@ async function endFailedSession(options: {
 
 function errorMessage(err: unknown): string {
   return err instanceof Error ? err.message : String(err);
+}
+
+function abortErrorMessage(options: {
+  abortReason: string | undefined;
+  abortSignal: AbortSignal | undefined;
+}): string {
+  if (options.abortReason != null && options.abortReason.length > 0) {
+    return options.abortReason;
+  }
+  if (options.abortSignal?.reason !== undefined) {
+    return errorMessage(options.abortSignal.reason);
+  }
+  return 'harness turn was aborted';
 }
 
 /**

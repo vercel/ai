@@ -1,5 +1,5 @@
 import type { ToolCallUpdate } from '@agentclientprotocol/sdk';
-import type { BridgeTurn } from '@ai-sdk/harness/bridge';
+import { isRecord, type BridgeTurn } from '@ai-sdk/harness/bridge';
 import type { ACPToolCall } from '../../acp-tool-call';
 import { mergeObservedToolCall } from './merge-observed-tool-call';
 
@@ -128,8 +128,4 @@ function parseHostToolCall({
     return undefined;
   }
   return { toolName: hostToolCall.toolName, input: hostToolCall.input };
-}
-
-function isRecord(value: unknown): value is Readonly<Record<string, unknown>> {
-  return value != null && typeof value === 'object' && !Array.isArray(value);
 }

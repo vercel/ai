@@ -1,0 +1,286 @@
+{
+  "audioContent": "//uUxAADkhFe+kwkbcJlO9+BlJm5AAlTGFLtgDEGcNcfx/Hcd9/43G43GxWKxWGB",
+  "usage": {
+    "processedCharactersCount": 22,
+    "modelId": "inworld-tts-2"
+  },
+  "timestampInfo": {
+    "wordAlignment": {
+      "words": [
+        "Hello",
+        " ",
+        "from",
+        " ",
+        "the",
+        " ",
+        "AI",
+        " ",
+        "SDK",
+        "!",
+        ""
+      ],
+      "wordStartTimeSeconds": [
+        0,
+        0.4,
+        0.4,
+        0.6,
+        0.6,
+        0.76,
+        0.76,
+        1.18,
+        1.18,
+        1.93,
+        2.32
+      ],
+      "wordEndTimeSeconds": [
+        0.4,
+        0.4,
+        0.6,
+        0.6,
+        0.76,
+        0.76,
+        1.18,
+        1.18,
+        1.93,
+        2.32,
+        2.34
+      ],
+      "phoneticDetails": [
+        {
+          "wordIndex": 0,
+          "phones": [
+            {
+              "phoneSymbol": "h",
+              "startTimeSeconds": 0,
+              "durationSeconds": 0.12,
+              "visemeSymbol": "cdgknstxyz"
+            },
+            {
+              "phoneSymbol": "ə",
+              "startTimeSeconds": 0.12,
+              "durationSeconds": 0.06,
+              "visemeSymbol": "aei"
+            },
+            {
+              "phoneSymbol": "l",
+              "startTimeSeconds": 0.18,
+              "durationSeconds": 0.06,
+              "visemeSymbol": "l"
+            },
+            {
+              "phoneSymbol": "ˈo",
+              "startTimeSeconds": 0.24,
+              "durationSeconds": 0.06,
+              "visemeSymbol": "o"
+            },
+            {
+              "phoneSymbol": "ʊ",
+              "startTimeSeconds": 0.3,
+              "durationSeconds": 0.1,
+              "visemeSymbol": "o"
+            }
+          ],
+          "isPartial": false
+        },
+        {
+          "wordIndex": 1,
+          "phones": [
+            {
+              "phoneSymbol": "[silence]",
+              "startTimeSeconds": 0.4,
+              "durationSeconds": 0,
+              "visemeSymbol": "bmp"
+            }
+          ],
+          "isPartial": false
+        },
+        {
+          "wordIndex": 2,
+          "phones": [
+            {
+              "phoneSymbol": "f",
+              "startTimeSeconds": 0.4,
+              "durationSeconds": 0.08,
+              "visemeSymbol": "fv"
+            },
+            {
+              "phoneSymbol": "ɹ",
+              "startTimeSeconds": 0.48,
+              "durationSeconds": 0.03,
+              "visemeSymbol": "r"
+            },
+            {
+              "phoneSymbol": "ˈʌ",
+              "startTimeSeconds": 0.51,
+              "durationSeconds": 0.03,
+              "visemeSymbol": "aei"
+            },
+            {
+              "phoneSymbol": "m",
+              "startTimeSeconds": 0.54,
+              "durationSeconds": 0.06,
+              "visemeSymbol": "bmp"
+            }
+          ],
+          "isPartial": false
+        },
+        {
+          "wordIndex": 3,
+          "phones": [
+            {
+              "phoneSymbol": "[silence]",
+              "startTimeSeconds": 0.6,
+              "durationSeconds": 0,
+              "visemeSymbol": "bmp"
+            }
+          ],
+          "isPartial": false
+        },
+        {
+          "wordIndex": 4,
+          "phones": [
+            {
+              "phoneSymbol": "ð",
+              "startTimeSeconds": 0.6,
+              "durationSeconds": 0.04,
+              "visemeSymbol": "th"
+            },
+            {
+              "phoneSymbol": "ə",
+              "startTimeSeconds": 0.64,
+              "durationSeconds": 0.12,
+              "visemeSymbol": "aei"
+            }
+          ],
+          "isPartial": false
+        },
+        {
+          "wordIndex": 5,
+          "phones": [
+            {
+              "phoneSymbol": "[silence]",
+              "startTimeSeconds": 0.76,
+              "durationSeconds": 0,
+              "visemeSymbol": "bmp"
+            }
+          ],
+          "isPartial": false
+        },
+        {
+          "wordIndex": 6,
+          "phones": [
+            {
+              "phoneSymbol": "ˈe",
+              "startTimeSeconds": 0.76,
+              "durationSeconds": 0.13,
+              "visemeSymbol": "ee"
+            },
+            {
+              "phoneSymbol": "ɪ",
+              "startTimeSeconds": 0.89,
+              "durationSeconds": 0.08,
+              "visemeSymbol": "ee"
+            },
+            {
+              "phoneSymbol": "ˈa",
+              "startTimeSeconds": 0.97,
+              "durationSeconds": 0.12,
+              "visemeSymbol": "aei"
+            },
+            {
+              "phoneSymbol": "ɪ",
+              "startTimeSeconds": 1.09,
+              "durationSeconds": 0.09,
+              "visemeSymbol": "ee"
+            }
+          ],
+          "isPartial": false
+        },
+        {
+          "wordIndex": 7,
+          "phones": [
+            {
+              "phoneSymbol": "[silence]",
+              "startTimeSeconds": 1.18,
+              "durationSeconds": 0,
+              "visemeSymbol": "bmp"
+            }
+          ],
+          "isPartial": false
+        },
+        {
+          "wordIndex": 8,
+          "phones": [
+            {
+              "phoneSymbol": "ˈɛ",
+              "startTimeSeconds": 1.18,
+              "durationSeconds": 0.07,
+              "visemeSymbol": "aei"
+            },
+            {
+              "phoneSymbol": "s",
+              "startTimeSeconds": 1.25,
+              "durationSeconds": 0.09,
+              "visemeSymbol": "cdgknstxyz"
+            },
+            {
+              "phoneSymbol": "d",
+              "startTimeSeconds": 1.34,
+              "durationSeconds": 0.06,
+              "visemeSymbol": "cdgknstxyz"
+            },
+            {
+              "phoneSymbol": "iː",
+              "startTimeSeconds": 1.4,
+              "durationSeconds": 0.06,
+              "visemeSymbol": "ee"
+            },
+            {
+              "phoneSymbol": "k",
+              "startTimeSeconds": 1.46,
+              "durationSeconds": 0.13,
+              "visemeSymbol": "cdgknstxyz"
+            },
+            {
+              "phoneSymbol": "ˈe",
+              "startTimeSeconds": 1.59,
+              "durationSeconds": 0.16,
+              "visemeSymbol": "ee"
+            },
+            {
+              "phoneSymbol": "ɪ",
+              "startTimeSeconds": 1.75,
+              "durationSeconds": 0.18,
+              "visemeSymbol": "ee"
+            }
+          ],
+          "isPartial": false
+        },
+        {
+          "wordIndex": 9,
+          "phones": [
+            {
+              "phoneSymbol": "[silence]",
+              "startTimeSeconds": 1.93,
+              "durationSeconds": 0.39,
+              "visemeSymbol": "bmp"
+            }
+          ],
+          "isPartial": false
+        },
+        {
+          "wordIndex": 10,
+          "phones": [
+            {
+              "phoneSymbol": "[silence]",
+              "startTimeSeconds": 2.32,
+              "durationSeconds": 0.020000067,
+              "visemeSymbol": "bmp"
+            }
+          ],
+          "isPartial": false
+        }
+      ]
+    }
+  }
+}

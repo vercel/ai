@@ -61,7 +61,7 @@ export default createTransformer((fileInfo, api, options, context) => {
         j.Literal.check(args[0]) &&
         typeof args[0].value === 'number'
       ) {
-        const size = args[0].value as number;
+        const size = args[0].value;
         // Store the size for this generator (assuming all calls use same size)
         if (!generatorSizes.has(generatorName)) {
           generatorSizes.set(generatorName, size);
@@ -75,8 +75,8 @@ export default createTransformer((fileInfo, api, options, context) => {
     if (size !== undefined) {
       // Handle both variable declarations and assignments
       const callExpression = j.VariableDeclarator.check(path.node)
-        ? (path.node.init as any)
-        : (path.node.right as any); // AssignmentExpression
+        ? path.node.init
+        : path.node.right; // AssignmentExpression
       const args = callExpression.arguments;
 
       if (args.length === 0) {

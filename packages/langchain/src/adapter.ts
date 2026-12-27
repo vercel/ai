@@ -17,7 +17,8 @@ import {
   processLangGraphEvent,
   parseLangGraphEvent,
   isToolResultPart,
-  extractReasoningFromContentBlocks,
+  extractChunkReasoning,
+  emitCompleteReasoning,
   extractCitationsFromContentBlocks,
   emitSourceChunks,
   getLangGraphProviderMetadata,
@@ -153,6 +154,7 @@ function processStreamEventsEvent(
     started: boolean;
     messageId: string;
     reasoningStarted: boolean;
+    reasoningEmitted?: boolean;
     textStarted: boolean;
     textMessageId: string | null;
     reasoningMessageId: string | null;
@@ -215,6 +217,7 @@ function processStreamEventsEvent(
       if (runId) {
         state.messageId = runId;
       }
+      state.reasoningEmitted = false;
       break;
     }
 
@@ -233,10 +236,12 @@ function processStreamEventsEvent(
         }
 
         /**
-         * Handle reasoning content from contentBlocks
+         * Handle reasoning content from the streaming chunk.
+         * Deltas append incrementally; a complete snapshot (e.g. OpenAI Responses
+         * `response.completed` chunk) only fills in reasoning when none was streamed.
          */
-        const reasoning = extractReasoningFromContentBlocks(chunk);
-        if (reasoning) {
+        const reasoning = extractChunkReasoning(chunk);
+        if (reasoning?.type === 'delta') {
           if (!state.reasoningStarted) {
             // Track the ID used for reasoning-start to ensure reasoning-end uses the same ID
             state.reasoningMessageId = state.messageId;
@@ -247,11 +252,16 @@ function processStreamEventsEvent(
             state.reasoningStarted = true;
             state.started = true;
           }
+          state.reasoningEmitted = true;
           controller.enqueue({
             type: 'reasoning-delta',
-            delta: reasoning,
+            delta: reasoning.text,
             id: state.reasoningMessageId ?? state.messageId,
           });
+        } else if (reasoning?.type === 'complete' && !state.reasoningEmitted) {
+          emitCompleteReasoning(controller, state.messageId, reasoning.text);
+          state.reasoningEmitted = true;
+          state.started = true;
         }
 
         /**
@@ -443,6 +453,7 @@ export function toUIMessageStream<TState = unknown>(
     started: false,
     messageId: 'langchain-msg-1',
     reasoningStarted: false,
+    reasoningEmitted: false,
     textStarted: false,
     /** Track the ID used for text-start to ensure text-end uses the same ID */
     textMessageId: null as string | null,
@@ -468,8 +479,10 @@ export function toUIMessageStream<TState = unknown>(
     emittedToolOutputsInCurrentStepByNamespace: new Map(),
     unfinishedToolCallsByNamespace: new Map(),
     emittedImages: new Set<string>(),
-    emittedReasoningIds: new Set<string>(),
+    streamedMessageIds: new Set<string>(),
+    reasoningEmittedIds: new Set<string>(),
     messageReasoningIds: new Map(),
+    inputMessageIdsByNamespace: new Map(),
     toolCallInfoByIndex: new Map(),
     currentStepsByNamespace: new Map(),
     emittedToolCallsByKey: new Map<string, string>(),

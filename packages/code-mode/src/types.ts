@@ -3,7 +3,7 @@ import type { ModelMessage, Tool } from 'ai';
 /**
  * Host tools made available to sandboxed code through the global `tools` object.
  */
-export type CodeModeToolSet = Record<string, Tool<any, any>>;
+export type CodeModeToolSet = Record<string, Tool>;
 
 /**
  * AI SDK execution metadata forwarded to nested host tool calls.

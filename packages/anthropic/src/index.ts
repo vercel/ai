@@ -11,9 +11,11 @@ export type {
   /** @deprecated Use `AnthropicLanguageModelOptions` instead. */
   AnthropicLanguageModelOptions as AnthropicProviderOptions,
   AnthropicSystemMessageProviderOptions,
+  AnthropicToolResultProviderOptions,
 } from './anthropic-language-model-options';
 export type { AnthropicToolOptions } from './anthropic-prepare-tools';
 export { anthropic, createAnthropic } from './anthropic-provider';
+export { anthropicModelCapabilities } from './anthropic-model-catalog';
 export type {
   AnthropicProvider,
   AnthropicProviderSettings,

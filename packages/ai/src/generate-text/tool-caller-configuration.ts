@@ -95,6 +95,7 @@ export function prepareToolsForToolCallers({
     let availableDirectly = false;
     let availableToProvider = false;
     let preparedTool: Tool = tool;
+    let clonedTool: Tool | undefined;
 
     for (const callerName of callerNames) {
       if (callerName === DIRECT_TOOL_CALL) {
@@ -109,12 +110,11 @@ export function prepareToolsForToolCallers({
 
       if (caller.type === 'provider') {
         availableToProvider = true;
-        preparedTool = {
-          ...preparedTool,
-          providerOptions: caller.prepareProviderOptions(
-            preparedTool.providerOptions,
-          ),
-        } as Tool;
+        clonedTool ??= { ...tool };
+        clonedTool.providerOptions = caller.prepareProviderOptions(
+          clonedTool.providerOptions,
+        );
+        preparedTool = clonedTool;
       } else {
         const localTools = localToolsByCaller.get(callerName) ?? {};
         localTools[toolName] = preparedTool;

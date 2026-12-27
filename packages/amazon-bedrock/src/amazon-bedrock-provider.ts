@@ -1,10 +1,15 @@
-import { anthropicTools } from '@ai-sdk/anthropic/internal';
+import {
+  anthropicTools,
+  type AnthropicLanguageModelOptions,
+} from '@ai-sdk/anthropic/internal';
 import type {
   EmbeddingModelV4,
+  ExtensibleProviderOptions,
   ImageModelV4,
   LanguageModelV4,
   ProviderV4,
   RerankingModelV4,
+  WithProviderOptions,
 } from '@ai-sdk/provider';
 import {
   generateId,
@@ -18,21 +23,28 @@ import { AmazonBedrockChatLanguageModel } from './amazon-bedrock-chat-language-m
 import type {
   AmazonBedrockChatModelId,
   AmazonBedrockChatModelSettings,
+  AmazonBedrockLanguageModelChatOptions,
 } from './amazon-bedrock-chat-language-model-options';
 import { AmazonBedrockEmbeddingModel } from './amazon-bedrock-embedding-model';
 import type {
   AmazonBedrockEmbeddingModelId,
+  AmazonBedrockEmbeddingModelOptions,
   AmazonBedrockEmbeddingModelSettings,
 } from './amazon-bedrock-embedding-model-options';
 import { AmazonBedrockImageModel } from './amazon-bedrock-image-model';
+import type { AmazonBedrockImageModelOptions } from './amazon-bedrock-image-model-options';
 import type { AmazonBedrockImageModelId } from './amazon-bedrock-image-settings';
+import type { AmazonBedrockEmbeddingModelProviderOptions } from './amazon-bedrock-provider-options';
 import {
   createApiKeyFetchFunction,
   createSigV4FetchFunction,
   type AmazonBedrockCredentials,
 } from './amazon-bedrock-sigv4-fetch';
 import { AmazonBedrockRerankingModel } from './reranking/amazon-bedrock-reranking-model';
-import type { AmazonBedrockRerankingModelId } from './reranking/amazon-bedrock-reranking-model-options';
+import type {
+  AmazonBedrockRerankingModelId,
+  AmazonBedrockRerankingModelOptions,
+} from './reranking/amazon-bedrock-reranking-model-options';
 import { resolveAmazonBedrockBaseURL } from './resolve-amazon-bedrock-base-url';
 import { VERSION } from './version';
 
@@ -119,68 +131,108 @@ export interface AmazonBedrockProviderSettings {
   generateId?: () => string;
 }
 
+type BedrockTypedLanguageModel = WithProviderOptions<
+  LanguageModelV4,
+  {
+    amazonBedrock?: ExtensibleProviderOptions<AmazonBedrockLanguageModelChatOptions>;
+    bedrock?: ExtensibleProviderOptions<AmazonBedrockLanguageModelChatOptions>;
+    anthropic?: ExtensibleProviderOptions<AnthropicLanguageModelOptions>;
+  }
+>;
+
+type BedrockTypedEmbeddingModel<MODEL_ID extends string = string> =
+  WithProviderOptions<
+    EmbeddingModelV4,
+    {
+      amazonBedrock?: AmazonBedrockEmbeddingModelProviderOptions<
+        AmazonBedrockEmbeddingModelOptions,
+        MODEL_ID
+      >;
+      bedrock?: AmazonBedrockEmbeddingModelProviderOptions<
+        AmazonBedrockEmbeddingModelOptions,
+        MODEL_ID
+      >;
+    }
+  >;
+
+type BedrockTypedModel<MODEL, OPTIONS> = WithProviderOptions<
+  MODEL,
+  {
+    amazonBedrock?: ExtensibleProviderOptions<OPTIONS>;
+    bedrock?: ExtensibleProviderOptions<OPTIONS>;
+  }
+>;
+
 export interface AmazonBedrockProvider extends ProviderV4 {
   (
     modelId: AmazonBedrockChatModelId,
     settings?: AmazonBedrockChatModelSettings,
-  ): LanguageModelV4;
+  ): BedrockTypedLanguageModel;
 
   languageModel(
     modelId: AmazonBedrockChatModelId,
     settings?: AmazonBedrockChatModelSettings,
-  ): LanguageModelV4;
+  ): BedrockTypedLanguageModel;
 
   /**
    * Creates a model for text embeddings.
    */
-  embedding(
-    modelId: AmazonBedrockEmbeddingModelId,
+  embedding<MODEL_ID extends AmazonBedrockEmbeddingModelId>(
+    modelId: MODEL_ID,
     settings?: AmazonBedrockEmbeddingModelSettings,
-  ): EmbeddingModelV4;
+  ): BedrockTypedEmbeddingModel<MODEL_ID>;
 
   /**
    * Creates a model for text embeddings.
    */
-  embeddingModel(
-    modelId: AmazonBedrockEmbeddingModelId,
+  embeddingModel<MODEL_ID extends AmazonBedrockEmbeddingModelId>(
+    modelId: MODEL_ID,
     settings?: AmazonBedrockEmbeddingModelSettings,
-  ): EmbeddingModelV4;
+  ): BedrockTypedEmbeddingModel<MODEL_ID>;
 
   /**
    * @deprecated Use `embedding` instead.
    */
-  textEmbedding(
-    modelId: AmazonBedrockEmbeddingModelId,
+  textEmbedding<MODEL_ID extends AmazonBedrockEmbeddingModelId>(
+    modelId: MODEL_ID,
     settings?: AmazonBedrockEmbeddingModelSettings,
-  ): EmbeddingModelV4;
+  ): BedrockTypedEmbeddingModel<MODEL_ID>;
 
   /**
    * @deprecated Use `embeddingModel` instead.
    */
-  textEmbeddingModel(
-    modelId: AmazonBedrockEmbeddingModelId,
+  textEmbeddingModel<MODEL_ID extends AmazonBedrockEmbeddingModelId>(
+    modelId: MODEL_ID,
     settings?: AmazonBedrockEmbeddingModelSettings,
-  ): EmbeddingModelV4;
+  ): BedrockTypedEmbeddingModel<MODEL_ID>;
 
   /**
    * Creates a model for image generation.
    */
-  image(modelId: AmazonBedrockImageModelId): ImageModelV4;
+  image(
+    modelId: AmazonBedrockImageModelId,
+  ): BedrockTypedModel<ImageModelV4, AmazonBedrockImageModelOptions>;
 
   /**
    * Creates a model for image generation.
    */
-  imageModel(modelId: AmazonBedrockImageModelId): ImageModelV4;
+  imageModel(
+    modelId: AmazonBedrockImageModelId,
+  ): BedrockTypedModel<ImageModelV4, AmazonBedrockImageModelOptions>;
 
   /**
    * Creates a model for reranking documents.
    */
-  reranking(modelId: AmazonBedrockRerankingModelId): RerankingModelV4;
+  reranking(
+    modelId: AmazonBedrockRerankingModelId,
+  ): BedrockTypedModel<RerankingModelV4, AmazonBedrockRerankingModelOptions>;
 
   /**
    * Creates a model for reranking documents.
    */
-  rerankingModel(modelId: AmazonBedrockRerankingModelId): RerankingModelV4;
+  rerankingModel(
+    modelId: AmazonBedrockRerankingModelId,
+  ): BedrockTypedModel<RerankingModelV4, AmazonBedrockRerankingModelOptions>;
 
   /**
    * Anthropic-specific tools that can be used with Anthropic models on Bedrock.

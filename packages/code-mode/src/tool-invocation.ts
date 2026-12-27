@@ -177,7 +177,7 @@ async function requiresApproval(
   if (typeof hostTool.needsApproval === 'boolean') {
     return hostTool.needsApproval;
   }
-  return await hostTool.needsApproval(input as never, options as never);
+  return await hostTool.needsApproval(input, options as never);
 }
 
 async function validateToolInput(
@@ -203,7 +203,7 @@ async function executeHostTool(
     options: CodeModeToolExecutionOptions;
   },
 ): Promise<unknown> {
-  const output = execute(input as never, options as never);
+  const output = execute(input, options as never);
   if (isAsyncIterable(output)) {
     let finalOutput: unknown;
     for await (const part of output) {

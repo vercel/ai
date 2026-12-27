@@ -49,28 +49,53 @@ describe('OpenAIRealtimeModel', () => {
       });
 
     it('omits expires_after when no ttl is requested', async () => {
-      const mockFetch = vi.fn().mockResolvedValue({
-        ok: true,
-        json: async () => ({ value: 'secret', expires_at: 123 }),
-      });
+      const mockFetch = vi
+        .fn()
+        .mockResolvedValue(
+          new Response(JSON.stringify({ value: 'secret', expires_at: 123 })),
+        );
 
-      await createModel(
-        mockFetch as unknown as typeof fetch,
-      ).doCreateClientSecret({});
+      await createModel(mockFetch).doCreateClientSecret({});
 
       const body = JSON.parse(mockFetch.mock.calls[0][1].body);
       expect(body.expires_after).toBeUndefined();
     });
 
-    it('includes the required anchor with expires_after', async () => {
-      const mockFetch = vi.fn().mockResolvedValue({
-        ok: true,
-        json: async () => ({ value: 'secret', expires_at: 123 }),
-      });
+    it('rejects responses without a client secret', async () => {
+      const mockFetch = vi
+        .fn()
+        .mockResolvedValue(new Response(JSON.stringify({ expires_at: 123 })));
 
-      await createModel(
-        mockFetch as unknown as typeof fetch,
-      ).doCreateClientSecret({ expiresAfterSeconds: 60 });
+      await expect(
+        createModel(mockFetch).doCreateClientSecret({}),
+      ).rejects.toMatchObject({
+        name: 'AI_APICallError',
+        message: 'Invalid JSON response',
+      });
+    });
+
+    it('reports the API error message and status code', async () => {
+      const mockFetch = vi.fn().mockResolvedValue(
+        new Response(JSON.stringify({ error: { message: 'Invalid key' } }), {
+          status: 401,
+        }),
+      );
+
+      await expect(
+        createModel(mockFetch).doCreateClientSecret({}),
+      ).rejects.toMatchObject({ message: 'Invalid key', statusCode: 401 });
+    });
+
+    it('includes the required anchor with expires_after', async () => {
+      const mockFetch = vi
+        .fn()
+        .mockResolvedValue(
+          new Response(JSON.stringify({ value: 'secret', expires_at: 123 })),
+        );
+
+      await createModel(mockFetch).doCreateClientSecret({
+        expiresAfterSeconds: 60,
+      });
 
       const body = JSON.parse(mockFetch.mock.calls[0][1].body);
       // The client secrets endpoint 400s without `anchor`.

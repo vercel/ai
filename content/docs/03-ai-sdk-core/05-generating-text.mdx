@@ -1,6 +1,11 @@
 ---
 title: Generating Text
 description: Learn how to generate text with the AI SDK.
+keywords:
+  - text generation
+  - generate text
+  - stream text
+  - streaming text
 ---
 
 # Generating and Streaming Text
@@ -284,6 +289,7 @@ It receives all stream part types from `stream`, including:
 - `start`
 - `steering-message`
 - `start-step`
+- `reset-step`
 - `text-start`
 - `text-delta`
 - `text-end`
@@ -455,6 +461,10 @@ for await (const part of result.stream) {
     }
     case 'start-step': {
       // handle start of step
+      break;
+    }
+    case 'reset-step': {
+      // discard parts from the current step before replacement output arrives
       break;
     }
     case 'text-start': {
@@ -722,7 +732,7 @@ When you use `generateText`, you can access the sources using the `sources` prop
 
 ```ts
 const result = await generateText({
-  model: 'google/gemini-3.8-flash',
+  model: 'google/gemini-4-hydrogen',
   tools: {
     google_search: google.tools.googleSearch({}),
   },
@@ -744,7 +754,7 @@ When you use `streamText`, you can access the sources using the `stream` propert
 
 ```tsx
 const result = streamText({
-  model: 'google/gemini-3.8-flash',
+  model: 'google/gemini-4-hydrogen',
   tools: {
     google_search: google.tools.googleSearch({}),
   },

@@ -20,7 +20,21 @@ export type ImageModelV4Result = {
    * as base64 encoded strings. If the API returns binary data, the images should
    * be returned as binary data.
    */
+  // TODO AI SDK v8: collapse `images` and `mediaTypes` into a single array of
+  // image objects (similar to `VideoModelV4Result.videos`) so each image carries
+  // its own data and mediaType.
   images: Array<string> | Array<Uint8Array>;
+
+  /**
+   * Optional IANA media types corresponding positionally to `images`
+   * (e.g. `'image/svg+xml'`, `'image/png'`).
+   *
+   * When provided for an image, `generateImage` uses it instead of sniffing
+   * magic bytes. Omit or leave entries `undefined` when the provider does not
+   * know the media type; `generateImage` will fall back to byte detection.
+   */
+  // TODO AI SDK v8: remove once collapsed into `images`.
+  mediaTypes?: Array<string | undefined>;
 
   /**
    * Whether an unsuccessful result, such as an empty image result, can be

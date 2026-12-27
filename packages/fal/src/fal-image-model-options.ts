@@ -52,8 +52,8 @@ export const falImageModelOptionsSchema = lazySchema(() =>
         const deprecatedKeys: string[] = [];
 
         const mapKey = (snakeKey: string, camelKey: string) => {
-          const snakeValue = data[snakeKey as keyof typeof data];
-          const camelValue = data[camelKey as keyof typeof data];
+          const snakeValue = data[snakeKey];
+          const camelValue = data[camelKey];
 
           // If snake_case is used, mark it as deprecated
           if (snakeValue !== undefined && snakeValue !== null) {

@@ -1,8 +1,10 @@
 import {
   NoSuchModelError,
   type Experimental_VideoModelV4 as VideoModelV4,
+  type ExtensibleProviderOptions,
   type ImageModelV4,
   type ProviderV4,
+  type WithProviderOptions,
 } from '@ai-sdk/provider';
 import {
   resolveWith,
@@ -13,8 +15,10 @@ import {
   type FetchFunction,
 } from '@ai-sdk/provider-utils';
 import { TopazImageModel } from './topaz-image-model';
+import type { TopazImageModelOptions } from './topaz-image-model-options';
 import type { TopazImageModelId } from './topaz-image-settings';
 import { TopazVideoModel } from './topaz-video-model';
+import type { TopazVideoModelOptions } from './topaz-video-model-options';
 import type { TopazVideoModelId } from './topaz-video-settings';
 import { VERSION } from './version';
 
@@ -44,26 +48,39 @@ export interface TopazProviderSettings {
   fetch?: FetchFunction;
 }
 
+type TopazTypedModel<MODEL, OPTIONS> = WithProviderOptions<
+  MODEL,
+  { topaz?: ExtensibleProviderOptions<OPTIONS> }
+>;
+
 export interface TopazProvider extends ProviderV4 {
   /**
    * Creates a model for image enhancement.
    */
-  image(modelId: TopazImageModelId): ImageModelV4;
+  image(
+    modelId: TopazImageModelId,
+  ): TopazTypedModel<ImageModelV4, TopazImageModelOptions>;
 
   /**
    * Creates a model for image enhancement.
    */
-  imageModel(modelId: TopazImageModelId): ImageModelV4;
+  imageModel(
+    modelId: TopazImageModelId,
+  ): TopazTypedModel<ImageModelV4, TopazImageModelOptions>;
 
   /**
    * Creates a model for video enhancement.
    */
-  video(modelId: TopazVideoModelId): VideoModelV4;
+  video(
+    modelId: TopazVideoModelId,
+  ): TopazTypedModel<VideoModelV4, TopazVideoModelOptions>;
 
   /**
    * Creates a model for video enhancement.
    */
-  videoModel(modelId: TopazVideoModelId): VideoModelV4;
+  videoModel(
+    modelId: TopazVideoModelId,
+  ): TopazTypedModel<VideoModelV4, TopazVideoModelOptions>;
 }
 
 const defaultBaseURL = 'https://api.topazlabs.com';

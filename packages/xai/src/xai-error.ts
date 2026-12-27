@@ -4,7 +4,7 @@ import {
   type InferSchema,
   createJsonErrorResponseHandler,
 } from '@ai-sdk/provider-utils';
-import { z } from 'zod/v4';
+import { z } from './zod';
 
 const apiErrorSchema = () =>
   z.object({

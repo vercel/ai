@@ -10,7 +10,7 @@ export const cerebrasMetadataExtractor: MetadataExtractor = {
     });
 
     if (!parsed.success) {
-      return undefined;
+      return;
     }
 
     const serviceTier = parsed.value.service_tier ?? undefined;

@@ -1,4 +1,5 @@
 import type { ZodSchema, ZodTypeDef } from 'zod/v3';
+import { secureJsonParse } from '../../secure-json-parse';
 import type { Refs, Seen } from './refs';
 import type { JsonSchema7Type } from './parse-types';
 
@@ -30,7 +31,7 @@ export const jsonDescription: PostProcessCallback = (jsonSchema, def) => {
     try {
       return {
         ...jsonSchema,
-        ...JSON.parse(def.description),
+        ...secureJsonParse(def.description),
       };
     } catch {}
   }
@@ -87,7 +88,7 @@ export const defaultOptions: Options = {
 export const getDefaultOptions = (
   options: Partial<Options> | string | undefined,
 ) =>
-  (typeof options === 'string'
+  typeof options === 'string'
     ? {
         ...defaultOptions,
         name: options,
@@ -95,4 +96,4 @@ export const getDefaultOptions = (
     : {
         ...defaultOptions,
         ...options,
-      }) as Options;
+      };

@@ -1,6 +1,10 @@
 import { posix } from 'node:path';
 import type { Experimental_SandboxSession as SandboxSession } from '@ai-sdk/provider-utils';
 import type { HarnessV1NetworkSandboxSession } from '../v1';
+import {
+  MAX_PATH_OUTPUT_LENGTH,
+  isSandboxOutputTruncated,
+} from './sandbox-output-limits';
 
 export async function resolveSandboxDefaultWorkingDirectory({
   sandboxSession,
@@ -15,8 +19,15 @@ export async function resolveSandboxDefaultWorkingDirectory({
 
   const result = await sandboxSession.run({
     command: 'pwd',
+    maxOutputLength: MAX_PATH_OUTPUT_LENGTH,
     abortSignal,
   });
+  if (isSandboxOutputTruncated(result)) {
+    // A truncated prefix is not a usable path and must not be accepted.
+    throw new Error(
+      `Failed to resolve sandbox default working directory: output exceeded ${MAX_PATH_OUTPUT_LENGTH} characters.`,
+    );
+  }
   if (result.exitCode !== 0) {
     throw new Error(
       `Failed to resolve sandbox default working directory (exit ${result.exitCode}): ${result.stderr || result.stdout}`,

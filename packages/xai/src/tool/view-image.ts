@@ -3,7 +3,7 @@ import {
   zodSchema,
   createProviderExecutedToolFactory,
 } from '@ai-sdk/provider-utils';
-import { z } from 'zod/v4';
+import { z } from '../zod';
 
 const viewImageOutputSchema = lazySchema(() =>
   zodSchema(

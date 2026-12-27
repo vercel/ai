@@ -4,17 +4,10 @@ import {
   type InferSchema,
 } from '@ai-sdk/provider-utils';
 import { z } from 'zod/v4';
+import type { OpenAIModelIds } from '../openai-model-catalog';
 
 export type OpenAITranscriptionModelId =
-  | 'whisper-1'
-  | 'gpt-4o-mini-transcribe'
-  | 'gpt-4o-mini-transcribe-2025-03-20'
-  | 'gpt-4o-mini-transcribe-2025-12-15'
-  | 'gpt-4o-transcribe'
-  | 'gpt-4o-transcribe-diarize'
-  | 'gpt-live-transcribe'
-  | 'gpt-realtime-whisper'
-  | 'gpt-transcribe'
+  | OpenAIModelIds['transcription']
   | (string & {});
 
 // https://platform.openai.com/docs/api-reference/audio/createTranscription
@@ -42,13 +35,14 @@ export const openAITranscriptionModelOptionsShape = () => ({
   languages: z.array(z.string()).optional(),
 
   /**
-   * Vocabulary hints for REST transcription, e.g. names or technical terms.
-   * The API validates model support.
+   * Vocabulary hints such as names or technical terms. For streaming, supported
+   * by gpt-live-transcribe and gpt-transcribe.
    */
   keywords: z.array(z.string()).optional(),
 
   /**
-   * An optional text to guide the model's style or continue a previous audio segment.
+   * Context about the audio, the desired style, or a previous segment.
+   * Not supported by gpt-realtime-whisper.
    */
   prompt: z.string().optional(),
 

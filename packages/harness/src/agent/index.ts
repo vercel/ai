@@ -1,11 +1,25 @@
+import type { HarnessAgentSession as InternalV1HarnessAgentSession } from './harness-agent-session';
+import type { HarnessAgentSession as InternalV2HarnessAgentSession } from './v2/harness-agent-session';
+
 export { HarnessAgent } from './harness-agent';
 export { createHarnessSandboxTemplate } from './create-harness-sandbox-template';
 export type { HarnessAllTools } from './harness-agent-tool-types';
 export type {
+  AbsoluteFilePathGlobPattern,
+  BashCommandRule,
+  BashCommandToken,
+  BuiltinToolApprovalPolicy,
+  BuiltinToolCategoryPolicy,
+  FilePathRule,
+  HarnessAgentAuthentication,
+  HarnessAgentAuthenticationConfig,
+  HarnessAgentAuthenticationMode,
+  HarnessAgentMcpServerConfig,
   HarnessAgentSandboxConfig,
   HarnessAgentSandboxCreator,
   HarnessAgentSettings,
   HarnessAgentToolApprovalConfiguration,
+  HarnessAgentTrustPolicy,
 } from './harness-agent-settings';
 export type {
   HarnessAgentAdapter,
@@ -30,17 +44,28 @@ export type {
   HarnessAgentToolSpec,
   HarnessSandboxTemplate,
 } from './harness-agent-types';
-export { HarnessAgentSession } from './harness-agent-session';
+/**
+ * Handle for an active `HarnessAgent` session (covering both durable and legacy
+ * harness adapters).
+ */
+export type HarnessAgentSession =
+  | InternalV1HarnessAgentSession
+  | InternalV2HarnessAgentSession;
+export type { HarnessAgentSandboxSessionResolver } from './v2/harness-agent-session';
+export type {
+  HarnessAgentDriveOutcome,
+  HarnessAgentNonDurableCheckpoint,
+  HarnessAgentReadStreamEnd,
+  HarnessAgentReadStreamStart,
+  HarnessAgentWithdrawResult,
+} from './v2/harness-agent';
+export { InMemoryWorld } from './v2/in-memory-world';
+export {
+  createDurableHarnessAgentQueueHandler,
+  DURABLE_HARNESS_AGENT_QUEUE_HANDLER_ROUTE,
+} from './v2/internal/durable-agent-queue';
 export { collectHarnessAgentToolApprovalContinuations } from './harness-agent-tool-approval-continuation';
 export { collectHarnessAgentToolResultContinuations } from './harness-agent-tool-result-continuation';
-export {
-  prepareHarnessSandboxTemplate,
-  prewarmHarness,
-} from './prepare-harness-sandbox-template';
-export {
-  prepareSandboxForHarness,
-  type PrepareSandboxForHarnessResult,
-} from './prepare-sandbox-for-harness';
 export type {
   HarnessDebugConfig,
   HarnessDebugLevel,

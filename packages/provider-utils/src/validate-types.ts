@@ -2,7 +2,10 @@ import {
   TypeValidationError,
   type TypeValidationContext,
 } from '@ai-sdk/provider';
-import { asSchema, type FlexibleSchema } from './schema';
+import {
+  validateFlexibleSchema,
+  type FlexibleSchema,
+} from './schema-validation';
 /**
  * Validates the types of an unknown object using a schema and
  * return a strongly-typed object.
@@ -61,14 +64,8 @@ export async function safeValidateTypes<OBJECT>({
       rawValue: unknown;
     }
 > {
-  const actualSchema = asSchema(schema);
-
   try {
-    if (actualSchema.validate == null) {
-      return { success: true, value: value as OBJECT, rawValue: value };
-    }
-
-    const result = await actualSchema.validate(value);
+    const result = await validateFlexibleSchema(schema, value);
 
     if (result.success) {
       return { success: true, value: result.value, rawValue: value };

@@ -27,7 +27,7 @@ app.use(
   }),
 );
 
-app.post('/', async c => {
+app.post('/', async () => {
   console.log('POST /');
   const result = streamText({
     model: openai('gpt-6-astra'),
@@ -38,7 +38,7 @@ app.post('/', async c => {
   });
 });
 
-app.post('/text', async c => {
+app.post('/text', async () => {
   console.log('POST /text');
   const result = streamText({
     model: openai('gpt-6-astra'),
@@ -49,7 +49,7 @@ app.post('/text', async c => {
   });
 });
 
-app.post('/stream-data', async c => {
+app.post('/stream-data', async () => {
   console.log('POST /stream-data');
 
   // immediately start streaming the response

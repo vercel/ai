@@ -7,23 +7,10 @@ import { z } from 'zod/v4';
 import {
   getOpenAIImageModelEntry,
   openaiImageModelMaxImagesPerCall,
+  type OpenAIModelIds,
 } from '../openai-model-catalog';
 
-export type OpenAIImageModelId =
-  | 'dall-e-3'
-  | 'dall-e-2'
-  | 'gpt-image-1'
-  | 'gpt-image-1-mini'
-  | 'gpt-image-1.5'
-  | 'gpt-image-2'
-  | 'gpt-image-2.6-flare'
-  | 'gpt-image-2.6-sunburst'
-  | 'gpt-image-2.5-flare'
-  | 'gpt-image-2.5-flare-2026-09-08'
-  | 'gpt-image-2.5-sunburst'
-  | 'gpt-image-2.5-sunburst-2026-09-08'
-  | 'chatgpt-image-latest'
-  | (string & {});
+export type OpenAIImageModelId = OpenAIModelIds['image'] | (string & {});
 
 export const modelMaxImagesPerCall: Record<OpenAIImageModelId, number> =
   openaiImageModelMaxImagesPerCall;
@@ -62,9 +49,50 @@ const baseImageModelOptionsObject = () =>
     background: z.enum(['transparent', 'opaque', 'auto']).optional(),
 
     /**
-     * Format in which the generated image(s) are returned.
+     * Format in which the generated image(s) are returned. `svg` produces a
+     * static vector SVG and is supported by GPT Image 2.6 models.
      */
-    outputFormat: z.enum(['png', 'jpeg', 'webp']).optional(),
+    outputFormat: z.enum(['png', 'jpeg', 'webp', 'svg']).optional(),
+
+    /**
+     * Selects the model and reasoning effort used to author SVG output.
+     * Requires `outputFormat: 'svg'` and project access to SVG model selection.
+     * When model selection is enabled, supply `svg.model`; otherwise omit this
+     * object.
+     */
+    svg: z
+      .object({
+        /**
+         * Model used to author the SVG. Required when SVG model selection is
+         * enabled.
+         */
+        model: z.string().min(1).optional(),
+
+        /**
+         * Reasoning settings for the SVG author, independent of image
+         * `complexity`.
+         */
+        reasoning: z
+          .object({
+            /**
+             * Controls how much effort the SVG author spends on reasoning.
+             * Uses the author model's default when omitted.
+             */
+            effort: z
+              .enum([
+                'none',
+                'minimal',
+                'low',
+                'medium',
+                'high',
+                'xhigh',
+                'max',
+              ])
+              .optional(),
+          })
+          .optional(),
+      })
+      .optional(),
 
     /**
      * How much detail the model puts into the image. Supported by GPT Image
@@ -116,9 +144,10 @@ export const openaiImageModelGenerationOptionsShape = () =>
 
     /**
      * Format in which the generated image(s) are returned. `gif` produces
-     * an animated GIF and is supported by GPT Image 2.6 models.
+     * an animated GIF and `svg` produces a vector SVG; both are supported
+     * by GPT Image 2.6 models.
      */
-    outputFormat: z.enum(['png', 'jpeg', 'webp', 'gif']).optional(),
+    outputFormat: z.enum(['png', 'jpeg', 'webp', 'gif', 'svg']).optional(),
 
     /**
      * Number of frames (2-64) of an animated GIF. Only applies to the `gif`

@@ -1,4 +1,4 @@
-import { z, type ZodType } from 'zod/v4';
+import { z, type ZodInfer, type ZodType } from './zod';
 export const openaiCompatibleErrorDataSchema = z.object({
   error: z.object({
     message: z.string(),
@@ -12,7 +12,7 @@ export const openaiCompatibleErrorDataSchema = z.object({
   }),
 });
 
-export type OpenAICompatibleErrorData = z.infer<
+export type OpenAICompatibleErrorData = ZodInfer<
   typeof openaiCompatibleErrorDataSchema
 >;
 

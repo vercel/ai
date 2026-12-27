@@ -111,6 +111,7 @@ export const BEDROCK_STOP_REASONS = [
   'content-filter',
   'content_filtered',
   'guardrail_intervened',
+  'schema_enforcement_failed',
   'tool-calls',
   'tool_use',
 ] as const;
@@ -175,9 +176,7 @@ export interface AmazonBedrockDocumentBlock {
   document: {
     format: AmazonBedrockDocumentFormat;
     name: string;
-    source: {
-      bytes: string;
-    };
+    source: { bytes: string } | { text: string };
     citations?: {
       enabled: boolean;
     };

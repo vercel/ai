@@ -155,10 +155,7 @@ describe('doEmbed', () => {
     expect(novaModel.maxEmbeddingsPerCall).toBe(1);
   });
 
-  let callCount = 0;
-
   beforeEach(() => {
-    callCount = 0;
     server.urls[embedUrl].response = {
       type: 'binary',
       headers: {

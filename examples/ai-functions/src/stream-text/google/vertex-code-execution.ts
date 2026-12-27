@@ -10,8 +10,6 @@ import { run } from '../../lib/run';
 
 const messages: ModelMessage[] = [];
 run(async () => {
-  let toolResponseAvailable = false;
-
   const result = streamText({
     model: googleVertex('gemini-3.1-pro-preview'),
     tools: { code_execution: googleVertex.tools.codeExecution({}) },
@@ -68,6 +66,5 @@ run(async () => {
     messages.push({ role: 'tool', content: toolResponses });
   }
 
-  toolResponseAvailable = toolCalls.length > 0;
   console.log('Messages:', messages[0].content);
 });

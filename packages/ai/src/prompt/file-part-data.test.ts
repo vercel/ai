@@ -14,9 +14,7 @@ describe('convertToLanguageModelV4FilePart', () => {
 
     it('wraps a cross-realm Uint8Array as { type: "data", data }', () => {
       const realmBytes = vm.runInNewContext('new Uint8Array([1, 2, 3])');
-      const result = convertToLanguageModelV4FilePart(
-        realmBytes as unknown as Uint8Array,
-      );
+      const result = convertToLanguageModelV4FilePart(realmBytes);
       expect(result.data.type).toBe('data');
       const inner = (result.data as { type: 'data'; data: Uint8Array }).data;
       expect(inner).toBeInstanceOf(Uint8Array);
@@ -28,9 +26,7 @@ describe('convertToLanguageModelV4FilePart', () => {
       const realmBuffer = vm.runInNewContext(
         'new Uint8Array([4, 5, 6]).buffer',
       );
-      const result = convertToLanguageModelV4FilePart(
-        realmBuffer as unknown as ArrayBuffer,
-      );
+      const result = convertToLanguageModelV4FilePart(realmBuffer);
       expect(result.data.type).toBe('data');
       const inner = (result.data as { type: 'data'; data: Uint8Array }).data;
       expect(inner).toBeInstanceOf(Uint8Array);

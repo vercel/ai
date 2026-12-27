@@ -59,14 +59,14 @@ class TestServerCall {
   constructor(private request: Request) {}
 
   get requestBodyJson() {
-    return this.request!.text().then(JSON.parse);
+    return this.request.text().then(JSON.parse);
   }
 
   get requestBodyMultipart() {
-    return this.request!.headers.get('content-type')?.startsWith(
-      'multipart/form-data',
-    )
-      ? this.request!.formData().then(formData => {
+    return this.request.headers
+      .get('content-type')
+      ?.startsWith('multipart/form-data')
+      ? this.request.formData().then(formData => {
           const entries: Record<string, any> = {};
           formData.forEach((value, key) => {
             entries[key] = value;
@@ -77,11 +77,11 @@ class TestServerCall {
   }
 
   get requestCredentials() {
-    return this.request!.credentials;
+    return this.request.credentials;
   }
 
   get requestHeaders() {
-    const requestHeaders = this.request!.headers;
+    const requestHeaders = this.request.headers;
 
     const headersObject: Record<string, string> = {};
     requestHeaders.forEach((value, key) => {
@@ -93,19 +93,19 @@ class TestServerCall {
   }
 
   get requestUserAgent(): string | undefined {
-    return this.request!.headers.get('user-agent') ?? undefined;
+    return this.request.headers.get('user-agent') ?? undefined;
   }
 
   get requestUrlSearchParams() {
-    return new URL(this.request!.url).searchParams;
+    return new URL(this.request.url).searchParams;
   }
 
   get requestUrl() {
-    return this.request!.url;
+    return this.request.url;
   }
 
   get requestMethod() {
-    return this.request!.method;
+    return this.request.method;
   }
 }
 

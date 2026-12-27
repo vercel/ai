@@ -32,7 +32,7 @@ it('implements ChatTransport and exposes typed protocol frames', () => {
     () => Promise<void>
   >();
 
-  expectTypeOf<WebSocketChatTransportRequest<UIMessage>>().toMatchTypeOf<
+  expectTypeOf<WebSocketChatTransportRequest>().toMatchTypeOf<
     | { type: 'send'; requestId: string }
     | { type: 'resume'; requestId: string }
     | { type: 'abort'; requestId: string }
@@ -46,7 +46,7 @@ it('implements ChatTransport and exposes typed protocol frames', () => {
   >();
 
   expectTypeOf(
-    safeValidateWebSocketChatTransportRequest<UIMessage>({
+    safeValidateWebSocketChatTransportRequest({
       value: {},
     }),
   ).resolves.toEqualTypeOf<

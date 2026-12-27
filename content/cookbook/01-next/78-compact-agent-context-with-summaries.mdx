@@ -1,0 +1,289 @@
+---
+title: Compact Agent Context with Summaries
+description: Learn how to keep a ToolLoopAgent inside its context window with tokenUsage, splitMessages, summary messages, and validateModelMessages.
+tags: ['next', 'agent', 'compaction', 'prepareStep']
+---
+
+# Compact Agent Context with Summaries
+
+<Note>
+  For a reference of every helper used in this recipe, check out the [compaction
+  documentation](/docs/ai-sdk-core/compaction).
+</Note>
+
+A `ToolLoopAgent` appends every tool call and tool result to its message history, so a long run can outgrow the context window of the model. This recipe compacts the history between steps by replacing older messages with a summary once the context crosses a token threshold.
+
+## Which Helper Solves Which Problem
+
+Compaction in a tool loop has at least four separate problems. The AI SDK has one helper for each of them, and they all work on `ModelMessage[]`, so you can combine them inside `prepareStep`.
+
+| Problem                                                                             | Helper                                      |
+| ----------------------------------------------------------------------------------- | ------------------------------------------- |
+| You need the real context size, without estimating tokens.                          | `tokenUsage`                                |
+| Cutting the history at a fixed index can separate a tool call from its tool result. | `splitMessages`                             |
+| Each compaction pass adds another summary on top of the previous one.               | `extractSummary` and `createSummaryMessage` |
+| A rewritten history can be invalid, and the provider only reports an HTTP 400.      | `validateModelMessages`                     |
+
+## Start with an Agent That Reads Large Tool Results
+
+The agent in this recipe reads a long guide one chapter at a time. Each `readChapter` result is several thousand characters, so the history grows with every step.
+
+```ts filename='ai/agent.ts'
+import { anthropic } from '@ai-sdk/anthropic';
+import { ToolLoopAgent, isStepCount, tool } from 'ai';
+import { readFileSync } from 'node:fs';
+import { z } from 'zod';
+
+const chapters = readFileSync('data/guide.md', 'utf-8')
+  .split(/^(?=#### Chapter)/m)
+  .slice(1);
+
+const readChapter = tool({
+  description: `Read one chapter of the web development guide. There are ${chapters.length} chapters.`,
+  inputSchema: z.object({
+    chapter: z.number().int().min(1).max(chapters.length),
+  }),
+  execute: async ({ chapter }) => chapters[chapter - 1],
+});
+
+export const agent = new ToolLoopAgent({
+  model: anthropic('claude-sonnet-5-5'),
+  instructions:
+    'You are a research assistant. Read one chapter per step. ' +
+    'Write down the key points of each chapter before you read the next one.',
+  tools: { readChapter },
+  stopWhen: isStepCount(30),
+});
+```
+
+## Summarize Older Messages with splitMessages and Summary Messages
+
+When the history gets too large, replace its older part with one summary.
+
+`splitMessages` divides the history into `older` and `recent` without separating a tool call from its tool result. `keepRecentExchanges: 2` keeps the last two exchanges verbatim. `keepCurrentTurn` is `true` by default and keeps everything after the last user message in `recent`. A single agent run has one user message, so set `keepCurrentTurn: false` to let `splitMessages` move earlier steps of the run into `older`.
+
+After the first compaction, `older` starts with the previous summary. `extractSummary` separates that summary from the other messages, so the summary model can update it. `createSummaryMessage` marks the new summary with `summary: true`, which is how `extractSummary` finds it on the next pass. The `summary` field is never sent to the provider.
+
+```ts filename='ai/agent.ts'
+import {
+  createSummaryMessage,
+  extractSummary,
+  generateText,
+  splitMessages,
+  type ModelMessage,
+} from 'ai';
+
+async function summarizeOlderMessages(messages: ModelMessage[]) {
+  const { system, custom, older, recent } = splitMessages({
+    messages,
+    keepRecentExchanges: 2,
+    keepCurrentTurn: false,
+  });
+
+  if (older.length === 0) return messages;
+
+  const { summary: previousSummary, messages: toSummarize } =
+    extractSummary(older);
+
+  const { text } = await generateText({
+    model: anthropic('claude-haiku-5-5'),
+    instructions:
+      'Summarize the conversation so that the assistant can continue its task. ' +
+      'Keep the request of the user and every finding the assistant needs to answer it.',
+    messages: [
+      ...(previousSummary ? [previousSummary] : []),
+      ...toSummarize,
+      { role: 'user', content: 'Write the updated summary.' },
+    ],
+  });
+
+  return [...system, ...custom, createSummaryMessage(text), ...recent];
+}
+```
+
+<Note>
+  With `keepCurrentTurn: false`, the original user message becomes part of
+  `older`. The summary instructions must tell the model to keep the request of
+  the user, because the summary is then the only place where the agent can read
+  it.
+</Note>
+
+## Define a Data Part for Compaction
+
+Compaction runs on the server and only changes the messages that the model receives, so the client cannot see it. To show it in the chat, define a `compaction` data part on the UI message type of the agent. The agent writes this part to the UI message stream whenever it compacts.
+
+```ts filename='ai/agent.ts'
+import type { InferUITools, UIMessage } from 'ai';
+
+const tools = { readChapter };
+
+export type AgentUIMessage = UIMessage<
+  never,
+  { compaction: { messagesBefore: number; messagesAfter: number } },
+  InferUITools<typeof tools>
+>;
+```
+
+## Compact in prepareStep with tokenUsage and validateModelMessages
+
+`prepareStep` runs before every step, and the `messages` you return from it become the history for that step and all later steps.
+
+`tokenUsage` records the usage that the provider reports for each step when you pass `usage.onStepEnd` to the agent. `usage.last?.inputTokens` is the size of the context that the model received in the previous step, which makes it an exact trigger for compaction.
+
+`validateModelMessages` checks the rewritten history before it reaches the provider. Passing `previousMessages` also verifies that the rewrite kept every pending tool call.
+
+`tokenUsage` holds the usage of one run, and the `writer` belongs to one UI message stream. Create the agent inside a function, so that every request gets its own counter and writer. After a compaction, `writer.write` sends the `data-compaction` part to the client.
+
+```ts filename='ai/agent.ts'
+import {
+  ToolLoopAgent,
+  isStepCount,
+  tokenUsage,
+  validateModelMessages,
+  type UIMessageStreamWriter,
+} from 'ai';
+
+const COMPACT_AFTER_TOKENS = 8000;
+
+export function createAgent(writer: UIMessageStreamWriter<AgentUIMessage>) {
+  const usage = tokenUsage();
+
+  return new ToolLoopAgent({
+    model: anthropic('claude-sonnet-5-5'),
+    instructions:
+      'You are a research assistant. Read one chapter per step. ' +
+      'Write down the key points of each chapter before you read the next one.',
+    tools,
+    stopWhen: isStepCount(30),
+    onStepEnd: usage.onStepEnd,
+    prepareStep: async ({ messages }) => {
+      if ((usage.last?.inputTokens ?? 0) < COMPACT_AFTER_TOKENS) return;
+
+      const compacted = await summarizeOlderMessages(messages);
+
+      const checked = validateModelMessages({
+        messages: compacted,
+        previousMessages: messages,
+      });
+
+      if (!checked.valid) {
+        throw new Error(checked.issues.map(issue => issue.message).join('\n'));
+      }
+
+      writer.write({
+        type: 'data-compaction',
+        data: {
+          messagesBefore: messages.length,
+          messagesAfter: compacted.length,
+        },
+      });
+
+      return { messages: checked.messages };
+    },
+  });
+}
+```
+
+`COMPACT_AFTER_TOKENS` is `8000` here so that you can see compaction within one short run. In production, set the threshold close to the context window of your model.
+
+## Stream the Agent from a Route Handler
+
+`createUIMessageStream` provides the `writer` for the data part. The route handler creates a new agent with that writer for each request, and `writer.merge` adds the output of the agent from `createAgentUIStream` to the same stream.
+
+```ts filename='app/api/chat/route.ts'
+import { createAgent, type AgentUIMessage } from '@/ai/agent';
+import {
+  createAgentUIStream,
+  createUIMessageStream,
+  createUIMessageStreamResponse,
+} from 'ai';
+
+export async function POST(request: Request) {
+  const { messages } = await request.json();
+
+  const stream = createUIMessageStream<AgentUIMessage>({
+    execute: async ({ writer }) => {
+      writer.merge(
+        await createAgentUIStream({
+          agent: createAgent(writer),
+          uiMessages: messages,
+        }),
+      );
+    },
+  });
+
+  return createUIMessageStreamResponse({ stream });
+}
+```
+
+## Render the Chat with useChat
+
+The UI messages on the client stay complete after a compaction, so the page renders every chapter that the agent read. The `data-compaction` part arrives in `message.parts` at the position where the compaction happened, and `part.data` has the type from `AgentUIMessage`.
+
+```tsx filename='app/page.tsx'
+'use client';
+
+import type { AgentUIMessage } from '@/ai/agent';
+import { useChat } from '@ai-sdk/react';
+import { useState } from 'react';
+
+export default function Chat() {
+  const [input, setInput] = useState('');
+  const { messages, sendMessage } = useChat<AgentUIMessage>();
+
+  return (
+    <div>
+      {messages.map(message => (
+        <div key={message.id}>
+          <strong>{message.role}:</strong>
+          {message.parts.map((part, index) => {
+            switch (part.type) {
+              case 'text':
+                return <span key={index}>{part.text}</span>;
+              case 'tool-readChapter':
+                return (
+                  <div key={index}>Read chapter {part.input?.chapter}</div>
+                );
+              case 'data-compaction':
+                return (
+                  <div key={index}>
+                    Context compacted: {part.data.messagesBefore} messages into{' '}
+                    {part.data.messagesAfter}
+                  </div>
+                );
+            }
+          })}
+        </div>
+      ))}
+      <form
+        onSubmit={event => {
+          event.preventDefault();
+          sendMessage({ text: input });
+          setInput('');
+        }}
+      >
+        <input value={input} onChange={event => setInput(event.target.value)} />
+      </form>
+    </div>
+  );
+}
+```
+
+## What a Compacted Run Looks Like
+
+Ask the agent to "Read all chapters of the guide and write a study plan." With a 22-chapter guide, the agent runs 23 steps and compacts twice. Each time a step reports more than 8,000 input tokens, the next `prepareStep` call replaces the older messages with a summary, and the chat shows the compaction between the chapters:
+
+```txt
+Read chapter 8
+Context compacted: 17 messages into 5
+Read chapter 9
+```
+
+The second compaction updates the summary from the first one instead of adding another. The agent then reads the remaining chapters and writes the study plan.
+
+## Learn More
+
+- [Compaction](/docs/ai-sdk-core/compaction) for all options of the compaction helpers
+- [Loop Control](/docs/agents/loop-control) for `prepareStep` with agents
+- [Streaming Custom Data](/docs/ai-sdk-ui/streaming-data) for data parts
+- [Compact Agent Context](/cookbook/guides/agent-context-compaction) for compaction with `pruneMessages`

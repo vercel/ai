@@ -73,7 +73,7 @@ describe('createAnthropic', () => {
       });
 
       expect(fetchMock).toHaveBeenCalledTimes(1);
-      const [requestUrl] = fetchMock.mock.calls[0]!;
+      const [requestUrl] = fetchMock.mock.calls[0];
       expect(requestUrl).toBe('https://api.anthropic.com/v1/messages');
     });
 
@@ -91,7 +91,7 @@ describe('createAnthropic', () => {
       });
 
       expect(fetchMock).toHaveBeenCalledTimes(1);
-      const [requestUrl] = fetchMock.mock.calls[0]!;
+      const [requestUrl] = fetchMock.mock.calls[0];
       expect(requestUrl).toBe('https://proxy.anthropic.example/v1/messages');
     });
 
@@ -109,7 +109,7 @@ describe('createAnthropic', () => {
       });
 
       expect(fetchMock).toHaveBeenCalledTimes(1);
-      const [requestUrl] = fetchMock.mock.calls[0]!;
+      const [requestUrl] = fetchMock.mock.calls[0];
       expect(requestUrl).toBe('https://api.anthropic.com/v1/messages');
     });
 
@@ -126,7 +126,7 @@ describe('createAnthropic', () => {
       });
 
       expect(fetchMock).toHaveBeenCalledTimes(1);
-      const [requestUrl] = fetchMock.mock.calls[0]!;
+      const [requestUrl] = fetchMock.mock.calls[0];
       expect(requestUrl).toBe('https://api.anthropic.com/v1/messages');
     });
 
@@ -145,7 +145,7 @@ describe('createAnthropic', () => {
       });
 
       expect(fetchMock).toHaveBeenCalledTimes(1);
-      const [requestUrl] = fetchMock.mock.calls[0]!;
+      const [requestUrl] = fetchMock.mock.calls[0];
       expect(requestUrl).toBe('https://option.anthropic.example/v1/messages');
     });
 
@@ -191,7 +191,7 @@ describe('anthropic provider - authentication', () => {
       });
 
       expect(fetchMock).toHaveBeenCalledTimes(1);
-      const [, requestOptions] = fetchMock.mock.calls[0]!;
+      const [, requestOptions] = fetchMock.mock.calls[0];
       expect(requestOptions.headers.authorization).toBe(
         'Bearer test-auth-token',
       );
@@ -218,15 +218,13 @@ describe('anthropic provider - authentication', () => {
         await model.doGenerate({ prompt: TEST_PROMPT });
 
         expect(tokenSupplier).toHaveBeenCalledTimes(1);
-        expect(fetchMock.mock.calls[0]![1].headers).toMatchObject({
+        expect(fetchMock.mock.calls[0][1].headers).toMatchObject({
           authorization: 'Bearer test-auth-token',
         });
         expect(
-          fetchMock.mock.calls[0]![1].headers['anthropic-beta'],
+          fetchMock.mock.calls[0][1].headers['anthropic-beta'],
         ).toBeUndefined();
-        expect(
-          fetchMock.mock.calls[0]![1].headers['x-api-key'],
-        ).toBeUndefined();
+        expect(fetchMock.mock.calls[0][1].headers['x-api-key']).toBeUndefined();
       },
     );
 
@@ -241,7 +239,7 @@ describe('anthropic provider - authentication', () => {
         prompt: TEST_PROMPT,
       });
 
-      expect(fetchMock.mock.calls[0]![1].headers.authorization).toBe(
+      expect(fetchMock.mock.calls[0][1].headers.authorization).toBe(
         'Bearer test-auth-token',
       );
     });
@@ -292,7 +290,7 @@ describe('anthropic provider - authentication', () => {
         ),
       ).toEqual(['Bearer first-token', 'Bearer refreshed-token']);
       expect(
-        fetchMock.mock.calls[1]![1].headers['anthropic-beta'],
+        fetchMock.mock.calls[1][1].headers['anthropic-beta'],
       ).toBeUndefined();
     });
 
@@ -331,8 +329,9 @@ describe('anthropic provider - authentication', () => {
         },
       });
 
-      const betas =
-        fetchMock.mock.calls[0]![1].headers['anthropic-beta'].split(',').sort();
+      const betas = fetchMock.mock.calls[0][1].headers['anthropic-beta']
+        .split(',')
+        .sort();
       expect(betas).toEqual([
         'feature-beta',
         'oauth-2025-04-20',
@@ -353,10 +352,10 @@ describe('anthropic provider - authentication', () => {
         prompt: TEST_PROMPT,
       });
 
-      expect(fetchMock.mock.calls[0]![1].headers.authorization).toBe(
+      expect(fetchMock.mock.calls[0][1].headers.authorization).toBe(
         'Bearer test-auth-token',
       );
-      expect(fetchMock.mock.calls[0]![1].headers['x-api-key']).toBeUndefined();
+      expect(fetchMock.mock.calls[0][1].headers['x-api-key']).toBeUndefined();
     });
   });
 
@@ -371,7 +370,7 @@ describe('anthropic provider - authentication', () => {
       prompt: TEST_PROMPT,
     });
 
-    const headers = fetchMock.mock.calls[0]![1].headers;
+    const headers = fetchMock.mock.calls[0][1].headers;
     expect(headers['x-api-key']).toBe('test-api-key');
     expect(headers.authorization).toBeUndefined();
     expect(headers['anthropic-beta']).toBeUndefined();
@@ -427,7 +426,7 @@ describe('anthropic provider - supportedUrls', () => {
 
     expect(supportedUrls['image/*']).toBeDefined();
     expect(
-      supportedUrls['image/*']![0]!.test('https://example.com/image.png'),
+      supportedUrls['image/*'][0].test('https://example.com/image.png'),
     ).toBe(true);
   });
 
@@ -441,7 +440,7 @@ describe('anthropic provider - supportedUrls', () => {
 
     expect(supportedUrls['application/pdf']).toBeDefined();
     expect(
-      supportedUrls['application/pdf']![0]!.test(
+      supportedUrls['application/pdf'][0].test(
         'https://arxiv.org/pdf/2401.00001',
       ),
     ).toBe(true);
@@ -530,8 +529,8 @@ describe('anthropic provider - workflow serialization', () => {
 
       expect(result.content).toEqual([{ type: 'text', text: 'Hi' }]);
       expect(fetchMock).toHaveBeenCalledTimes(1);
-      expect(fetchMock.mock.calls[0]![0]).toBe(`${baseURL}/messages`);
-      const headers = fetchMock.mock.calls[0]![1].headers;
+      expect(fetchMock.mock.calls[0][0]).toBe(`${baseURL}/messages`);
+      const headers = fetchMock.mock.calls[0][1].headers;
       for (const [name, value] of Object.entries(expectedAuthHeaders)) {
         expect(headers[name]).toBe(value);
       }

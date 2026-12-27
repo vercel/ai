@@ -11,7 +11,7 @@ import {
 import type { AlibabaChatPrompt } from './alibaba-chat-prompt';
 import type { CacheControlValidator } from './get-cache-control';
 
-function formatImageUrl({ part }: { part: LanguageModelV4FilePart }): string {
+function formatFileUrl({ part }: { part: LanguageModelV4FilePart }): string {
   if (part.data.type === 'url') {
     return part.data.url.toString();
   }
@@ -23,6 +23,20 @@ function formatImageUrl({ part }: { part: LanguageModelV4FilePart }): string {
   throw new UnsupportedFunctionalityError({
     functionality: `file part data type ${part.data.type}`,
   });
+}
+
+function getAlibabaAudioFormat(mediaType: string): string {
+  switch (mediaType) {
+    case 'audio/mp3':
+    case 'audio/mpeg':
+      return 'mp3';
+    case 'audio/vnd.wave':
+    case 'audio/wave':
+    case 'audio/x-wav':
+      return 'wav';
+    default:
+      return mediaType.slice('audio/'.length);
+  }
 }
 
 export function convertToAlibabaChatMessages({
@@ -105,21 +119,58 @@ export function convertToAlibabaChatMessages({
                   }
                   case 'url':
                   case 'data': {
-                    if (getTopLevelMediaType(part.mediaType) === 'image') {
+                    const topLevelMediaType = getTopLevelMediaType(
+                      part.mediaType,
+                    );
+
+                    if (topLevelMediaType === 'image') {
                       return {
                         type: 'image_url',
                         image_url: {
-                          url: formatImageUrl({ part }),
+                          url: formatFileUrl({ part }),
                         },
                         ...(partCacheControl
                           ? { cache_control: partCacheControl }
                           : {}),
                       };
-                    } else {
-                      throw new UnsupportedFunctionalityError({
-                        functionality: 'Only image file parts are supported',
-                      });
                     }
+
+                    if (topLevelMediaType === 'audio') {
+                      return {
+                        type: 'input_audio',
+                        input_audio: {
+                          // Model Studio expects inline audio as a data URL
+                          // with an empty media type; `format` carries it.
+                          data:
+                            part.data.type === 'url'
+                              ? part.data.url.toString()
+                              : `data:;base64,${convertToBase64(part.data.data)}`,
+                          format: getAlibabaAudioFormat(
+                            resolveFullMediaType({ part }),
+                          ),
+                        },
+                        ...(partCacheControl
+                          ? { cache_control: partCacheControl }
+                          : {}),
+                      };
+                    }
+
+                    if (topLevelMediaType === 'video') {
+                      return {
+                        type: 'video_url',
+                        video_url: {
+                          url: formatFileUrl({ part }),
+                        },
+                        ...(partCacheControl
+                          ? { cache_control: partCacheControl }
+                          : {}),
+                      };
+                    }
+
+                    throw new UnsupportedFunctionalityError({
+                      functionality:
+                        'Only image, audio, and video file parts are supported',
+                    });
                   }
                 }
               }

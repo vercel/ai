@@ -1,3 +1,4 @@
+import { HarnessCapabilityUnsupportedError } from '@ai-sdk/harness';
 import { describe, expect, it } from 'vitest';
 import {
   extractUserInput,
@@ -52,6 +53,21 @@ describe('extractUserInput', () => {
       ],
       createdAt: expect.any(Number),
     });
+  });
+
+  it('rejects remote image URLs with HarnessCapabilityUnsupportedError', () => {
+    expect(() =>
+      extractUserInput({
+        role: 'user',
+        content: [
+          {
+            type: 'file',
+            mediaType: 'image/png',
+            data: new URL('https://example.com/photo.png'),
+          },
+        ],
+      }),
+    ).toThrow(HarnessCapabilityUnsupportedError);
   });
 });
 

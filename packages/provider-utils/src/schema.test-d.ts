@@ -40,6 +40,64 @@ describe('InferSchema type', () => {
     }>();
   });
 
+  describe('infers Zod 3 output when it differs from the input', () => {
+    it('top-level transform', () => {
+      const schema = z3.string().transform(value => value.length);
+
+      expectTypeOf(zodSchema(schema)._type).toEqualTypeOf<number>();
+    });
+
+    it('optional transform', () => {
+      const schema = z3
+        .string()
+        .transform(value => value.length)
+        .optional();
+
+      expectTypeOf(zodSchema(schema)._type).toEqualTypeOf<number | undefined>();
+    });
+
+    it('union with a transform', () => {
+      const schema = z3.union([
+        z3.string().transform(value => value.length),
+        z3.boolean(),
+      ]);
+
+      expectTypeOf(zodSchema(schema)._type).toEqualTypeOf<number | boolean>();
+    });
+
+    it('pipe', () => {
+      const schema = z3.string().pipe(z3.coerce.number());
+
+      expectTypeOf(zodSchema(schema)._type).toEqualTypeOf<number>();
+    });
+
+    it('default', () => {
+      const schema = z3.object({ value: z3.string().default('x') });
+
+      expectTypeOf(zodSchema(schema)._type).toEqualTypeOf<{ value: string }>();
+    });
+
+    it('preprocess', () => {
+      const schema = z3.preprocess(value => Number(value), z3.number());
+
+      expectTypeOf(zodSchema(schema)._type).toEqualTypeOf<number>();
+    });
+
+    it('catch', () => {
+      const schema = z3.number().catch(1);
+
+      expectTypeOf(zodSchema(schema)._type).toEqualTypeOf<number>();
+    });
+
+    it('brand', () => {
+      const schema = z3.string().brand<'id'>();
+
+      expectTypeOf(zodSchema(schema)._type).toEqualTypeOf<
+        string & z3.BRAND<'id'>
+      >();
+    });
+  });
+
   it('infers transformed Zod 4 output', () => {
     const schema = z4.string().transform(value => value.length);
 

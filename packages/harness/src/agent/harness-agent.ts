@@ -1,13 +1,12 @@
 import { HarnessCapabilityUnsupportedError } from '../errors/harness-capability-unsupported-error';
-import {
-  harnessStateDirectoryPath,
-  type HarnessV1,
-  type HarnessV1Bootstrap,
-  type HarnessV1BuiltinToolFiltering,
-  type HarnessV1JSONSchema,
-  type HarnessV1NetworkSandboxSession,
-  type HarnessV1ResponseFormat,
+import type {
+  HarnessV1,
+  HarnessV1BuiltinToolFiltering,
+  HarnessV1JSONSchema,
+  HarnessV1NetworkSandboxSession,
+  HarnessV1ResponseFormat,
 } from '../v1';
+import type { HarnessV2 } from '../v2/harness-v2';
 import {
   asArray,
   asSchema,
@@ -39,7 +38,17 @@ import type {
   HarnessAgentSandboxConfig,
   HarnessAgentSandboxCreator,
   HarnessAgentSettings,
+  HarnessAgentToolApprovalStatuses,
 } from './harness-agent-settings';
+import {
+  HarnessAgent as HarnessAgentV2,
+  type HarnessAgentDriveOutcome,
+  type HarnessAgentNonDurableCheckpoint,
+  type HarnessAgentReadStreamEnd,
+  type HarnessAgentReadStreamStart,
+  type HarnessAgentWithdrawResult,
+} from './v2/harness-agent';
+import type { HarnessAgentSession as HarnessAgentV2Session } from './v2/harness-agent-session';
 import type { HarnessAllTools } from './harness-agent-tool-types';
 import { HarnessAgentSession } from './harness-agent-session';
 import type {
@@ -59,7 +68,6 @@ import {
   hashHarnessBootstrap,
 } from './internal/bootstrap-recipe';
 import {
-  createSandboxBootstrapPlan,
   ensureSandboxDirectory,
   resolveSessionWorkDir,
   runSandboxBootstrap,
@@ -79,6 +87,7 @@ import { resolveHarnessAgentToolFiltering } from './internal/tool-filtering';
 import { resolveSandboxDefaultWorkingDirectory } from '../utils/resolve-sandbox-default-working-directory';
 import { resolveSandboxHomeDir } from '../utils/sandbox-home-dir';
 import { getRestrictedSandboxSession } from '../utils/get-restricted-sandbox-session';
+import { harnessStateDirectoryPath } from '../utils/harness-state-directory-path';
 import type { HarnessAgentLifecycleCallbacks } from './internal/turn-telemetry';
 import { createHarnessSandboxTemplate } from './create-harness-sandbox-template';
 
@@ -96,6 +105,89 @@ export interface HarnessAgentCallExtensions {
    * underlying harness adapter for this turn.
    */
   session: HarnessAgentSession;
+}
+
+type HarnessAgentSessionFor<THarness extends HarnessAgentAdapter<any>> =
+  THarness extends HarnessV2<any> ? HarnessAgentV2Session : HarnessAgentSession;
+
+type HarnessAgentCallExtensionsFor<THarness extends HarnessAgentAdapter<any>> =
+  {
+    session: HarnessAgentSessionFor<THarness>;
+  };
+
+function isHarnessAgentV2Session(
+  session: HarnessAgentSession | HarnessAgentV2Session,
+): session is HarnessAgentV2Session {
+  return 'sandboxId' in session;
+}
+
+type HarnessAgentCreateSessionOptions<
+  TUserTools extends ToolSet,
+  RUNTIME_CONTEXT extends Context,
+> = {
+  /**
+   * Optional stable identifier for the underlying sandbox/session.
+   * When omitted the agent generates one. Supply the original
+   * `session.sessionId` together with `resumeFrom` to reattach a
+   * previously ended session across processes.
+   */
+  sessionId?: string;
+  /**
+   * Resume payload returned by a prior `session.detach()` or `session.stop()`
+   * (HarnessV1), or a checkpoint returned by `exportCheckpoint()` (non-durable
+   * HarnessV2).
+   */
+  resumeFrom?:
+    | HarnessAgentResumeSessionState
+    | HarnessAgentNonDurableCheckpoint;
+  /**
+   * Continuation payload returned by a prior `session.suspendTurn()`. Must be
+   * accompanied by the original `sessionId`; the framework validates it before
+   * handing it to the adapter.
+   */
+  continueFrom?: HarnessAgentContinueTurnState;
+  /**
+   * Rebinds host-only tool context for an unfinished turn resumed with
+   * `continueFrom` (directly or through `resumeFrom`). Tool context is not
+   * serialized into lifecycle state because it may contain credentials or
+   * non-serializable host objects.
+   */
+  toolsContext?: ToolsContextSettings<TUserTools>['toolsContext'];
+  /**
+   * Rebinds host-only runtime context for an unfinished turn resumed with
+   * `continueFrom` (directly or through `resumeFrom`). Runtime context is
+   * not serialized into lifecycle state.
+   */
+  runtimeContext?: RUNTIME_CONTEXT;
+  /**
+   * Existing sandbox session to run the harness in, or a
+   * `HarnessAgentSandboxCreator` that creates it when it is needed. Required
+   * with HarnessV1; HarnessV2 can omit it and resolve the sandbox lazily from
+   * `sandboxId`.
+   */
+  sandboxSession?:
+    | HarnessV1NetworkSandboxSession
+    | SandboxSession
+    | HarnessAgentSandboxCreator;
+  /**
+   * Stable identifier for a sandbox session when `sandboxSession` does not
+   * expose an `id`, or when creating a HarnessV2 session without a sandbox
+   * session object.
+   */
+  sandboxId?: string;
+  /**
+   * ID of the World run of an existing HarnessV2 session. When given, the
+   * session is restored from that run instead of creating a new one. Only
+   * supported with HarnessV2.
+   */
+  runId?: string;
+  abortSignal?: AbortSignal;
+};
+
+function isHarnessV2Adapter<THarness extends HarnessAgentAdapter<any>>(
+  harness: THarness,
+): harness is Extract<THarness, HarnessV2<any>> {
+  return harness.specificationVersion === 'harness-v2';
 }
 
 type HarnessAgentContinueTurnInput = {
@@ -175,14 +267,12 @@ type HarnessAgentTurnResult<
  *    the result is fed back to the harness via `submitToolResult`.
  *    Adapter builtin tools (e.g. Claude Code's `Bash`) pass through
  *    untouched.
- *  - **Sandbox propagation.** On `createSession`, the agent uses a
- *    caller-provided network or basic sandbox session when present; otherwise
- *    it calls the configured provider's `createSession()` (or
- *    `resumeSession()`). It passes the selected session into `doStart`. A
- *    tool-safe `SandboxSession` is handed to user-tool
- *    `execute()` calls via `experimental_sandbox`. Caller-provided sandboxes
- *    remain owned by the caller and are not stopped or destroyed by the
- *    harness layer.
+ *  - **Sandbox propagation.** On `createSession`, the agent uses the
+ *    caller-provided network sandbox session, basic sandbox session, or
+ *    `HarnessAgentSandboxCreator` and passes it into `doStart`. A tool-safe
+ *    `SandboxSession` is handed to user-tool `execute()` calls via
+ *    `experimental_sandbox`. Caller-provided sandboxes remain owned by the
+ *    caller and are not stopped or destroyed by the harness layer.
  */
 export class HarnessAgent<
   THarness extends HarnessAgentAdapter<any> = HarnessAgentAdapter,
@@ -207,13 +297,19 @@ export class HarnessAgent<
    */
   readonly tools: HarnessAllTools<THarness, TUserTools>;
 
+  /**
+   * HarnessAgentSettings for this `HarnessAgent` implementation, i.e.
+   * always using a `HarnessV1`. The newer `HarnessV2` spec relies on
+   * the separate `HarnessAgent` implementation aliased `HarnessAgentV2`
+   * here.
+   */
   private readonly settings: HarnessAgentSettings<
     THarness,
     TUserTools,
     RUNTIME_CONTEXT,
     OUTPUT,
     CALL_OPTIONS
-  >;
+  > & { readonly harness: HarnessV1<any> };
   private readonly stopConditions: Array<
     StopCondition<HarnessAllTools<THarness, TUserTools>, RUNTIME_CONTEXT>
   >;
@@ -224,21 +320,132 @@ export class HarnessAgent<
   private readonly permissionMode: HarnessAgentPermissionMode;
   private readonly headers: Readonly<Record<string, string>> | undefined;
 
+  /**
+   * Wrapped v2 implementation of `HarnessAgent`. This class entirely
+   * proxies through to that class if the given harness is a `HarnessV2`.
+   */
+  private readonly harnessAgentV2:
+    | HarnessAgentV2<
+        Extract<THarness, HarnessV2<any>>,
+        TUserTools,
+        RUNTIME_CONTEXT,
+        OUTPUT,
+        CALL_OPTIONS
+      >
+    | undefined;
+
   constructor(
-    settings: HarnessAgentSettings<
+    inputSettings: HarnessAgentSettings<
       THarness,
       TUserTools,
       RUNTIME_CONTEXT,
       OUTPUT,
       CALL_OPTIONS
-    >,
+    > &
+      (THarness extends HarnessV2<any> ? { harness: HarnessV2 } : unknown),
   ) {
-    if (settings.sandbox != null) {
-      console.warn(
-        'HarnessAgent: `sandbox` is deprecated. Supply `sandboxSession` to createSession() instead.',
+    // If the given harness is a `HarnessV2`, create an instance of the
+    // newer `HarnessAgent` implementation under the hood and proxy through
+    // to it. The other properties in this class are then populated with
+    // no-op values for TypeScript compliance.
+    if (isHarnessV2Adapter(inputSettings.harness)) {
+      const v2Settings = { ...inputSettings, harness: inputSettings.harness };
+      const harnessAgentV2 = new HarnessAgentV2<
+        Extract<THarness, HarnessV2<any>>,
+        TUserTools,
+        RUNTIME_CONTEXT,
+        OUTPUT,
+        CALL_OPTIONS
+      >(v2Settings);
+      this.harnessAgentV2 = harnessAgentV2;
+      this.settings = {
+        ...inputSettings,
+        harness: {
+          specificationVersion: 'harness-v1',
+          harnessId: 'unused',
+          builtinTools: {},
+          doStart: async () => {
+            throw new Error(
+              'HarnessAgent: the fallback harness cannot start a session.',
+            );
+          },
+        },
+      };
+      this.stopConditions = [];
+      this.sandboxConfig = {};
+      this.builtinToolFiltering = undefined;
+      this.permissionMode = 'allow-all';
+      this.headers = undefined;
+      this.id = harnessAgentV2.id;
+      this.tools = harnessAgentV2.tools;
+      return;
+    }
+
+    if (inputSettings.mcpServers !== undefined) {
+      throw new Error(
+        'HarnessAgent: top-level `mcpServers` is only supported with HarnessV2. Configure MCP servers on the individual harness instead.',
       );
     }
-    const sandboxConfig = resolveSandboxConfig(settings);
+
+    if (inputSettings.world !== undefined) {
+      throw new Error(
+        'HarnessAgent: `world` is only supported with HarnessV2.',
+      );
+    }
+
+    if (inputSettings.getSandboxSession !== undefined) {
+      throw new Error(
+        'HarnessAgent: `getSandboxSession` is only supported with HarnessV2.',
+      );
+    }
+
+    if (inputSettings.builtinToolApprovalPolicy !== undefined) {
+      throw new Error(
+        'HarnessAgent: `builtinToolApprovalPolicy` is only supported with HarnessV2.',
+      );
+    }
+
+    const { toolApproval } = inputSettings;
+    if (
+      typeof toolApproval === 'function' ||
+      (toolApproval != null &&
+        Object.values(toolApproval).some(value => typeof value === 'function'))
+    ) {
+      throw new Error(
+        'HarnessAgent: a `toolApproval` function is only supported with HarnessV2.',
+      );
+    }
+
+    if (inputSettings.auth !== undefined) {
+      throw new Error('HarnessAgent: `auth` is only supported with HarnessV2.');
+    }
+
+    if (inputSettings.reasoning !== undefined) {
+      throw new Error(
+        'HarnessAgent: top-level `reasoning` is only supported with HarnessV2. Configure reasoning on the individual harness instead.',
+      );
+    }
+
+    if (inputSettings.providerOptions !== undefined) {
+      throw new Error(
+        'HarnessAgent: top-level `providerOptions` is only supported with HarnessV2.',
+      );
+    }
+
+    this.harnessAgentV2 = undefined;
+    const settings = inputSettings as HarnessAgentSettings<
+      THarness,
+      TUserTools,
+      RUNTIME_CONTEXT,
+      OUTPUT,
+      CALL_OPTIONS
+    > & { readonly harness: HarnessV1<any> };
+    const sandboxConfig = settings.sandboxConfig ?? {};
+    if (sandboxConfig.trustPolicy !== undefined) {
+      throw new Error(
+        'HarnessAgent: `sandboxConfig.trustPolicy` is only supported with HarnessV2 adapters.',
+      );
+    }
     validateSandboxBootstrapSettings(sandboxConfig);
     this.settings = settings;
     this.stopConditions =
@@ -298,15 +505,20 @@ export class HarnessAgent<
 
   /** Identifier of the harness backing this agent. */
   get harnessId(): string {
+    if (this.harnessAgentV2 != null) return this.harnessAgentV2.harnessId;
     return this.settings.harness.harnessId;
   }
 
   /** Whether this agent parses completed turns with its configured output. */
   get hasOutput(): boolean {
+    if (this.harnessAgentV2 != null) return this.harnessAgentV2.hasOutput;
     return this.settings.output != null;
   }
 
   getSandboxTemplate(): Promise<HarnessSandboxTemplate | undefined> {
+    if (this.harnessAgentV2 != null) {
+      return this.harnessAgentV2.getSandboxTemplate();
+    }
     return createHarnessSandboxTemplate({
       harnesses: [this.settings.harness],
       sandboxConfig: this.sandboxConfig,
@@ -320,59 +532,107 @@ export class HarnessAgent<
    * calls; end it with `session.detach()`, `session.stop()`, or
    * `session.destroy()`.
    */
-  async createSession(options?: {
-    /**
-     * Optional stable identifier for the underlying sandbox/session.
-     * When omitted the agent generates one. Supply the original
-     * `session.sessionId` together with `resumeFrom` to reattach a
-     * previously ended session across processes.
-     */
-    sessionId?: string;
-    /**
-     * Resume payload returned by a prior `session.detach()` or
-     * `session.stop()`. Must be accompanied by the original `sessionId`; the
-     * framework validates it against `harness.lifecycleStateSchema` before
-     * handing it to the adapter.
-     */
-    resumeFrom?: HarnessAgentResumeSessionState;
-    /**
-     * Continuation payload returned by a prior `session.suspendTurn()`. Must be
-     * accompanied by the original `sessionId`; the framework validates it before
-     * handing it to the adapter.
-     */
-    continueFrom?: HarnessAgentContinueTurnState;
-    /**
-     * Rebinds host-only tool context for an unfinished turn resumed with
-     * `continueFrom` (directly or through `resumeFrom`). Tool context is not
-     * serialized into lifecycle state because it may contain credentials or
-     * non-serializable host objects.
-     */
-    toolsContext?: ToolsContextSettings<TUserTools>['toolsContext'];
-    /**
-     * Rebinds host-only runtime context for an unfinished turn resumed with
-     * `continueFrom` (directly or through `resumeFrom`). Runtime context is
-     * not serialized into lifecycle state.
-     */
-    runtimeContext?: RUNTIME_CONTEXT;
-    /**
-     * Existing sandbox session to run the harness in, or a
-     * `HarnessAgentSandboxCreator` that creates it when it is needed. Either
-     * way, the caller retains ownership of the sandbox lifecycle.
-     */
-    sandboxSession?:
-      | HarnessV1NetworkSandboxSession
-      | SandboxSession
-      | HarnessAgentSandboxCreator;
-    abortSignal?: AbortSignal;
-  }): Promise<HarnessAgentSession> {
-    const sessionId = options?.sessionId ?? generateId();
-    const resumeFrom = options?.resumeFrom;
-    const continueFrom = options?.continueFrom;
-    const providedSandboxSession = options?.sandboxSession;
-    const abortSignal = options?.abortSignal;
+  createSession(
+    options: HarnessAgentCreateSessionOptions<TUserTools, RUNTIME_CONTEXT>,
+  ): Promise<HarnessAgentSessionFor<THarness>>;
+  async createSession(
+    options: HarnessAgentCreateSessionOptions<TUserTools, RUNTIME_CONTEXT>,
+  ): Promise<HarnessAgentSession | HarnessAgentV2Session> {
+    if (this.harnessAgentV2 != null) {
+      if (options.toolsContext !== undefined) {
+        throw new Error(
+          'HarnessAgent.createSession: `toolsContext` is not supported with HarnessV2.',
+        );
+      }
+
+      if (options.runtimeContext !== undefined) {
+        throw new Error(
+          'HarnessAgent.createSession: `runtimeContext` is not supported with HarnessV2.',
+        );
+      }
+
+      if (options.continueFrom !== undefined) {
+        throw new Error(
+          'HarnessAgent.createSession: `continueFrom` is not supported with HarnessV2.',
+        );
+      }
+
+      if (
+        options.sandboxSession != null &&
+        'createSandboxSession' in options.sandboxSession
+      ) {
+        throw new Error(
+          'HarnessAgent.createSession: `HarnessAgentSandboxCreator` is not supported with HarnessV2.',
+        );
+      }
+
+      let resumeFrom: HarnessAgentNonDurableCheckpoint | undefined;
+      if (options.resumeFrom != null) {
+        if (
+          'type' in options.resumeFrom &&
+          options.resumeFrom.type === 'resume-session'
+        ) {
+          throw new Error(
+            'HarnessAgent.createSession: HarnessV1 session state in `resumeFrom` cannot be resumed with a HarnessV2 adapter; start a new session instead.',
+          );
+        }
+        if (
+          !('runId' in options.resumeFrom) ||
+          typeof options.resumeFrom.runId !== 'string' ||
+          !('data' in options.resumeFrom)
+        ) {
+          throw new Error(
+            'HarnessAgent.createSession: HarnessV2 `resumeFrom` must be a checkpoint returned by `exportCheckpoint()`.',
+          );
+        }
+        resumeFrom = options.resumeFrom;
+      }
+
+      return this.harnessAgentV2.createSession({
+        sessionId: options.sessionId,
+        sandboxId: options.sandboxId,
+        sandboxSession: options.sandboxSession,
+        runId: options.runId,
+        resumeFrom,
+      });
+    }
+
+    if (options.sandboxId != null) {
+      throw new Error(
+        'HarnessAgent.createSession: `sandboxId` is only supported with HarnessV2.',
+      );
+    }
+
+    if (options.runId != null) {
+      throw new Error(
+        'HarnessAgent.createSession: `runId` is only supported with HarnessV2.',
+      );
+    }
+
+    const providedSandboxSession = options.sandboxSession;
+    if (providedSandboxSession == null) {
+      throw new Error(
+        'HarnessAgent.createSession: `sandboxSession` is required with a HarnessV1 adapter.',
+      );
+    }
+
+    const sessionId = options.sessionId ?? generateId();
+    const rawResumeFrom = options.resumeFrom;
+    if (
+      rawResumeFrom != null &&
+      'runId' in rawResumeFrom &&
+      !('type' in rawResumeFrom)
+    ) {
+      throw new Error(
+        'HarnessAgent.createSession: `HarnessAgentNonDurableCheckpoint` in `resumeFrom` is only supported with HarnessV2.',
+      );
+    }
+    const resumeFrom = rawResumeFrom as
+      | HarnessAgentResumeSessionState
+      | undefined;
+    const continueFrom = options.continueFrom;
+    const abortSignal = options.abortSignal;
     const harness = this.settings.harness;
-    const sandboxProvider = this.settings.sandbox;
-    const ownsSandboxLifecycle = providedSandboxSession == null;
 
     if (resumeFrom != null && continueFrom != null) {
       throw new Error(
@@ -400,29 +660,25 @@ export class HarnessAgent<
 
     const effectiveContinueFrom =
       validatedContinueFrom ?? validatedResumeFrom?.continueFrom;
-    if (options?.toolsContext != null && effectiveContinueFrom == null) {
+    if (options.toolsContext != null && effectiveContinueFrom == null) {
       throw new Error(
         'HarnessAgent.createSession: `toolsContext` can only rebind an unfinished turn from `continueFrom` or `resumeFrom`.',
       );
     }
-    const isResumedSession =
-      validatedResumeFrom != null || effectiveContinueFrom != null;
 
-    // Acquires the concrete sandbox session, either by starting fresh and then
-    // creating a post-bootstrap snapshot, or by reusing a previously created
-    // snapshot based on the bootstrap-based hashes.
-    let sandboxSession: HarnessV1NetworkSandboxSession | SandboxSession;
-    let sessionWorkDir: string;
-    let recipe: HarnessV1Bootstrap | undefined;
-    // The session handed to the adapter and the host tools. For a harness with
-    // a bootstrap recipe it is `sandboxSession`, set up before the adapter
-    // starts. Otherwise it wraps the sandbox so the setup, and for a
-    // `HarnessAgentSandboxCreator` the sandbox creation too, waits for the
-    // first file, exec, or spawn operation.
-    let adapterSandboxSession:
-      | HarnessV1NetworkSandboxSession
-      | SandboxSession
-      | undefined;
+    const sessionWorkDir = resolveSessionWorkDir({
+      defaultWorkingDirectory:
+        'createSandboxSession' in providedSandboxSession
+          ? providedSandboxSession.defaultWorkingDirectory
+          : await resolveSandboxDefaultWorkingDirectory({
+              sandboxSession: providedSandboxSession,
+              abortSignal,
+            }),
+      harnessId: harness.harnessId,
+      sessionId,
+      workDir: this.sandboxConfig.workDir,
+    });
+
     const setupSandboxSession = async ({
       session,
       abortSignal,
@@ -436,7 +692,6 @@ export class HarnessAgent<
         workDir: this.sandboxConfig.workDir,
         onBootstrap: this.sandboxConfig.onBootstrap,
         bootstrapHash: this.sandboxConfig.bootstrapHash,
-        skipOnBootstrapIfMarked: true,
         abortSignal,
       });
       await ensureSandboxDirectory({
@@ -453,196 +708,59 @@ export class HarnessAgent<
       }
     };
 
-    if (providedSandboxSession != null) {
-      sessionWorkDir = resolveSessionWorkDir({
-        defaultWorkingDirectory:
-          'createSandboxSession' in providedSandboxSession
-            ? providedSandboxSession.defaultWorkingDirectory
-            : await resolveSandboxDefaultWorkingDirectory({
-                sandboxSession: providedSandboxSession,
-                abortSignal,
-              }),
-        harnessId: harness.harnessId,
-        sessionId,
-        workDir: this.sandboxConfig.workDir,
+    const recipe = await harness.getBootstrap?.({ abortSignal });
+    let sandboxSession: HarnessV1NetworkSandboxSession | SandboxSession;
+    // The session handed to the adapter and the host tools. For a harness with
+    // a bootstrap recipe it is `sandboxSession`, set up before the adapter
+    // starts. Otherwise it wraps the sandbox so the setup, and for a
+    // `HarnessAgentSandboxCreator` the sandbox creation too, waits for the
+    // first file, exec, or spawn operation.
+    let adapterSandboxSession:
+      | HarnessV1NetworkSandboxSession
+      | SandboxSession
+      | undefined;
+
+    if (!('createSandboxSession' in providedSandboxSession)) {
+      sandboxSession = providedSandboxSession;
+    } else if (recipe == null) {
+      // The lazy session is a plain `SandboxSession` without the network
+      // methods of `HarnessV1NetworkSandboxSession`, because they cannot be
+      // answered before the sandbox exists. Only bridge-backed harnesses that
+      // run inside the sandbox need them, and those declare a bootstrap
+      // recipe, so they take the branch below and get the created session.
+      adapterSandboxSession = deferSandboxSession({
+        defaultWorkingDirectory: providedSandboxSession.defaultWorkingDirectory,
+        createSandboxSession: providedSandboxSession.createSandboxSession,
+        setupSandboxSession,
       });
-
-      recipe = await harness.getBootstrap?.({ abortSignal });
-      if (!('createSandboxSession' in providedSandboxSession)) {
-        sandboxSession = providedSandboxSession;
-      } else if (recipe == null) {
-        // The lazy session is a plain `SandboxSession` without the network
-        // methods of `HarnessV1NetworkSandboxSession`, because they cannot be
-        // answered before the sandbox exists. Only bridge-backed harnesses that
-        // run inside the sandbox need them, and those declare a bootstrap
-        // recipe, so they take the branch below and get the created session.
-        adapterSandboxSession = deferSandboxSession({
-          defaultWorkingDirectory:
-            providedSandboxSession.defaultWorkingDirectory,
-          createSandboxSession: providedSandboxSession.createSandboxSession,
-          setupSandboxSession,
-        });
-        sandboxSession = adapterSandboxSession;
-      } else {
-        sandboxSession = await providedSandboxSession.createSandboxSession({
-          abortSignal,
-        });
-      }
-      const toolSafeSandboxSession =
-        getRestrictedSandboxSession(sandboxSession);
-      if (recipe != null) {
-        const recipeIdentity = await hashHarnessBootstrap(recipe);
-        try {
-          await applyBootstrapRecipe({
-            session: toolSafeSandboxSession,
-            recipe,
-            identity: recipeIdentity,
-            // Harness infrastructure always lives under the sandbox's own
-            // HOME, never the session's working directory.
-            stateDirectory: harnessStateDirectoryPath({
-              sandboxHomeDir: await resolveSandboxHomeDir({
-                sandbox: toolSafeSandboxSession,
-                abortSignal,
-              }),
-            }),
-            abortSignal,
-          });
-        } catch (err) {
-          await cleanupAfterStartFailure({
-            sandboxSession,
-            ownsSandboxLifecycle,
-          });
-          throw err;
-        }
-      }
+      sandboxSession = adapterSandboxSession;
     } else {
-      if (sandboxProvider == null) {
-        throw new Error(
-          'HarnessAgent.createSession: configure `sandbox` on HarnessAgent or pass `sandboxSession` to createSession().',
-        );
-      }
-
-      recipe = await harness.getBootstrap?.({ abortSignal });
-      if (isResumedSession) {
-        if (sandboxProvider.resumeSession == null) {
-          throw new HarnessCapabilityUnsupportedError({
-            message: `Sandbox provider '${sandboxProvider.providerId}' does not support resume.`,
-            harnessId: harness.harnessId,
-          });
-        }
-        const resumedSandboxSession = await sandboxProvider.resumeSession({
-          sessionId,
-          abortSignal,
-        });
-        sandboxSession = resumedSandboxSession;
-        sessionWorkDir = resolveSessionWorkDir({
-          defaultWorkingDirectory:
-            resumedSandboxSession.defaultWorkingDirectory,
-          harnessId: harness.harnessId,
-          sessionId,
-          workDir: this.sandboxConfig.workDir,
-        });
-
-        // Ensure the harness bootstrap recipe on resumed sessions too. The
-        // marker is keyed by recipe identity, so a resume whose bootstrap is
-        // already current costs one file read, while a resume into a sandbox
-        // bootstrapped by an older adapter build — a snapshot that outlived
-        // the harness version that made it — would otherwise keep running a
-        // stale bridge against a newer host, silently missing whatever the
-        // newer protocol added.
-        if (recipe != null) {
-          const recipeIdentity = await hashHarnessBootstrap(recipe);
-          try {
-            await applyBootstrapRecipe({
-              session: resumedSandboxSession.restricted(),
-              recipe,
-              identity: recipeIdentity,
-              // Harness infrastructure always lives under the sandbox's own
-              // HOME, never the working directory.
-              stateDirectory: harnessStateDirectoryPath({
-                sandboxHomeDir: await resolveSandboxHomeDir({
-                  sandbox: resumedSandboxSession,
-                  abortSignal,
-                }),
-              }),
-              abortSignal,
-            });
-          } catch (err) {
-            await cleanupAfterStartFailure({
-              sandboxSession,
-              ownsSandboxLifecycle,
-            });
-            throw err;
-          }
-        }
-      } else {
-        // Defines the hashes based on both harness bootstrap recipe and
-        // consumer-defined onBootstrap callback.
-        const sandboxBootstrapPlan = await createSandboxBootstrapPlan({
-          recipe,
-          settings: this.sandboxConfig,
-        });
-
-        const createdSandboxSession = await sandboxProvider.createSession({
-          sessionId,
-          abortSignal,
-          identity: sandboxBootstrapPlan.identity,
-          onFirstCreate: sandboxBootstrapPlan.onFirstCreate,
-        });
-        sandboxSession = createdSandboxSession;
-        sessionWorkDir = resolveSessionWorkDir({
-          defaultWorkingDirectory:
-            createdSandboxSession.defaultWorkingDirectory,
-          harnessId: harness.harnessId,
-          sessionId,
-          workDir: sandboxBootstrapPlan.workDir,
-        });
-
-        // In case the sandbox session was created with a custom sandbox, or in
-        // case the sandbox provider doesn't respect `onFirstCreate`, we still
-        // have to ensure the harness bootstrap recipe has run. In the common
-        // scenario, this will be a cheap no-op based on just a marker check.
-        if (
-          sandboxBootstrapPlan.recipe != null &&
-          sandboxBootstrapPlan.recipeIdentity != null
-        ) {
-          try {
-            await applyBootstrapRecipe({
-              session: createdSandboxSession.restricted(),
-              recipe: sandboxBootstrapPlan.recipe,
-              identity: sandboxBootstrapPlan.recipeIdentity,
-              // Harness infrastructure always lives under the sandbox's own
-              // HOME, never the working directory.
-              stateDirectory: harnessStateDirectoryPath({
-                sandboxHomeDir: await resolveSandboxHomeDir({
-                  sandbox: createdSandboxSession,
-                  abortSignal,
-                }),
-              }),
-              abortSignal,
-            });
-          } catch (err) {
-            await cleanupAfterStartFailure({
-              sandboxSession,
-              ownsSandboxLifecycle,
-            });
-            throw err;
-          }
-        }
-      }
+      sandboxSession = await providedSandboxSession.createSandboxSession({
+        abortSignal,
+      });
     }
 
     if (recipe != null) {
-      try {
-        await setupSandboxSession({ session: sandboxSession, abortSignal });
-      } catch (err) {
-        await cleanupAfterStartFailure({
-          sandboxSession,
-          ownsSandboxLifecycle,
-        });
-        throw err;
-      }
+      const toolSafeSandboxSession =
+        getRestrictedSandboxSession(sandboxSession);
+      const recipeIdentity = await hashHarnessBootstrap(recipe);
+      await applyBootstrapRecipe({
+        session: toolSafeSandboxSession,
+        recipe,
+        identity: recipeIdentity,
+        // Harness infrastructure always lives under the sandbox's own
+        // HOME, never the session's working directory.
+        stateDirectory: harnessStateDirectoryPath({
+          sandboxHomeDir: await resolveSandboxHomeDir({
+            sandbox: toolSafeSandboxSession,
+            abortSignal,
+          }),
+        }),
+        abortSignal,
+      });
+      await setupSandboxSession({ session: sandboxSession, abortSignal });
     }
+
     // Without a recipe, an existing sandbox still defers its setup to the
     // first sandbox operation.
     adapterSandboxSession ??=
@@ -653,62 +771,55 @@ export class HarnessAgent<
           })
         : sandboxSession;
 
-    try {
-      const baseStartOptions = {
-        sessionId,
-        ...(this.headers == null ? {} : { headers: this.headers }),
-        resumeFrom: validatedResumeFrom,
-        continueFrom: effectiveContinueFrom,
-        permissionMode: this.permissionMode,
-        builtinToolFiltering: this.builtinToolFiltering,
-        abortSignal,
-        observability: buildObservability({ settings: this.settings }),
-      };
-      const underlyingSession = await harness.doStart({
-        ...baseStartOptions,
-        sandboxSession: adapterSandboxSession,
-        sessionWorkDir,
-      });
-      return new HarnessAgentSession({
-        sessionId,
-        harness,
-        underlyingSession,
-        sandboxSession: adapterSandboxSession,
-        ownsSandboxLifecycle,
-        sessionWorkDir,
-        toolApproval: this.settings.toolApproval,
-        pendingToolApprovals: effectiveContinueFrom?.pendingToolApprovals,
-        pendingToolResults: effectiveContinueFrom?.pendingToolResults,
-        turnSettings: effectiveContinueFrom?.turnSettings,
-        resumedToolsContext: options?.toolsContext,
-        resumedRuntimeContext: options?.runtimeContext,
-        turnState:
-          effectiveContinueFrom == null
-            ? 'idle'
-            : effectiveContinueFrom.pendingToolApprovals != null &&
-                effectiveContinueFrom.pendingToolApprovals.length > 0
-              ? 'awaiting-approval'
-              : effectiveContinueFrom.pendingToolResults != null &&
-                  effectiveContinueFrom.pendingToolResults.length > 0
-                ? 'awaiting-tool-result'
-                : 'suspended',
-      });
-    } catch (error) {
-      await cleanupAfterStartFailure({
-        sandboxSession,
-        ownsSandboxLifecycle,
-      });
-      throw error;
-    }
+    const baseStartOptions = {
+      sessionId,
+      ...(this.headers == null ? {} : { headers: this.headers }),
+      resumeFrom: validatedResumeFrom,
+      continueFrom: effectiveContinueFrom,
+      permissionMode: this.permissionMode,
+      builtinToolFiltering: this.builtinToolFiltering,
+      abortSignal,
+      observability: buildObservability({ settings: this.settings }),
+    };
+    const underlyingSession = await harness.doStart({
+      ...baseStartOptions,
+      sandboxSession: adapterSandboxSession,
+      sessionWorkDir,
+    });
+    return new HarnessAgentSession({
+      sessionId,
+      harness,
+      underlyingSession,
+      sandboxSession: adapterSandboxSession,
+      sessionWorkDir,
+      toolApproval: this.settings.toolApproval as
+        | HarnessAgentToolApprovalStatuses
+        | undefined,
+      pendingToolApprovals: effectiveContinueFrom?.pendingToolApprovals,
+      pendingToolResults: effectiveContinueFrom?.pendingToolResults,
+      turnSettings: effectiveContinueFrom?.turnSettings,
+      resumedToolsContext: options.toolsContext,
+      resumedRuntimeContext: options.runtimeContext,
+      turnState:
+        effectiveContinueFrom == null
+          ? 'idle'
+          : effectiveContinueFrom.pendingToolApprovals != null &&
+              effectiveContinueFrom.pendingToolApprovals.length > 0
+            ? 'awaiting-approval'
+            : effectiveContinueFrom.pendingToolResults != null &&
+                effectiveContinueFrom.pendingToolResults.length > 0
+              ? 'awaiting-tool-result'
+              : 'suspended',
+    });
   }
 
   async generate(
-    options: AgentCallParameters<
+    input: AgentCallParameters<
       CALL_OPTIONS,
       HarnessAllTools<THarness, TUserTools>,
       RUNTIME_CONTEXT
     > &
-      HarnessAgentCallExtensions,
+      HarnessAgentCallExtensionsFor<THarness>,
   ): Promise<
     GenerateTextResult<
       HarnessAllTools<THarness, TUserTools>,
@@ -716,6 +827,22 @@ export class HarnessAgent<
       OUTPUT
     >
   > {
+    if (this.harnessAgentV2 != null) {
+      const { session, ...callOptions } = input;
+      if (!isHarnessAgentV2Session(session)) {
+        throw new Error(
+          'HarnessAgent: the session does not match the configured harness.',
+        );
+      }
+      return this.harnessAgentV2.generate({ ...callOptions, session });
+    }
+
+    if (!(input.session instanceof HarnessAgentSession)) {
+      throw new Error(
+        'HarnessAgent: the session does not match the configured harness.',
+      );
+    }
+    const options = { ...input, session: input.session };
     const continueTurnInput = this._resolveContinueTurnInput(options);
     const runtimeContext =
       this.settings.runtimeContext ?? ({} as RUNTIME_CONTEXT);
@@ -733,12 +860,12 @@ export class HarnessAgent<
   }
 
   async stream(
-    options: AgentStreamParameters<
+    input: AgentStreamParameters<
       CALL_OPTIONS,
       HarnessAllTools<THarness, TUserTools>,
       RUNTIME_CONTEXT
     > &
-      HarnessAgentCallExtensions,
+      HarnessAgentCallExtensionsFor<THarness>,
   ): Promise<
     StreamTextResult<
       HarnessAllTools<THarness, TUserTools>,
@@ -746,6 +873,22 @@ export class HarnessAgent<
       OUTPUT
     >
   > {
+    if (this.harnessAgentV2 != null) {
+      const { session, ...callOptions } = input;
+      if (!isHarnessAgentV2Session(session)) {
+        throw new Error(
+          'HarnessAgent: the session does not match the configured harness.',
+        );
+      }
+      return this.harnessAgentV2.stream({ ...callOptions, session });
+    }
+
+    if (!(input.session instanceof HarnessAgentSession)) {
+      throw new Error(
+        'HarnessAgent: the session does not match the configured harness.',
+      );
+    }
+    const options = { ...input, session: input.session };
     const continueTurnInput = this._resolveContinueTurnInput(options);
     const runtimeContext =
       this.settings.runtimeContext ?? ({} as RUNTIME_CONTEXT);
@@ -760,6 +903,229 @@ export class HarnessAgent<
           });
     await ready;
     return result;
+  }
+
+  /**
+   * Whether this agent runs durably: true if it was given a `world` other than
+   * an `InMemoryWorld`, which is only supported with HarnessV2. A durable
+   * agent's sessions survive process restarts and crashes, and background
+   * drives continue their turns.
+   */
+  isDurable(): boolean {
+    return this.harnessAgentV2?.isDurable() ?? false;
+  }
+
+  /**
+   * Runs one drive of a HarnessV2 session without submitting a prompt,
+   * continuing its unfinished turn after recovering from a crash, or starting
+   * the turn of a prompt that has not started one. Only supported with
+   * HarnessV2.
+   */
+  drive(options: {
+    session: HarnessAgentV2Session;
+    queueJobId?: string;
+  }): Promise<HarnessAgentDriveOutcome> {
+    if (this.harnessAgentV2 == null) {
+      return Promise.reject(
+        new Error('HarnessAgent: drive() is only supported with HarnessV2.'),
+      );
+    }
+    return this.harnessAgentV2.drive(options);
+  }
+
+  /**
+   * Appends a `prompt` submission to a HarnessV2 session's log without
+   * starting a drive, in any process. Only supported with HarnessV2.
+   */
+  async prompt(
+    options: {
+      session: HarnessAgentV2Session;
+      prompt: string | Array<ModelMessage>;
+    } & ([CALL_OPTIONS] extends [never]
+      ? { options?: never }
+      : { options: CALL_OPTIONS }),
+  ): Promise<{ readonly submissionId: string }> {
+    if (this.harnessAgentV2 == null) {
+      throw new Error(
+        'HarnessAgent: prompt() is only supported with HarnessV2.',
+      );
+    }
+    return this.harnessAgentV2.prompt(options);
+  }
+
+  /**
+   * Reads a HarnessV2 session's stream without driving the session. Only
+   * supported with HarnessV2.
+   */
+  async readStream(options: {
+    session: HarnessAgentV2Session;
+    start?: HarnessAgentReadStreamStart;
+    end?: HarnessAgentReadStreamEnd;
+    abortSignal?: AbortSignal;
+  }): Promise<
+    StreamTextResult<
+      HarnessAllTools<THarness, TUserTools>,
+      RUNTIME_CONTEXT,
+      OUTPUT
+    >
+  > {
+    if (this.harnessAgentV2 == null) {
+      throw new Error(
+        'HarnessAgent: readStream() is only supported with HarnessV2.',
+      );
+    }
+    return this.harnessAgentV2.readStream(options);
+  }
+
+  /**
+   * Appends a `steer` submission to a HarnessV2 session's log without starting
+   * a drive, in any process. Rejects when the session has no open turn. Only
+   * supported with HarnessV2.
+   */
+  async steer(options: {
+    session: HarnessAgentV2Session;
+    prompt: string | Array<ModelMessage>;
+  }): Promise<{ readonly submissionId: string }> {
+    if (this.harnessAgentV2 == null) {
+      throw new Error(
+        'HarnessAgent: steer() is only supported with HarnessV2.',
+      );
+    }
+    return this.harnessAgentV2.steer(options);
+  }
+
+  /**
+   * Cancels the running turn of a HarnessV2 session, in any process. Only
+   * supported with HarnessV2.
+   */
+  async cancel(options: {
+    session: HarnessAgentV2Session;
+  }): Promise<{ readonly submissionId: string }> {
+    if (this.harnessAgentV2 == null) {
+      throw new Error(
+        'HarnessAgent: cancel() is only supported with HarnessV2.',
+      );
+    }
+    return this.harnessAgentV2.cancel(options);
+  }
+
+  /**
+   * Requests pausing the running turn of a HarnessV2 session at the next safe
+   * point, in any process. Only supported with HarnessV2.
+   */
+  async pause(options: { session: HarnessAgentV2Session }): Promise<void> {
+    if (this.harnessAgentV2 == null) {
+      throw new Error(
+        'HarnessAgent: pause() is only supported with HarnessV2.',
+      );
+    }
+    return this.harnessAgentV2.pause(options);
+  }
+
+  /**
+   * Clears an active pause on a HarnessV2 session's open turn so a subsequent
+   * `drive()` resumes it, in any process. Only supported with HarnessV2.
+   */
+  async continue(options: { session: HarnessAgentV2Session }): Promise<void> {
+    if (this.harnessAgentV2 == null) {
+      throw new Error(
+        'HarnessAgent: continue() is only supported with HarnessV2.',
+      );
+    }
+    return this.harnessAgentV2.continue(options);
+  }
+
+  /**
+   * Withdraws a previously submitted prompt, steering message, or cancel from
+   * a HarnessV2 session before delivery, without starting a drive, in any
+   * process. Only supported with HarnessV2.
+   */
+  async withdraw(options: {
+    session: HarnessAgentV2Session;
+    submissionId: string;
+  }): Promise<HarnessAgentWithdrawResult> {
+    if (this.harnessAgentV2 == null) {
+      throw new Error(
+        'HarnessAgent: withdraw() is only supported with HarnessV2.',
+      );
+    }
+    return this.harnessAgentV2.withdraw(options);
+  }
+
+  /**
+   * Records responses to tool approval requests of a HarnessV2 session's
+   * running turn, without starting a drive, in any process. Only supported
+   * with HarnessV2.
+   */
+  async sendToolApprovalResponses(options: {
+    session: HarnessAgentV2Session;
+    responses: ReadonlyArray<{
+      approvalId: string;
+      approved: boolean;
+      reason?: string;
+    }>;
+  }): Promise<void> {
+    if (this.harnessAgentV2 == null) {
+      throw new Error(
+        'HarnessAgent: sendToolApprovalResponses() is only supported with HarnessV2.',
+      );
+    }
+    return this.harnessAgentV2.sendToolApprovalResponses(options);
+  }
+
+  /**
+   * Records client-computed results for suspended client tool calls of a
+   * HarnessV2 session's open turn without starting a drive, in any process.
+   * Only supported with HarnessV2.
+   */
+  async sendToolResults(options: {
+    session: HarnessAgentV2Session;
+    results: ReadonlyArray<ToolResultPart>;
+  }): Promise<void> {
+    if (this.harnessAgentV2 == null) {
+      throw new Error(
+        'HarnessAgent: sendToolResults() is only supported with HarnessV2.',
+      );
+    }
+    return this.harnessAgentV2.sendToolResults(options);
+  }
+
+  /**
+   * Exports a serializable checkpoint for a non-durable HarnessV2 session so it
+   * can be restored later or in another process via `createSession({ resumeFrom })`.
+   * Only supported with HarnessV2 in non-durable mode.
+   *
+   * Exported checkpoints include session store state such as rotated OAuth
+   * credentials. Setting `WORKFLOW_ENCRYPTION_SECRET` (32 bytes of base64,
+   * shared across processes that export and resume checkpoints) is strongly
+   * recommended so checkpoint payloads are encrypted at rest.
+   */
+  async exportCheckpoint(options: {
+    session: HarnessAgentV2Session;
+    evict?: boolean;
+  }): Promise<HarnessAgentNonDurableCheckpoint> {
+    if (this.harnessAgentV2 == null) {
+      throw new Error(
+        'HarnessAgent: exportCheckpoint() is only supported with HarnessV2.',
+      );
+    }
+    return this.harnessAgentV2.exportCheckpoint(options);
+  }
+
+  /**
+   * Crashes the process of the drive running a HarnessV2 session's current
+   * turn, for testing crash recovery. Only supported with HarnessV2.
+   */
+  async experimental_crash(options: {
+    session: HarnessAgentV2Session;
+    recordCrash?: boolean;
+  }): Promise<void> {
+    if (this.harnessAgentV2 == null) {
+      throw new Error(
+        'HarnessAgent: experimental_crash() is only supported with HarnessV2.',
+      );
+    }
+    return this.harnessAgentV2.experimental_crash(options);
   }
 
   /**
@@ -779,6 +1145,12 @@ export class HarnessAgent<
       OUTPUT
     >
   > {
+    if (this.harnessAgentV2 != null) {
+      throw new Error(
+        'HarnessAgent: continueGenerate() is not supported with HarnessV2.',
+      );
+    }
+
     const runtimeContext =
       this.settings.runtimeContext ?? ({} as RUNTIME_CONTEXT);
     const { result, done } = await this._startContinueTurn({
@@ -814,6 +1186,12 @@ export class HarnessAgent<
       OUTPUT
     >
   > {
+    if (this.harnessAgentV2 != null) {
+      throw new Error(
+        'HarnessAgent: continueStream() is not supported with HarnessV2.',
+      );
+    }
+
     const runtimeContext =
       this.settings.runtimeContext ?? ({} as RUNTIME_CONTEXT);
     const { result, ready } = await this._startContinueTurn({
@@ -840,6 +1218,12 @@ export class HarnessAgent<
     session: HarnessAgentSession;
     text: string;
   }): Promise<void> {
+    if (this.harnessAgentV2 != null) {
+      throw new Error(
+        'HarnessAgent: experimental_steer() is not supported with HarnessV2.',
+      );
+    }
+
     await options.session.experimental_steerTurn(options.text);
   }
 
@@ -882,7 +1266,7 @@ export class HarnessAgent<
   }): Promise<
     HarnessAgentTurnResult<THarness, TUserTools, RUNTIME_CONTEXT, OUTPUT>
   > {
-    const turnInput = this._prepareContinueTurnInput(input.turnInput);
+    const turnInput = await this._prepareContinueTurnInput(input.turnInput);
     const responseFormat = await this._resolveResponseFormat();
 
     return input.session.continueTurn<
@@ -1047,10 +1431,11 @@ export class HarnessAgent<
         schema: this.settings.callOptionsSchema,
         context: { field: 'options' },
       });
-      callOptions = {
+      const validatedCallOptions = {
         ...options,
         options: validatedOptions,
-      } as unknown as typeof options;
+      };
+      callOptions = validatedCallOptions;
     }
 
     const {
@@ -1097,6 +1482,26 @@ export class HarnessAgent<
           >
         >[0],
       )) ?? baseCallArgs;
+    if (
+      (preparedCallArgs as { mcpServers?: unknown }).mcpServers !== undefined
+    ) {
+      throw new Error(
+        'HarnessAgent: top-level `mcpServers` is only supported with HarnessV2. Configure MCP servers on the individual harness instead.',
+      );
+    }
+    if ((preparedCallArgs as { reasoning?: unknown }).reasoning !== undefined) {
+      throw new Error(
+        'HarnessAgent: top-level `reasoning` is only supported with HarnessV2. Configure reasoning on the individual harness instead.',
+      );
+    }
+    if (
+      (preparedCallArgs as { providerOptions?: unknown }).providerOptions !==
+      undefined
+    ) {
+      throw new Error(
+        'HarnessAgent: top-level `providerOptions` is only supported with HarnessV2.',
+      );
+    }
     if (this._resolveContinueTurnInput(preparedCallArgs) != null) {
       throw new Error(
         'HarnessAgent.prepareCall must return a fresh user prompt, not a tool continuation.',
@@ -1107,40 +1512,40 @@ export class HarnessAgent<
       prompt: this._resolvePromptTurnInput(preparedCallArgs),
       runtimeContext:
         preparedCallArgs.runtimeContext ?? ({} as RUNTIME_CONTEXT),
-      ...this._prepareTurnSettings({
+      ...(await this._prepareTurnSettings({
         model: preparedCallArgs.model,
         skills: preparedCallArgs.skills,
         instructions: preparedCallArgs.instructions,
         tools: preparedCallArgs.tools,
         toolsContext: preparedCallArgs.toolsContext,
-      }),
+      })),
     };
   }
 
-  private _prepareContinueTurnInput(options: {
+  private async _prepareContinueTurnInput(options: {
     toolApprovalContinuations?: readonly ToolApprovalResponse[];
     toolResultContinuations?: readonly ToolResultPart[];
-  }): PreparedHarnessAgentContinueTurnInput<THarness, TUserTools> {
+  }): Promise<PreparedHarnessAgentContinueTurnInput<THarness, TUserTools>> {
     return {
-      ...this._prepareTurnSettings({
+      ...(await this._prepareTurnSettings({
         model: this.settings.model,
         skills: this.settings.skills,
         instructions: this.settings.instructions,
         tools: this.settings.tools,
         toolsContext: this.settings.toolsContext,
-      }),
+      })),
       toolApprovalContinuations: options.toolApprovalContinuations ?? [],
       toolResultContinuations: options.toolResultContinuations ?? [],
     };
   }
 
-  private _prepareTurnSettings(options: {
+  private async _prepareTurnSettings(options: {
     model?: string;
     skills?: ReadonlyArray<HarnessAgentSkill>;
     instructions?: string | SystemModelMessage;
     tools?: TUserTools;
     toolsContext?: InferToolSetContext<TUserTools>;
-  }): PreparedHarnessAgentTurnSettings<THarness, TUserTools> {
+  }): Promise<PreparedHarnessAgentTurnSettings<THarness, TUserTools>> {
     const userTools = options.tools ?? ({} as TUserTools);
     assertNoReservedQuestionTool({
       harness: this.settings.harness,
@@ -1169,7 +1574,7 @@ export class HarnessAgent<
         HarnessAllTools<THarness, TUserTools>
       >,
       activeTools: toolFiltering.activeUserTools,
-      toolSpecs: this._toToolSpecs(toolFiltering.activeUserTools),
+      toolSpecs: await this._toToolSpecs(toolFiltering.activeUserTools),
       builtinToolFiltering: toolFiltering.builtinToolFiltering,
     };
   }
@@ -1179,26 +1584,35 @@ export class HarnessAgent<
    * executed by the runtime and the bridge already knows about them — we
    * never re-declare them over the wire.
    */
-  private _toToolSpecs(activeUserTools: TUserTools): HarnessAgentToolSpec[] {
+  private async _toToolSpecs(
+    activeUserTools: TUserTools,
+  ): Promise<HarnessAgentToolSpec[]> {
     const specs: HarnessAgentToolSpec[] = [];
     for (const [name, tool] of Object.entries(
       activeUserTools as Record<string, unknown>,
     )) {
       const t = tool as {
-        description?: string;
+        description?: ToolSet[string]['description'];
         inputSchema?: unknown;
+        deferLoading?: boolean;
       };
       let inputSchema: HarnessAgentToolSpec['inputSchema'];
       if (t.inputSchema != null) {
         try {
-          inputSchema = asSchema(
+          inputSchema = (await asSchema(
             t.inputSchema as Parameters<typeof asSchema>[0],
-          ).jsonSchema as HarnessAgentToolSpec['inputSchema'];
+          ).jsonSchema) as HarnessAgentToolSpec['inputSchema'];
         } catch {
           // tools without a usable schema are still forwarded by name
         }
       }
-      specs.push({ name, description: t.description, inputSchema });
+      specs.push({
+        name,
+        description:
+          typeof t.description === 'string' ? t.description : undefined,
+        inputSchema,
+        ...(t.deferLoading === true ? { deferLoading: true } : {}),
+      });
     }
     return specs;
   }
@@ -1391,33 +1805,5 @@ class HarnessGenerateTextResult<
 
   get providerMetadata() {
     return this.finalStep.providerMetadata;
-  }
-}
-
-function resolveSandboxConfig(
-  settings: Pick<HarnessAgentSettings, 'sandboxConfig' | 'onSandboxSession'>,
-): HarnessAgentSandboxConfig {
-  if (settings.onSandboxSession != null) {
-    console.warn(
-      'HarnessAgent: `onSandboxSession` is deprecated. Use `sandboxConfig.onSession` instead.',
-    );
-  }
-
-  return {
-    ...settings.sandboxConfig,
-    ...(settings.sandboxConfig?.onSession == null &&
-    settings.onSandboxSession != null
-      ? { onSession: settings.onSandboxSession }
-      : {}),
-  };
-}
-
-async function cleanupAfterStartFailure(input: {
-  sandboxSession: HarnessV1NetworkSandboxSession | SandboxSession;
-  ownsSandboxLifecycle: boolean;
-}): Promise<void> {
-  if (!input.ownsSandboxLifecycle) return;
-  if ('stop' in input.sandboxSession) {
-    await Promise.resolve(input.sandboxSession.stop()).catch(() => {});
   }
 }

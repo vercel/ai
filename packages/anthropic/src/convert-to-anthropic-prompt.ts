@@ -26,9 +26,11 @@ import {
 } from '@ai-sdk/provider-utils';
 import {
   anthropicFallbackContentSchemaValidator,
+  anthropicMcpToolListingValidator,
   anthropicReasoningMetadataSchema,
   type AnthropicAssistantMessage,
   type AnthropicImageContent,
+  type AnthropicMcpToolResultContent,
   type AnthropicPrompt,
   type AnthropicSystemMessage,
   type AnthropicTextContent,
@@ -43,6 +45,7 @@ import {
 } from './anthropic-api';
 import {
   anthropicFilePartProviderOptions,
+  anthropicToolResultProviderOptions,
   anthropicSystemMessageProviderOptions,
 } from './anthropic-language-model-options';
 import { CacheControlValidator } from './get-cache-control';
@@ -70,7 +73,7 @@ function extractErrorValue(value: unknown): { errorCode?: string } {
     if (typeof value === 'string') {
       return secureJsonParse(value);
     } else if (typeof value === 'object' && value !== null) {
-      return value as { errorCode?: string };
+      return value;
     }
   } catch {
     const extractedErrorCode = (value as Record<string, unknown>)?.errorCode;
@@ -92,12 +95,15 @@ export type AnthropicMediaPartConverter = (
   | undefined
 >;
 
-// The computer use tools cannot be defined in a message (the API rejects
-// them), they must be declared in `tools` and added by reference.
-function isComputerTool(
+// Computer use and wait must be declared in `tools` and added by reference.
+function requiresToolReference(
   tool: LanguageModelV4FunctionTool | LanguageModelV4ProviderTool,
 ): boolean {
-  return tool.type === 'provider' && tool.id.startsWith('anthropic.computer_');
+  return (
+    tool.type === 'provider' &&
+    (tool.id.startsWith('anthropic.computer_') ||
+      tool.id === 'anthropic.wait_20261101')
+  );
 }
 
 /**
@@ -129,7 +135,7 @@ export async function getInlineToolsFromPrompt(
           | LanguageModelV4FunctionTool
           | LanguageModelV4ProviderTool;
 
-        if (!isComputerTool(tool)) {
+        if (!requiresToolReference(tool)) {
           inlineTools.push(tool);
         }
       }
@@ -161,6 +167,7 @@ export async function convertToAnthropicPrompt({
   toolsetNames = {},
   convertMediaPart,
   convertInlineTool,
+  keepMidConversationSystemMessages = false,
 }: {
   prompt: LanguageModelV4Prompt;
   sendReasoning: boolean;
@@ -181,6 +188,13 @@ export async function convertToAnthropicPrompt({
    * Required when the prompt contains such additions.
    */
   convertInlineTool?: AnthropicInlineToolConverter;
+
+  /**
+   * Keeps a system message that follows other messages in `messages` even
+   * when no system message comes before it, instead of making it the
+   * top-level `system` prompt.
+   */
+  keepMidConversationSystemMessages?: boolean;
 }): Promise<{
   prompt: AnthropicPrompt;
   betas: Set<string>;
@@ -192,6 +206,7 @@ export async function convertToAnthropicPrompt({
   let system: AnthropicPrompt['system'] = undefined;
   const messages: AnthropicPrompt['messages'] = [];
   let lastUserMessageIndex = -1;
+  const runningResults = new Map<string, number>();
 
   async function shouldEnableCitations(
     providerMetadata: SharedV4ProviderMetadata | undefined,
@@ -258,12 +273,12 @@ export async function convertToAnthropicPrompt({
 
           // A system message that only carries message-level controls may have
           // empty text; do not emit an empty text block for it.
-          if (
+          const emitsText =
             text !== '' ||
             (toolChanges.length === 0 &&
               systemMessageOptions?.clearAt == null &&
-              systemMessageOptions?.effort == null)
-          ) {
+              systemMessageOptions?.effort == null);
+          if (emitsText) {
             content.push({
               type: 'text' as const,
               text,
@@ -290,7 +305,7 @@ export async function convertToAnthropicPrompt({
                 | LanguageModelV4FunctionTool
                 | LanguageModelV4ProviderTool;
 
-              if (isComputerTool(tool)) {
+              if (requiresToolReference(tool)) {
                 warnings.push({
                   type: 'other',
                   message:
@@ -334,6 +349,26 @@ export async function convertToAnthropicPrompt({
             toolChangeCount++;
           }
 
+          // Without a text block, the message's cache control marks its last
+          // tool change, so the cached prefix ends where this message ends.
+          // A definition with its own cache control already ends the prefix
+          // there, and Anthropic rejects a marker in both places.
+          const lastToolChange = content.at(-1);
+          const definesOwnCacheControl =
+            lastToolChange?.type === 'tool_addition' &&
+            lastToolChange.tool.type === 'tool_definition' &&
+            'cache_control' in lastToolChange.tool.definition &&
+            lastToolChange.tool.definition.cache_control != null;
+          if (!emitsText && lastToolChange != null && !definesOwnCacheControl) {
+            const cacheControl = validator.getCacheControl(providerOptions, {
+              type: 'system message',
+              canCache: true,
+            });
+            if (cacheControl != null) {
+              lastToolChange.cache_control = cacheControl;
+            }
+          }
+
           // Every change was ignored and nothing else is left to send.
           if (
             content.length === 0 &&
@@ -361,7 +396,10 @@ export async function convertToAnthropicPrompt({
         );
         if (
           i === 0 ||
-          (system == null && toolChangeCount === 0 && !hasInlineSystemOptions)
+          (!keepMidConversationSystemMessages &&
+            system == null &&
+            toolChangeCount === 0 &&
+            !hasInlineSystemOptions)
         ) {
           if (toolChangeCount > 0) {
             warnings.push({
@@ -436,14 +474,23 @@ export async function convertToAnthropicPrompt({
 
       case 'user': {
         // combines all user and tool messages in this block into a single message:
-        const anthropicContent: AnthropicUserMessage['content'] = [];
+        // Streaming may leave an empty assistant block that is omitted from
+        // the wire. Keep adjacent results in the same outgoing user message.
+        const previous = messages.at(-1);
+        const append = previous?.role === 'user' && runningResults.size > 0;
+        const anthropicContent: AnthropicUserMessage['content'] = append
+          ? previous.content
+          : [];
+        if (!append) runningResults.clear();
 
         for (const message of block.messages) {
           const { role, content } = message;
           switch (role) {
             case 'user': {
               if (content.length > 0) {
-                lastUserMessageIndex = messages.length;
+                lastUserMessageIndex = append
+                  ? messages.length - 1
+                  : messages.length;
               }
 
               for (let j = 0; j < content.length; j++) {
@@ -788,7 +835,7 @@ export async function convertToAnthropicPrompt({
                                 message: `unsupported tool content part type: ${contentPart.type} with media type: ${contentPart.mediaType}`,
                               });
 
-                              return undefined;
+                              return;
                             }
 
                             warnings.push({
@@ -796,7 +843,7 @@ export async function convertToAnthropicPrompt({
                               message: `unsupported tool content part type: ${contentPart.type} with data type: ${contentPart.data.type}`,
                             });
 
-                            return undefined;
+                            return;
                           }
                           case 'custom': {
                             const anthropicOptions = contentPart.providerOptions
@@ -813,15 +860,13 @@ export async function convertToAnthropicPrompt({
                               type: 'other',
                               message: `unsupported custom tool content part`,
                             });
-                            return undefined;
+                            return;
                           }
                           default: {
                             warnings.push({
                               type: 'other',
                               message: `unsupported tool content part type: ${(contentPart as { type: string }).type}`,
                             });
-
-                            return undefined;
                           }
                         }
                       })
@@ -848,17 +893,34 @@ export async function convertToAnthropicPrompt({
                   toolsetNames,
                 });
 
-                anthropicContent.push({
+                const status = (
+                  await parseProviderOptions({
+                    provider: 'anthropic',
+                    providerOptions: part.providerOptions,
+                    schema: anthropicToolResultProviderOptions,
+                  })
+                )?.status;
+                const isError =
+                  output.type === 'error-text' || output.type === 'error-json';
+                // An empty assistant turn is omitted from history. When that
+                // merges two results, replace the acknowledgement in place.
+                const index =
+                  runningResults.get(part.toolCallId) ??
+                  anthropicContent.length;
+                if (status === 'running')
+                  runningResults.set(part.toolCallId, index);
+                else runningResults.delete(part.toolCallId);
+                anthropicContent[index] = {
                   type: 'tool_result',
                   tool_use_id: part.toolCallId,
                   ...(toolsetName != null && { toolset_name: toolsetName }),
                   content: contentValue,
-                  is_error:
-                    output.type === 'error-text' || output.type === 'error-json'
-                      ? true
-                      : undefined,
+                  // The API rejects status and is_error together, even is_error: false.
+                  ...(status != null
+                    ? { status: isError ? 'failed' : status }
+                    : { is_error: isError || undefined }),
                   cache_control: cacheControl,
-                });
+                };
               }
 
               break;
@@ -870,7 +932,7 @@ export async function convertToAnthropicPrompt({
           }
         }
 
-        messages.push({ role: 'user', content: anthropicContent });
+        if (!append) messages.push({ role: 'user', content: anthropicContent });
 
         break;
       }
@@ -1013,6 +1075,22 @@ export async function convertToAnthropicPrompt({
               }
 
               case 'custom': {
+                if (part.kind === 'anthropic.mcp_tool_listing') {
+                  const listing = await safeValidateTypes({
+                    value: part.providerOptions?.anthropic,
+                    schema: anthropicMcpToolListingValidator,
+                  });
+                  if (listing.success) {
+                    anthropicContent.push(listing.value);
+                  } else {
+                    warnings.push({
+                      type: 'other',
+                      message: 'Invalid Anthropic MCP tool listing metadata.',
+                    });
+                  }
+                  break;
+                }
+
                 if (part.kind !== 'anthropic.fallback') {
                   break;
                 }
@@ -1226,9 +1304,8 @@ export async function convertToAnthropicPrompt({
                     type: 'mcp_tool_result',
                     tool_use_id: part.toolCallId,
                     is_error: output.type === 'error-json',
-                    content: output.value as unknown as
-                      | string
-                      | Array<{ type: 'text'; text: string }>,
+                    content:
+                      output.value as AnthropicMcpToolResultContent['content'],
                     cache_control: cacheControl,
                   });
                 } else if (providerToolName === 'code_execution') {

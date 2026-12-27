@@ -2,11 +2,11 @@ import { HarnessAgent } from '@ai-sdk/harness/agent';
 import { grokBuild } from '@ai-sdk/harness-grok-build';
 import type { InferUITools, UIMessage } from 'ai';
 import {
-  aiSdkCodingSandboxBootstrapHash,
-  aiSdkCodingSandboxWorkDir,
-  bootstrapAiSdkCodingRepo,
-  refreshAiSdkCodingRepo,
-} from '../ai-sdk-coding-repo';
+  aiSdkSandboxBootstrapHash,
+  aiSdkSandboxWorkDir,
+  bootstrapAiSdkRepo,
+  refreshAiSdkRepo,
+} from '../ai-sdk-repo';
 
 /*
  * Default sandbox resources do not allow a full parallel build of all packages.
@@ -23,10 +23,10 @@ export const grokBuildAiSdkCodingHarnessAgent = new HarnessAgent({
   harness: grokBuild,
   instructions,
   sandboxConfig: {
-    workDir: aiSdkCodingSandboxWorkDir,
-    bootstrapHash: aiSdkCodingSandboxBootstrapHash,
-    onBootstrap: bootstrapAiSdkCodingRepo,
-    onSession: refreshAiSdkCodingRepo,
+    workDir: aiSdkSandboxWorkDir,
+    bootstrapHash: aiSdkSandboxBootstrapHash,
+    onBootstrap: bootstrapAiSdkRepo,
+    onSession: refreshAiSdkRepo,
   },
 });
 

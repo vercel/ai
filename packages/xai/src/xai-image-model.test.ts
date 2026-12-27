@@ -5,6 +5,7 @@ import { XaiImageModel } from './xai-image-model';
 const prompt = 'A cute baby sea otter';
 
 const imageUrl = 'https://api.example.com/images/generated.png';
+const secondImageUrl = 'https://api.example.com/images/generated-2.png';
 
 function createModel({
   headers,
@@ -39,6 +40,18 @@ describe('XaiImageModel', () => {
         body: {
           data: [{ b64_json: 'dGVzdA==' }],
         },
+      },
+    },
+    [imageUrl]: {
+      response: {
+        type: 'binary',
+        body: Buffer.from('first-image'),
+      },
+    },
+    [secondImageUrl]: {
+      response: {
+        type: 'binary',
+        body: Buffer.from('second-image'),
       },
     },
   });
@@ -499,6 +512,392 @@ describe('XaiImageModel', () => {
         response_format: 'b64_json',
         user: 'example-user-123',
       });
+    });
+
+    it.each(['url', 'b64_json'] as const)(
+      'should pass %s responseFormat provider option',
+      async responseFormat => {
+        const model = createModel();
+
+        const result = await model.doGenerate({
+          prompt,
+          files: undefined,
+          mask: undefined,
+          n: 1,
+          size: undefined,
+          aspectRatio: undefined,
+          seed: undefined,
+          providerOptions: {
+            xai: {
+              responseFormat,
+            },
+          },
+        });
+
+        expect(await server.calls[0].requestBodyJson).toStrictEqual({
+          model: 'grok-imagine-image',
+          prompt,
+          n: 1,
+          response_format: responseFormat,
+        });
+        expect(result.images).toStrictEqual(['dGVzdA==']);
+        expect(result.providerMetadata).toStrictEqual({
+          xai: { images: [{}] },
+        });
+      },
+    );
+
+    it('should pass responseFormat provider option for editing', async () => {
+      const model = createModel();
+
+      await model.doGenerate({
+        prompt: 'Turn the cat into a dog',
+        files: [
+          {
+            type: 'url',
+            url: 'https://example.com/input.png',
+          },
+        ],
+        mask: undefined,
+        n: 1,
+        size: undefined,
+        aspectRatio: undefined,
+        seed: undefined,
+        providerOptions: {
+          xai: {
+            responseFormat: 'url',
+          },
+        },
+      });
+
+      expect(server.calls[0].requestUrl).toBe(
+        'https://api.example.com/images/edits',
+      );
+      expect(await server.calls[0].requestBodyJson).toStrictEqual({
+        model: 'grok-imagine-image',
+        prompt: 'Turn the cat into a dog',
+        n: 1,
+        response_format: 'url',
+        image: {
+          url: 'https://example.com/input.png',
+          type: 'image_url',
+        },
+      });
+    });
+
+    it('should download url responses and include each url in providerMetadata', async () => {
+      server.urls['https://api.example.com/images/generations'].response = {
+        type: 'json-value',
+        body: {
+          data: [
+            { url: imageUrl, revised_prompt: 'A revised prompt' },
+            { url: secondImageUrl },
+          ],
+          usage: { cost_in_usd_ticks: 400000000 },
+        },
+      };
+
+      const model = createModel();
+
+      const result = await model.doGenerate({
+        prompt,
+        files: undefined,
+        mask: undefined,
+        n: 2,
+        size: undefined,
+        aspectRatio: undefined,
+        seed: undefined,
+        providerOptions: {
+          xai: {
+            responseFormat: 'url',
+          },
+        },
+      });
+
+      expect(
+        server.calls.map(call => `${call.requestMethod} ${call.requestUrl}`),
+      ).toStrictEqual([
+        'POST https://api.example.com/images/generations',
+        `GET ${imageUrl}`,
+        `GET ${secondImageUrl}`,
+      ]);
+      expect(result.images).toStrictEqual([
+        new Uint8Array(Buffer.from('first-image')),
+        new Uint8Array(Buffer.from('second-image')),
+      ]);
+      expect(result.providerMetadata).toStrictEqual({
+        xai: {
+          images: [
+            { revisedPrompt: 'A revised prompt', url: imageUrl },
+            { url: secondImageUrl },
+          ],
+          costInUsdTicks: 400000000,
+        },
+      });
+    });
+
+    it('should download url responses when responseFormat is not set', async () => {
+      server.urls['https://api.example.com/images/generations'].response = {
+        type: 'json-value',
+        body: {
+          data: [{ url: imageUrl }],
+        },
+      };
+
+      const model = createModel();
+
+      const result = await model.doGenerate({
+        prompt,
+        files: undefined,
+        mask: undefined,
+        n: 1,
+        size: undefined,
+        aspectRatio: undefined,
+        seed: undefined,
+        providerOptions: {},
+      });
+
+      expect(await server.calls[0].requestBodyJson).toStrictEqual({
+        model: 'grok-imagine-image',
+        prompt,
+        n: 1,
+        response_format: 'b64_json',
+      });
+      expect(result.images).toStrictEqual([
+        new Uint8Array(Buffer.from('first-image')),
+      ]);
+      expect(result.providerMetadata).toStrictEqual({
+        xai: { images: [{ url: imageUrl }] },
+      });
+    });
+
+    describe('storageOptions', () => {
+      const callOptions = {
+        prompt,
+        files: undefined,
+        mask: undefined,
+        n: 1,
+        size: undefined,
+        aspectRatio: undefined,
+        seed: undefined,
+      } as const;
+
+      const fileOutput = {
+        file_id: 'file_123',
+        filename: 'otter.jpg',
+        expires_at: 1_800_003_600,
+        public_url: 'https://files-cdn.example.com/token/file_123.jpg',
+        public_url_expires_at: 1_800_003_600,
+      };
+
+      it.each(['b64_json', 'url'] as const)(
+        'should send storage_options and return fileOutput with %s',
+        async responseFormat => {
+          server.urls['https://api.example.com/images/generations'].response = {
+            type: 'json-value',
+            body: {
+              data: [
+                {
+                  ...(responseFormat === 'url'
+                    ? { url: imageUrl }
+                    : { b64_json: 'dGVzdA==' }),
+                  file_output: fileOutput,
+                },
+              ],
+            },
+          };
+
+          const result = await createModel().doGenerate({
+            ...callOptions,
+            providerOptions: {
+              xai: {
+                responseFormat,
+                storageOptions: {
+                  filename: 'otter.jpg',
+                  expiresAfter: 3600,
+                  publicUrl: true,
+                },
+              },
+            },
+          });
+
+          expect(await server.calls[0].requestBodyJson).toStrictEqual({
+            model: 'grok-imagine-image',
+            prompt,
+            n: 1,
+            response_format: responseFormat,
+            storage_options: {
+              filename: 'otter.jpg',
+              expires_after: 3600,
+              public_url: true,
+            },
+          });
+          expect(result.images).toStrictEqual(
+            responseFormat === 'url'
+              ? [new Uint8Array(Buffer.from('first-image'))]
+              : ['dGVzdA=='],
+          );
+          expect(result.providerMetadata).toStrictEqual({
+            xai: {
+              images: [
+                {
+                  ...(responseFormat === 'url' ? { url: imageUrl } : {}),
+                  fileOutput: {
+                    fileId: 'file_123',
+                    filename: 'otter.jpg',
+                    expiresAt: 1_800_003_600,
+                    publicUrl:
+                      'https://files-cdn.example.com/token/file_123.jpg',
+                    publicUrlExpiresAt: 1_800_003_600,
+                  },
+                },
+              ],
+            },
+          });
+        },
+      );
+
+      it('should send storage_options for editing and return one fileOutput per image', async () => {
+        server.urls['https://api.example.com/images/edits'].response = {
+          type: 'json-value',
+          body: {
+            data: [
+              {
+                b64_json: 'dGVzdA==',
+                file_output: { file_id: 'file_1', filename: 'dog.png' },
+              },
+              {
+                b64_json: 'dGVzdA==',
+                file_output: {
+                  file_id: 'file_2',
+                  filename: 'dog.png',
+                  public_url_error: 'Failed to create public URL: quota',
+                },
+              },
+            ],
+          },
+        };
+
+        const result = await createModel().doGenerate({
+          ...callOptions,
+          prompt: 'Turn the cat into a dog',
+          files: [{ type: 'url', url: 'https://example.com/input.png' }],
+          n: 2,
+          providerOptions: {
+            xai: {
+              storageOptions: {
+                filename: 'dog.png',
+                publicUrl: { expiresAfter: 86400 },
+              },
+            },
+          },
+        });
+
+        expect(await server.calls[0].requestBodyJson).toStrictEqual({
+          model: 'grok-imagine-image',
+          prompt: 'Turn the cat into a dog',
+          n: 2,
+          response_format: 'b64_json',
+          storage_options: {
+            filename: 'dog.png',
+            public_url: { expires_after: 86400 },
+          },
+          image: { url: 'https://example.com/input.png', type: 'image_url' },
+        });
+        expect(result.providerMetadata).toStrictEqual({
+          xai: {
+            images: [
+              { fileOutput: { fileId: 'file_1', filename: 'dog.png' } },
+              {
+                fileOutput: {
+                  fileId: 'file_2',
+                  filename: 'dog.png',
+                  publicUrlError: 'Failed to create public URL: quota',
+                },
+              },
+            ],
+          },
+        });
+      });
+
+      it.each([
+        [false, false],
+        [{}, {}],
+        [{ expiresAfter: 3600 }, { expires_after: 3600 }],
+      ])(
+        'should send publicUrl %j as public_url %j',
+        async (publicUrl, public_url) => {
+          await createModel().doGenerate({
+            ...callOptions,
+            providerOptions: {
+              xai: { storageOptions: { filename: 'otter.jpg', publicUrl } },
+            },
+          });
+
+          expect(await server.calls[0].requestBodyJson).toStrictEqual({
+            model: 'grok-imagine-image',
+            prompt,
+            n: 1,
+            response_format: 'b64_json',
+            storage_options: { filename: 'otter.jpg', public_url },
+          });
+        },
+      );
+
+      it('should return storageError when xAI could not store the image', async () => {
+        server.urls['https://api.example.com/images/generations'].response = {
+          type: 'json-value',
+          body: {
+            data: [
+              { b64_json: 'dGVzdA==', storage_error: 'Failed to store file' },
+            ],
+          },
+        };
+
+        const result = await createModel().doGenerate({
+          ...callOptions,
+          providerOptions: {
+            xai: { storageOptions: { filename: 'otter.jpg' } },
+          },
+        });
+
+        expect(result.images).toStrictEqual(['dGVzdA==']);
+        expect(result.providerMetadata).toStrictEqual({
+          xai: { images: [{ storageError: 'Failed to store file' }] },
+        });
+      });
+
+      it.each([
+        ['a missing filename', {}],
+        ['an empty filename', { filename: '' }],
+        [
+          'expiresAfter under one hour',
+          { filename: 'otter.jpg', expiresAfter: 3599 },
+        ],
+        [
+          'expiresAfter over 30 days',
+          { filename: 'otter.jpg', expiresAfter: 2_592_001 },
+        ],
+        [
+          'publicUrl.expiresAfter under one hour',
+          { filename: 'otter.jpg', publicUrl: { expiresAfter: 3599 } },
+        ],
+        [
+          'a publicUrl that is not a boolean or object',
+          { filename: 'otter.jpg', publicUrl: 'yes' },
+        ],
+      ])(
+        'should reject storageOptions with %s before HTTP',
+        async (_, storageOptions) => {
+          await expect(
+            createModel().doGenerate({
+              ...callOptions,
+              providerOptions: { xai: { storageOptions } },
+            }),
+          ).rejects.toThrow('invalid xai provider options');
+          expect(server.calls).toHaveLength(0);
+        },
+      );
     });
 
     it('should include revised_prompt in providerMetadata', async () => {

@@ -138,10 +138,7 @@ async function testStream(abortSignal?: AbortSignal) {
 
     (async () => {
       try {
-        let text = '';
-        for await (const chunk of result.textStream) {
-          text += chunk;
-        }
+        await result.consumeStream();
 
         const hasApiKey = !!process.env.AI_GATEWAY_API_KEY;
         const detectedAuthMethod = hasApiKey ? 'api-key' : 'oidc';

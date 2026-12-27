@@ -84,7 +84,7 @@ export const selectParser = (
     case 'ZodSet':
       return parseSetDef(def, refs);
     case 'ZodLazy':
-      return () => (def as any).getter()._def;
+      return () => def.getter()._def;
     case 'ZodPromise':
       return parsePromiseDef(def, refs);
     case 'ZodNaN':

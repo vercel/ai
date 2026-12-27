@@ -25,7 +25,28 @@ export type StopCondition<
  * @param stepCount - The number of steps to allow before stopping.
  */
 export function isStepCount(stepCount: number): StopCondition<any, any> {
-  return ({ steps }) => steps.length === stepCount;
+  return withStepLimit(stepCount, ({ steps }) => steps.length === stepCount);
+}
+
+// A custom stop condition may need this step's tool outputs. Finish calls
+// inline when we can't predict the limit, rather than running the predicate early.
+const stepLimits = new WeakMap<StopCondition<any, any>, number>();
+
+export function withStepLimit(
+  count: number,
+  condition: StopCondition<any, any>,
+) {
+  stepLimits.set(condition, count);
+  return condition;
+}
+
+export function mayStopAfterStep(
+  conditions: StopCondition<any, any>[],
+  stepNumber: number,
+) {
+  return conditions.some(
+    condition => (stepLimits.get(condition) ?? 0) <= stepNumber + 1,
+  );
 }
 
 /**
@@ -35,7 +56,7 @@ export function isStepCount(stepCount: number): StopCondition<any, any> {
  * natural termination conditions.
  */
 export function isLoopFinished(): StopCondition<any, any> {
-  return () => false;
+  return isStepCount(Infinity);
 }
 
 /**

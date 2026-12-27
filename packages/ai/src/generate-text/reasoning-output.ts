@@ -88,7 +88,7 @@ export function convertToReasoningOutputs(
         type: 'reasoning' as const,
         text: part.text,
         ...(part.providerOptions != null
-          ? { providerMetadata: part.providerOptions as ProviderMetadata }
+          ? { providerMetadata: part.providerOptions }
           : {}),
       };
     }
@@ -100,7 +100,7 @@ export function convertToReasoningOutputs(
         ? new Uint8Array(rawData)
         : rawData instanceof URL
           ? rawData.toString()
-          : (rawData as string | Uint8Array);
+          : rawData;
 
     return {
       type: 'reasoning-file' as const,
@@ -109,7 +109,7 @@ export function convertToReasoningOutputs(
         mediaType: part.mediaType,
       }),
       ...(part.providerOptions != null
-        ? { providerMetadata: part.providerOptions as ProviderMetadata }
+        ? { providerMetadata: part.providerOptions }
         : {}),
     };
   });

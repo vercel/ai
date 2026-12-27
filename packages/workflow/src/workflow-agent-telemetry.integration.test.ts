@@ -53,7 +53,6 @@ registerTelemetry(
     durable,
     enrichSpan: ({ runtimeContext }) => {
       spanContexts.push(runtimeContext);
-      return undefined;
     },
   }),
   {

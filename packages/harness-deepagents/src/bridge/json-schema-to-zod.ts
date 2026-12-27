@@ -11,8 +11,7 @@ export type JsonSchemaObject = {
 
 // Convert a host tool's JSON Schema to a zod object for LangChain's `tool()`.
 export function jsonSchemaToZodObject(input: unknown) {
-  const schema =
-    input && typeof input === 'object' ? (input as JsonSchemaObject) : {};
+  const schema = input && typeof input === 'object' ? input : {};
   return z.object(toZodShape(schema));
 }
 

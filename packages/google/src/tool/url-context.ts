@@ -7,12 +7,18 @@ import { z } from 'zod/v4';
 
 export const urlContext = createProviderExecutedToolFactory<
   {
-    // Url context does not have any input schema, it will directly use the url from the prompt
+    urls?: Array<string>;
   },
   {},
   {}
 >({
   id: 'google.url_context',
-  inputSchema: lazySchema(() => zodSchema(z.object({}))),
+  inputSchema: lazySchema(() =>
+    zodSchema(
+      z.looseObject({
+        urls: z.array(z.string()).optional(),
+      }),
+    ),
+  ),
   outputSchema: lazySchema(() => zodSchema(z.object({}))),
 });

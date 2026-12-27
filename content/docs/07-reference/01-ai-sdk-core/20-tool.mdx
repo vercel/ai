@@ -73,6 +73,13 @@ export const weatherTool = tool({
                 "Keep this tool out of the model context until toolSearch discovers it. Supports direct calling or code mode with toolDiscovery: 'conversation'. Discovered tools become available on the next model step. Defaults to false.",
             },
             {
+              name: 'replay',
+              isOptional: true,
+              type: "'never' | 'safe'",
+              description:
+                "Whether a durable executor may run the tool again after an execution was interrupted without recording its outcome. 'never' runs the tool at most once per tool call and reports an interrupted execution as interrupted. 'safe' allows running it again, e.g. for read-only or idempotent tools. Only relevant for durable executors such as a HarnessAgent with a World. Defaults to 'never'.",
+            },
+            {
               name: 'title',
               isOptional: true,
               type: 'string',
@@ -90,7 +97,7 @@ export const weatherTool = tool({
               name: 'inputSchema',
               type: 'Zod Schema | JSON Schema',
               description:
-                'The schema of the input that the tool expects. The language model will use this to generate the input. It is also used to validate the output of the language model. Use descriptions to make the input understandable for the language model. You can either pass in a Zod schema or a JSON schema (using the `jsonSchema` function).',
+                'The schema of the input that the tool expects. The language model will use this to generate the input. It is also used to validate the output of the language model (when using `jsonSchema`, pass a `validate` function to enable local validation). Use descriptions to make the input understandable for the language model. You can either pass in a Zod schema or a JSON schema (using the `jsonSchema` function).',
             },
             {
               name: 'inputExamples',
@@ -111,7 +118,7 @@ export const weatherTool = tool({
               isOptional: true,
               type: 'boolean',
               description:
-                'Strict mode setting for the tool. Providers that support strict mode will use this setting to determine how the input should be generated. Strict mode will always produce valid inputs, but it might limit what input schemas are supported.',
+                'Strict mode setting for the tool. Providers that support strict mode constrain generation to the provider-supported subset of `inputSchema`. Some providers may strip unsupported JSON Schema constraints before sending the schema and rely on local schema validation, so `strict: true` does not replace a validating schema (or `validate` on `jsonSchema()`).',
             },
             {
               name: 'execute',

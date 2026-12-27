@@ -1,20 +1,23 @@
-import { citationSchema } from '../types/citation';
-import { TypeValidationError, type JSONObject } from '@ai-sdk/provider';
+import { arrayUntilFirstInvalidElement } from '../util/array-until-first-invalid-element';
+import { asyncToolStepFields } from './async-tool-step';
+import { createCitationSchema } from '../types/citation';
+import { TypeValidationError } from '@ai-sdk/provider';
 import {
   lazySchema,
   safeValidateTypes,
   validateTypes,
-  zodSchema,
   type FlexibleSchema,
   type MaybePromiseLike,
   type Tool,
 } from '@ai-sdk/provider-utils';
 import { InvalidArgumentError } from '../error';
-import { jsonValueSchema } from '../types/json-value';
 import { getOwn } from '../util/get-own';
 import { isDeepEqualData } from '../util/is-deep-equal-data';
-import { providerMetadataSchema as providerMetadataRecordSchema } from '../types/provider-metadata';
-import { z, type ZodOutput, type ZodType } from '../util/zod';
+import {
+  createMiniJsonValueSchemas,
+  createMiniValidatorSchema,
+} from '../util/mini-json-value-schemas';
+import { z, type ZodType } from '../util/zod';
 import type {
   DataUIPart,
   DynamicToolUIPart,
@@ -25,105 +28,6 @@ import type {
 } from './ui-messages';
 import { markToolPartAsUnavailable } from './unavailable-tool';
 import { warnIfUIMessageHasDeprecatedRawInput } from './warn-if-ui-message-has-deprecated-raw-input';
-
-/**
- * Returns the path to the first value that can never be part of a JSON value
- * (a non-finite number, bigint, symbol, or function), if there is one.
- */
-function findInvalidJsonValuePath(
-  value: unknown,
-  path: PropertyKey[] = [],
-  visited = new WeakSet<object>(),
-): PropertyKey[] | undefined {
-  switch (typeof value) {
-    case 'number':
-      return Number.isFinite(value) ? undefined : [...path];
-    case 'bigint':
-    case 'symbol':
-    case 'function':
-      return [...path];
-    case 'object': {
-      if (value === null || visited.has(value)) {
-        return undefined;
-      }
-      visited.add(value);
-
-      const keys = Array.isArray(value) ? value.keys() : Object.keys(value);
-      for (const key of keys) {
-        // record schemas ignore `__proto__` keys:
-        if (key === '__proto__') continue;
-
-        path.push(key);
-        const invalidPath = findInvalidJsonValuePath(
-          (value as Record<PropertyKey, unknown>)[key],
-          path,
-          visited,
-        );
-        if (invalidPath != null) return invalidPath;
-        path.pop();
-      }
-      return undefined;
-    }
-    default:
-      return undefined;
-  }
-}
-
-/**
- * Rejects values that contain an invalid JSON value with a single issue before
- * `schema` validates them.
- *
- * The JSON value schema is a recursive union. It reports the issues of every
- * alternative at every nesting level around an invalid value, so the size of a
- * validation error would grow much faster than the (untrusted) input.
- *
- * @param jsonValuePath - Path from the validated value to the JSON value.
- */
-function withJsonValueCheck<SCHEMA extends ZodType>(
-  schema: SCHEMA,
-  jsonValuePath: string[] = [],
-) {
-  return z.pipe(
-    z.unknown().check(context => {
-      let jsonValue = context.value;
-      for (const key of jsonValuePath) {
-        jsonValue =
-          jsonValue != null && typeof jsonValue === 'object'
-            ? (jsonValue as Record<string, unknown>)[key]
-            : undefined;
-      }
-
-      const invalidPath = findInvalidJsonValuePath(jsonValue);
-      if (invalidPath != null) {
-        context.issues.push({
-          code: 'custom',
-          message:
-            'Invalid JSON value. Expected null, a string, a finite number, ' +
-            'a boolean, an array, or an object.',
-          input: context.value,
-          path: [...jsonValuePath, ...invalidPath],
-        });
-      }
-    }),
-    schema,
-  );
-}
-
-const toolMetadataRecordSchema: ZodType<JSONObject> = z.record(
-  z.string(),
-  z.optional(jsonValueSchema),
-);
-
-const toolMetadataSchema = withJsonValueCheck(toolMetadataRecordSchema);
-
-const providerMetadataSchema = withJsonValueCheck(providerMetadataRecordSchema);
-
-const providerReferenceSchema = z.record(z.string(), z.string());
-
-const uiCitationSchema = withJsonValueCheck(citationSchema, [
-  'source',
-  'providerMetadata',
-]);
 
 function isEmptyObject(value: unknown): value is Record<string, never> {
   return (
@@ -141,7 +45,7 @@ function asDynamicToolPart(toolPart: ToolUIPart): DynamicToolUIPart {
     ...part,
     type: 'dynamic-tool',
     toolName: type.slice(5),
-  } as DynamicToolUIPart);
+  });
 }
 
 function getToolPartInputSchemaInput(
@@ -153,46 +57,12 @@ function getToolPartInputSchemaInput(
     : undefined;
 }
 
-/**
- * Creates an array schema that validates its elements in order and stops at
- * the first invalid element.
- *
- * UI messages are untrusted input. `z.array` validates every element and
- * reports the issues of all invalid elements, so the memory and time needed to
- * reject an input would grow with the number of invalid elements in it.
- */
-function arrayUntilFirstInvalidElement<SCHEMA extends ZodType>(
-  selectElementSchema: (element: unknown) => SCHEMA,
-) {
-  return z.pipe(
-    z.array(z.unknown()),
-    z.transform((elements: unknown[], context) => {
-      const validatedElements: Array<ZodOutput<SCHEMA>> = [];
-
-      for (const [index, element] of elements.entries()) {
-        const result = z.safeParse(selectElementSchema(element), element);
-
-        if (!result.success) {
-          for (const issue of result.error.issues) {
-            // re-report the element's issues with their path in the array:
-            context.issues.push({
-              ...issue,
-              path: [index, ...issue.path],
-            } as (typeof context.issues)[number]);
-          }
-
-          return z.NEVER;
-        }
-
-        validatedElements.push(result.data);
-      }
-
-      return validatedElements;
-    }),
-  );
-}
-
 const uiMessagesSchema = lazySchema(() => {
+  const { toolMetadataSchema, providerMetadataSchema } =
+    createMiniJsonValueSchemas();
+  const providerReferenceSchema = z.record(z.string(), z.string());
+  const uiCitationSchema = createCitationSchema(providerMetadataSchema);
+
   const approvalRequestedSchema = z.object({
     id: z.string(),
     approved: z.optional(z.never()),
@@ -214,20 +84,22 @@ const uiMessagesSchema = lazySchema(() => {
     approved: z.literal(false),
   });
 
+  const filePartSchema = z.object({
+    type: z.literal('file'),
+    mediaType: z.string(),
+    filename: z.optional(z.string()),
+    url: z.string(),
+    providerReference: z.optional(providerReferenceSchema),
+    providerMetadata: z.optional(providerMetadataSchema),
+  });
+
   const steeringMessagePartSchema = z.discriminatedUnion('type', [
     z.object({
       type: z.literal('text'),
       text: z.string(),
       providerMetadata: z.optional(providerMetadataSchema),
     }),
-    z.object({
-      type: z.literal('file'),
-      mediaType: z.string(),
-      filename: z.optional(z.string()),
-      url: z.string(),
-      providerReference: z.optional(providerReferenceSchema),
-      providerMetadata: z.optional(providerMetadataSchema),
-    }),
+    filePartSchema,
   ]);
 
   // Parts with a missing or unknown type are validated against the static part
@@ -275,14 +147,7 @@ const uiMessagesSchema = lazySchema(() => {
         filename: z.optional(z.string()),
         providerMetadata: z.optional(providerMetadataSchema),
       }),
-      z.object({
-        type: z.literal('file'),
-        mediaType: z.string(),
-        filename: z.optional(z.string()),
-        url: z.string(),
-        providerReference: z.optional(providerReferenceSchema),
-        providerMetadata: z.optional(providerMetadataSchema),
-      }),
+      filePartSchema,
       z.object({
         type: z.literal('reasoning-file'),
         mediaType: z.string(),
@@ -296,6 +161,7 @@ const uiMessagesSchema = lazySchema(() => {
       }),
       z.object({
         type: z.literal('step-start'),
+        ...asyncToolStepFields(providerMetadataSchema),
       }),
     ],
     {
@@ -310,219 +176,95 @@ const uiMessagesSchema = lazySchema(() => {
     data: z.unknown(),
   });
 
-  const dynamicToolPartSchema = z.discriminatedUnion('state', [
-    z.object({
-      type: z.literal('dynamic-tool'),
-      dynamic: z.optional(z.literal(false)),
-      toolName: z.string(),
+  // Static and dynamic tool parts share the same states and only differ in the
+  // fields that identify the tool.
+  const createToolPartSchema = <IDENTITY extends Record<string, ZodType>>(
+    identityFields: IDENTITY,
+  ) => {
+    const commonFields = {
+      ...identityFields,
       toolCallId: z.string(),
       title: z.optional(z.string()),
       toolMetadata: z.optional(toolMetadataSchema),
-      state: z.literal('input-streaming'),
-      input: z.optional(z.unknown()),
-      rawInput: z.optional(z.string()),
-      inputEncoding: z.optional(z.enum(['json', 'text'])),
       providerExecuted: z.optional(z.boolean()),
       callProviderMetadata: z.optional(providerMetadataSchema),
-      output: z.optional(z.never()),
-      errorText: z.optional(z.never()),
-      approval: z.optional(z.never()),
-    }),
-    z.object({
-      type: z.literal('dynamic-tool'),
-      dynamic: z.optional(z.literal(false)),
-      toolName: z.string(),
-      toolCallId: z.string(),
-      title: z.optional(z.string()),
-      toolMetadata: z.optional(toolMetadataSchema),
-      state: z.literal('input-available'),
-      input: z.unknown(),
-      providerExecuted: z.optional(z.boolean()),
-      output: z.optional(z.never()),
-      errorText: z.optional(z.never()),
-      callProviderMetadata: z.optional(providerMetadataSchema),
-      approval: z.optional(z.never()),
-    }),
-    z.object({
-      type: z.literal('dynamic-tool'),
-      dynamic: z.optional(z.literal(false)),
-      toolName: z.string(),
-      toolCallId: z.string(),
-      title: z.optional(z.string()),
-      toolMetadata: z.optional(toolMetadataSchema),
-      state: z.literal('approval-requested'),
-      input: z.unknown(),
-      providerExecuted: z.optional(z.boolean()),
-      output: z.optional(z.never()),
-      errorText: z.optional(z.never()),
-      callProviderMetadata: z.optional(providerMetadataSchema),
-      approval: approvalRequestedSchema,
-    }),
-    z.object({
-      type: z.literal('dynamic-tool'),
-      dynamic: z.optional(z.literal(false)),
-      toolName: z.string(),
-      toolCallId: z.string(),
-      title: z.optional(z.string()),
-      toolMetadata: z.optional(toolMetadataSchema),
-      state: z.literal('approval-responded'),
-      input: z.unknown(),
-      providerExecuted: z.optional(z.boolean()),
-      output: z.optional(z.never()),
-      errorText: z.optional(z.never()),
-      callProviderMetadata: z.optional(providerMetadataSchema),
-      approval: approvalRespondedSchema,
-    }),
-    z.object({
-      type: z.literal('dynamic-tool'),
-      dynamic: z.optional(z.literal(false)),
-      toolName: z.string(),
-      toolCallId: z.string(),
-      title: z.optional(z.string()),
-      toolMetadata: z.optional(toolMetadataSchema),
-      state: z.literal('output-available'),
-      input: z.unknown(),
-      providerExecuted: z.optional(z.boolean()),
-      output: z.unknown(),
-      errorText: z.optional(z.never()),
-      callProviderMetadata: z.optional(providerMetadataSchema),
-      resultProviderMetadata: z.optional(providerMetadataSchema),
-      preliminary: z.optional(z.boolean()),
-      approval: z.optional(approvalGrantedSchema),
-    }),
-    z.object({
-      type: z.literal('dynamic-tool'),
-      dynamic: z.optional(z.literal(false)),
-      toolName: z.string(),
-      toolCallId: z.string(),
-      title: z.optional(z.string()),
-      toolMetadata: z.optional(toolMetadataSchema),
-      state: z.literal('output-error'),
-      input: z.optional(z.unknown()),
-      rawInput: z.optional(z.unknown()),
-      providerExecuted: z.optional(z.boolean()),
-      output: z.optional(z.never()),
-      errorText: z.string(),
-      callProviderMetadata: z.optional(providerMetadataSchema),
-      resultProviderMetadata: z.optional(providerMetadataSchema),
-      approval: z.optional(approvalGrantedSchema),
-    }),
-    z.object({
-      type: z.literal('dynamic-tool'),
-      dynamic: z.optional(z.literal(false)),
-      toolName: z.string(),
-      toolCallId: z.string(),
-      title: z.optional(z.string()),
-      toolMetadata: z.optional(toolMetadataSchema),
-      state: z.literal('output-denied'),
-      input: z.unknown(),
-      providerExecuted: z.optional(z.boolean()),
-      output: z.optional(z.never()),
-      errorText: z.optional(z.never()),
-      callProviderMetadata: z.optional(providerMetadataSchema),
-      approval: approvalDeniedSchema,
-    }),
-  ]);
+    };
 
-  const toolPartSchema = z.discriminatedUnion('state', [
-    z.object({
-      type: z.string().check(z.startsWith('tool-')),
-      toolCallId: z.string(),
-      title: z.optional(z.string()),
-      toolMetadata: z.optional(toolMetadataSchema),
-      state: z.literal('input-streaming'),
-      providerExecuted: z.optional(z.boolean()),
-      callProviderMetadata: z.optional(providerMetadataSchema),
-      input: z.optional(z.unknown()),
-      rawInput: z.optional(z.string()),
-      inputEncoding: z.optional(z.enum(['json', 'text'])),
-      output: z.optional(z.never()),
-      errorText: z.optional(z.never()),
-      approval: z.optional(z.never()),
-    }),
-    z.object({
-      type: z.string().check(z.startsWith('tool-')),
-      toolCallId: z.string(),
-      title: z.optional(z.string()),
-      toolMetadata: z.optional(toolMetadataSchema),
-      state: z.literal('input-available'),
-      providerExecuted: z.optional(z.boolean()),
-      input: z.unknown(),
-      output: z.optional(z.never()),
-      errorText: z.optional(z.never()),
-      callProviderMetadata: z.optional(providerMetadataSchema),
-      approval: z.optional(z.never()),
-    }),
-    z.object({
-      type: z.string().check(z.startsWith('tool-')),
-      toolCallId: z.string(),
-      title: z.optional(z.string()),
-      toolMetadata: z.optional(toolMetadataSchema),
-      state: z.literal('approval-requested'),
-      input: z.unknown(),
-      providerExecuted: z.optional(z.boolean()),
-      output: z.optional(z.never()),
-      errorText: z.optional(z.never()),
-      callProviderMetadata: z.optional(providerMetadataSchema),
-      approval: approvalRequestedSchema,
-    }),
-    z.object({
-      type: z.string().check(z.startsWith('tool-')),
-      toolCallId: z.string(),
-      title: z.optional(z.string()),
-      toolMetadata: z.optional(toolMetadataSchema),
-      state: z.literal('approval-responded'),
-      input: z.unknown(),
-      providerExecuted: z.optional(z.boolean()),
-      output: z.optional(z.never()),
-      errorText: z.optional(z.never()),
-      callProviderMetadata: z.optional(providerMetadataSchema),
-      approval: approvalRespondedSchema,
-    }),
-    z.object({
-      type: z.string().check(z.startsWith('tool-')),
-      toolCallId: z.string(),
-      title: z.optional(z.string()),
-      toolMetadata: z.optional(toolMetadataSchema),
-      state: z.literal('output-available'),
-      providerExecuted: z.optional(z.boolean()),
-      input: z.unknown(),
-      output: z.unknown(),
-      errorText: z.optional(z.never()),
-      callProviderMetadata: z.optional(providerMetadataSchema),
-      resultProviderMetadata: z.optional(providerMetadataSchema),
-      preliminary: z.optional(z.boolean()),
-      approval: z.optional(approvalGrantedSchema),
-    }),
-    z.object({
-      type: z.string().check(z.startsWith('tool-')),
-      toolCallId: z.string(),
-      title: z.optional(z.string()),
-      toolMetadata: z.optional(toolMetadataSchema),
-      state: z.literal('output-error'),
-      providerExecuted: z.optional(z.boolean()),
-      input: z.optional(z.unknown()),
-      rawInput: z.optional(z.unknown()),
-      output: z.optional(z.never()),
-      errorText: z.string(),
-      callProviderMetadata: z.optional(providerMetadataSchema),
-      resultProviderMetadata: z.optional(providerMetadataSchema),
-      approval: z.optional(approvalGrantedSchema),
-    }),
-    z.object({
-      type: z.string().check(z.startsWith('tool-')),
-      toolCallId: z.string(),
-      title: z.optional(z.string()),
-      toolMetadata: z.optional(toolMetadataSchema),
-      state: z.literal('output-denied'),
-      providerExecuted: z.optional(z.boolean()),
-      input: z.unknown(),
-      output: z.optional(z.never()),
-      errorText: z.optional(z.never()),
-      callProviderMetadata: z.optional(providerMetadataSchema),
-      approval: approvalDeniedSchema,
-    }),
-  ]);
+    return z.discriminatedUnion('state', [
+      z.object({
+        ...commonFields,
+        state: z.literal('input-streaming'),
+        input: z.optional(z.unknown()),
+        rawInput: z.optional(z.string()),
+        inputEncoding: z.optional(z.enum(['json', 'text'])),
+        output: z.optional(z.never()),
+        errorText: z.optional(z.never()),
+        approval: z.optional(z.never()),
+      }),
+      z.object({
+        ...commonFields,
+        state: z.literal('input-available'),
+        input: z.unknown(),
+        output: z.optional(z.never()),
+        errorText: z.optional(z.never()),
+        approval: z.optional(z.never()),
+      }),
+      z.object({
+        ...commonFields,
+        state: z.literal('approval-requested'),
+        input: z.unknown(),
+        output: z.optional(z.never()),
+        errorText: z.optional(z.never()),
+        approval: approvalRequestedSchema,
+      }),
+      z.object({
+        ...commonFields,
+        state: z.literal('approval-responded'),
+        input: z.unknown(),
+        output: z.optional(z.never()),
+        errorText: z.optional(z.never()),
+        approval: approvalRespondedSchema,
+      }),
+      z.object({
+        ...commonFields,
+        state: z.literal('output-available'),
+        input: z.unknown(),
+        output: z.unknown(),
+        errorText: z.optional(z.never()),
+        resultProviderMetadata: z.optional(providerMetadataSchema),
+        preliminary: z.optional(z.boolean()),
+        approval: z.optional(approvalGrantedSchema),
+      }),
+      z.object({
+        ...commonFields,
+        state: z.literal('output-error'),
+        input: z.optional(z.unknown()),
+        rawInput: z.optional(z.unknown()),
+        output: z.optional(z.never()),
+        errorText: z.string(),
+        resultProviderMetadata: z.optional(providerMetadataSchema),
+        approval: z.optional(approvalGrantedSchema),
+      }),
+      z.object({
+        ...commonFields,
+        state: z.literal('output-denied'),
+        input: z.unknown(),
+        output: z.optional(z.never()),
+        errorText: z.optional(z.never()),
+        approval: approvalDeniedSchema,
+      }),
+    ]);
+  };
+
+  const dynamicToolPartSchema = createToolPartSchema({
+    type: z.literal('dynamic-tool'),
+    dynamic: z.optional(z.literal(false)),
+    toolName: z.string(),
+  });
+
+  const toolPartSchema = createToolPartSchema({
+    type: z.string().check(z.startsWith('tool-')),
+  });
 
   const messageSchema = z
     .object({
@@ -560,7 +302,7 @@ const uiMessagesSchema = lazySchema(() => {
       }
     });
 
-  return zodSchema(
+  return createMiniValidatorSchema(
     arrayUntilFirstInvalidElement(() => messageSchema).check(
       z.minLength(1, 'Messages array must not be empty'),
     ),

@@ -4,15 +4,12 @@ import {
   createTraceTreeReporter,
 } from '@ai-sdk/harness/agent';
 import { claudeCode } from '@ai-sdk/harness-claude-code';
-import { createVercelSandbox } from '@ai-sdk/sandbox-vercel';
 import type { InferUITools, UIMessage } from 'ai';
+import { getOrCreateTUISandboxSession } from '../../lib/sandbox';
 
 export const claudeCodeHarnessAgent = new HarnessAgent({
   harness: claudeCode,
-  sandbox: createVercelSandbox({
-    runtime: 'node24',
-    ports: [4000],
-  }),
+  getSandboxSession: getOrCreateTUISandboxSession,
   /*
    * Observability wired in code — this is a dev/testing app, so no env
    * var is required. `debug: { enabled: true }` turns on bridge log forwarding
@@ -27,7 +24,6 @@ export const claudeCodeHarnessAgent = new HarnessAgent({
    * here — every session's turns append to the same file. We scope it to an
    * agent-specific subfolder so concurrent agents don't interleave.
    */
-  debug: { enabled: true },
   telemetry: {
     integrations: [
       createTraceTreeReporter(),

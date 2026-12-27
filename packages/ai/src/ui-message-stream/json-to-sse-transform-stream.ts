@@ -5,13 +5,19 @@
  */
 export class JsonToSseTransformStream extends TransformStream<unknown, string> {
   constructor() {
-    super({
-      transform(part, controller) {
-        controller.enqueue(`data: ${JSON.stringify(part)}\n\n`);
-      },
-      flush(controller) {
-        controller.enqueue('data: [DONE]\n\n');
-      },
-    });
+    super(createSseTransformer(frame => frame));
   }
+}
+
+export function createSseTransformer<T>(
+  encode: (frame: string) => T,
+): Transformer<unknown, T> {
+  return {
+    transform(part, controller) {
+      controller.enqueue(encode(`data: ${JSON.stringify(part)}\n\n`));
+    },
+    flush(controller) {
+      controller.enqueue(encode('data: [DONE]\n\n'));
+    },
+  };
 }

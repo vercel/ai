@@ -409,7 +409,7 @@ describe('service tiers', () => {
       expect(body.serviceTier).toBeUndefined();
       expect(body.queueThreshold).toBeUndefined();
 
-      const headers = new Headers(init.headers as HeadersInit);
+      const headers = new Headers(init.headers);
       expect(headers.get('queue_threshold')).toBe('200');
     });
 
@@ -426,7 +426,7 @@ describe('service tiers', () => {
         providerOptions: { cerebras: { serviceTier: 'auto' } },
       });
 
-      const headers = new Headers(calls[0].init!.headers as HeadersInit);
+      const headers = new Headers(calls[0].init!.headers);
       expect(headers.get('queue_threshold')).toBeNull();
     });
 
@@ -451,7 +451,7 @@ describe('service tiers', () => {
         providerOptions: { cerebras: { queueThreshold: 200 } },
       });
 
-      const sentHeaders = new Headers(calls[0].init!.headers as HeadersInit);
+      const sentHeaders = new Headers(calls[0].init!.headers);
       expect(sentHeaders.get('queue_threshold')).toBe('200');
       expect(sentHeaders.get('x-request-id')).toBe('request-123');
       expect(headers).toEqual({
@@ -568,7 +568,7 @@ describe('service tiers', () => {
       });
       const chunks = await convertStreamToArray(stream);
 
-      const headers = new Headers(calls[0].init!.headers as HeadersInit);
+      const headers = new Headers(calls[0].init!.headers);
       expect(headers.get('queue_threshold')).toBe('150');
 
       const finish = chunks.find(chunk => chunk.type === 'finish');

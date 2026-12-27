@@ -38,7 +38,7 @@ export async function getRealtimeToolDefinitions<TOOLS extends ToolSet>({
       case 'provider':
         break;
       default: {
-        const exhaustiveCheck: never = toolType as never;
+        const exhaustiveCheck: never = toolType;
         throw new Error(`Unsupported tool type: ${exhaustiveCheck}`);
       }
     }

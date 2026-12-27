@@ -14,7 +14,7 @@ function toGeneratedAudioFile(file: GeneratedFile): GeneratedAudioFile {
     uint8Array: file.uint8Array,
     mediaType: file.mediaType,
     format:
-      file.mediaType === 'audio/mpeg' ? 'mp3' : file.mediaType.split('/')[1]!,
+      file.mediaType === 'audio/mpeg' ? 'mp3' : file.mediaType.split('/')[1],
   };
 }
 

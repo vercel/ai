@@ -1,7 +1,8 @@
 import {
   UnsupportedFunctionalityError,
-  type Experimental_TranscriptionModelV4StreamPart,
+  type TranscriptionModelV4StreamPart,
   type JSONObject,
+  type ModelProviderOptionsInput,
   type SharedV4AudioFormat,
 } from '@ai-sdk/provider';
 import {
@@ -55,11 +56,15 @@ const originalGenerateCallId = createIdGenerator({
  *
  * @returns A result object that contains the streaming transcript and final transcript metadata.
  */
-export function streamTranscribe({
+export function streamTranscription<
+  MODEL extends TranscriptionModel = TranscriptionModel,
+  const OPTIONS extends ModelProviderOptionsInput<MODEL, OPTIONS> =
+    ModelProviderOptionsInput<MODEL, never>,
+>({
   model,
   audio,
   inputAudioFormat,
-  providerOptions = {},
+  providerOptions: providerOptionsInput,
   abortSignal,
   headers,
   includeRawChunks,
@@ -72,7 +77,7 @@ export function streamTranscribe({
   /**
    * The transcription model to use.
    */
-  model: TranscriptionModel;
+  model: MODEL;
 
   /**
    * Raw audio chunks to transcribe.
@@ -87,7 +92,7 @@ export function streamTranscribe({
   /**
    * Additional provider-specific options.
    */
-  providerOptions?: ProviderOptions;
+  providerOptions?: OPTIONS;
 
   /**
    * Abort signal.
@@ -117,6 +122,7 @@ export function streamTranscribe({
     generateCallId?: () => string;
   };
 }): StreamTranscriptionResult {
+  const providerOptions = (providerOptionsInput ?? {}) as ProviderOptions;
   const resolvedModel = resolveTranscriptionModel(model);
   if (!resolvedModel) {
     throw new Error('Model could not be resolved');
@@ -215,16 +221,27 @@ export function streamTranscribe({
     });
   };
 
-  // When the consumer cancels `fullStream` early, we abort the model pipe below
-  // with a defined reason via this controller. Relying on the default cancel
-  // cascade aborts the pipe with an `undefined` reason, which surfaces as a
-  // spurious unhandled rejection on Node.js 26 when the transform drops chunks.
-  const pipeAbortController = new AbortController();
+  // The latest provider error part, attached as the cause when the stream ends
+  // without a transcript so that result promise consumers can inspect it.
+  let providerError: unknown;
+  const createNoTranscriptGeneratedError = () =>
+    new NoTranscriptGeneratedError({
+      cause: providerError,
+      responses: [currentResponseMetadata()],
+    });
+
+  // Aborted when the consumer cancels `fullStream` so a pending or active
+  // doStream() call receives cancellation via its abortSignal. Do not pass this
+  // signal to pipeTo(): aborting pipeTo() synchronously inside
+  // transformer.cancel() re-entrantly aborts transform.writable while readable
+  // cancellation is in progress. TransformStream already propagates readable
+  // cancellation to transform.writable and through pipeTo().
+  const cancelAbortController = new AbortController();
 
   // `Transformer.cancel` is part of the Streams spec (and supported at runtime),
   // but not yet reflected in the ambient `Transformer` type, so widen it here.
   const transformer: Transformer<
-    Experimental_TranscriptionModelV4StreamPart,
+    TranscriptionModelV4StreamPart,
     TranscriptionStreamPart
   > & { cancel?: (reason?: unknown) => void } = {
     async transform(value, controller) {
@@ -246,8 +263,13 @@ export function streamTranscribe({
         case 'transcript-delta':
         case 'transcript-partial':
         case 'transcript-final':
-        case 'raw':
+        case 'raw': {
+          controller.enqueue(value);
+          break;
+        }
+
         case 'error': {
+          providerError = value.error;
           controller.enqueue(value);
           break;
         }
@@ -258,9 +280,7 @@ export function streamTranscribe({
           }
 
           if (!value.text) {
-            throw new NoTranscriptGeneratedError({
-              responses: [currentResponseMetadata()],
-            });
+            throw createNoTranscriptGeneratedError();
           }
 
           textPromise.resolve(value.text);
@@ -307,21 +327,19 @@ export function streamTranscribe({
 
     flush() {
       if (textPromise.isPending()) {
-        throw new NoTranscriptGeneratedError({
-          responses: [currentResponseMetadata()],
-        });
+        throw createNoTranscriptGeneratedError();
       }
     },
 
     cancel(reason) {
-      pipeAbortController.abort(
+      cancelAbortController.abort(
         reason ?? new Error('Transcription stream was cancelled.'),
       );
     },
   };
 
   const transform = new TransformStream<
-    Experimental_TranscriptionModelV4StreamPart,
+    TranscriptionModelV4StreamPart,
     TranscriptionStreamPart
   >(transformer);
 
@@ -343,10 +361,20 @@ export function streamTranscribe({
         inputAudioFormat,
         providerOptions,
         // merged so cancelling fullStream also aborts a still-pending doStream
-        abortSignal: mergeAbortSignals(abortSignal, pipeAbortController.signal),
+        abortSignal: mergeAbortSignals(
+          abortSignal,
+          cancelAbortController.signal,
+        ),
         headers: headersWithUserAgent,
         includeRawChunks,
       });
+
+      if (cancelAbortController.signal.aborted) {
+        await result.stream
+          .cancel(cancelAbortController.signal.reason)
+          .catch(() => {});
+        throw cancelAbortController.signal.reason;
+      }
 
       response = {
         timestamp: result.response?.timestamp ?? startedAt,
@@ -354,9 +382,7 @@ export function streamTranscribe({
         headers: result.response?.headers,
       };
 
-      await result.stream.pipeTo(transform.writable, {
-        signal: pipeAbortController.signal,
-      });
+      await result.stream.pipeTo(transform.writable);
     },
   }).catch(async error => {
     const reason =

@@ -42,8 +42,6 @@ export type HarnessAgentLifecycleCallbacks<
   onEnd?: GenerateTextOnEndCallback<TOOLS, RUNTIME_CONTEXT>;
 };
 
-type Dispatcher = ReturnType<typeof createRestrictedTelemetryDispatcher>;
-
 export interface TurnLifecycle<
   TOOLS extends ToolSet,
   RUNTIME_CONTEXT extends Context,
@@ -105,14 +103,15 @@ export function createTurnLifecycle<
   runtimeContext: RUNTIME_CONTEXT;
   output: OUTPUT | undefined;
 }): TurnLifecycle<TOOLS, RUNTIME_CONTEXT> {
-  const telemetry =
-    options.telemetry == null
-      ? ({} as Dispatcher)
-      : createRestrictedTelemetryDispatcher<TOOLS, RUNTIME_CONTEXT, OUTPUT>({
-          telemetry: options.telemetry,
-          includeRuntimeContext: options.telemetry.includeRuntimeContext,
-          includeToolsContext: options.telemetry.includeToolsContext,
-        });
+  const telemetry = createRestrictedTelemetryDispatcher<
+    TOOLS,
+    RUNTIME_CONTEXT,
+    OUTPUT
+  >({
+    telemetry: options.telemetry,
+    includeRuntimeContext: options.telemetry?.includeRuntimeContext,
+    includeToolsContext: options.telemetry?.includeToolsContext,
+  });
   const provider = `harness:${options.harnessId}`;
   let modelId = options.modelId ?? '';
   let started = false;
@@ -204,7 +203,7 @@ export function createTurnLifecycle<
     await notify(
       modelStartEvent,
       options.callbacks.onLanguageModelCallStart,
-      telemetry.onLanguageModelCallStart as typeof options.callbacks.onLanguageModelCallStart,
+      telemetry.onLanguageModelCallStart,
     );
   };
 
@@ -250,7 +249,7 @@ export function createTurnLifecycle<
       await notify(
         event,
         options.callbacks.onToolExecutionStart,
-        telemetry.onToolExecutionStart as typeof options.callbacks.onToolExecutionStart,
+        telemetry.onToolExecutionStart,
       );
     },
 
@@ -266,7 +265,7 @@ export function createTurnLifecycle<
       await notify(
         event,
         options.callbacks.onToolExecutionEnd,
-        telemetry.onToolExecutionEnd as typeof options.callbacks.onToolExecutionEnd,
+        telemetry.onToolExecutionEnd,
       );
     },
 
@@ -312,7 +311,7 @@ export function createTurnLifecycle<
       if (!started) await start();
       if (ended || steps.length === 0) return;
       ended = true;
-      const finalStep = steps[steps.length - 1]!;
+      const finalStep = steps[steps.length - 1];
       const event = {
         callId: options.callId,
         stepNumber: finalStep.stepNumber,

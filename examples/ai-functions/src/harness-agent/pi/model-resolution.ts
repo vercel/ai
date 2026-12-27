@@ -1,37 +1,50 @@
-import { HarnessAgent, type HarnessAgentSession } from '@ai-sdk/harness/agent';
-import { createVercelNetworkSandboxSession } from '@ai-sdk/sandbox-vercel';
-import { createPi } from './_create';
-import { captureHarnessStreamStarts } from '../../lib/capture-harness-stream-starts';
+import { HarnessAgent } from '@ai-sdk/harness/agent';
+import { createPi } from '@ai-sdk/harness-pi';
+import { registerTelemetry } from 'ai';
+import { getHarnessAgentAuth } from '../_auth';
+import { createExampleSandbox } from '../_sandbox';
 import { run } from '../../lib/run';
 
 run(async () => {
-  const { harness, streamStarts } = captureHarnessStreamStarts({
-    harness: createPi(),
-  });
-  const agent = new HarnessAgent({ harness });
+  const sandbox = createExampleSandbox();
+  const observedModelIds: string[] = [];
 
-  const sandboxSession = await createVercelNetworkSandboxSession({
-    runtime: 'node24',
-    timeout: 10 * 60 * 1000,
-    template: await agent.getSandboxTemplate(),
+  registerTelemetry({
+    onLanguageModelCallStart: event => {
+      if (event.modelId != null && event.modelId !== '') {
+        observedModelIds.push(event.modelId);
+      }
+    },
+    onStepEnd: event => {
+      if (event.model.modelId !== '') {
+        observedModelIds.push(event.model.modelId);
+      }
+    },
   });
-  let session: HarnessAgentSession | undefined;
+
+  const agent = new HarnessAgent({
+    auth: getHarnessAgentAuth(),
+    harness: createPi(),
+    getSandboxSession: sandbox.getSandboxSession,
+    telemetry: {
+      functionId: 'harness-model-resolution-example',
+    },
+  });
+
   try {
-    session = await agent.createSession({ sandboxSession });
+    const session = await agent.createSession({ sandboxId: sandbox.sandboxId });
     const result = await agent.generate({
       session,
       prompt: 'Reply with exactly one word: OK.',
     });
     console.log('text:', result.text);
 
-    const streamStart = streamStarts[0];
-    console.log('stream-start:', streamStart);
-    if (streamStart?.modelId == null || streamStart.modelId === '') {
-      throw new Error('The stream-start part did not include a modelId.');
+    const modelId = observedModelIds[0];
+    if (modelId == null || modelId === '') {
+      throw new Error('Telemetry did not report a resolved modelId.');
     }
-    console.log('modelId:', streamStart.modelId);
+    console.log('modelId:', modelId);
   } finally {
-    await session?.destroy();
-    await sandboxSession.destroy();
+    await sandbox.destroy();
   }
 });

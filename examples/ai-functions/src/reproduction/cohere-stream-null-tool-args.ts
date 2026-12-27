@@ -51,7 +51,7 @@ run(async () => {
       ),
   });
   const result = streamText({
-    model: cohere('command-r-plus'),
+    model: cohere('command-r-plus-08-2024'),
     prompt: 'What is the current time?',
     tools: {
       currentTime: tool({

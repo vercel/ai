@@ -18,3 +18,5 @@ export type { CartesiaTranscriptionModelId } from './cartesia-transcription-opti
 export type { CartesiaSpeechModelOptions } from './cartesia-speech-model-options';
 export type { CartesiaTranscriptionModelOptions } from './cartesia-transcription-model-options';
 export { VERSION } from './version';
+
+export { cartesiaModelCapabilities } from './cartesia-model-capabilities';

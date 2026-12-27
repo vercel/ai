@@ -35,6 +35,7 @@ export async function validateApprovedToolApprovals<
   runtimeContext,
   toolApprovalSecret,
   refineToolInput,
+  abortSignal,
 }: {
   approvedToolApprovals: Array<CollectedToolApprovals<TOOLS>>;
   tools: TOOLS | undefined;
@@ -44,6 +45,7 @@ export async function validateApprovedToolApprovals<
   runtimeContext: RUNTIME_CONTEXT;
   toolApprovalSecret?: string | Uint8Array;
   refineToolInput?: ToolInputRefinement<TOOLS>;
+  abortSignal?: AbortSignal;
 }): Promise<{
   approvedToolApprovals: Array<CollectedToolApprovals<TOOLS>>;
   deniedToolApprovals: Array<CollectedToolApprovals<TOOLS>>;
@@ -58,6 +60,9 @@ export async function validateApprovedToolApprovals<
   > = [];
 
   for (const collectedApproval of approvedToolApprovals) {
+    if (abortSignal?.aborted) {
+      break;
+    }
     // Look up the tool by own property only: `toolName` comes from
     // client-supplied history, so a name matching an inherited object property
     // (e.g. `constructor`, `toString`) must resolve to "no such tool" rather
@@ -110,23 +115,36 @@ export async function validateApprovedToolApprovals<
       }
     }
 
-    if (isExecutableTool(tool) && tool.inputSchema != null) {
-      const hasInputSchemaInput = Object.prototype.hasOwnProperty.call(
-        approvalRequest,
-        'inputSchemaInput',
-      );
-      const validation = await safeValidateTypes({
-        value: hasInputSchemaInput
-          ? approvalRequest.inputSchemaInput
-          : toolCall.input,
-        schema: asSchema(tool.inputSchema),
-      });
+    if (abortSignal?.aborted) {
+      break;
+    }
 
+    if (isExecutableTool(tool) && tool.inputSchema != null) {
       let validationError: unknown;
-      if (!validation.success) {
-        validationError = validation.error;
-      } else {
-        try {
+      try {
+        // Preserve the approved input before validators or refiners can mutate
+        // it, and give them an independent copy of the schema input.
+        const approvedInput = structuredClone(toolCall.input);
+        const hasInputSchemaInput = Object.prototype.hasOwnProperty.call(
+          approvalRequest,
+          'inputSchemaInput',
+        );
+        const validation = await safeValidateTypes({
+          value: structuredClone(
+            hasInputSchemaInput
+              ? approvalRequest.inputSchemaInput
+              : toolCall.input,
+          ),
+          schema: asSchema(tool.inputSchema),
+        });
+
+        if (abortSignal?.aborted) {
+          break;
+        }
+
+        if (!validation.success) {
+          validationError = validation.error;
+        } else {
           const revalidatedToolCall = await refineParsedToolCallInput({
             toolCall: {
               ...toolCall,
@@ -135,9 +153,8 @@ export async function validateApprovedToolApprovals<
             refineToolInput,
           });
 
-          // Clone both inputs into the current realm before comparing them.
+          // Normalize the revalidated input to the snapshot's realm.
           const revalidatedInput = structuredClone(revalidatedToolCall.input);
-          const approvedInput = structuredClone(toolCall.input);
 
           // Revalidation must never change the operation that was approved,
           // including when older or projected history omits the schema input.
@@ -146,9 +163,9 @@ export async function validateApprovedToolApprovals<
               'Approved tool input does not match the validated schema output.',
             );
           }
-        } catch (error) {
-          validationError = error;
         }
+      } catch (error) {
+        validationError = error;
       }
 
       if (validationError != null) {
@@ -164,6 +181,10 @@ export async function validateApprovedToolApprovals<
       }
     }
 
+    if (abortSignal?.aborted) {
+      break;
+    }
+
     const approvalStatus = await resolveToolApproval({
       tools,
       toolApproval,
@@ -172,6 +193,10 @@ export async function validateApprovedToolApprovals<
       toolsContext,
       runtimeContext,
     });
+
+    if (abortSignal?.aborted) {
+      break;
+    }
 
     if (approvalStatus.type === 'denied') {
       denied.push({

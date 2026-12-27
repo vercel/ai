@@ -24,7 +24,6 @@ export const githubCopilotHarnessAgent = new HarnessAgent({
    * here — every session's turns append to the same file. We scope it to an
    * agent-specific subfolder so concurrent agents don't interleave.
    */
-  debug: { enabled: true },
   telemetry: {
     integrations: [
       createTraceTreeReporter(),

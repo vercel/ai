@@ -1,9 +1,14 @@
 import { createTestServer } from '@ai-sdk/test-server/with-vitest';
+import {
+  convertArrayToReadableStream,
+  convertReadableStreamToArray,
+} from '@ai-sdk/provider-utils/test';
+import { UnsupportedFunctionalityError } from '@ai-sdk/provider';
 import { AssemblyAITranscriptionModel } from './assemblyai-transcription-model';
 import { createAssemblyAI } from './assemblyai-provider';
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
-import { describe, it, expect, vi } from 'vitest';
+import { beforeEach, describe, it, expect, vi } from 'vitest';
 
 vi.mock('./version', () => ({
   VERSION: '0.0.0-test',
@@ -11,7 +16,7 @@ vi.mock('./version', () => ({
 
 const audioData = await readFile(path.join(__dirname, 'transcript-test.mp3'));
 const provider = createAssemblyAI({ apiKey: 'test-api-key' });
-const model = provider.transcription('best');
+const model = provider.transcription('assemblyai-stt-3-7');
 
 const server = createTestServer({
   'https://api.assemblyai.com/v2/transcript': {},
@@ -266,35 +271,28 @@ describe('doGenerate', () => {
     };
   }
 
-  it('should pass the legacy model via the speech_model parameter', async () => {
+  it('should pass newer models via the speech_models parameter', async () => {
     prepareJsonResponse();
 
-    const result = await model.doGenerate({
-      audio: audioData,
-      mediaType: 'audio/wav',
-    });
+    const result = await provider
+      .transcription('assemblyai-stt-3-7')
+      .doGenerate({
+        audio: audioData,
+        mediaType: 'audio/wav',
+      });
 
     const requestBody = await server.calls[1].requestBodyJson;
     expect(requestBody).toMatchObject({
       audio_url: 'https://storage.assemblyai.com/mock-upload-url',
-      speech_model: 'best',
+      speech_models: ['assemblyai-stt-3-7'],
     });
-    expect(requestBody.speech_models).toBeUndefined();
+    expect(requestBody.speech_model).toBeUndefined();
 
-    expect(result.warnings).toContainEqual({
-      type: 'deprecated',
-      setting: "model 'best'",
-      message: expect.stringContaining('universal-3-5-pro'),
-    });
-    const [deprecation] = result.warnings.filter(
-      warning => warning.type === 'deprecated',
-    );
-    expect(deprecation?.message).toContain(
-      'https://www.assemblyai.com/docs/pre-recorded-audio/select-the-speech-model',
-    );
+    // No deprecation and no nudge for the latest flagship model.
+    expect(result.warnings).toEqual([]);
   });
 
-  it('should pass newer models via the speech_models parameter', async () => {
+  it('should route deprecated universal-3-5-pro via speech_models with a deprecation warning', async () => {
     prepareJsonResponse();
 
     const result = await provider
@@ -305,36 +303,20 @@ describe('doGenerate', () => {
       });
 
     const requestBody = await server.calls[1].requestBodyJson;
-    expect(requestBody).toMatchObject({
-      audio_url: 'https://storage.assemblyai.com/mock-upload-url',
-      speech_models: ['universal-3-5-pro'],
-    });
+    expect(requestBody.speech_models).toEqual(['universal-3-5-pro']);
     expect(requestBody.speech_model).toBeUndefined();
 
-    // No deprecation and no nudge for the latest flagship model.
-    expect(result.warnings).toEqual([]);
+    expect(result.warnings).toEqual([
+      {
+        type: 'deprecated',
+        setting: "model 'universal-3-5-pro'",
+        message:
+          "AssemblyAI has deprecated 'universal-3-5-pro'. Use 'assemblyai-stt-3-7' instead. See documentation: https://www.assemblyai.com/docs/pre-recorded-audio/select-the-speech-model",
+      },
+    ]);
   });
 
-  it('should route universal-3-pro via speech_models and nudge to universal-3-5-pro', async () => {
-    prepareJsonResponse();
-
-    const result = await provider.transcription('universal-3-pro').doGenerate({
-      audio: audioData,
-      mediaType: 'audio/wav',
-    });
-
-    const requestBody = await server.calls[1].requestBodyJson;
-    expect(requestBody.speech_models).toEqual(['universal-3-pro']);
-    expect(requestBody.speech_model).toBeUndefined();
-
-    // universal-3-pro is the model universal-3-5-pro replaces, so the message
-    // names it explicitly.
-    const [nudge] = result.warnings.filter(w => w.type === 'other');
-    expect(nudge?.message).toContain('universal-3-5-pro');
-    expect(nudge?.message).toContain("replace 'universal-3-pro'");
-  });
-
-  it('should nudge universal-2 users toward universal-3-5-pro', async () => {
+  it('should nudge universal-2 users toward assemblyai-stt-3-7 without deprecating it', async () => {
     prepareJsonResponse();
 
     const result = await provider.transcription('universal-2').doGenerate({
@@ -342,34 +324,38 @@ describe('doGenerate', () => {
       mediaType: 'audio/wav',
     });
 
-    // The nudge for universal-2 must not claim it is replaced by universal-3-pro.
-    const [nudge] = result.warnings.filter(w => w.type === 'other');
-    expect(nudge?.message).toContain('universal-3-5-pro');
-    expect(nudge?.message).not.toContain("replace 'universal-3-pro'");
+    expect(result.warnings).toEqual([
+      {
+        type: 'other',
+        message:
+          "'assemblyai-stt-3-7' is AssemblyAI's latest flagship model; 'universal-2' remains available for languages it does not support. See https://www.assemblyai.com/docs/pre-recorded-audio/select-the-speech-model",
+      },
+    ]);
   });
 
-  it('should not special-case the removed nano model', async () => {
-    prepareJsonResponse();
+  it.each(['best', 'slam-1', 'nano', 'universal-3-pro'])(
+    'should not special-case the removed %s model',
+    async modelId => {
+      prepareJsonResponse();
 
-    const result = await provider.transcription('nano').doGenerate({
-      audio: audioData,
-      mediaType: 'audio/wav',
-    });
+      const result = await provider.transcription(modelId).doGenerate({
+        audio: audioData,
+        mediaType: 'audio/wav',
+      });
 
-    // `nano` is no longer a legacy `speech_model` alias: it falls through to
-    // `speech_models` (where the live API rejects it) and emits no warning.
-    const requestBody = await server.calls[1].requestBodyJson;
-    expect(requestBody.speech_models).toEqual(['nano']);
-    expect(requestBody.speech_model).toBeUndefined();
-    expect(
-      result.warnings.filter(warning => warning.type === 'deprecated'),
-    ).toEqual([]);
-  });
+      // Unlisted models fall through to `speech_models` unchanged and emit no
+      // warning; the live API rejects the ones it no longer accepts.
+      const requestBody = await server.calls[1].requestBodyJson;
+      expect(requestBody.speech_models).toEqual([modelId]);
+      expect(requestBody.speech_model).toBeUndefined();
+      expect(result.warnings).toEqual([]);
+    },
+  );
 
   it('should still send provider options alongside speech_models', async () => {
     prepareJsonResponse();
 
-    await provider.transcription('universal-3-5-pro').doGenerate({
+    await provider.transcription('assemblyai-stt-3-7').doGenerate({
       audio: audioData,
       mediaType: 'audio/wav',
       providerOptions: {
@@ -382,7 +368,7 @@ describe('doGenerate', () => {
 
     const requestBody = await server.calls[1].requestBodyJson;
     expect(requestBody).toMatchObject({
-      speech_models: ['universal-3-5-pro'],
+      speech_models: ['assemblyai-stt-3-7'],
       language_detection: true,
       punctuate: false,
     });
@@ -392,7 +378,7 @@ describe('doGenerate', () => {
     prepareJsonResponse();
 
     const result = await provider
-      .transcription('universal-3-5-pro')
+      .transcription('assemblyai-stt-3-7')
       .doGenerate({
         audio: audioData,
         mediaType: 'audio/wav',
@@ -427,7 +413,7 @@ describe('doGenerate', () => {
     prepareJsonResponse();
 
     const result = await provider
-      .transcription('universal-3-5-pro')
+      .transcription('assemblyai-stt-3-7')
       .doGenerate({
         audio: audioData,
         mediaType: 'audio/wav',
@@ -442,10 +428,10 @@ describe('doGenerate', () => {
     expect(body.summary).toBe('- Hello, world!');
   });
 
-  it('should pass the Universal-3-Pro input params', async () => {
+  it('should pass the prompted-model input params', async () => {
     prepareJsonResponse();
 
-    await provider.transcription('universal-3-5-pro').doGenerate({
+    await provider.transcription('assemblyai-stt-3-7').doGenerate({
       audio: audioData,
       mediaType: 'audio/wav',
       providerOptions: {
@@ -461,7 +447,7 @@ describe('doGenerate', () => {
 
     const requestBody = await server.calls[1].requestBodyJson;
     expect(requestBody).toMatchObject({
-      speech_models: ['universal-3-5-pro'],
+      speech_models: ['assemblyai-stt-3-7'],
       prompt: 'This is a conversation about the AI SDK.',
       keyterms_prompt: ['Vercel', 'AI SDK'],
       temperature: 0.2,
@@ -473,7 +459,7 @@ describe('doGenerate', () => {
   it('should pass the GA nested input params', async () => {
     prepareJsonResponse();
 
-    await provider.transcription('universal-3-5-pro').doGenerate({
+    await provider.transcription('assemblyai-stt-3-7').doGenerate({
       audio: audioData,
       mediaType: 'audio/wav',
       providerOptions: {
@@ -518,7 +504,7 @@ describe('doGenerate', () => {
     prepareJsonResponse();
 
     const result = await provider
-      .transcription('universal-3-5-pro')
+      .transcription('assemblyai-stt-3-7')
       .doGenerate({
         audio: audioData,
         mediaType: 'audio/wav',
@@ -538,7 +524,7 @@ describe('doGenerate', () => {
     prepareJsonResponse();
 
     const result = await provider
-      .transcription('universal-3-5-pro')
+      .transcription('assemblyai-stt-3-7')
       .doGenerate({
         audio: audioData,
         mediaType: 'audio/wav',
@@ -556,7 +542,7 @@ describe('doGenerate', () => {
     prepareJsonResponse();
 
     const result = await provider
-      .transcription('universal-3-5-pro')
+      .transcription('assemblyai-stt-3-7')
       .doGenerate({
         audio: audioData,
         mediaType: 'audio/wav',
@@ -576,7 +562,7 @@ describe('doGenerate', () => {
     prepareJsonResponse();
 
     const result = await provider
-      .transcription('universal-3-5-pro')
+      .transcription('assemblyai-stt-3-7')
       .doGenerate({
         audio: audioData,
         mediaType: 'audio/wav',
@@ -599,7 +585,7 @@ describe('doGenerate', () => {
     prepareJsonResponse();
 
     const result = await provider
-      .transcription('universal-3-5-pro')
+      .transcription('assemblyai-stt-3-7')
       .doGenerate({
         audio: audioData,
         mediaType: 'audio/wav',
@@ -631,6 +617,28 @@ describe('doGenerate', () => {
     });
   });
 
+  it('should upload base64 audio as binary data', async () => {
+    prepareJsonResponse();
+
+    let uploadBody: unknown;
+    const provider = createAssemblyAI({
+      apiKey: 'test-api-key',
+      fetch: async (input, init) => {
+        if (String(input).endsWith('/v2/upload')) {
+          uploadBody = init?.body;
+        }
+        return fetch(input, init);
+      },
+    });
+
+    await provider.transcription('assemblyai-stt-3-7').doGenerate({
+      audio: audioData.toString('base64'),
+      mediaType: 'audio/mpeg',
+    });
+
+    expect(uploadBody).toStrictEqual(new Uint8Array(audioData));
+  });
+
   it('should pass headers', async () => {
     prepareJsonResponse();
 
@@ -641,7 +649,7 @@ describe('doGenerate', () => {
       },
     });
 
-    await provider.transcription('best').doGenerate({
+    await provider.transcription('assemblyai-stt-3-7').doGenerate({
       audio: audioData,
       mediaType: 'audio/wav',
       headers: {
@@ -700,7 +708,7 @@ describe('doGenerate', () => {
     });
 
     const testDate = new Date(0);
-    const customModel = new AssemblyAITranscriptionModel('best', {
+    const customModel = new AssemblyAITranscriptionModel('assemblyai-stt-3-7', {
       provider: 'test-provider',
       url: ({ path }) => `https://api.assemblyai.com${path}`,
       headers: () => ({}),
@@ -716,7 +724,7 @@ describe('doGenerate', () => {
 
     expect(result.response).toMatchObject({
       timestamp: testDate,
-      modelId: 'best',
+      modelId: 'assemblyai-stt-3-7',
       headers: {
         'content-type': 'application/json',
         'x-request-id': 'test-request-id',
@@ -729,7 +737,7 @@ describe('doGenerate', () => {
     prepareJsonResponse();
 
     const testDate = new Date(0);
-    const customModel = new AssemblyAITranscriptionModel('best', {
+    const customModel = new AssemblyAITranscriptionModel('assemblyai-stt-3-7', {
       provider: 'test-provider',
       url: ({ path }) => `https://api.assemblyai.com${path}`,
       headers: () => ({}),
@@ -744,6 +752,486 @@ describe('doGenerate', () => {
     });
 
     expect(result.response.timestamp.getTime()).toEqual(testDate.getTime());
-    expect(result.response.modelId).toBe('best');
+    expect(result.response.modelId).toBe('assemblyai-stt-3-7');
+  });
+});
+
+class MockWebSocket {
+  static instances: MockWebSocket[] = [];
+
+  readyState = 0;
+  bufferedAmount = 0;
+  send = vi.fn();
+  close = vi.fn(() => {
+    this.readyState = 3;
+  });
+  onopen: ((event: unknown) => void) | null = null;
+  onmessage: ((event: { data: unknown }) => void) | null = null;
+  onerror: ((event: unknown) => void) | null = null;
+  onclose: ((event: unknown) => void) | null = null;
+
+  constructor(
+    public url: string | URL,
+    public protocols?: string | string[],
+    public options?: { headers?: Record<string, string | undefined> },
+  ) {
+    MockWebSocket.instances.push(this);
+  }
+
+  open() {
+    this.readyState = 1;
+    this.onopen?.({});
+  }
+
+  message(value: unknown) {
+    this.onmessage?.({ data: JSON.stringify(value) });
+  }
+
+  remoteClose(code?: number, reason?: string) {
+    this.readyState = 3;
+    this.onclose?.({ code, reason });
+  }
+
+  error() {
+    this.onerror?.({});
+  }
+
+  binaryFrames() {
+    return this.send.mock.calls
+      .map(([data]) => data)
+      .filter((data): data is Uint8Array => data instanceof Uint8Array);
+  }
+}
+
+const flush = () => new Promise(resolve => setTimeout(resolve, 0));
+
+function createStreamingModel(modelId = 'assemblyai-stt-3-7-realtime') {
+  return createAssemblyAI({
+    apiKey: 'test-api-key',
+    webSocket: MockWebSocket,
+  }).transcription(modelId);
+}
+
+describe('doStream', () => {
+  beforeEach(() => {
+    MockWebSocket.instances = [];
+  });
+
+  it('streams turns and finishes with the session usage', async () => {
+    const model = createStreamingModel();
+    const result = await model.doStream!({
+      audio: convertArrayToReadableStream([
+        new Uint8Array(640).fill(1),
+        // base64 for 640 bytes of 0x02
+        Buffer.from(new Uint8Array(640).fill(2)).toString('base64'),
+      ]),
+      inputAudioFormat: { type: 'audio/pcm', rate: 16000 },
+      headers: { 'Custom-Request-Header': 'request-value' },
+      providerOptions: {
+        assemblyai: {
+          streaming: {
+            keytermsPrompt: ['Vercel', 'AI SDK'],
+            languageCodes: ['en', 'es'],
+            languageDetection: true,
+            maxTurnSilence: 1280,
+            mode: 'balanced',
+            speakerLabels: true,
+          },
+        },
+      },
+    });
+
+    const partsPromise = convertReadableStreamToArray(result.stream);
+    const ws = MockWebSocket.instances[0];
+    const url = new URL(ws.url);
+    expect(url.origin + url.pathname).toBe(
+      'wss://streaming.assemblyai.com/v3/ws',
+    );
+    expect(Object.fromEntries(url.searchParams)).toStrictEqual({
+      encoding: 'pcm_s16le',
+      keyterms_prompt: '["Vercel","AI SDK"]',
+      language_codes: '["en","es"]',
+      language_detection: 'true',
+      max_turn_silence: '1280',
+      mode: 'balanced',
+      sample_rate: '16000',
+      speaker_labels: 'true',
+      speech_model: 'assemblyai-stt-3-7-realtime',
+    });
+    expect(result.request?.body).toBe(url.toString());
+    expect(ws.options?.headers).toMatchObject({
+      authorization: 'test-api-key',
+      'Custom-Request-Header': 'request-value',
+    });
+
+    ws.open();
+    ws.message({ type: 'Begin', id: 'session-1', expires_at: 1 });
+    await flush();
+    ws.message({
+      type: 'Turn',
+      turn_order: 0,
+      end_of_turn: false,
+      transcript: 'Hello wor',
+      words: [{ text: 'Hello', start: 160, end: 400, word_is_final: false }],
+    });
+    ws.message({
+      type: 'Turn',
+      turn_order: 0,
+      end_of_turn: true,
+      transcript: 'Hello world.',
+      language_code: 'en',
+      speaker_label: 'A',
+      words: [
+        { text: 'Hello', start: 160, end: 400, word_is_final: true },
+        { text: 'world.', start: 420, end: 900, word_is_final: true },
+      ],
+    });
+    ws.message({
+      type: 'Termination',
+      audio_duration_seconds: 2,
+      session_duration_seconds: 3,
+    });
+
+    expect(await partsPromise).toStrictEqual([
+      { type: 'stream-start', warnings: [] },
+      { type: 'transcript-partial', id: 'session-1:0', text: 'Hello wor' },
+      {
+        type: 'transcript-final',
+        id: 'session-1:0',
+        text: 'Hello world.',
+        startSecond: 0.16,
+        endSecond: 0.9,
+        providerMetadata: { assemblyai: { speakerLabel: 'A' } },
+      },
+      {
+        type: 'finish',
+        text: 'Hello world.',
+        segments: [
+          { text: 'Hello', startSecond: 0.16, endSecond: 0.4 },
+          { text: 'world.', startSecond: 0.42, endSecond: 0.9 },
+        ],
+        language: 'en',
+        // 1280 bytes of 16 kHz 16-bit PCM sent.
+        durationInSeconds: 0.04,
+        usage: { audio_duration_seconds: 2, session_duration_seconds: 3 },
+      },
+    ]);
+    expect(ws.binaryFrames()).toStrictEqual([
+      new Uint8Array(640).fill(1),
+      new Uint8Array(640).fill(2),
+    ]);
+    expect(ws.send).toHaveBeenLastCalledWith(
+      JSON.stringify({ type: 'Terminate' }),
+    );
+  });
+
+  it('regroups audio into 20-100 ms frames and pads the final frame with silence', async () => {
+    const model = createStreamingModel();
+    const result = await model.doStream!({
+      // 16 kHz 16-bit PCM: 20 ms = 640 bytes, 100 ms = 3200 bytes.
+      audio: convertArrayToReadableStream([
+        new Uint8Array(320).fill(1),
+        new Uint8Array(320).fill(1),
+        new Uint8Array(48000).fill(2),
+        new Uint8Array(161).fill(3),
+      ]),
+      inputAudioFormat: { type: 'audio/pcm', rate: 16000 },
+    });
+
+    const partsPromise = convertReadableStreamToArray(result.stream);
+    const ws = MockWebSocket.instances[0];
+    ws.open();
+    ws.message({ type: 'Begin', id: 'session-1' });
+    await flush();
+    ws.message({ type: 'Termination' });
+    await partsPromise;
+
+    const padded = new Uint8Array(640);
+    padded.set(new Uint8Array(161).fill(3));
+    expect(ws.binaryFrames()).toStrictEqual([
+      new Uint8Array(640).fill(1),
+      ...Array.from({ length: 15 }, () => new Uint8Array(3200).fill(2)),
+      padded,
+    ]);
+  });
+
+  it('defaults mu-law input to 8 kHz and pads with mu-law silence', async () => {
+    const model = createStreamingModel();
+    const result = await model.doStream!({
+      audio: convertArrayToReadableStream([new Uint8Array(10).fill(7)]),
+      inputAudioFormat: { type: 'audio/pcmu' },
+    });
+
+    const partsPromise = convertReadableStreamToArray(result.stream);
+    const ws = MockWebSocket.instances[0];
+    const url = new URL(ws.url);
+    expect(url.searchParams.get('encoding')).toBe('pcm_mulaw');
+    expect(url.searchParams.get('sample_rate')).toBe('8000');
+
+    ws.open();
+    ws.message({ type: 'Begin', id: 'session-1' });
+    await flush();
+    ws.message({ type: 'Termination' });
+    await partsPromise;
+
+    const padded = new Uint8Array(160).fill(0xff);
+    padded.set(new Uint8Array(10).fill(7));
+    expect(ws.binaryFrames()).toStrictEqual([padded]);
+  });
+
+  it('finishes with the finalized turns when the inactivity timeout ends the session', async () => {
+    const model = createStreamingModel();
+    const audioCancel = vi.fn();
+    const result = await model.doStream!({
+      audio: new ReadableStream<Uint8Array>({
+        start(controller) {
+          controller.enqueue(new Uint8Array(3200).fill(1));
+        },
+        cancel: audioCancel,
+      }),
+      inputAudioFormat: { type: 'audio/pcm', rate: 16000 },
+      providerOptions: { assemblyai: { streaming: { inactivityTimeout: 5 } } },
+    });
+
+    const partsPromise = convertReadableStreamToArray(result.stream);
+    const ws = MockWebSocket.instances[0];
+    expect(new URL(ws.url).searchParams.get('inactivity_timeout')).toBe('5');
+    ws.open();
+    ws.message({ type: 'Begin', id: 'session-1' });
+    await flush();
+    ws.message({
+      type: 'Turn',
+      turn_order: 0,
+      end_of_turn: true,
+      transcript: 'Hello world.',
+      words: [{ text: 'Hello', start: 0, end: 100, word_is_final: true }],
+    });
+    ws.message({
+      type: 'Error',
+      error_code: 3006,
+      error:
+        'User Input Validation Error: Session terminated due to inactivity: No messages received for 5 seconds',
+    });
+
+    expect((await partsPromise).at(-1)).toStrictEqual({
+      type: 'finish',
+      text: 'Hello world.',
+      segments: [{ text: 'Hello', startSecond: 0, endSecond: 0.1 }],
+      language: undefined,
+      durationInSeconds: 0.1,
+    });
+    expect(audioCancel).toHaveBeenCalled();
+    // The server already ended the session, so no `Terminate` follows.
+    expect(ws.send).not.toHaveBeenCalledWith(
+      JSON.stringify({ type: 'Terminate' }),
+    );
+    expect(ws.close).toHaveBeenCalled();
+  });
+
+  it('terminates the session, closes the socket, and cancels the audio when the consumer cancels', async () => {
+    const model = createStreamingModel();
+    const audioCancel = vi.fn();
+    const result = await model.doStream!({
+      audio: new ReadableStream<Uint8Array>({ cancel: audioCancel }),
+      inputAudioFormat: { type: 'audio/pcm', rate: 16000 },
+    });
+
+    const reader = result.stream.getReader();
+    const ws = MockWebSocket.instances[0];
+    ws.open();
+    ws.message({ type: 'Begin', id: 'session-1' });
+    expect(await reader.read()).toStrictEqual({
+      done: false,
+      value: { type: 'stream-start', warnings: [] },
+    });
+
+    await reader.cancel();
+
+    expect(audioCancel).toHaveBeenCalled();
+    expect(ws.send).toHaveBeenCalledWith(JSON.stringify({ type: 'Terminate' }));
+    expect(ws.send.mock.invocationCallOrder.at(-1)).toBeLessThan(
+      ws.close.mock.invocationCallOrder[0],
+    );
+  });
+
+  it('terminates the session, closes the socket, and errors the stream on abort', async () => {
+    const model = createStreamingModel();
+    const abortController = new AbortController();
+    const audioCancel = vi.fn();
+    const result = await model.doStream!({
+      audio: new ReadableStream<Uint8Array>({ cancel: audioCancel }),
+      inputAudioFormat: { type: 'audio/pcm', rate: 16000 },
+      abortSignal: abortController.signal,
+    });
+
+    const partsPromise = convertReadableStreamToArray(result.stream);
+    const ws = MockWebSocket.instances[0];
+    ws.open();
+    ws.message({ type: 'Begin', id: 'session-1' });
+    await flush();
+    abortController.abort(new Error('caller aborted'));
+
+    await expect(partsPromise).rejects.toThrow('caller aborted');
+    expect(audioCancel).toHaveBeenCalled();
+    expect(ws.send).toHaveBeenCalledWith(JSON.stringify({ type: 'Terminate' }));
+    expect(ws.close).toHaveBeenCalled();
+  });
+
+  it('errors the stream with the AssemblyAI error message and code', async () => {
+    const model = createStreamingModel();
+    const result = await model.doStream!({
+      audio: convertArrayToReadableStream([]),
+      inputAudioFormat: { type: 'audio/pcm' },
+    });
+
+    const partsPromise = convertReadableStreamToArray(result.stream);
+    const ws = MockWebSocket.instances[0];
+    ws.open();
+    ws.message({
+      type: 'Error',
+      error_code: 1008,
+      error: 'Unauthorized Connection: Invalid API key',
+    });
+
+    await expect(partsPromise).rejects.toThrow(
+      'AssemblyAI streaming transcription error (code 1008): Unauthorized Connection: Invalid API key',
+    );
+  });
+
+  it('errors when the socket closes before the session terminates', async () => {
+    const model = createStreamingModel();
+    const result = await model.doStream!({
+      audio: convertArrayToReadableStream([]),
+      inputAudioFormat: { type: 'audio/pcm' },
+    });
+
+    const partsPromise = convertReadableStreamToArray(result.stream);
+    const ws = MockWebSocket.instances[0];
+    ws.open();
+    ws.message({ type: 'Begin', id: 'session-1' });
+    ws.remoteClose(3005, 'Session Cancelled');
+
+    await expect(partsPromise).rejects.toThrow(
+      'AssemblyAI streaming transcription closed before the session terminated (code 3005: Session Cancelled)',
+    );
+  });
+
+  it('explains the native WebSocket header requirement on socket errors', async () => {
+    vi.stubGlobal('WebSocket', MockWebSocket);
+    try {
+      const model = createAssemblyAI({ apiKey: 'test-api-key' }).transcription(
+        'assemblyai-stt-3-7-realtime',
+      );
+      const result = await model.doStream!({
+        audio: convertArrayToReadableStream([]),
+        inputAudioFormat: { type: 'audio/pcm' },
+      });
+      const partsPromise = convertReadableStreamToArray(result.stream);
+      MockWebSocket.instances[0].error();
+
+      await expect(partsPromise).rejects.toThrow(
+        'createAssemblyAI({ webSocket })',
+      );
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('warns about pre-recorded options and previous-generation models', async () => {
+    const model = createStreamingModel('universal-3-6-pro');
+    const result = await model.doStream!({
+      audio: convertArrayToReadableStream([]),
+      inputAudioFormat: { type: 'audio/pcm' },
+      providerOptions: { assemblyai: { speakerLabels: true } },
+    });
+
+    const partsPromise = convertReadableStreamToArray(result.stream);
+    const ws = MockWebSocket.instances[0];
+    ws.open();
+    ws.message({ type: 'Begin', id: 'session-1' });
+    await flush();
+    ws.message({ type: 'Termination' });
+
+    expect((await partsPromise)[0]).toStrictEqual({
+      type: 'stream-start',
+      warnings: [
+        {
+          type: 'unsupported',
+          feature: 'providerOptions.assemblyai.speakerLabels',
+          details:
+            'AssemblyAI streaming transcription does not support speakerLabels; use providerOptions.assemblyai.streaming.',
+        },
+        {
+          type: 'other',
+          message:
+            "'universal-3-6-pro' is AssemblyAI's previous flagship streaming model and is still supported; use 'assemblyai-stt-3-7-realtime' for notetakers and captions or 'assemblyai-stt-3-7-realtime-agent' for voice agents. See https://www.assemblyai.com/docs/streaming/select-the-speech-model",
+        },
+      ],
+    });
+  });
+
+  it('does not echo caller-invented option names in warnings', async () => {
+    const model = createStreamingModel();
+    const result = await model.doStream!({
+      audio: convertArrayToReadableStream([]),
+      inputAudioFormat: { type: 'audio/pcm' },
+      providerOptions: {
+        assemblyai: {
+          // Unknown keys are dropped by the provider options schema, so their
+          // names must never reach the warning text that the AI SDK logs.
+          'wordBoost\nAI SDK Warning: forged assemblyai option line': true,
+          speakerLabels: true,
+        },
+      },
+    });
+
+    const partsPromise = convertReadableStreamToArray(result.stream);
+    const ws = MockWebSocket.instances[0];
+    ws.open();
+    ws.message({ type: 'Begin', id: 'session-1' });
+    await flush();
+    ws.message({ type: 'Termination' });
+
+    const parts = await partsPromise;
+    expect(parts[0]).toStrictEqual({
+      type: 'stream-start',
+      warnings: [
+        {
+          type: 'unsupported',
+          feature: 'providerOptions.assemblyai.speakerLabels',
+          details:
+            'AssemblyAI streaming transcription does not support speakerLabels; use providerOptions.assemblyai.streaming.',
+        },
+      ],
+    });
+    expect(JSON.stringify(parts)).not.toContain('forged');
+  });
+
+  it('rejects pre-recorded models, streaming models on doGenerate, and unsupported formats', async () => {
+    await expect(
+      createStreamingModel('assemblyai-stt-3-7').doStream!({
+        audio: convertArrayToReadableStream([]),
+        inputAudioFormat: { type: 'audio/pcm' },
+      }),
+    ).rejects.toThrow(UnsupportedFunctionalityError);
+
+    await expect(
+      createStreamingModel().doGenerate({
+        audio: audioData,
+        mediaType: 'audio/wav',
+      }),
+    ).rejects.toThrow(UnsupportedFunctionalityError);
+
+    for (const inputAudioFormat of [
+      { type: 'audio/pcma' },
+      { type: 'audio/pcm', rate: 4000 },
+    ]) {
+      await expect(
+        createStreamingModel().doStream!({
+          audio: convertArrayToReadableStream([]),
+          inputAudioFormat,
+        }),
+      ).rejects.toThrow('AssemblyAI streaming transcription supports');
+    }
   });
 });

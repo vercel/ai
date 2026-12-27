@@ -40,7 +40,7 @@ it('drops invalid array attribute entries', () => {
         input: () => [undefined, {}, 'input'] as unknown as AttributeValue,
       },
       output: {
-        output: () => [undefined] as unknown as AttributeValue,
+        output: () => [undefined],
       },
     },
   );

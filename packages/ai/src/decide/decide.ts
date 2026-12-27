@@ -3,6 +3,7 @@ import {
   Experimental_DecisionUnsupportedQuestionTypeError as DecisionUnsupportedQuestionTypeError,
   type Experimental_DecisionModelV4Question as DecisionQuestion,
   type Experimental_DecisionModelV4CallOptions as DecisionCallOptions,
+  type ModelProviderOptionsInput,
 } from '@ai-sdk/provider';
 import {
   createIdGenerator,
@@ -15,6 +16,7 @@ import { resolveDecisionModel } from '../model/resolve-model';
 import { logWarnings } from '../logger/log-warnings';
 import type { TelemetryOptions } from '../telemetry/telemetry-options';
 import type { Callback } from '../util/callback';
+import type { DownloadFunction } from '../util/download/download-function';
 import { notify } from '../util/notify';
 import { prepareRetries } from '../util/prepare-retries';
 import { prepareLanguageModelCallOptions } from '../prompt/prepare-language-model-call-options';
@@ -36,6 +38,9 @@ const originalGenerateCallId = createIdGenerator({
 export async function decide<
   const QUESTIONS extends Record<string, DecisionQuestion>,
   RUNTIME_CONTEXT extends Context = Context,
+  MODEL extends DecisionModel = DecisionModel,
+  const OPTIONS extends ModelProviderOptionsInput<MODEL, OPTIONS> =
+    ModelProviderOptionsInput<MODEL, never>,
 >({
   model: modelArg,
   state,
@@ -44,8 +49,9 @@ export async function decide<
   reasoning,
   maxRetries,
   abortSignal,
+  experimental_download: download,
   headers,
-  providerOptions = {},
+  providerOptions: providerOptionsInput,
   telemetry,
   runtimeContext = {} as RUNTIME_CONTEXT,
   onStart,
@@ -53,7 +59,7 @@ export async function decide<
   _internal: { generateCallId = originalGenerateCallId } = {},
 }: {
   /** A decision model instance or an ID resolved by the configured default provider. */
-  model: DecisionModel;
+  model: MODEL;
   state: DecisionState;
   questions: QUESTIONS;
   /** Maximum output tokens for supported models. Must be an integer >= 1. */
@@ -63,8 +69,13 @@ export async function decide<
   /** Maximum retries for transient provider failures. Defaults to 2. */
   maxRetries?: number;
   abortSignal?: AbortSignal;
+  /**
+   * Download function required for URL-backed file state. Use createDownload({ fetch })
+   * with a DNS-protected transport for untrusted URLs. The model's fetch is not used.
+   */
+  experimental_download?: DownloadFunction;
   headers?: Record<string, string>;
-  providerOptions?: ProviderOptions;
+  providerOptions?: OPTIONS;
   /** Optional telemetry configuration. */
   telemetry?: TelemetryOptions<RUNTIME_CONTEXT>;
   /** User-defined runtime context. Treat runtime context as immutable. */
@@ -78,6 +89,7 @@ export async function decide<
     generateCallId?: () => string;
   };
 }): Promise<DecisionResult<QUESTIONS>> {
+  const providerOptions = (providerOptionsInput ?? {}) as ProviderOptions;
   const model = resolveDecisionModel(modelArg);
 
   prepareLanguageModelCallOptions({ maxOutputTokens });
@@ -130,7 +142,11 @@ export async function decide<
       });
 
       try {
-        const preparedState = await prepareDecisionState(state, abortSignal);
+        const preparedState = await prepareDecisionState({
+          state,
+          abortSignal,
+          download,
+        });
         const modelCallEvent = {
           callId,
           operationId: 'ai.decide.doDecide' as const,

@@ -1,5 +1,5 @@
 import { lazySchema, zodSchema } from '@ai-sdk/provider-utils';
-import { z } from 'zod/v4';
+import { z } from './zod';
 
 // Schema for async submit response
 export const asyncSubmitResponseSchema = lazySchema(() =>

@@ -51,5 +51,5 @@ app.post('/messages', async (req, res) => {
 });
 
 app.listen(8080, () => {
-  console.log(`Example SSE MCP server listening on port ${8080}`);
+  console.log('Example SSE MCP server listening on port 8080');
 });

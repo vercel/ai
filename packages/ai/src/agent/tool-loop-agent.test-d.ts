@@ -2,6 +2,7 @@ import {
   experimental_toolCaller,
   tool,
   type Context,
+  type ToolSet,
 } from '@ai-sdk/provider-utils';
 import { describe, expectTypeOf, it } from 'vitest';
 import { z } from 'zod/v4';
@@ -24,6 +25,51 @@ import {
 import type { ToolLoopAgentSettings } from './tool-loop-agent-settings';
 
 describe('ToolLoopAgent', () => {
+  describe('settings', () => {
+    it('should expose the settings as read-only', () => {
+      const agent = new ToolLoopAgent({ model: new MockLanguageModelV4() });
+
+      expectTypeOf(agent.settings).toEqualTypeOf<
+        Readonly<ToolLoopAgentSettings>
+      >();
+    });
+  });
+
+  describe('subclassing', () => {
+    it('should support subclasses and instanceof narrowing', () => {
+      const tools = {
+        weather: tool({ inputSchema: z.object({ city: z.string() }) }),
+      };
+      class CustomAgent extends ToolLoopAgent {}
+      class WeatherAgent extends ToolLoopAgent<never, typeof tools> {}
+      class NamedAgent<TOOLS extends ToolSet> extends ToolLoopAgent<
+        never,
+        TOOLS
+      > {
+        constructor(
+          readonly name: string,
+          settings: ToolLoopAgentSettings<never, TOOLS>,
+        ) {
+          super(settings);
+        }
+      }
+
+      const model = new MockLanguageModelV4();
+      expectTypeOf(new CustomAgent({ model })).toExtend<ToolLoopAgent>();
+      expectTypeOf(new WeatherAgent({ model, tools }).tools).toEqualTypeOf<
+        typeof tools
+      >();
+      expectTypeOf(
+        new NamedAgent('named', { model, tools }).tools,
+      ).toEqualTypeOf<typeof tools>();
+
+      const agent: unknown = new CustomAgent({ model });
+      if (agent instanceof ToolLoopAgent) {
+        expectTypeOf(agent.id).toEqualTypeOf<string | undefined>();
+      }
+    });
+  });
+
   describe('onFinish callback type compatibility', () => {
     it('should allow StreamTextOnFinishCallback where ToolLoopAgentOnFinishCallback is expected', () => {
       const streamTextCallback: GenerateTextOnEndCallback<

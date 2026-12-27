@@ -56,7 +56,6 @@ End the document with the version tag on a line by itself, prefixed with \`v\`.`
 
   let exitCode = 0;
   const sandboxSession = await createVercelNetworkSandboxSession({
-    runtime: 'node24',
     timeout: 10 * 60 * 1000,
     template: await agent.getSandboxTemplate(),
   });
@@ -73,7 +72,9 @@ End the document with the version tag on a line by itself, prefixed with \`v\`.`
     exitCode = 1;
     console.error('[example] failed:', err);
   } finally {
-    await session?.destroy();
+    if (session && 'destroy' in session) {
+      await session.destroy();
+    }
     await sandboxSession.destroy();
     process.exit(exitCode);
   }
