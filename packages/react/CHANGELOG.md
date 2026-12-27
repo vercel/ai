@@ -1,5 +1,13 @@
 # @ai-sdk/react
 
+## 2.0.307
+
+### Patch Changes
+
+- Updated dependencies [0797bb1]
+  - @ai-sdk/provider-utils@3.0.49
+  - ai@5.0.304
+
 ## 2.0.306
 
 ### Patch Changes

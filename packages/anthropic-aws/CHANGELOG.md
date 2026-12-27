@@ -1,5 +1,13 @@
 # @ai-sdk/anthropic-aws
 
+## 0.1.35
+
+### Patch Changes
+
+- Updated dependencies [0797bb1]
+  - @ai-sdk/provider-utils@3.0.49
+  - @ai-sdk/anthropic@2.0.119
+
 ## 0.1.34
 
 ### Patch Changes

@@ -1,5 +1,11 @@
 # @ai-sdk/provider-utils
 
+## 3.0.49
+
+### Patch Changes
+
+- 0797bb1: fix(provider-utils): upgrade undici to ^6.29.2
+
 ## 3.0.48
 
 ### Patch Changes

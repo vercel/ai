@@ -1,5 +1,12 @@
 # @ai-sdk/assemblyai
 
+## 1.0.54
+
+### Patch Changes
+
+- Updated dependencies [0797bb1]
+  - @ai-sdk/provider-utils@3.0.49
+
 ## 1.0.53
 
 ### Patch Changes
