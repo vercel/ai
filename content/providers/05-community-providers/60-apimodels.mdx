@@ -1,0 +1,207 @@
+---
+title: apimodels.app
+description: Learn how to use the apimodels.app provider for the AI SDK.
+---
+
+# apimodels.app Provider
+
+[apimodels.app](https://apimodels.app) is a unified multimodal API serving 190+ chat, embedding, image, video, audio and 3D models from one API key on prepaid pay-per-use billing. Failed generations are not billed.
+
+The apimodels.app provider for the AI SDK (`apimodels-ai-sdk-provider`) supports:
+
+- **Language models**: Claude, GPT, Gemini, Qwen, DeepSeek, GLM and Grok, with streaming, tool calling, structured outputs and image input
+- **Embedding models**: `text-embedding-3-small` and `text-embedding-3-large`
+- **Image models**: Nano Banana 3 (native RGBA transparent PNG, 3–6 layer split, 1K–8K & SVG), Doubao Seedream 5.5 (1–10 reference edits & up to 100-layer split), Muse Image 2, GPT Image 2.6 (GIF / SVG / markup edits), FLUX.2 Klein and Qwen Image
+- **Video models**: Seedance 2.6 / 2.6 Flash, Seedance 2.0 Mini / Fast, Kling 4.5 (3–45s single-pass stereo audio & `draft_task_id` 480p-to-1080p frame-locked upgrade), HappyWan (Wan 4.0, 2–45s & 70-asset omni-reference), PixVerse V7 (3–60s up to 2K), Muse Video 2 and MiniMax H3
+
+The full model catalog and live pricing are at [apimodels.app/models](https://apimodels.app/models), and the API reference is at [apimodels.app/docs](https://apimodels.app/docs).
+
+## Setup
+
+The apimodels.app provider is available in the `apimodels-ai-sdk-provider` module. You can install it with:
+
+<InstallPackages packages="apimodels-ai-sdk-provider" />
+
+Create an API key in the [apimodels.app console](https://apimodels.app/console/api-keys) and set it as an environment variable:
+
+```bash
+APIMODELS_API_KEY=sk_...
+```
+
+## Provider Instance
+
+You can import the default provider instance `apimodels` from `apimodels-ai-sdk-provider`:
+
+```ts
+import { apimodels } from 'apimodels-ai-sdk-provider';
+```
+
+If you need a customized setup, you can use `createApimodels` and create a provider instance with your settings:
+
+```ts
+import { createApimodels } from 'apimodels-ai-sdk-provider';
+
+const apimodels = createApimodels({
+  apiKey: process.env.APIMODELS_API_KEY ?? '',
+});
+```
+
+You can use the following optional settings to customize the apimodels.app provider instance:
+
+- **baseURL** _string_
+
+  Use a different URL prefix for API calls, e.g. to use proxy servers.
+  The default prefix is `https://api.apimodels.app/v1`.
+
+- **apiKey** _string_
+
+  API key that is being sent using the `Authorization` header.
+  It defaults to the `APIMODELS_API_KEY` environment variable.
+
+- **headers** _Record&lt;string,string&gt;_
+
+  Custom headers to include in the requests.
+
+- **fetch** _(input: RequestInfo, init?: RequestInit) => Promise&lt;Response&gt;_
+
+  Custom [fetch](https://developer.mozilla.org/en-US/docs/Web/API/fetch) implementation.
+
+## Language Models
+
+You can create language models using the provider instance. The first argument is the model id:
+
+```ts
+import { apimodels } from 'apimodels-ai-sdk-provider';
+import { generateText } from 'ai';
+
+const { text } = await generateText({
+  model: apimodels('claude-sonnet-5-5'),
+  prompt: 'Write a haiku about paper boats.',
+});
+```
+
+`apimodels(modelId)` is the same as `apimodels.languageModel(modelId)` and `apimodels.chatModel(modelId)`. Any chat model listed on [apimodels.app/models](https://apimodels.app/models) can be used, for example `claude-opus-5-5`, `gpt-6-sol`, `gpt-6-luna`, `gemini-4-carbon`, `qwen4-max` or `grok-4.6`.
+
+### Model Capabilities
+
+| Model              | Image Input         | Object Generation   | Tool Usage          | Tool Streaming      |
+| ------------------ | ------------------- | ------------------- | ------------------- | ------------------- |
+| `claude-haiku-5-5` | <Check size={18} /> | <Check size={18} /> | <Check size={18} /> | <Check size={18} /> |
+| `gpt-6-luna`       | <Check size={18} /> | <Check size={18} /> | <Check size={18} /> | <Check size={18} /> |
+| `qwen3.8-flash`    | <Check size={18} /> | <Check size={18} /> | <Check size={18} /> | <Check size={18} /> |
+
+<Note>
+  The table above lists representative tested models. Other chat models on
+  apimodels.app can also be used; check the model's page for its supported
+  capabilities.
+</Note>
+
+## Embedding Models
+
+You can create embedding models using the `.embeddingModel()` factory method:
+
+```ts
+import { apimodels } from 'apimodels-ai-sdk-provider';
+import { embed } from 'ai';
+
+const { embedding } = await embed({
+  model: apimodels.embeddingModel('text-embedding-3-small'),
+  value: 'a paper boat on a pond',
+});
+```
+
+## Image Models
+
+You can create image models using the `.image()` factory method:
+
+```ts
+import { apimodels } from 'apimodels-ai-sdk-provider';
+import { generateImage } from 'ai';
+
+const { image } = await generateImage({
+  model: apimodels.image('nano-banana-3'),
+  prompt: 'A translucent amber resin mechanical keycap, isolated studio shot',
+  aspectRatio: '1:1',
+  providerOptions: {
+    apimodels: {
+      resolution: '2K',
+      background: 'transparent',
+      output_format: 'png',
+    },
+  },
+});
+```
+
+To edit or combine images, pass them in the prompt. URLs are passed through, and inline image data is uploaded to apimodels.app file storage first:
+
+```ts
+import { apimodels } from 'apimodels-ai-sdk-provider';
+import { generateImage } from 'ai';
+
+const { image } = await generateImage({
+  model: apimodels.image('doubao-seedream-5-5'),
+  prompt: {
+    images: ['https://example.com/product.png'],
+    text: 'Place this product on a wet basalt counter in warm morning light',
+  },
+});
+```
+
+Each image is generated as a task: the provider submits it, polls until it finishes, and downloads the result. The hosted result URL (kept for 30 days), the task id and the amount charged are returned in `providerMetadata.apimodels.images`.
+
+### Image Provider Options
+
+Keys under `providerOptions.apimodels` are sent to the API as-is, so model-specific parameters from the model's page can be used, for example `resolution` (`1K`, `2K`, `4K` or `8K` on models that support it), `background`, `layer_decomposition`, `quality` or `output_format`. Two keys control polling:
+
+- **pollIntervalMs** _number_
+
+  How often to check the task, in milliseconds. Defaults to `2000`.
+
+- **pollTimeoutMs** _number_
+
+  How long to wait for the image, in milliseconds. Defaults to `600000`.
+
+## Video Models
+
+You can create video models using the `.video()` factory method and use them with `experimental_generateVideo`:
+
+```ts
+import { apimodels } from 'apimodels-ai-sdk-provider';
+import { experimental_generateVideo as generateVideo } from 'ai';
+
+const { video } = await generateVideo({
+  model: apimodels.video('seedance-2.0-mini'),
+  prompt: 'Neon rain reflecting on a quiet Tokyo alley at midnight, crisp raindrop foley',
+  aspectRatio: '16:9',
+  duration: 5,
+  providerOptions: {
+    apimodels: { resolution: '480p', generate_audio: true },
+  },
+});
+```
+
+Image-to-video, first-and-last-frame interpolation, and Kling 4.5 `draft_task_id` 480p-to-1080p upgrades are also supported:
+
+```ts
+import { apimodels } from 'apimodels-ai-sdk-provider';
+import { experimental_generateVideo as generateVideo } from 'ai';
+
+const { video } = await generateVideo({
+  model: apimodels.video('kling-4.5'),
+  prompt: 'The wooden door swings open and morning light floods the studio',
+  duration: 5,
+  frameImages: [
+    { image: 'https://example.com/start.png', frameType: 'first_frame' },
+    { image: 'https://example.com/end.png', frameType: 'last_frame' },
+  ],
+  providerOptions: {
+    apimodels: { resolution: '480p' },
+  },
+});
+```
+
+- `resolution` such as `'1280x720'` is normalized to the API's tier (`720p`).
+- `aspectRatio: 'adaptive'`, or leaving it out on image-to-video, lets the output follow the input image.
+- `generateAudio` turns sound on or off on models that support it.
+- `inputReferences` are sent as reference images, videos or audio on multimodal models (such as Seedance 2.6, Seedance 2.0 Mini, HappyWan and PixVerse V7).
+- Keys under `providerOptions.apimodels` are forwarded as-is (for example `draft_task_id` on `kling-4.5` to promote a finished 480p draft task to frame-locked 1080p within 14 days).
