@@ -817,6 +817,106 @@ describe('discoverAuthorizationServerMetadata', () => {
     ).rejects.toThrow(/does not match expected issuer/);
   });
 
+  it('returns OAuth metadata when a path issuer is given with a trailing slash and returned unchanged', async () => {
+    const metadata = {
+      ...validOAuthMetadata,
+      issuer: 'https://auth.example.com/application/o/app/',
+    };
+
+    mockFetch.mockResolvedValueOnce({
+      ok: true,
+      status: 200,
+      text: async () => JSON.stringify(metadata),
+    });
+
+    await expect(
+      discoverAuthorizationServerMetadata(
+        'https://auth.example.com/application/o/app/',
+      ),
+    ).resolves.toEqual(metadata);
+  });
+
+  it('returns OAuth metadata when a path issuer is given with a trailing slash and returned without it', async () => {
+    const metadata = {
+      ...validOAuthMetadata,
+      issuer: 'https://auth.example.com/application/o/app',
+    };
+
+    mockFetch.mockResolvedValueOnce({
+      ok: true,
+      status: 200,
+      text: async () => JSON.stringify(metadata),
+    });
+
+    await expect(
+      discoverAuthorizationServerMetadata(
+        'https://auth.example.com/application/o/app/',
+      ),
+    ).resolves.toEqual(metadata);
+  });
+
+  it('returns OIDC metadata when a path issuer is given with a trailing slash and returned unchanged', async () => {
+    const metadata = {
+      ...validOpenIdMetadata,
+      issuer: 'https://auth.example.com/application/o/app/',
+    };
+
+    // path-inserted OAuth, root OAuth, and path-inserted OIDC return 404
+    mockFetch
+      .mockResolvedValueOnce({ ok: false, status: 404 })
+      .mockResolvedValueOnce({ ok: false, status: 404 })
+      .mockResolvedValueOnce({ ok: false, status: 404 })
+      .mockResolvedValueOnce({
+        ok: true,
+        status: 200,
+        text: async () => JSON.stringify(metadata),
+      });
+
+    await expect(
+      discoverAuthorizationServerMetadata(
+        'https://auth.example.com/application/o/app/',
+      ),
+    ).resolves.toEqual(metadata);
+  });
+
+  it('rejects a double trailing slash for a path issuer given with a single trailing slash', async () => {
+    mockFetch.mockResolvedValueOnce({
+      ok: true,
+      status: 200,
+      text: async () =>
+        JSON.stringify({
+          ...validOAuthMetadata,
+          issuer: 'https://auth.example.com/application/o/app//',
+        }),
+    });
+
+    await expect(
+      discoverAuthorizationServerMetadata(
+        'https://auth.example.com/application/o/app/',
+      ),
+    ).rejects.toThrow(/does not match expected issuer/);
+  });
+
+  it('rejects a path issuer returned from the root OAuth discovery fallback', async () => {
+    mockFetch
+      .mockResolvedValueOnce({ ok: false, status: 404 })
+      .mockResolvedValueOnce({
+        ok: true,
+        status: 200,
+        text: async () =>
+          JSON.stringify({
+            ...validOAuthMetadata,
+            issuer: 'https://auth.example.com/application/o/app/',
+          }),
+      });
+
+    await expect(
+      discoverAuthorizationServerMetadata(
+        'https://auth.example.com/application/o/app/',
+      ),
+    ).rejects.toThrow(/does not match expected issuer/);
+  });
+
   it('accepts OAuth metadata when code challenge methods are omitted', async () => {
     mockFetch.mockResolvedValueOnce({
       ok: true,
