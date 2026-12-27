@@ -116,11 +116,15 @@ function renderToolCatalog(tools: CodeModeToolSet, prefix: string): string {
     return rendered.type;
   }
 
+  // Render every input type before any output type, so a large output
+  // schema cannot consume the budget later tools need for their inputs.
+  const inputs = new Map<string, string>();
   for (const name of signatures.keys()) {
-    const tool = tools[name]!;
-    const input = renderType(resolveInputSchema(tool));
-    const output = renderType(resolveOutputSchema(tool));
-    signatures.set(name, toolSignature(name, input, output));
+    inputs.set(name, renderType(resolveInputSchema(tools[name]!)));
+  }
+  for (const name of signatures.keys()) {
+    const output = renderType(resolveOutputSchema(tools[name]!));
+    signatures.set(name, toolSignature(name, inputs.get(name)!, output));
   }
 
   const lines = [start, ...aliases, declaration];
