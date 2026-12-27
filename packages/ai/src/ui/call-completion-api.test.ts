@@ -67,6 +67,7 @@ describe('callCompletionApi', () => {
           const setLoading = vi.fn();
           const setCompletion = vi.fn();
           const setError = vi.fn();
+          const onFinish = vi.fn();
           const onError = vi.fn();
           let resolveFirst!: (response: Response) => void;
           let rejectFirst!: (error: Error) => void;
@@ -87,7 +88,7 @@ describe('callCompletionApi', () => {
               controller = value;
             },
             getAbortController: (): AbortController | null => controller,
-            onFinish: undefined,
+            onFinish,
             onError,
           };
 
@@ -96,8 +97,9 @@ describe('callCompletionApi', () => {
             prompt: 'first',
             fetch: () => firstResponse,
           });
+          const firstController = options.getAbortController()!;
           if (outcome === 'abort') {
-            options.getAbortController()!.abort();
+            firstController.abort();
             rejectFirst(new DOMException('Aborted', 'AbortError'));
           }
 
@@ -113,6 +115,8 @@ describe('callCompletionApi', () => {
           });
           const secondController = options.getAbortController()!;
 
+          expect(firstController.signal.aborted).toBe(true);
+
           if (outcome === 'success') {
             resolveFirst(
               new Response(
@@ -126,6 +130,8 @@ describe('callCompletionApi', () => {
           }
           await first;
 
+          expect(onFinish).not.toHaveBeenCalled();
+          expect(onError).not.toHaveBeenCalled();
           expect(controller).toBe(secondController);
           expect(setLoading).toHaveBeenLastCalledWith(true);
           expect(setCompletion).toHaveBeenLastCalledWith('');
