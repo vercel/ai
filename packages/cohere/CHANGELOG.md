@@ -1,5 +1,11 @@
 # @ai-sdk/cohere
 
+## 3.0.84
+
+### Patch Changes
+
+- 566a9ad: fix(cohere): stop requiring `meta` in reranking responses, which failed validation on Zod >= 4.4 when a response omitted it
+
 ## 3.0.83
 
 ### Patch Changes
