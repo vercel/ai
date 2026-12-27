@@ -1,0 +1,43 @@
+---
+title: GreenPT
+description: Use GreenPT's Chat Completions API with the AI SDK OpenAI Compatible provider.
+---
+
+# GreenPT Provider
+
+The [GreenPT API](https://docs.greenpt.ai/get-started) serves open-weight language models through an OpenAI-compatible Chat Completions endpoint.
+
+## Setup
+
+In a project that uses the AI SDK, install the OpenAI Compatible provider:
+
+<InstallPackages packages="@ai-sdk/openai-compatible" />
+
+Set `GREENPT_API_KEY` in your server environment. Keep the key out of client-side code.
+
+## Generate text
+
+Use the base URL ending in `/v1`. The provider appends `/chat/completions` to it.
+
+```ts
+import { createOpenAICompatible } from '@ai-sdk/openai-compatible';
+import { generateText } from 'ai';
+
+const greenpt = createOpenAICompatible({
+  name: 'greenpt',
+  apiKey: process.env.GREENPT_API_KEY,
+  baseURL: 'https://api.greenpt.ai/v1',
+});
+
+const { text } = await generateText({
+  model: greenpt('glm-5.3'),
+  prompt: 'What is the capital of France?',
+});
+
+console.log(text);
+```
+
+This example uses the default EU endpoint. For US inference, set `baseURL` to
+`https://api.us.greenpt.ai/v1`. Check [region availability](https://docs.greenpt.ai/regions)
+before switching endpoints. You can list the available model IDs by calling
+`GET /models` on your chosen base URL with the same bearer token.
