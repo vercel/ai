@@ -9,7 +9,7 @@
   },
   "dependencies": {
     "@ai-sdk/google-vertex": "4.0.249",
-    "ai": "6.0.353",
+    "ai": "6.0.354",
     "geist": "^1.3.1",
     "next": "^15.5.21",
     "react": "^18",

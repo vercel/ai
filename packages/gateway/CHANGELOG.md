@@ -1,5 +1,12 @@
 # @ai-sdk/gateway
 
+## 3.0.259
+
+### Patch Changes
+
+- 40353e3: Backport: chore(provider/gateway): update gateway model settings files
+- a709691: Backport: chore(provider/gateway): update gateway model settings files
+
 ## 3.0.258
 
 ### Patch Changes
