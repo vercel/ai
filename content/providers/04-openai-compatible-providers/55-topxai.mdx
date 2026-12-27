@@ -1,23 +1,21 @@
 ---
 title: TopxAI
-description: Use the TopxAI OpenAI compatible API with the AI SDK.
+description: Use the TopxAI OpenAI-compatible API with the AI SDK.
 ---
 
 # TopxAI Provider
 
-[TopxAI](https://api.topxai.xyz/) provides the TopxAI models through an
-OpenAI-compatible API. You can use its Chat Completions endpoint with the AI
-SDK through the `@ai-sdk/openai-compatible` module.
+[TopxAI](https://api.topxai.xyz/) supports Chat Completions through the
+AI SDK's `@ai-sdk/openai-compatible` module.
 
 ## Setup
 
-Install the OpenAI Compatible provider:
+Install the OpenAI Compatible provider.
 
 <InstallPackages packages="@ai-sdk/openai-compatible" />
 
-Create a [TopxAI API key](https://api.topxai.xyz/keys) with the Auto route,
-which reaches every TopxAI model, and set the key as a server-side
-environment variable:
+Create a [TopxAI API key](https://api.topxai.xyz/keys) with the Auto route
+and set the key as a server-side environment variable.
 
 ```bash
 export TOPXAI_API_KEY=your-api-key
@@ -28,7 +26,7 @@ for details.
 
 ## Provider Instance
 
-Create a TopxAI provider instance with `createOpenAICompatible`:
+Create a TopxAI provider instance with `createOpenAICompatible`.
 
 ```ts
 import { createOpenAICompatible } from '@ai-sdk/openai-compatible';
@@ -46,7 +44,7 @@ header. `includeUsage: true` requests usage information in streaming responses.
 
 ## Language Models
 
-Create a language model by passing a TopxAI model ID to the provider instance:
+Create a language model by passing a TopxAI model ID to the provider instance.
 
 ```ts
 const model = topxai('topx-arc');
@@ -77,36 +75,35 @@ You can also use TopxAI language models with `streamText`.
 
 ## Supported Models and Capabilities
 
-TopxAI exposes the following text model IDs through its OpenAI-compatible Chat
-Completions endpoint:
+Use the `topx-` model IDs below with Chat Completions. The previous provider
+model IDs are no longer available. Switching routes does not restore them.
 
-| Model ID                                             | Use                                                                       |
-| ---------------------------------------------------- | ------------------------------------------------------------------------- |
-| `topx-arc`                                           | Balanced model for coding, analysis and agents                            |
-| `topx-orb`                                           | Most capable model for the hardest tasks                                  |
-| `topx-pip`                                           | Fast, low-cost model for everyday tasks                                   |
-| `topx-preview`                                       | For trying a new model early; stability and cache hits are not guaranteed |
-| `topx-pip-cyber`, `topx-arc-cyber`, `topx-orb-cyber` | Cyber models for security research; need Cyber access on the account      |
+| Model ID                                             | Use                                                |
+| ---------------------------------------------------- | -------------------------------------------------- |
+| `topx-arc`                                           | Coding, analysis and agents                        |
+| `topx-orb`                                           | Complex tasks with multiple steps                  |
+| `topx-cub`                                           | Long agent runs, large codebases and deep research |
+| `topx-pip`                                           | Fast responses for everyday tasks                  |
+| `topx-preview`                                       | Early access to a model that may change            |
+| `topx-pip-cyber`, `topx-arc-cyber`, `topx-orb-cyber` | Security research on accounts with Cyber access    |
 
-The available models can change. Use the authenticated
-[`GET /v1/models`](https://api.topxai.xyz/v1/models) endpoint or the
-[TopxAI price list](https://api.topxai.xyz/pricing) for the current IDs.
+Use the authenticated [`GET /v1/models`](https://api.topxai.xyz/v1/models)
+endpoint to check which models your key can access. See the
+[TopxAI price list](https://api.topxai.xyz/pricing) for the full catalog.
 
-`topx-decision` uses a separate endpoint (`POST /v1/systemone`), and
-`topx-image-fast`, `topx-image` and `topx-video` use the image and video
-endpoints; they are not available through this Chat Completions integration.
+For decisions, use `topx-decision` with `POST /v1/systemone`. Image and video
+generation also use [separate endpoints](https://api.topxai.xyz/docs/api-reference).
 
-Supported capabilities depend on the selected model and include:
+### Capabilities
 
-- text generation and streaming;
-- tool calling, including multi-step tool use with `stopWhen`
-  (`topx-arc`, `topx-orb` and `topx-pip` do not honour a `toolChoice` that
-  forces a call; use `auto`);
-- reasoning content for models that return it, such as `topx-pip-cyber`; and
-- structured output for models that support JSON Schema.
+- Generate text with `generateText` or stream responses with `streamText`.
+- Use `stopWhen` for multi-step tool calls. Use `toolChoice: 'auto'` with
+  `topx-arc`, `topx-orb`, `topx-cub` and `topx-pip`. These models choose when
+  to call tools and ignore requests to force a specific tool.
+- Read reasoning content from models that return it, such as `topx-pip-cyber`.
 
-To send JSON Schema structured-output requests, enable
-`supportsStructuredOutputs`:
+For models that support JSON Schema, enable `supportsStructuredOutputs`
+to request structured output.
 
 ```ts
 const topxai = createOpenAICompatible({
