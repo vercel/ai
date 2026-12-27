@@ -772,4 +772,26 @@ describe('createClaudeCodeStreamPartTranslator', () => {
       input: '{"city":"Oslo"}',
     });
   });
+
+  test('forwards rate_limit_event messages as raw stream parts', () => {
+    const translator = createTranslator();
+    const event = {
+      type: 'rate_limit_event',
+      rate_limit_info: {
+        status: 'rejected',
+        resetsAt: 1798300800,
+        rateLimitType: 'five_hour',
+      },
+      uuid: '00000000-0000-4000-8000-000000000001',
+      session_id: 'session-1',
+    };
+
+    const parts = translator.translate(event as never);
+    expect(parts).toEqual([
+      {
+        type: 'raw',
+        rawValue: event,
+      },
+    ]);
+  });
 });
