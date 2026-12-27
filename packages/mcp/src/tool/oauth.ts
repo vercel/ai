@@ -213,6 +213,36 @@ function getTrustedLoopbackOrigin(
   return isOAuthLoopbackHost(url.hostname) ? url.origin : undefined;
 }
 
+/**
+ * Guards the authorization endpoint before the host redirects the user to it.
+ * Unlike the token and registration endpoints, this URL is handed to
+ * `redirectToAuthorization`, where a non-HTTP(S) scheme from untrusted
+ * metadata could invoke a local protocol handler in browser/Electron hosts.
+ * Only HTTPS is allowed, plus HTTP(S) on the locally configured loopback
+ * origin (RFC 8252 §7.3).
+ */
+function assertSafeAuthorizationEndpoint(
+  endpointUrl: URL,
+  authorizationServerUrl: string | URL,
+): void {
+  const trustedOrigin = getTrustedLoopbackOrigin(authorizationServerUrl);
+  if (
+    trustedOrigin !== undefined &&
+    endpointUrl.origin === trustedOrigin &&
+    (endpointUrl.protocol === 'http:' || endpointUrl.protocol === 'https:')
+  ) {
+    return;
+  }
+
+  if (endpointUrl.protocol !== 'https:') {
+    throw new MCPClientOAuthError({
+      message: `OAuth authorization endpoint URL is not allowed: ${endpointUrl.href}`,
+    });
+  }
+
+  assertSafeOAuthEndpoint(endpointUrl);
+}
+
 function validateAuthorizationResponseIssuer({
   callbackIssuer,
   expectedIssuer,
@@ -833,6 +863,8 @@ export async function startAuthorization(
   } else {
     authorizationUrl = new URL('/authorize', authorizationServerUrl);
   }
+
+  assertSafeAuthorizationEndpoint(authorizationUrl, authorizationServerUrl);
 
   const challenge = await pkceChallenge();
   const codeVerifier = challenge.code_verifier;
@@ -1639,7 +1671,11 @@ async function authInternal(
   if (authorizationCode !== undefined) {
     if (provider.storedState) {
       const expectedState = await provider.storedState();
-      if (expectedState !== undefined && expectedState !== callbackState) {
+      // Fail closed: a provider that implements storedState opted into state
+      // validation, so a missing stored value (expired, cleared, or never
+      // saved) must not silently skip the CSRF check. Providers that do not
+      // implement storedState at all keep the previous behavior.
+      if (expectedState === undefined || expectedState !== callbackState) {
         throw new Error(
           'OAuth state parameter mismatch - possible CSRF attack',
         );
