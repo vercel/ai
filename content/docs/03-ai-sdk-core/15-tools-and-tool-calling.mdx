@@ -1375,7 +1375,14 @@ const result = await generateText({
           ],
         },
       ],
-      tools,
+      // Strip `execute` so the repair call only regenerates arguments
+      // instead of executing the tool before the parent `generateText` does.
+      tools: Object.fromEntries(
+        Object.entries(tools).map(([name, t]) => [
+          name,
+          { ...t, execute: undefined },
+        ]),
+      ),
     });
 
     const newToolCall = result.toolCalls.find(
