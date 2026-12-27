@@ -1171,4 +1171,45 @@ console.log(text);`,
     websiteUrl: 'https://clawfetch.ai',
     npmUrl: 'https://www.npmjs.com/package/@clawfetch/ai-sdk',
   },
+  {
+    slug: 'chartpatch',
+    name: 'Chartpatch',
+    description:
+      'Zero-row chart proposal and semantic validation tool for the AI SDK. Your server resolves rows by datasetId for the UI while toModelOutput strips rows from model history and returns structured CHART_INVALID repair guidance.',
+    packageName: '@chartpatch/ai-sdk',
+    tags: [
+      'charts',
+      'data-visualization',
+      'analytics',
+      'generative-ui',
+      'validation',
+    ],
+    installCommand: {
+      pnpm: 'pnpm add @chartpatch/ai-sdk @chartpatch/agent @chartpatch/core',
+      npm: 'npm install @chartpatch/ai-sdk @chartpatch/agent @chartpatch/core',
+      yarn: 'yarn add @chartpatch/ai-sdk @chartpatch/agent @chartpatch/core',
+      bun: 'bun add @chartpatch/ai-sdk @chartpatch/agent @chartpatch/core',
+    },
+    codeExample: `import { chartSystemPrompt } from '@chartpatch/agent';
+import { chartTool } from '@chartpatch/ai-sdk';
+import { convertToModelMessages, isStepCount, streamText } from 'ai';
+
+const tools = {
+  query, // returns { datasetId, fields, completeness } — never rows
+  chart: chartTool({
+    resolveDataset: id => lookupAuthorizedDataset(user, id),
+  }),
+};
+
+const result = streamText({
+  model: 'openai/gpt-5-mini',
+  system: chartSystemPrompt({ toolName: 'chart' }),
+  tools,
+  stopWhen: isStepCount(4),
+  messages: await convertToModelMessages(uiMessages, { tools }),
+});`,
+    docsUrl: 'https://chartpatch.dev/docs/ai-chat',
+    websiteUrl: 'https://chartpatch.dev',
+    npmUrl: 'https://www.npmjs.com/package/@chartpatch/ai-sdk',
+  },
 ];
