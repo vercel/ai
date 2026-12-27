@@ -38,7 +38,6 @@ export const cohereRerankingResponseSchema = lazySchema(() =>
             .nullish(),
         }),
       ),
-      meta: z.any(),
     }),
   ),
 );
