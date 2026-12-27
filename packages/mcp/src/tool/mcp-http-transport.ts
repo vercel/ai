@@ -26,6 +26,8 @@ import {
 } from './types';
 import { encodeMCPHeaderValue } from './mcp-http-headers';
 
+const MAX_TIMER_DELAY = 2 ** 31 - 1;
+
 const MCP_NAME_PARAM_METHODS = new Set([
   'tools/call',
   'prompts/get',
@@ -72,6 +74,9 @@ export class HttpMCPTransport implements MCPTransport {
   // Inbound SSE resumption and reconnection state
   private lastInboundEventId?: string;
   private inboundReconnectAttempts = 0;
+  private emptyInboundStreams = 0;
+  private inboundRetryDelay?: number;
+  private inboundReconnectTimer?: ReturnType<typeof setTimeout>;
   private readonly reconnectionOptions = {
     initialReconnectionDelay: 1000,
     maxReconnectionDelay: 30000,
@@ -249,6 +254,7 @@ export class HttpMCPTransport implements MCPTransport {
   }
 
   async close(options?: { signal?: AbortSignal }): Promise<void> {
+    clearTimeout(this.inboundReconnectTimer);
     this.inboundSseConnection?.close();
     this.abortController?.abort();
 
@@ -597,10 +603,20 @@ export class HttpMCPTransport implements MCPTransport {
       return;
     }
 
-    const delay = this.getNextReconnectionDelay(this.inboundReconnectAttempts);
+    const delay =
+      this.inboundRetryDelay ??
+      this.getNextReconnectionDelay(this.inboundReconnectAttempts);
     this.inboundReconnectAttempts += 1;
-    setTimeout(() => {
-      if (this.abortController?.signal.aborted) return;
+    const previousConnection = this.inboundSseConnection;
+    clearTimeout(this.inboundReconnectTimer);
+    this.inboundReconnectTimer = setTimeout(() => {
+      if (
+        this.abortController?.signal.aborted ||
+        // e.g. a 202 response reopened the stream in the meantime
+        this.inboundSseConnection !== previousConnection
+      ) {
+        return;
+      }
       this.startInboundSse(false, this.lastInboundEventId);
     }, delay);
   }
@@ -689,16 +705,57 @@ export class HttpMCPTransport implements MCPTransport {
         return;
       }
 
+      const isEventStream = response.headers
+        .get('content-type')
+        ?.includes('text/event-stream');
       const stream = response.body
         .pipeThrough(new TextDecoderStream())
-        .pipeThrough(new EventSourceParserStream());
+        .pipeThrough(
+          new EventSourceParserStream({
+            onRetry: retry => {
+              this.inboundRetryDelay = Math.min(retry, MAX_TIMER_DELAY);
+            },
+          }),
+        );
       const reader = stream.getReader();
+      const openedAt = Date.now();
+      let receivedEvent = false;
+
+      // Servers and proxies can end an idle stream at any time.
+      const handleStreamEnd = () => {
+        // Ignore streams that the client closed or replaced.
+        if (
+          this.inboundSseConnection !== connection ||
+          this.abortController?.signal.aborted
+        ) {
+          return;
+        }
+        this.inboundSseConnection = undefined;
+
+        const isEmpty =
+          !receivedEvent &&
+          Date.now() - openedAt <
+            this.reconnectionOptions.initialReconnectionDelay;
+        this.emptyInboundStreams = isEmpty ? this.emptyInboundStreams + 1 : 0;
+
+        // Do not keep polling a server that ends every stream right away.
+        if (
+          isEventStream &&
+          this.emptyInboundStreams <= this.reconnectionOptions.maxRetries
+        ) {
+          this.scheduleInboundSseReconnection();
+        }
+      };
 
       const processEvents = async () => {
         try {
           while (true) {
             const { done, value } = await reader.read();
-            if (done) return;
+            if (done) {
+              handleStreamEnd();
+              return;
+            }
+            receivedEvent = true;
             const { event, data, id } = value;
 
             if (id) {
@@ -729,7 +786,7 @@ export class HttpMCPTransport implements MCPTransport {
         }
       };
 
-      this.inboundSseConnection = {
+      const connection = {
         close: () => {
           void reader.cancel().catch(error => {
             if (error instanceof Error && error.name === 'AbortError') {
@@ -739,6 +796,7 @@ export class HttpMCPTransport implements MCPTransport {
           });
         },
       };
+      this.inboundSseConnection = connection;
       this.inboundReconnectAttempts = 0;
       void processEvents().catch(error => {
         if (error instanceof Error && error.name === 'AbortError') {
