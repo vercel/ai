@@ -171,6 +171,10 @@ export function useObject<
 
       setIsLoading(true);
 
+      try {
+        abortControllerRef.current?.abort();
+      } catch {}
+
       abortControllerRef.current = abortController;
 
       // Resolve headers at request time (supports async functions for dynamic auth tokens)
@@ -219,15 +223,21 @@ export function useObject<
           },
 
           async close() {
-            if (abortControllerRef.current === abortController) {
-              setIsLoading(false);
+            if (abortControllerRef.current !== abortController) {
+              return;
             }
+
+            setIsLoading(false);
 
             if (onFinish != null) {
               const validationResult = await safeValidateTypes({
                 value: latestObject,
                 schema: asSchema(schema),
               });
+
+              if (abortControllerRef.current !== abortController) {
+                return;
+              }
 
               await onFinish(
                 validationResult.success
@@ -244,6 +254,10 @@ export function useObject<
       );
     } catch (error) {
       if (isAbortError(error)) {
+        return;
+      }
+
+      if (abortControllerRef.current !== abortController) {
         return;
       }
 
