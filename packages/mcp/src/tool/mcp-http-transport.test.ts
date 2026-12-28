@@ -1116,7 +1116,7 @@ describe('HttpMCPTransport', () => {
     const write = (index: number, text: string) =>
       streams[index].enqueue(new TextEncoder().encode(text));
 
-    const setup = (createResponse?: () => Response) => {
+    const setup = (createResponse?: () => Response | Promise<Response>) => {
       transport = createLegacyHttpTransport({
         url: 'http://localhost:4000/mcp',
         fetch: async (_url, init) => {
@@ -1125,7 +1125,7 @@ describe('HttpMCPTransport', () => {
           }
           requests.push(new Headers(init.headers));
           return (
-            createResponse?.() ??
+            (await createResponse?.()) ??
             new Response(
               new ReadableStream<Uint8Array>({
                 start(controller) {
@@ -1233,6 +1233,76 @@ describe('HttpMCPTransport', () => {
       await vi.advanceTimersByTimeAsync(60_000);
 
       expect(requests).toHaveLength(2);
+    });
+
+    describe('when a 202 response arrives around the scheduled reconnect', () => {
+      let isPending: boolean;
+      let resolveRequest: () => void;
+
+      const sendNotification = () =>
+        transport.send({
+          jsonrpc: '2.0',
+          method: 'notifications/initialized',
+        });
+
+      beforeEach(async () => {
+        isPending = false;
+        setup(() =>
+          isPending
+            ? new Promise<Response>(resolve => {
+                resolveRequest = () =>
+                  resolve(
+                    new Response(new ReadableStream<Uint8Array>(), {
+                      headers: eventStream,
+                    }),
+                  );
+              })
+            : new Response(
+                new ReadableStream<Uint8Array>({
+                  start(controller) {
+                    streams.push(controller);
+                  },
+                }),
+                { headers: eventStream },
+              ),
+        );
+        await transport.start();
+        await vi.advanceTimersByTimeAsync(60_000);
+        write(
+          0,
+          'id: event-1\ndata: {"jsonrpc":"2.0","method":"notifications/tools/list_changed"}\n\n',
+        );
+        streams[0].close();
+        await vi.advanceTimersByTimeAsync(0);
+        isPending = true;
+      });
+
+      it('should send the last event ID', async () => {
+        await sendNotification();
+        await vi.advanceTimersByTimeAsync(0);
+
+        expect(requests).toHaveLength(2);
+        expect(requests[1].get('last-event-id')).toBe('event-1');
+      });
+
+      it('should cancel the scheduled reconnect while the request is pending', async () => {
+        await sendNotification();
+        await vi.advanceTimersByTimeAsync(60_000);
+        expect(requests).toHaveLength(2);
+
+        resolveRequest();
+        await vi.advanceTimersByTimeAsync(60_000);
+        expect(requests).toHaveLength(2);
+      });
+
+      it('should not open another stream while the reconnect is pending', async () => {
+        await vi.advanceTimersByTimeAsync(1000);
+        expect(requests).toHaveLength(2);
+
+        await sendNotification();
+        await vi.advanceTimersByTimeAsync(60_000);
+        expect(requests).toHaveLength(2);
+      });
     });
 
     it('should not reconnect after the transport is closed', async () => {

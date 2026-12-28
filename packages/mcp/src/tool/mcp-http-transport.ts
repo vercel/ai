@@ -77,6 +77,7 @@ export class HttpMCPTransport implements MCPTransport {
   private emptyInboundStreams = 0;
   private inboundRetryDelay?: number;
   private inboundReconnectTimer?: ReturnType<typeof setTimeout>;
+  private isReopeningInboundSse = false;
   private readonly reconnectionOptions = {
     initialReconnectionDelay: 1000,
     maxReconnectionDelay: 30000,
@@ -140,7 +141,7 @@ export class HttpMCPTransport implements MCPTransport {
     }
 
     if (!this.inboundSseConnection) {
-      this.startInboundSse();
+      void this.startInboundSse();
     }
   }
 
@@ -249,7 +250,7 @@ export class HttpMCPTransport implements MCPTransport {
       this.protocolVersion != null &&
       this.protocolVersion !== LATEST_PROTOCOL_VERSION
     ) {
-      this.startInboundSse();
+      void this.startInboundSse();
     }
   }
 
@@ -353,8 +354,8 @@ export class HttpMCPTransport implements MCPTransport {
         if (response.status === 202) {
           // If inbound SSE was not available earlier (e.g. 405 before init), try again now
           // Do not await to avoid blocking send()
-          if (!this.isModernProtocol() && !this.inboundSseConnection) {
-            this.startInboundSse();
+          if (!this.inboundSseConnection) {
+            this.reopenInboundSse();
           }
           return;
         }
@@ -612,24 +613,36 @@ export class HttpMCPTransport implements MCPTransport {
     this.inboundReconnectTimer = setTimeout(() => {
       if (
         this.abortController?.signal.aborted ||
-        // e.g. a 202 response reopened the stream in the meantime
         this.inboundSseConnection !== previousConnection
       ) {
         return;
       }
-      this.startInboundSse(false, this.lastInboundEventId);
+      this.reopenInboundSse();
     }, delay);
   }
 
-  private startInboundSse(
+  // Resumes after the last received event. Replaces a scheduled reconnect, and
+  // does nothing while another request to reopen the stream is pending.
+  private reopenInboundSse(): void {
+    if (this.isReopeningInboundSse) {
+      return;
+    }
+    clearTimeout(this.inboundReconnectTimer);
+    this.isReopeningInboundSse = true;
+    void this.startInboundSse(false, this.lastInboundEventId).finally(() => {
+      this.isReopeningInboundSse = false;
+    });
+  }
+
+  private async startInboundSse(
     triedAuth: boolean = false,
     resumeToken?: string,
-  ): void {
+  ): Promise<void> {
     if (this.isModernProtocol()) {
       return;
     }
 
-    void this.openInboundSse(triedAuth, resumeToken).catch(error => {
+    await this.openInboundSse(triedAuth, resumeToken).catch(error => {
       if (error instanceof Error && error.name === 'AbortError') {
         return;
       }
