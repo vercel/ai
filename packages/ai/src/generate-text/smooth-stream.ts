@@ -139,6 +139,7 @@ export function smoothStream<TOOLS extends ToolSet>({
     }
 
     return new TransformStream<TextStreamPart<TOOLS>, TextStreamPart<TOOLS>>({
+      flush: flushBuffer,
       async transform(chunk, controller) {
         if (chunk.type === 'ping') {
           controller.enqueue(chunk);
