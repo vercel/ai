@@ -1,0 +1,151 @@
+---
+title: deRouter
+description: Use the deRouter OpenAI compatible API with the AI SDK.
+---
+
+# deRouter Provider
+
+[deRouter](https://derouter.app) is a router for about 560 AI models behind one API key, with uncensored open models by default. It runs no models itself: each request goes to a supplier of the model, and the price is the supplier's price plus 5%. Credit is paid with SOL or USDC. You can use it with the AI SDK through the `@ai-sdk/openai-compatible` module.
+
+<Note type="warning">
+  Uncensored models refuse less, so they also warn less. Review outputs before
+  using them in an application, and follow deRouter's [terms of
+  use](https://derouter.app/terms).
+</Note>
+
+## Setup
+
+The deRouter provider is available via the `@ai-sdk/openai-compatible` module as it is compatible with the OpenAI API. You can install it with:
+
+<InstallPackages packages="@ai-sdk/openai-compatible" />
+
+Create an API key in the [deRouter app](https://derouter.app/app/#/keys), with or without a Solana wallet, or run `npx derouterapp key`, which makes a key without a wallet. Keys start with `drk_`. A new account gets $0.10 of credit once. Set the key as a server-side environment variable:
+
+```bash
+export DEROUTER_API_KEY=your-api-key
+```
+
+## Provider Instance
+
+To use deRouter, create a custom provider instance with the `createOpenAICompatible` function from `@ai-sdk/openai-compatible`:
+
+```ts
+import { createOpenAICompatible } from '@ai-sdk/openai-compatible';
+
+const derouter = createOpenAICompatible({
+  name: 'derouter',
+  apiKey: process.env.DEROUTER_API_KEY,
+  baseURL: 'https://api.derouter.app/v1',
+  includeUsage: true,
+});
+```
+
+`includeUsage` returns token usage for streamed responses.
+
+## Language Models
+
+You can create deRouter models using the provider instance. The first argument is a model ID from the public model list, `GET https://api.derouter.app/v1/models`, which needs no key:
+
+```ts
+const model = derouter('coder3101/gemma-4-31B-it-heretic-TEE');
+```
+
+`coder3101/gemma-4-31B-it-heretic-TEE` (Gemma 4 31B Heretic) is deRouter's default model. It takes text and image input and supports tool calling. For every model, the list gives its context length, its output limit, its price per million tokens and its suppliers. See the [API reference](https://derouter.app/docs) for the request fields, backup models and errors.
+
+### Example
+
+You can use deRouter language models to generate text with the `generateText` function:
+
+```ts
+import { createOpenAICompatible } from '@ai-sdk/openai-compatible';
+import { generateText } from 'ai';
+
+const derouter = createOpenAICompatible({
+  name: 'derouter',
+  apiKey: process.env.DEROUTER_API_KEY,
+  baseURL: 'https://api.derouter.app/v1',
+  includeUsage: true,
+});
+
+const { text } = await generateText({
+  model: derouter('coder3101/gemma-4-31B-it-heretic-TEE'),
+  prompt: 'Which git command undoes the last commit but keeps the changes?',
+});
+
+console.log(text);
+```
+
+deRouter language models can also generate text in a streaming fashion with the `streamText` function:
+
+```ts
+import { createOpenAICompatible } from '@ai-sdk/openai-compatible';
+import { streamText } from 'ai';
+
+const derouter = createOpenAICompatible({
+  name: 'derouter',
+  apiKey: process.env.DEROUTER_API_KEY,
+  baseURL: 'https://api.derouter.app/v1',
+  includeUsage: true,
+});
+
+const result = streamText({
+  model: derouter('coder3101/gemma-4-31B-it-heretic-TEE'),
+  prompt:
+    'Write a bash one-liner that lists the five largest files in a directory.',
+});
+
+for await (const textPart of result.textStream) {
+  process.stdout.write(textPart);
+}
+
+console.log(await result.usage);
+```
+
+### Tool Calling
+
+Tool calling and multi-step tool use work with the standard AI SDK APIs on models that support tools:
+
+```ts
+import { createOpenAICompatible } from '@ai-sdk/openai-compatible';
+import { generateText, isStepCount, tool } from 'ai';
+import { z } from 'zod';
+
+const derouter = createOpenAICompatible({
+  name: 'derouter',
+  apiKey: process.env.DEROUTER_API_KEY,
+  baseURL: 'https://api.derouter.app/v1',
+  includeUsage: true,
+});
+
+const { text } = await generateText({
+  model: derouter('coder3101/gemma-4-31B-it-heretic-TEE'),
+  tools: {
+    readFile: tool({
+      description: 'Read a file from the project',
+      inputSchema: z.object({ path: z.string() }),
+      execute: async ({ path }) =>
+        path === 'package.json'
+          ? '{ "scripts": { "test": "vitest" } }'
+          : 'file not found',
+    }),
+  },
+  stopWhen: isStepCount(5),
+  prompt: 'Read package.json and tell me which test runner the project uses.',
+});
+
+console.log(text);
+```
+
+## Supported Settings
+
+deRouter passes the request fields, such as `temperature`, `topP`, `stopSequences` and the response format, to the supplier unchanged, so what a model accepts depends on its supplier. The answer names the supplier in the `x-derouter-upstream` header.
+
+If a supplier fails before the first token, deRouter asks the next supplier of the same model. The default model also has backup models, and the `model` field of the response names the model that answered.
+
+Without an API key, when you leave out `apiKey`, the default model answers 10 messages a day per IP address, with up to 1,024 output tokens each. Other models need a key.
+
+## Resources
+
+- [deRouter API reference](https://derouter.app/docs)
+- [deRouter model list](https://api.derouter.app/v1/models)
+- [AI SDK OpenAI Compatible provider](/providers/openai-compatible-providers)
