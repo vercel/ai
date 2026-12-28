@@ -18,7 +18,7 @@ import {
   type ProviderMetadata,
   type JSONValue,
 } from 'ai';
-import { secureJsonParse } from '@ai-sdk/provider-utils';
+import { isRecord, secureJsonParse } from '@ai-sdk/provider-utils';
 
 import type {
   LangGraphEventState,
@@ -147,6 +147,63 @@ const MULTIMODAL_CONTENT_BLOCK_TYPES = new Set([
   'file',
 ]);
 
+function isNonEmptyString(value: unknown): value is string {
+  return typeof value === 'string' && value.length > 0;
+}
+
+/**
+ * Checks whether a multimodal block actually carries media, either inline
+ * (data), by reference (url, fileId, legacy id), or as plain text (text,
+ * used by plain-text file blocks). Objects that merely share a type such as
+ * { type: 'file', name: 'report.pdf', size: 42 } do not.
+ */
+function hasMediaPayload(block: Record<string, unknown>): boolean {
+  const { data } = block;
+  if (
+    isNonEmptyString(data) ||
+    data instanceof Uint8Array ||
+    data instanceof ArrayBuffer
+  ) {
+    return true;
+  }
+
+  if (isNonEmptyString(block.url) || isNonEmptyString(block.fileId)) {
+    return true;
+  }
+
+  // Legacy data content blocks reference uploaded files by id.
+  if (block.source_type === 'id' && isNonEmptyString(block.id)) {
+    return true;
+  }
+
+  if (isNonEmptyString(block.text)) {
+    return true;
+  }
+
+  // Legacy OpenAI-style image blocks: image_url is a URL or { url }.
+  const imageUrl = block.image_url;
+  if (
+    isNonEmptyString(imageUrl) ||
+    (isRecord(imageUrl) && isNonEmptyString(imageUrl.url))
+  ) {
+    return true;
+  }
+
+  // Provider-native blocks (e.g. Anthropic) nest the payload under source.
+  const { source } = block;
+  if (
+    isRecord(source) &&
+    (isNonEmptyString(source.data) ||
+      isNonEmptyString(source.url) ||
+      isNonEmptyString(source.file_id) ||
+      isNonEmptyString(source.fileId))
+  ) {
+    return true;
+  }
+
+  return false;
+}
+
 function isMultimodalContentBlockArray(
   value: unknown,
 ): value is ContentBlock.Standard[] {
@@ -154,27 +211,23 @@ function isMultimodalContentBlockArray(
     return false;
   }
 
-  let hasMultimodalBlock = false;
+  let hasMediaBlock = false;
   for (const item of value) {
-    if (
-      typeof item !== 'object' ||
-      item === null ||
-      Array.isArray(item) ||
-      typeof (item as Record<string, unknown>).type !== 'string'
-    ) {
+    if (!isRecord(item) || typeof item.type !== 'string') {
       return false;
     }
 
-    if (
-      MULTIMODAL_CONTENT_BLOCK_TYPES.has(
-        (item as Record<string, unknown>).type as string,
-      )
-    ) {
-      hasMultimodalBlock = true;
+    if (MULTIMODAL_CONTENT_BLOCK_TYPES.has(item.type)) {
+      // A media-typed entry without media content is plain JSON data,
+      // e.g. a file listing, so keep the whole array serialized.
+      if (!hasMediaPayload(item)) {
+        return false;
+      }
+      hasMediaBlock = true;
     }
   }
 
-  return hasMultimodalBlock;
+  return hasMediaBlock;
 }
 
 export function convertToolResultPart(block: ToolResultPart): ToolMessage {
