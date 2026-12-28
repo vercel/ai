@@ -1,0 +1,89 @@
+---
+title: Bilinc
+description: Learn how to use Bilinc with the AI SDK for shared, versioned agent memory.
+---
+
+# Bilinc
+
+[Bilinc](https://bilinc.space) is hosted memory that several agents and teammates can share. Each memory is a versioned entry that records where it came from, so you can read its history and roll back to a snapshot.
+
+The [`bilinc-ai-sdk`](https://www.npmjs.com/package/bilinc-ai-sdk) package, maintained by ReARC Labs, is the AI SDK adapter. It does not provide a language model. It works with any AI SDK model:
+
+| Export                   | Description                                                                                            |
+| ------------------------ | ------------------------------------------------------------------------------------------------------ |
+| `bilincTools`            | `searchMemories` and `addMemory` tools, plus an optional read-only `memoryHistory` tool.               |
+| `bilincMemoryMiddleware` | Language model middleware that recalls relevant memories before each call and adds them to the prompt. |
+| `createBilincClient`     | A small client for the Bilinc REST API that you can share between the tools and the middleware.        |
+
+The package is ESM-only and requires AI SDK 7.
+
+## Setup
+
+<InstallPackages packages="bilinc-ai-sdk" />
+
+Create an API key at [bilinc.space](https://bilinc.space) and set it as an environment variable:
+
+```bash
+BILINC_API_KEY=your-bilinc-api-key
+```
+
+## Memory Tools
+
+`bilincTools` lets the model decide when to save a memory and when to look one up:
+
+```ts
+import { bilincTools } from 'bilinc-ai-sdk';
+import { generateText, isStepCount } from 'ai';
+
+const { text } = await generateText({
+  model: 'anthropic/claude-sonnet-5.5',
+  tools: bilincTools({ namespace: 'user-123' }),
+  stopWhen: isStepCount(5),
+  prompt: 'Remember that my favorite editor is Neovim.',
+});
+```
+
+| Option      | Default    | Description                                                                     |
+| ----------- | ---------- | ------------------------------------------------------------------------------- |
+| `namespace` | Required   | The user or project the memories belong to.                                     |
+| `keyPrefix` | `"ai-sdk"` | First part of every key. Memories are stored at `<keyPrefix>:<namespace>:<id>`. |
+| `writable`  | `true`     | Set to `false` to leave out `addMemory`.                                        |
+| `history`   | `false`    | Set to `true` to add `memoryHistory`, which shows how one memory changed.       |
+
+If a Bilinc request fails, the tool returns an `error` code to the model instead of throwing. There is no delete tool.
+
+## Automatic Recall
+
+`bilincMemoryMiddleware` recalls memories before every model call, so the model does not need tools to read them:
+
+```ts
+import { anthropic } from '@ai-sdk/anthropic';
+import { bilincMemoryMiddleware } from 'bilinc-ai-sdk';
+import { generateText, wrapLanguageModel } from 'ai';
+
+const model = wrapLanguageModel({
+  model: anthropic('claude-sonnet-5.5'),
+  middleware: bilincMemoryMiddleware({ namespace: 'user-123' }),
+});
+
+const { text } = await generateText({
+  model,
+  prompt: 'Which editor should I configure?',
+});
+```
+
+The last user message is the search query. The recalled memories are added as a system message after your own instructions and are marked as data, not instructions. The middleware never saves anything. If Bilinc is unreachable, the call continues without memories.
+
+Use the middleware together with `bilincTools` when the model should also save memories.
+
+## Multi-User Applications
+
+Take `namespace` from your authenticated session, and call `bilincTools` or `bilincMemoryMiddleware` inside your request handler so each request uses the right user.
+
+A namespace organizes memories within one Bilinc workspace. It is not an access boundary. If tenants must be strictly separated, use one Bilinc workspace and API key per tenant.
+
+Bilinc searches the whole workspace, and the package then keeps only the memories in your namespace. A search can therefore return fewer memories than requested.
+
+## More Information
+
+See the [Bilinc documentation](https://bilinc.space/docs) and the [source on GitHub](https://github.com/ReARCLabs/bilinc-ai-sdk).

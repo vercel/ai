@@ -355,6 +355,33 @@ The tools read `UPSTASH_REDIS_REST_URL` and `UPSTASH_REDIS_REST_TOKEN` from the 
 
 See the [Upstash AgentKit provider documentation](/providers/community-providers/upstash-agentkit) for full setup and configuration. It also covers chat history, search tools for RAG, rate limiting, and tool caching.
 
+### Bilinc
+
+[Bilinc](https://bilinc.space) is hosted memory that several agents and teammates can share. Each memory is a versioned entry that records where it came from, so you can read its history and roll back to a snapshot. The [`bilinc-ai-sdk`](https://www.npmjs.com/package/bilinc-ai-sdk) package provides `searchMemories` and `addMemory` tools, plus a middleware that recalls relevant memories before each call.
+
+```bash
+pnpm add bilinc-ai-sdk
+```
+
+```ts
+__PROVIDER_IMPORT__;
+import { bilincTools } from 'bilinc-ai-sdk';
+import { ToolLoopAgent } from 'ai';
+
+const agent = new ToolLoopAgent({
+  model: __MODEL__,
+  tools: bilincTools({ namespace: 'user-123' }),
+});
+
+const result = await agent.generate({
+  prompt: 'Remember that my favorite editor is Neovim',
+});
+```
+
+The tools read `BILINC_API_KEY` from the environment by default. In multi-user apps, take `namespace` from your authenticated session and call `bilincTools` inside your request handler. A namespace is not an access boundary, so use one Bilinc workspace and API key per tenant when tenants must be strictly separated. The package requires AI SDK 7 and works with any AI SDK provider.
+
+See the [Bilinc provider documentation](/providers/community-providers/bilinc) for full setup and configuration.
+
 ## Custom Tool
 
 Building your own memory tool from scratch is the most flexible approach. You control the storage format, the interface, and the retrieval logic. This requires the most upfront work but gives you full ownership of how memory works, with no provider lock-in and no external dependencies.
