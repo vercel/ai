@@ -1,0 +1,123 @@
+---
+title: ViewChat
+description: View AI SDK agent conversations with automatic secret redaction and hosted MCP access in ViewChat
+---
+
+# ViewChat Observability
+
+[ViewChat](https://view-chat.com) is a lightweight conversation viewer, automatic secret redaction layer, and hosted MCP server for client-facing AI agents. It ingests OpenTelemetry spans emitted by the AI SDK over OTLP/HTTP JSON and reconstructs readable conversation timelines for both engineers and non-technical stakeholders. With the AI SDK, it captures:
+
+- Every `generateText`, `streamText`, reasoning, and tool call/result span, deduplicated into a single conversation thread
+- Conversations grouped by `conversationId` (or `sessionId`), organized into groups via `group`, and attributed to `userId` from the call's runtime context
+- Automatic server-side redaction of API keys, bearer tokens, JWTs, and private keys before storage
+- Shareable anonymized snapshots and a hosted MCP server so coding agents can inspect production transcripts
+
+## Setup
+
+ViewChat accepts OTLP/HTTP JSON traces (`Content-Type: application/json`) at `https://api.view-chat.com/v1/traces`. Register the AI SDK's OpenTelemetry integration and point an OTLP/HTTP JSON exporter at ViewChat.
+
+Install the packages:
+
+<InstallPackages packages="ai @ai-sdk/otel @opentelemetry/sdk-node @opentelemetry/exporter-trace-otlp-http" />
+
+Sign in at [view-chat.com](https://view-chat.com) and copy your account API token. Set it in your environment:
+
+```bash filename=".env"
+VIEWCHAT_API_KEY="..."
+```
+
+In Next.js, use the `register` hook in `instrumentation.ts` to load the setup only in the Node.js runtime:
+
+```ts filename="instrumentation.ts"
+export async function register() {
+  if (process.env.NEXT_RUNTIME === 'nodejs') {
+    await import('./instrumentation.node');
+  }
+}
+```
+
+Create `instrumentation.node.ts` alongside `instrumentation.ts` to start the OpenTelemetry SDK and register telemetry once at startup. Keeping the Node.js imports in this separate file prevents them from being included in Edge bundles:
+
+```ts filename="instrumentation.node.ts"
+import { NodeSDK } from '@opentelemetry/sdk-node';
+import { OTLPTraceExporter } from '@opentelemetry/exporter-trace-otlp-http';
+import { registerTelemetry } from 'ai';
+import { OpenTelemetry } from '@ai-sdk/otel';
+
+const sdk = new NodeSDK({
+  traceExporter: new OTLPTraceExporter({
+    url: 'https://api.view-chat.com/v1/traces',
+    headers: {
+      Authorization: `Bearer ${process.env.VIEWCHAT_API_KEY}`,
+    },
+  }),
+});
+sdk.start();
+
+registerTelemetry(new OpenTelemetry({ runtimeContext: true }));
+```
+
+If you use `@vercel/otel` in Next.js, you can configure `OTLPHttpJsonTraceExporter` directly in `instrumentation.ts` instead:
+
+```ts filename="instrumentation.ts"
+import { registerTelemetry } from 'ai';
+import { OpenTelemetry } from '@ai-sdk/otel';
+import { registerOTel, OTLPHttpJsonTraceExporter } from '@vercel/otel';
+
+registerTelemetry(new OpenTelemetry({ runtimeContext: true }));
+
+export function register() {
+  registerOTel({
+    serviceName: 'support-agent',
+    traceExporter: new OTLPHttpJsonTraceExporter({
+      url: 'https://api.view-chat.com/v1/traces',
+      headers: {
+        Authorization: `Bearer ${process.env.VIEWCHAT_API_KEY}`,
+      },
+    }),
+  });
+}
+```
+
+Pass `conversationId`, `group`, and optionally `userId` through `runtimeContext`, and opt them into telemetry via `includeRuntimeContext`. ViewChat uses `conversationId` (or `sessionId`) to stitch multi-turn calls into one conversation and `group` to organize conversations by customer or agent:
+
+```ts
+import { generateText } from 'ai';
+import { openai } from '@ai-sdk/openai';
+
+const { text } = await generateText({
+  model: openai('gpt-6-astra'),
+  prompt: 'Did my refund go through?',
+  runtimeContext: {
+    conversationId: 'ticket-1001',
+    group: 'customer-support',
+    userId: 'user-42',
+  },
+  telemetry: {
+    isEnabled: true,
+    functionId: 'support-agent',
+    includeRuntimeContext: {
+      conversationId: true,
+      group: true,
+      userId: true,
+    },
+  },
+});
+```
+
+The AI SDK leaves runtime context out of telemetry unless a field is listed in `includeRuntimeContext`. Keep secrets and sensitive request data out of that list.
+
+You can also pass a default group via the `x-view-chat-group` header on the OTLP exporter, or omit `group` to fall back to OpenTelemetry's `service.name`.
+
+<Note>
+  ViewChat expects OTLP/HTTP JSON (`@opentelemetry/exporter-trace-otlp-http` or
+  `OTLPHttpJsonTraceExporter` from `@vercel/otel`), not OTLP protobuf
+  (`@opentelemetry/exporter-trace-otlp-proto`).
+</Note>
+
+If your app already runs an OpenTelemetry SDK, add a `BatchSpanProcessor` configured with the same `OTLPTraceExporter` to your existing `spanProcessors` instead of creating a second SDK.
+
+## Resources
+
+- [ViewChat OpenTelemetry documentation](https://view-chat.com/docs/#opentelemetry)
+- [ViewChat](https://view-chat.com)
