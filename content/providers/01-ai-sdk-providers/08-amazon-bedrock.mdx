@@ -378,6 +378,17 @@ const model = amazonBedrock(profileArn, {
 For an underlying model that does not reliably support native structured
 output, set `structuredOutputMode` to `"jsonTool"`.
 
+### Strict Tool Inputs
+
+On supported models such as Claude Sonnet 4.6, set `strict: true` on a
+function tool to enable [strict mode](/docs/ai-sdk-core/tools-and-tool-calling#strict-mode).
+Set `additionalProperties: false` on every object in the tool's JSON schema,
+including nested objects and objects in arrays.
+
+If the provider marks the model as unsupported for strict tool use or an
+object allows additional properties, the provider sends the tool without
+`strict` and returns a warning.
+
 ### File Inputs
 
 <Note type="warning">
@@ -873,11 +884,6 @@ Via Anthropic, Amazon Bedrock provides three provider-defined tools that can be 
 3. **Computer Tool**: Enables control of keyboard and mouse actions on a computer.
 
 They are available via the `tools` property of the provider instance.
-
-<Note>
-  Amazon Bedrock does not support strict mode on tool definitions. Setting
-  `strict: true` on a tool will be ignored and a warning will be emitted.
-</Note>
 
 ### Bash Tool
 
