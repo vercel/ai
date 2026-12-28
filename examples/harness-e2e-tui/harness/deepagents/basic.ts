@@ -5,5 +5,6 @@ await runTUI({
   agent: deepAgentsHarnessAgent,
   entrypointUrl: import.meta.url,
   ports: [4000],
+  sandboxMode: 'upfront',
   title: 'Deep Agents — Basic',
 });

@@ -80,6 +80,34 @@ const WRITE_PROTECTION_TEST_CASES: ReadonlyArray<{
     protected: false,
   },
   {
+    name: 'a Unicode case variant of a missing protected directory',
+    paths: ['.agents/s\u212aills/new/SKILL.md'],
+    protected: true,
+  },
+  {
+    name: 'a new file with a non-ASCII name',
+    paths: ['r\u00e9sum\u00e9.md'],
+    protected: false,
+  },
+  {
+    name: 'a new file with a non-Latin name',
+    paths: ['新文件.txt'],
+    protected: false,
+  },
+  {
+    name: 'a new file in a new non-ASCII directory',
+    paths: ['caf\u00e9/notes.md'],
+    protected: false,
+  },
+  {
+    name: 'an existing file with a non-ASCII name',
+    setup: async workDir => {
+      await writeFile(path.join(workDir, 'na\u00efve.md'), 'notes\n');
+    },
+    paths: ['na\u00efve.md'],
+    protected: false,
+  },
+  {
     name: 'a parent of a protected directory',
     setup: withSkill,
     paths: ['.agents'],

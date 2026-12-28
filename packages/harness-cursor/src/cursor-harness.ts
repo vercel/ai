@@ -12,7 +12,7 @@ import {
   type ACPAuthenticationMode,
   type ACPResolveHostToolCall,
 } from '@ai-sdk/harness-acp';
-import { tool } from '@ai-sdk/provider-utils';
+import { isRecord, tool } from '@ai-sdk/provider-utils';
 import { z } from 'zod/v4';
 import { VERSION } from './version';
 import { resolveCursorSubscriptionEnvironment } from './cursor-subscription';
@@ -416,7 +416,12 @@ export function createCursor(
       command: 'curl https://cursor.com/install -fsS | bash',
     },
     executable: 'agent',
-    args: ['--disable-auto-update', '--disable-project-configs', 'acp'],
+    args: [
+      '--disable-auto-update',
+      '--disable-project-configs',
+      '--trust',
+      'acp',
+    ],
     writeProtectedPaths: ['.cursor'],
     modelMapping: {
       type: 'session-config-option',
@@ -513,7 +518,3 @@ const resolveCursorHostToolCall: ACPResolveHostToolCall = ({
   }
   return { toolName: rawInput.toolName, input: rawInput.args };
 };
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return value != null && typeof value === 'object' && !Array.isArray(value);
-}

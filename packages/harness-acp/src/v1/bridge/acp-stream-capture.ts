@@ -3,6 +3,7 @@ import type {
   SessionUpdate,
   Stream as ACPStream,
 } from '@agentclientprotocol/sdk';
+import { isRecord } from '@ai-sdk/harness/bridge';
 
 const KNOWN_SESSION_UPDATES = new Set([
   'user_message_chunk',
@@ -21,19 +22,32 @@ const KNOWN_SESSION_UPDATES = new Set([
 ]);
 
 type CapturedSessionUpdate = {
+  readonly sessionId: string | undefined;
   readonly rawUpdate: unknown;
   readonly forwarded: boolean;
 };
+
+export type ACPFilteredSessionUpdateHandler = (options: {
+  readonly sessionId: string | undefined;
+  readonly rawUpdate: unknown;
+}) => boolean;
 
 export type ACPStreamCapture = {
   takeForUpdate(options: { update: SessionUpdate }): {
     readonly precedingRawValues: ReadonlyArray<unknown>;
     readonly rawUpdate: unknown;
   };
+  drainLeadingFilteredRawValues(): ReadonlyArray<unknown>;
   drainRawValues(): ReadonlyArray<unknown>;
 };
 
-export function captureACPStream({ stream }: { stream: ACPStream }): {
+export function captureACPStream({
+  stream,
+  onFilteredSessionUpdate,
+}: {
+  stream: ACPStream;
+  onFilteredSessionUpdate?: ACPFilteredSessionUpdateHandler;
+}): {
   stream: ACPStream;
   capture: ACPStreamCapture;
 } {
@@ -55,7 +69,22 @@ export function captureACPStream({ stream }: { stream: ACPStream }): {
           !rawUpdate.canFilterUnknown ||
           sessionUpdate == null ||
           KNOWN_SESSION_UPDATES.has(sessionUpdate);
-        updates.push({ rawUpdate: rawUpdate.value, forwarded });
+        if (
+          !forwarded &&
+          updates.length === 0 &&
+          onFilteredSessionUpdate != null &&
+          onFilteredSessionUpdate({
+            sessionId: rawUpdate.sessionId,
+            rawUpdate: rawUpdate.value,
+          })
+        ) {
+          return;
+        }
+        updates.push({
+          sessionId: rawUpdate.sessionId,
+          rawUpdate: rawUpdate.value,
+          forwarded,
+        });
         if (forwarded) controller.enqueue(message);
       },
     }),
@@ -84,6 +113,17 @@ export function captureACPStream({ stream }: { stream: ACPStream }): {
           rawUpdate: consumed.at(-1)!.rawUpdate,
         };
       },
+      drainLeadingFilteredRawValues: () => {
+        const firstForwardedIndex = updates.findIndex(
+          candidate => candidate.forwarded,
+        );
+        if (firstForwardedIndex === 0) {
+          return [];
+        }
+        const count =
+          firstForwardedIndex === -1 ? updates.length : firstForwardedIndex;
+        return updates.splice(0, count).map(candidate => candidate.rawUpdate);
+      },
       drainRawValues: () =>
         updates.splice(0).map(candidate => candidate.rawUpdate),
     },
@@ -94,6 +134,7 @@ function getRawSessionUpdate({ message }: { message: AnyMessage }):
   | { readonly isSessionUpdate: false }
   | {
       readonly isSessionUpdate: true;
+      readonly sessionId: string | undefined;
       readonly value: unknown;
       readonly canFilterUnknown: boolean;
     } {
@@ -102,11 +143,13 @@ function getRawSessionUpdate({ message }: { message: AnyMessage }):
     return { isSessionUpdate: false };
   }
   const params = record.params;
+  const sessionId =
+    typeof params.sessionId === 'string' ? params.sessionId : undefined;
   return {
     isSessionUpdate: true,
+    sessionId,
     value: params.update,
-    canFilterUnknown:
-      typeof params.sessionId === 'string' && isRecord(params.update),
+    canFilterUnknown: sessionId != null && isRecord(params.update),
   };
 }
 
@@ -145,8 +188,4 @@ function getStringProperty({
   if (!isRecord(value)) return undefined;
   const propertyValue = value[property];
   return typeof propertyValue === 'string' ? propertyValue : undefined;
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return value != null && typeof value === 'object' && !Array.isArray(value);
 }

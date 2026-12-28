@@ -1,14 +1,14 @@
-import { HarnessAgent, type HarnessAgentSession } from '@ai-sdk/harness/agent';
-import { createCodex } from './_create';
-import { createVercelNetworkSandboxSession } from '@ai-sdk/sandbox-vercel';
+import { HarnessAgent } from '@ai-sdk/harness/agent';
+import { createCodex } from '@ai-sdk/harness-codex';
 import { tool } from 'ai';
-import { z } from 'zod';
+import { z } from 'zod/v4';
+import { getHarnessAgentAuth } from '../_auth';
+import { createExampleSandbox } from '../_sandbox';
 import { printFullStream } from '../../lib/print-full-stream';
 import { run } from '../../lib/run';
 
-const codex = createCodex();
-
 run(async () => {
+  const sandbox = createExampleSandbox();
   const weather = tool({
     description: 'Get the current temperature for a city.',
     inputSchema: z.object({ city: z.string() }),
@@ -23,29 +23,51 @@ run(async () => {
   });
 
   const agent = new HarnessAgent({
-    harness: codex,
+    auth: getHarnessAgentAuth(),
+    harness: createCodex(),
+    getSandboxSession: sandbox.getSandboxSession,
     tools: { weather },
     activeTools: ['weather'],
   });
 
-  const sandboxSession = await createVercelNetworkSandboxSession({
-    runtime: 'node24',
-    ports: [4000],
-    timeout: 10 * 60 * 1000,
-    template: await agent.getSandboxTemplate(),
-  });
-  let session: HarnessAgentSession | undefined;
+  let session: Awaited<ReturnType<typeof agent.createSession>> | undefined;
   try {
-    session = await agent.createSession({ sandboxSession });
+    session = await agent.createSession({ sandboxId: sandbox.sandboxId });
     const result = await agent.stream({
       session,
       prompt:
         'Use the `weather` tool for Paris, then read README.md and summarize both results in one sentence.',
     });
 
-    await printFullStream({ result });
+    const deniedToolCallIds = new Set<string>();
+    await printFullStream({
+      result,
+      onToolApprovalResponse: response => {
+        if (!response.approved) {
+          deniedToolCallIds.add(response.toolCall.toolCallId);
+        }
+      },
+    });
+    const toolCalls = await result.toolCalls;
+    if (!toolCalls.some(call => call.toolName === 'weather')) {
+      throw new Error('Expected `weather` tool to be called.');
+    }
+    const disallowedCall = toolCalls.find(
+      call =>
+        call.toolName !== 'weather' && !deniedToolCallIds.has(call.toolCallId),
+    );
+    if (disallowedCall != null) {
+      throw new Error(
+        `Tool call outside activeTools was not denied: ${disallowedCall.toolName}`,
+      );
+    }
   } finally {
-    await session?.destroy();
-    await sandboxSession.destroy();
+    if (
+      session != null &&
+      'destroy' in session &&
+      typeof session.destroy === 'function'
+    )
+      await session.destroy();
+    await sandbox.destroy();
   }
 });

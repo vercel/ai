@@ -4,9 +4,7 @@ import type {
 } from '@ai-sdk/provider';
 import {
   combineHeaders,
-  createJsonErrorResponseHandler,
   createJsonResponseHandler,
-  getErrorMessage,
   lazySchema,
   parseProviderOptions,
   postJsonToApi,
@@ -18,6 +16,7 @@ import { z } from './zod';
 import { asGatewayError } from './errors';
 import { parseAuthMethod } from './errors/parse-auth-method';
 import type { GatewayConfig } from './gateway-config';
+import { gatewayFailedResponseHandler } from './gateway-failed-response-handler';
 import { gatewayDecisionProviderOptionsSchema } from './gateway-provider-options';
 import { gatewayWarningSchema } from './gateway-warning-schema';
 import { withGatewayRequestTelemetryRedaction } from './redact-gateway-request-credentials';
@@ -94,10 +93,7 @@ export class GatewayDecisionModel implements DecisionModelV4 {
         successfulResponseHandler: createJsonResponseHandler(
           gatewayDecisionResponseSchema,
         ),
-        failedResponseHandler: createJsonErrorResponseHandler({
-          errorSchema: z.any(),
-          errorToMessage: data => getErrorMessage(data) ?? 'unknown error',
-        }),
+        failedResponseHandler: gatewayFailedResponseHandler,
         ...(abortSignal && { abortSignal }),
         fetch: this.config.fetch,
       });

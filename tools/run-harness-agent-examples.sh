@@ -13,11 +13,12 @@
 #                      (e.g. --example with-instructions). Defaults to all.
 #   --auth <mode>      Force an auth mode for every example invocation by
 #                      setting HARNESS_FORCE_AUTH=<mode> inline. Accepted
-#                      values: "direct", "ai-gateway". Unset by default.
+#                      values: "direct", "ai-gateway", "login". Unset by default.
 #
-# Every example file must import a `create*()` function from the `_create.ts`
-# helper in its own harness folder. An example missing the required import is
-# not run and reported as ERROR.
+# Every V1 example file must import a `create*()` function from the `_create.ts`
+# helper in its own harness folder, and every V2 example file must import
+# `getHarnessAgentAuth` from `../_auth`. An example missing the required import
+# is not run and reported as ERROR.
 #
 # By default every *.ts example in every harness folder is run (slow!).
 # Only direct children of a harness folder are treated as examples; nested
@@ -91,11 +92,11 @@ while [ $# -gt 0 ]; do
         exit 2
       fi
       case "$1" in
-        direct|ai-gateway)
+        direct|ai-gateway|login)
           AUTH_MODE="$1"
           ;;
         *)
-          echo "Error: --auth must be 'direct' or 'ai-gateway' (got '$1')" >&2
+          echo "Error: --auth must be 'direct', 'ai-gateway', or 'login' (got '$1')" >&2
           exit 2
           ;;
       esac
@@ -222,10 +223,12 @@ fail_annotation() {
   fi
 }
 
-# An example must initialize its harness through the folder's custom
-# `create*()` wrapper (`_create.ts`), so that HARNESS_FORCE_AUTH is honored.
+# An example must initialize auth via either the V1 folder's `_create.ts`
+# wrapper or the shared V2 `../_auth` helper so that HARNESS_FORCE_AUTH is
+# honored.
 example_uses_custom_create() {
-  grep -qE "import \{[^}]*\bcreate[A-Za-z]+\b[^}]*\} from '\./_create'" "$1"
+  grep -qE "import \{[^}]*\bcreate[A-Za-z]+\b[^}]*\} from '\./_create'" "$1" \
+    || grep -qE "import \{[^}]*\bgetHarnessAgentAuth\b[^}]*\} from '\.\./_auth'" "$1"
 }
 
 total=0

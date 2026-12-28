@@ -2,7 +2,7 @@
 
 import HarnessToolView from '@/components/tool/harness-tool-view';
 import type { GetUserNameUIToolInvocation } from '@/lib/tools/get-user-name-tool';
-import { useState, type FormEvent } from 'react';
+import { useRef, useState, type FormEvent } from 'react';
 
 export default function GetUserNameToolView({
   invocation,
@@ -13,16 +13,18 @@ export default function GetUserNameToolView({
 }) {
   const [name, setName] = useState('');
   const [submitted, setSubmitted] = useState(false);
+  const submissionStarted = useRef(false);
   const inputId = `user-name-${invocation.toolCallId}`;
 
   const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
 
     const trimmedName = name.trim();
-    if (trimmedName.length === 0 || submitted) {
+    if (trimmedName.length === 0 || submitted || submissionStarted.current) {
       return;
     }
 
+    submissionStarted.current = true;
     setSubmitted(true);
     onSubmit({ toolCallId: invocation.toolCallId, name: trimmedName });
   };
@@ -67,7 +69,10 @@ export default function GetUserNameToolView({
           ? `Name: ${invocation.output.name}`
           : undefined
       }
-      errorText={invocation.errorText}
+      errorText={
+        invocation.state === 'output-error' ? invocation.errorText : undefined
+      }
+      approval={'approval' in invocation ? invocation.approval : undefined}
     />
   );
 }

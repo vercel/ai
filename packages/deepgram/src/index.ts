@@ -11,6 +11,13 @@ export type {
 } from './deepgram-speech-model-options';
 export type { DeepgramSpeechModelId } from './deepgram-speech-options';
 export type { DeepgramTranscriptionModelOptions } from './deepgram-transcription-model-options';
+export type {
+  DeepgramEntity,
+  DeepgramFeatureUsage,
+  DeepgramSpeakerLabel,
+  DeepgramStreamingTranscriptionProviderMetadata,
+  DeepgramTranscriptionProviderMetadata,
+} from './deepgram-transcription-provider-metadata';
 export { VERSION } from './version';
 
 export { deepgramModelCapabilities } from './deepgram-model-capabilities';

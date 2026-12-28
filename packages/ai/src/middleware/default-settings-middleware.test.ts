@@ -281,6 +281,64 @@ describe('defaultSettingsMiddleware', () => {
     });
   });
 
+  describe('reasoning', () => {
+    it('should apply default reasoning when omitted from params', async () => {
+      const middleware = defaultSettingsMiddleware({
+        settings: { reasoning: 'medium' },
+      });
+
+      const result = await middleware.transformParams!({
+        type: 'generate',
+        params: { ...BASE_PARAMS },
+        model: MOCK_MODEL,
+      });
+
+      expect(result.reasoning).toBe('medium');
+    });
+
+    it('should use default reasoning when param reasoning is undefined', async () => {
+      const middleware = defaultSettingsMiddleware({
+        settings: { reasoning: 'medium' },
+      });
+
+      const result = await middleware.transformParams!({
+        type: 'generate',
+        params: { ...BASE_PARAMS, reasoning: undefined },
+        model: MOCK_MODEL,
+      });
+
+      expect(result.reasoning).toBe('medium');
+    });
+
+    it('should prioritize param reasoning over default', async () => {
+      const middleware = defaultSettingsMiddleware({
+        settings: { reasoning: 'medium' },
+      });
+
+      const result = await middleware.transformParams!({
+        type: 'generate',
+        params: { ...BASE_PARAMS, reasoning: 'low' },
+        model: MOCK_MODEL,
+      });
+
+      expect(result.reasoning).toBe('low');
+    });
+
+    it('should prioritize provider-default param reasoning over default', async () => {
+      const middleware = defaultSettingsMiddleware({
+        settings: { reasoning: 'medium' },
+      });
+
+      const result = await middleware.transformParams!({
+        type: 'generate',
+        params: { ...BASE_PARAMS, reasoning: 'provider-default' },
+        model: MOCK_MODEL,
+      });
+
+      expect(result.reasoning).toBe('provider-default');
+    });
+  });
+
   describe('headers', () => {
     it('should merge headers', async () => {
       const middleware = defaultSettingsMiddleware({

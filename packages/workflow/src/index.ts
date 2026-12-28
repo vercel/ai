@@ -2,6 +2,8 @@ export {
   WorkflowAgent,
   Output,
   type CompatibleLanguageModel,
+  type WorkflowAgentModel,
+  type WorkflowAgentModelFactory,
   type DownloadFunction,
   type WorkflowAgentOptions,
   type WorkflowAgentStreamOptions,

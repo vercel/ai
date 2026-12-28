@@ -9,7 +9,7 @@ run(async () => {
   });
 
   const result = streamText({
-    model: openai('grok-4-1-fast-reasoning'),
+    model: openai('grok-4.7'),
     prompt: 'What documents do you have access to?',
     tools: {
       file_search: openai.tools.fileSearch({

@@ -90,7 +90,7 @@ class VueChatState<
     queuedMessagesRef: ShallowRef<UI_MESSAGE[]>;
     throttleWaitMs?: number;
   }) {
-    this.messagesValue = initialMessages;
+    this.messagesValue = [...initialMessages];
     this.messagesRef = messagesRef;
     this.statusRef = statusRef;
     this.errorRef = errorRef;
@@ -114,7 +114,7 @@ class VueChatState<
 
   set messages(messages: UI_MESSAGE[]) {
     const previousMessages = this.messagesValue;
-    this.messagesValue = messages;
+    this.messagesValue = [...messages];
 
     for (let index = 0; index < messages.length; index++) {
       if (messages[index] !== previousMessages[index]) {
@@ -169,18 +169,20 @@ class VueChatState<
   }
 
   pushMessage = (message: UI_MESSAGE) => {
-    this.messagesValue.push(message);
+    this.messagesValue = [...this.messagesValue, message];
     this.dirtyMessageIndices.add(this.messagesValue.length - 1);
     this.schedulePublication();
   };
 
   popMessage = () => {
-    this.messagesValue.pop();
+    this.messagesValue = this.messagesValue.slice(0, -1);
     this.schedulePublication();
   };
 
   replaceMessage = (index: number, message: UI_MESSAGE) => {
-    this.messagesValue[index] = message;
+    const nextMessages = [...this.messagesValue];
+    nextMessages[index] = message;
+    this.messagesValue = nextMessages;
     this.dirtyMessageIndices.add(index);
     this.schedulePublication();
   };
@@ -195,9 +197,9 @@ class VueChatState<
   }
 
   setMessagesFromConsumer(messages: UI_MESSAGE[]) {
-    this.messagesValue = messages;
-    this.publishedMessages = messages;
-    this.publishedMessageSources = messages;
+    this.messagesValue = [...messages];
+    this.publishedMessages = [...messages];
+    this.publishedMessageSources = [...messages];
     this.dirtyMessageIndices.clear();
   }
 

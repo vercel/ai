@@ -3,7 +3,7 @@ import { generateText } from 'ai';
 import { run } from '../../lib/run';
 
 run(async () => {
-  const models = ['grok-code-fast-1', 'grok-4-1-fast-reasoning'];
+  const models = ['grok-4.7', 'grok-4.3'];
   for (const modelId of models) {
     console.log(`\n=> ${modelId}`);
 

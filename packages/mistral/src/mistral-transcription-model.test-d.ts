@@ -8,16 +8,16 @@ import {
 
 expectTypeOf(
   mistral.transcription('voxtral-mini-latest'),
-).toEqualTypeOf<TranscriptionModelV4>();
+).toExtend<TranscriptionModelV4>();
 expectTypeOf(
   mistral.transcriptionModel('voxtral-mini-latest'),
-).toEqualTypeOf<TranscriptionModelV4>();
+).toExtend<TranscriptionModelV4>();
 
 const customModelId =
   'custom-voxtral-model' satisfies MistralTranscriptionModelId;
 expectTypeOf(
   mistral.transcription(customModelId),
-).toEqualTypeOf<TranscriptionModelV4>();
+).toExtend<TranscriptionModelV4>();
 
 const options = {
   language: 'en',

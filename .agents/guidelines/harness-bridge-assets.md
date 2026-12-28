@@ -1,15 +1,40 @@
 ---
 fileMatcher:
-  - 'packages/harness-*/package.json'
-  - 'packages/harness-*/src/**/*-bootstrap.ts'
-  - 'packages/harness-*/**/bridge/*.json'
-  - 'packages/harness-*/**/bridge/*.yaml'
-  - 'packages/harness-*/**/bridge/*.ts'
+  - 'packages/harness-acp/package.json'
+  - 'packages/harness-acp/src/**/*-bootstrap.ts'
+  - 'packages/harness-acp/**/bridge/*.json'
+  - 'packages/harness-acp/**/bridge/*.yaml'
+  - 'packages/harness-acp/**/bridge/*.ts'
+  - 'packages/harness-cline/package.json'
+  - 'packages/harness-cline/src/**/*-bootstrap.ts'
+  - 'packages/harness-cline/**/bridge/*.json'
+  - 'packages/harness-cline/**/bridge/*.yaml'
+  - 'packages/harness-cline/**/bridge/*.ts'
+  - 'packages/harness-cursor/package.json'
+  - 'packages/harness-cursor/src/**/*-bootstrap.ts'
+  - 'packages/harness-cursor/**/bridge/*.json'
+  - 'packages/harness-cursor/**/bridge/*.yaml'
+  - 'packages/harness-cursor/**/bridge/*.ts'
+  - 'packages/harness-deepagents/package.json'
+  - 'packages/harness-deepagents/src/**/*-bootstrap.ts'
+  - 'packages/harness-deepagents/**/bridge/*.json'
+  - 'packages/harness-deepagents/**/bridge/*.yaml'
+  - 'packages/harness-deepagents/**/bridge/*.ts'
+  - 'packages/harness-github-copilot/package.json'
+  - 'packages/harness-github-copilot/src/**/*-bootstrap.ts'
+  - 'packages/harness-github-copilot/**/bridge/*.json'
+  - 'packages/harness-github-copilot/**/bridge/*.yaml'
+  - 'packages/harness-github-copilot/**/bridge/*.ts'
+  - 'packages/harness-grok-build/package.json'
+  - 'packages/harness-grok-build/src/**/*-bootstrap.ts'
+  - 'packages/harness-grok-build/**/bridge/*.json'
+  - 'packages/harness-grok-build/**/bridge/*.yaml'
+  - 'packages/harness-grok-build/**/bridge/*.ts'
 ---
 
 # Harness Bridge Assets Guidelines
 
-Guidelines for ensuring a functional bridge build for bridge-backed harness adapters.
+Guidelines for ensuring a functional bridge build for bridge-backed harness adapters (only relevant for legacy `HarnessV1` adapters).
 
 ## HBA-1: Ensure a `package.json` script correctly copies all bridge assets
 

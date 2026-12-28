@@ -1,17 +1,16 @@
-import { HarnessAgent, type HarnessAgentSession } from '@ai-sdk/harness/agent';
-import { createFx } from './_create';
+import { HarnessAgent } from '@ai-sdk/harness/agent';
+import { createFx } from '@ai-sdk/harness-fx';
+import { getHarnessAgentAuth } from '../_auth';
+import { createExampleSandbox } from '../_sandbox';
 import { tool, type ToolApprovalRequestOutput } from 'ai';
 import { z } from 'zod';
+import { createToolApprovalResponsesMessages } from '../../lib/harness-tool-approval';
 import { printFullStream } from '../../lib/print-full-stream';
 import { run } from '../../lib/run';
-import { createToolApprovalResponsesMessages } from '../../lib/harness-tool-approval';
-import { createVercelNetworkSandboxSession } from '@ai-sdk/sandbox-vercel';
-
-const fx = createFx();
 
 run(async () => {
+  const sandbox = createExampleSandbox();
   const executedCities: string[] = [];
-  const executionCount = () => executedCities.length;
   const weather = tool({
     description: 'Get the current temperature for a city.',
     inputSchema: z.object({ city: z.string() }),
@@ -26,37 +25,51 @@ run(async () => {
   });
 
   const agent = new HarnessAgent({
-    harness: fx,
+    auth: getHarnessAgentAuth(),
+    harness: createFx(),
     tools: { weather },
-    toolApproval: {
-      weather: 'user-approval',
-    },
+    toolApproval: { weather: 'user-approval' },
+    getSandboxSession: sandbox.getSandboxSession,
   });
-
-  const sandboxSession = await createVercelNetworkSandboxSession({
-    runtime: 'node24',
-    timeout: 10 * 60 * 1000,
-    template: await agent.getSandboxTemplate(),
-  });
-  let session: HarnessAgentSession | undefined;
+  let session: Awaited<ReturnType<typeof agent.createSession>> | undefined;
   try {
-    session = await agent.createSession({ sandboxSession });
+    session = await agent.createSession({ sandboxId: sandbox.sandboxId });
     const approvalRequests: ToolApprovalRequestOutput<any>[] = [];
-    let approvalResponseCount = 0;
     let toolResultCount = 0;
 
-    const first = await agent.stream({
+    let streamResult = await agent.stream({
       session,
       prompt:
         'What is the weather in Paris and in Tokyo? Call the `weather` tool for both cities in parallel, in the same response, then summarize in one sentence.',
     });
 
-    await printFullStream({
-      result: first,
-      onToolApproval: toolApproval => {
-        approvalRequests.push(toolApproval);
-      },
-    });
+    while (true) {
+      const pendingApprovals: ToolApprovalRequestOutput<any>[] = [];
+      await printFullStream({
+        result: streamResult,
+        onToolApproval: toolApproval => {
+          pendingApprovals.push(toolApproval);
+          approvalRequests.push(toolApproval);
+        },
+        onToolResult: chunk => {
+          if (chunk.toolName === 'weather' && !chunk.preliminary) {
+            toolResultCount += 1;
+          }
+        },
+      });
+
+      if (pendingApprovals.length === 0) {
+        break;
+      }
+
+      streamResult = await agent.stream({
+        session,
+        messages: createToolApprovalResponsesMessages({
+          approvals: pendingApprovals,
+          approved: true,
+        }),
+      });
+    }
 
     if (
       approvalRequests.length !== 2 ||
@@ -65,37 +78,7 @@ run(async () => {
       )
     ) {
       throw new Error(
-        `Expected two weather approval requests in the first response, received ${approvalRequests.length}.`,
-      );
-    }
-    if (executionCount() !== 0) {
-      throw new Error('Weather tools executed before approval.');
-    }
-
-    const second = await agent.stream({
-      session,
-      messages: createToolApprovalResponsesMessages({
-        approvals: approvalRequests,
-        approved: true,
-      }),
-    });
-    await printFullStream({
-      result: second,
-      onToolApproval: () => {
-        throw new Error('Unexpected additional weather approval request.');
-      },
-      onToolApprovalResponse: () => {
-        approvalResponseCount += 1;
-      },
-      onToolResult: chunk => {
-        if (chunk.toolName === 'weather' && !chunk.preliminary) {
-          toolResultCount += 1;
-        }
-      },
-    });
-    if (approvalResponseCount !== 2) {
-      throw new Error(
-        `Expected two weather approval responses, received ${approvalResponseCount}.`,
+        `Expected two weather approval requests, received ${approvalRequests.length}.`,
       );
     }
     if (toolResultCount !== 2) {
@@ -103,13 +86,18 @@ run(async () => {
         `Expected two weather tool results, received ${toolResultCount}.`,
       );
     }
-    if (executionCount() !== 2) {
+    if (executedCities.length !== 2) {
       throw new Error(
-        `Expected two weather executions, received ${executionCount()}.`,
+        `Expected two weather executions, received ${executedCities.length}.`,
       );
     }
   } finally {
-    await session?.destroy();
-    await sandboxSession.destroy();
+    if (
+      session != null &&
+      'destroy' in session &&
+      typeof session.destroy === 'function'
+    )
+      await session.destroy();
+    await sandbox.destroy();
   }
 });

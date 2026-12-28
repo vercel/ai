@@ -103,4 +103,16 @@ export type ElevenLabsTranscriptionAPITypes = {
    * Exactly one of `file` or `source_url` must be provided.
    */
   source_url?: string;
+
+  /**
+   * How numbers are written in the transcript: 'digits' (e.g. '42') or
+   * 'words' (e.g. 'forty-two'). Supported by scribe_v3.
+   */
+  numbers_format?: 'digits' | 'words';
+
+  /**
+   * Other ISO-639-1 or ISO-639-3 language codes that may be spoken, alongside
+   * language_code. Sent as repeated form fields. Supported by scribe_v3.
+   */
+  secondary_language_codes?: string[];
 };

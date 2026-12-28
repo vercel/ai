@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { readFile } from 'node:fs/promises';
+import { readdir, readFile } from 'node:fs/promises';
 import { describe, expect, it } from 'vitest';
 
 // Two 24 MiB images in one JSON body: 64 MiB of base64 text. Reading that body
@@ -178,10 +178,16 @@ const smallValuesScript = (distUrl: string) => `
 `;
 
 async function runChild(script: (distUrl: string) => string) {
-  const distUrl = new URL('../dist/index.js', import.meta.url);
-  const builtSource = await readFile(distUrl, 'utf8');
+  const distDirUrl = new URL('../dist/', import.meta.url);
+  const distUrl = new URL('index.js', distDirUrl);
+  const distFiles = await readdir(distDirUrl);
+  const builtSources = await Promise.all(
+    distFiles
+      .filter(file => file.endsWith('.js'))
+      .map(file => readFile(new URL(file, distDirUrl), 'utf8')),
+  );
   // The child imports the build output: a stale build would test old code.
-  expect(builtSource, 'dist is stale: run `pnpm build`').toContain(
+  expect(builtSources.join('\n'), 'dist is stale: run `pnpm build`').toContain(
     'experimental_binaryFields',
   );
   // CI can restore artifacts built in another job, so compare their embedded
@@ -190,18 +196,25 @@ async function runChild(script: (distUrl: string) => string) {
   // other checkouts.
   const normalizeLineEndings = (text: string | undefined) =>
     text?.replace(/\r\n/g, '\n');
-  const sourceMap = JSON.parse(
-    await readFile(new URL('../dist/index.js.map', import.meta.url), 'utf8'),
-  ) as { sources: string[]; sourcesContent: string[] };
+  const sourceContentsByName = new Map<string, string>();
+  for (const mapFile of distFiles.filter(file => file.endsWith('.js.map'))) {
+    const sourceMap = JSON.parse(
+      await readFile(new URL(mapFile, distDirUrl), 'utf8'),
+    ) as { sources: string[]; sourcesContent: string[] };
+    for (const [index, sourcePath] of sourceMap.sources.entries()) {
+      const content = sourceMap.sourcesContent?.[index];
+      if (content != null) {
+        sourceContentsByName.set(sourcePath, content);
+      }
+    }
+  }
   for (const source of [
     'json-binary-field-scanner.ts',
     'response-handler.ts',
     'read-response-with-size-limit.ts',
   ]) {
     expect(
-      normalizeLineEndings(
-        sourceMap.sourcesContent[sourceMap.sources.indexOf(`../src/${source}`)],
-      ),
+      normalizeLineEndings(sourceContentsByName.get(`../src/${source}`)),
       `dist does not match ${source}: run \`pnpm build\``,
     ).toBe(
       normalizeLineEndings(

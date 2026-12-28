@@ -45,7 +45,7 @@ export const quiveraiProviderOptions = {
     presencePenalty: { description: 'Presence penalty (-2 to 2).' },
     maxOutputTokens: {
       description:
-        'Maximum number of output tokens (1 - 65536 for Arrow 2 models). The legacy upper bound of 131072 is retained for other model IDs.',
+        'Maximum number of output tokens (1 - 65536 for Arrow 2 and 2.5 SVG endpoints). The legacy upper bound of 131072 is retained for other model IDs.',
     },
     orchestratorMaxOutputTokens: {
       description:
@@ -66,13 +66,20 @@ export const quiveraiProviderOptions = {
   } satisfies Record<keyof QuiverAIImageModelOptions, ProviderOptionDefinition>,
 } as const satisfies ProviderOptionDefinitions;
 
-export const quiveraiLanguageModelIds = ['arrow-2', 'arrow-2-telos'] as const;
+export const quiveraiLanguageModelIds = [
+  'arrow-2',
+  'arrow-2-telos',
+  'arrow-2.5',
+  'arrow-2.5-telos',
+] as const;
 export const quiveraiImageModelIds = [
   'arrow-1',
   'arrow-1.1',
   'arrow-1.1-max',
   'arrow-2',
   'arrow-2-telos',
+  'arrow-2.5',
+  'arrow-2.5-telos',
 ] as const;
 
 export const quiveraiRequestDefaults = {
@@ -82,31 +89,51 @@ export const quiveraiRequestDefaults = {
   },
   image: { maxImagesPerCall: 16 },
 } as const;
-const imagePolicies: Record<
+
+// The native SVG endpoints cap output at 65,536 even for models with
+// a higher output limit on the Responses endpoint.
+const arrow2ImagePolicy = {
+  generateReferenceLimit: 16,
+  maxOutputTokens: 65536,
+  arrow2: true,
+} as const;
+
+const arrow25Policy = {
+  ...arrow2ImagePolicy,
+  languageInputs: { image: true, audio: false },
+} as const;
+
+const modelPolicies: Record<
   string,
-  { generateReferenceLimit: number; maxOutputTokens?: number; arrow2?: boolean }
+  {
+    generateReferenceLimit: number;
+    maxOutputTokens?: number;
+    arrow2?: boolean;
+    languageInputs?: { image: boolean; audio: boolean };
+    sampling?: boolean;
+  }
 > = {
   'arrow-1': { generateReferenceLimit: 4 },
   'arrow-1.0': { generateReferenceLimit: 4 },
   'arrow-1.1': { generateReferenceLimit: 4 },
   'arrow-1.1-max': { generateReferenceLimit: 16 },
-  'arrow-2': {
-    generateReferenceLimit: 16,
-    maxOutputTokens: 65536,
-    arrow2: true,
-  },
-  'arrow-2-telos': {
-    generateReferenceLimit: 16,
-    maxOutputTokens: 65536,
-    arrow2: true,
-  },
+  'arrow-2': arrow2ImagePolicy,
+  'arrow-2-telos': arrow2ImagePolicy,
+  'arrow-2.5': { ...arrow25Policy, sampling: true },
+  'arrow-2.5-telos': { ...arrow25Policy, sampling: false },
 };
+
 export function getQuiverAILanguageModelEntry(modelId: string) {
   const known = quiveraiLanguageModelIds.some(id => id === modelId);
+  const policy = modelPolicies[modelId];
+  const sampling = policy?.sampling ?? 'unknown';
   return {
     capabilities: {
       language: {
-        inputs: { image: 'unknown', audio: 'unknown' },
+        inputs: policy?.languageInputs ?? {
+          image: 'unknown',
+          audio: 'unknown',
+        },
         objectGeneration: false,
         tools: { usage: true, streaming: true },
         reasoning: {
@@ -114,8 +141,8 @@ export function getQuiverAILanguageModelEntry(modelId: string) {
           efforts: quiveraiRequestDefaults.language.reasoningEfforts,
         },
         sampling: {
-          temperature: 'unknown',
-          topP: 'unknown',
+          temperature: sampling,
+          topP: sampling,
           logprobs: 'unknown',
         },
       },
@@ -126,15 +153,27 @@ export function getQuiverAILanguageModelEntry(modelId: string) {
         reasoningSummary: known ? true : 'unknown',
       },
     },
-    requestConfig: { language: quiveraiRequestDefaults.language },
+    requestConfig: {
+      language: {
+        ...quiveraiRequestDefaults.language,
+        omitSampling: sampling === false,
+      },
+    },
   } as const satisfies ModelEntry<{
-    language: typeof quiveraiRequestDefaults.language;
+    language: typeof quiveraiRequestDefaults.language & {
+      omitSampling: boolean;
+    };
   }>;
 }
+
 export function getQuiverAIImageModelEntry(modelId: string) {
   const known = quiveraiImageModelIds.some(id => id === modelId);
-  const policy = imagePolicies[modelId];
+  const policy = modelPolicies[modelId];
   const arrow2 = policy?.arrow2 ?? false;
+  const generateOrVectorizeSampling =
+    policy?.sampling === false
+      ? false
+      : { condition: 'Generate and vectorize only.' };
   const image = {
     sizes: {
       description:
@@ -162,12 +201,13 @@ export function getQuiverAIImageModelEntry(modelId: string) {
         ),
         operation: {
           condition:
-            'Generate and vectorize use image models; animate and edit require Arrow 2 or Arrow 2 Telos.',
+            'Generate and vectorize use image models; animate and edit require an Arrow 2 or 2.5 model, including Telos variants.',
         },
         instructions: { condition: 'Generate only.' },
         attributes: { condition: 'Generate and vectorize only.' },
-        topP: { condition: 'Generate and vectorize only.' },
-        presencePenalty: { condition: 'Generate and vectorize only.' },
+        temperature: policy?.sampling ?? (known ? true : 'unknown'),
+        topP: generateOrVectorizeSampling,
+        presencePenalty: generateOrVectorizeSampling,
         autoCrop: { condition: 'Vectorize only.' },
         targetSize: { condition: 'Vectorize only.' },
         referenceImages: arrow2

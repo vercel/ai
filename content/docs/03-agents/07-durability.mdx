@@ -70,11 +70,11 @@ assuming the stream can still be replayed.
 
 The AI SDK ecosystem offers integrations with different execution runtimes:
 
-| Approach                                                                           | Agent integration                                                                                                                                                                             | Runtime and hosting                                                                                                                    |
-| ---------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
-| [WorkflowAgent](/docs/agents/workflow-agent) from `@ai-sdk/workflow`               | A workflow-aware agent with durable model calls, tool steps, approvals, and streaming. Use `WorkflowChatTransport` for `useChat` reconnection.                                                | Workflow DevKit (`workflow`), with workflow functions and durable step functions. Choose a supported deployment backend.               |
-| [Azure Durable Task](/docs/agents/azure-durable-task), `ai-sdk-azure-durable-task` | Wrap `ToolLoopAgent` with `attachDurability`, or define a `DurableTaskAgent`. Executes AI SDK `generateText` and `streamText` on a worker; connects `useChat` through `DurableChatTransport`. | Azure Durable Task Scheduler or its local emulator, plus a separate long-lived Node.js worker. Node.js web routes act as clients only. |
-| [eve](/docs/agents/eve)                                                            | An AI SDK-based agent framework with durable runs, checkpoints, approvals, and chat channels.                                                                                                 | A production agent framework for durable, long-running work. See its deployment documentation.                                         |
+| Approach                                                                                  | Agent integration                                                                                                                                                                             | Runtime and hosting                                                                                                                    |
+| ----------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
+| [WorkflowAgent](/docs/agents/workflow-agent) from `@ai-sdk/workflow`                      | A workflow-aware agent with durable model calls, tool steps, approvals, and streaming. Use `WorkflowChatTransport` for `useChat` reconnection.                                                | Workflow DevKit (`workflow`), with workflow functions and durable step functions. Choose a supported deployment backend.               |
+| [Azure Durable Task](/providers/adapters/azure-durable-task), `ai-sdk-azure-durable-task` | Wrap `ToolLoopAgent` with `attachDurability`, or define a `DurableTaskAgent`. Executes AI SDK `generateText` and `streamText` on a worker; connects `useChat` through `DurableChatTransport`. | Azure Durable Task Scheduler or its local emulator, plus a separate long-lived Node.js worker. Node.js web routes act as clients only. |
+| [eve](/docs/agents/eve)                                                                   | An AI SDK-based agent framework with durable runs, checkpoints, approvals, and chat channels.                                                                                                 | A production agent framework for durable, long-running work. See its deployment documentation.                                         |
 
 With Workflow DevKit, mark tool execution functions with `'use step'` to give them
 durable step semantics. Ordinary in-memory tool functions do not acquire those
@@ -146,7 +146,7 @@ export async function chat(prompt: string) {
 
 Register the returned Azure agent on a worker and invoke it through a durable
 client. Start the WorkflowAgent function through the Workflow runtime. The
-[Azure Durable Task reference](/docs/agents/azure-durable-task) and
+[Azure Durable Task reference](/providers/adapters/azure-durable-task) and
 [WorkflowAgent reference](/docs/agents/workflow-agent) explain that wiring; the
 [Next.js cookbook](/cookbook/guides/durable-agent-dts) builds a complete chat
 with shared PostgreSQL history, Redis streams, and approvals.
@@ -168,7 +168,7 @@ with shared PostgreSQL history, Redis streams, and approvals.
 
 ## Next steps
 
-- [Explore Azure Durable Task APIs](/docs/agents/azure-durable-task)
+- [Explore Azure Durable Task APIs](/providers/adapters/azure-durable-task)
 - [Build a durable agent with Azure Durable Task Scheduler](/cookbook/guides/durable-agent-dts)
 - [Build an agent with WorkflowAgent](/docs/agents/workflow-agent)
 - [Learn about agent loop control](/docs/agents/loop-control)

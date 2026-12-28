@@ -10,7 +10,6 @@ export const deepAgentsHarnessAgent = new HarnessAgent({
   harness: deepAgents,
   // Observability wired in code (dev/testing app). Trace tree + diagnostics
   // print to the terminal; the file reporter writes a per-agent `events.jsonl`.
-  debug: { enabled: true },
   telemetry: {
     integrations: [
       createTraceTreeReporter(),

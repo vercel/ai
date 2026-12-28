@@ -7,6 +7,7 @@ import { imageGeneration } from './tool/image-generation';
 import { localShell } from './tool/local-shell';
 import { shell } from './tool/shell';
 import { toolSearch } from './tool/tool-search';
+import { videoRead } from './tool/video-read';
 import { webSearch } from './tool/web-search';
 import { webSearchPreview } from './tool/web-search-preview';
 import { mcp } from './tool/mcp';
@@ -156,4 +157,13 @@ export const openaiTools = {
    * when it determines they are needed.
    */
   toolSearch,
+
+  /**
+   * The video_read tool lets `gpt-6.3-astra` inspect video files agentically
+   * in the Responses API, either through OpenAI-hosted reads (`execution: 'server'`)
+   * or client-side reads (`execution: 'client'`).
+   *
+   * @param execution - Whether video reads run on OpenAI's servers (`'server'`, default) or in your application (`'client'`).
+   */
+  videoRead,
 };

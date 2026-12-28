@@ -6,7 +6,7 @@ async function main() {
   console.log('Testing xai.responses() with image...');
 
   const result = await generateText({
-    model: xai.responses('grok-4-1-fast-non-reasoning'),
+    model: xai.responses('grok-4.7'),
     messages: [
       {
         role: 'user',

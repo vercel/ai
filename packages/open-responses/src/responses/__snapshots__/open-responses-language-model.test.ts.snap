@@ -1937,7 +1937,12 @@ exports[`OpenResponsesLanguageModel > doStream > basic generation > should strea
       "raw": undefined,
       "unified": "stop",
     },
-    "providerMetadata": undefined,
+    "providerMetadata": {
+      "lmstudio": {
+        "responseId": "resp_604f426346767f2cd7f98c793d9cfd27cba9ef834509019c",
+        "serviceTier": "default",
+      },
+    },
     "type": "finish",
     "usage": {
       "inputTokens": {
@@ -2313,6 +2318,15 @@ exports[`OpenResponsesLanguageModel > doStream > reasoning with tool call > shou
     "type": "text-end",
   },
   {
+    "id": "call_3466696471230001",
+    "toolName": "weather",
+    "type": "tool-input-start",
+  },
+  {
+    "id": "call_3466696471230001",
+    "type": "tool-input-end",
+  },
+  {
     "input": "{"location":"San Francisco"}",
     "providerMetadata": {
       "lmstudio": {
@@ -2328,7 +2342,12 @@ exports[`OpenResponsesLanguageModel > doStream > reasoning with tool call > shou
       "raw": undefined,
       "unified": "tool-calls",
     },
-    "providerMetadata": undefined,
+    "providerMetadata": {
+      "lmstudio": {
+        "responseId": "resp_83a575a640aadab0a95a3e0649f43693892dc467e666dbd7",
+        "serviceTier": "default",
+      },
+    },
     "type": "finish",
     "usage": {
       "inputTokens": {

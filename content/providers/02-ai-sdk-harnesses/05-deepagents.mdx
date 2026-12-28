@@ -16,6 +16,13 @@ sandbox-exposed WebSocket.
   releases as this early API gets further refined.
 </Note>
 
+<Note>
+  This adapter still implements the Harness V1 specification and will be
+  migrated to V2 soon. See [Harness
+  Adapters](/docs/ai-sdk-harnesses/harness-adapters) for the current list of V2
+  and V1 adapters.
+</Note>
+
 ## Setup
 
 <InstallPackages packages="@ai-sdk/harness @ai-sdk/harness-deepagents @ai-sdk/sandbox-vercel" />
@@ -41,7 +48,7 @@ import { createVercelNetworkSandboxSession } from '@ai-sdk/sandbox-vercel';
 
 const agent = new HarnessAgent({
   harness: deepAgents,
-  model: 'anthropic/claude-sonnet-4-6',
+  model: 'anthropic/claude-sonnet-5-5',
 });
 
 const sandboxSession = await createVercelNetworkSandboxSession({

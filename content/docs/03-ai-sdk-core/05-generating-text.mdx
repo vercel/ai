@@ -289,6 +289,7 @@ It receives all stream part types from `stream`, including:
 - `start`
 - `steering-message`
 - `start-step`
+- `reset-step`
 - `text-start`
 - `text-delta`
 - `text-end`
@@ -460,6 +461,10 @@ for await (const part of result.stream) {
     }
     case 'start-step': {
       // handle start of step
+      break;
+    }
+    case 'reset-step': {
+      // discard parts from the current step before replacement output arrives
       break;
     }
     case 'text-start': {

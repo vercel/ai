@@ -17,12 +17,7 @@ export {
 } from './chat';
 export { type ChatTransport } from './chat-transport';
 export { convertFileListToFileUIParts } from './convert-file-list-to-file-ui-parts';
-export { convertToModelMessages } from './convert-to-model-messages';
 export { DefaultChatTransport } from './default-chat-transport';
-export {
-  DirectChatTransport,
-  type DirectChatTransportOptions,
-} from './direct-chat-transport';
 export {
   HttpChatTransport,
   type HttpChatTransportInitOptions,

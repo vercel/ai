@@ -1,10 +1,12 @@
 import {
   type Experimental_RealtimeFactoryV4 as RealtimeFactoryV4,
   type Experimental_RealtimeFactoryV4GetTokenOptions as RealtimeFactoryV4GetTokenOptions,
+  type ExtensibleProviderOptions,
   NoSuchModelError,
   type TranscriptionModelV4,
   type SpeechModelV4,
   type ProviderV4,
+  type WithProviderOptions,
 } from '@ai-sdk/provider';
 import {
   resolveWith,
@@ -15,8 +17,10 @@ import {
   type WebSocketConstructor,
 } from '@ai-sdk/provider-utils';
 import { CartesiaTranscriptionModel } from './cartesia-transcription-model';
+import type { CartesiaTranscriptionModelOptions } from './cartesia-transcription-model-options';
 import type { CartesiaTranscriptionModelId } from './cartesia-transcription-options';
 import { CartesiaSpeechModel } from './cartesia-speech-model';
+import type { CartesiaSpeechModelOptions } from './cartesia-speech-model-options';
 import type { CartesiaSpeechModelId } from './cartesia-speech-options';
 import { CartesiaRealtimeModel } from './cartesia-realtime-model';
 import type { CartesiaRealtimeModelId } from './cartesia-realtime-model-options';
@@ -28,23 +32,35 @@ import { VERSION } from './version';
  */
 const CARTESIA_API_VERSION = '2026-03-01';
 
+type CartesiaTypedModel<MODEL, OPTIONS> = WithProviderOptions<
+  MODEL,
+  { cartesia?: ExtensibleProviderOptions<OPTIONS> }
+>;
+
 export interface CartesiaProvider extends ProviderV4 {
   (
     modelId: CartesiaSpeechModelId,
     settings?: {},
   ): {
-    speech: CartesiaSpeechModel;
+    speech: CartesiaTypedModel<CartesiaSpeechModel, CartesiaSpeechModelOptions>;
   };
 
   /**
    * Creates a model for transcription.
    */
-  transcription(modelId: CartesiaTranscriptionModelId): TranscriptionModelV4;
+  transcription(
+    modelId: CartesiaTranscriptionModelId,
+  ): CartesiaTypedModel<
+    TranscriptionModelV4,
+    CartesiaTranscriptionModelOptions
+  >;
 
   /**
    * Creates a model for speech generation.
    */
-  speech(modelId: CartesiaSpeechModelId): SpeechModelV4;
+  speech(
+    modelId: CartesiaSpeechModelId,
+  ): CartesiaTypedModel<SpeechModelV4, CartesiaSpeechModelOptions>;
 
   /**
    * Creates a realtime Ink speech-to-text model.

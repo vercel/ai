@@ -145,6 +145,7 @@ export async function readACPBridgeEnvironment({
 }): Promise<ACPBridgeConfiguration> {
   try {
     const result = bridgeConfigurationSchema.safeParse(
+      // oxlint-disable-next-line ai-sdk/no-direct-json-parse -- `provider-utils` cannot be imported in the bridge; validated by the schema.
       JSON.parse(env[ACP_BRIDGE_CONFIGURATION_ENV] ?? ''),
     );
     if (result.success) return result.data;

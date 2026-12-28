@@ -17,6 +17,7 @@ import { createGateway } from './gateway-provider';
 vi.mock('./vercel-environment', () => ({
   getVercelOidcToken: vi.fn(),
   getVercelRequestId: vi.fn(),
+  getVercelRuntimeOidcToken: vi.fn(),
 }));
 
 const serverOnlyIt = typeof globalThis.window === 'undefined' ? it : it.skip;
@@ -288,7 +289,30 @@ describe('GatewayRealtimeModelLive', () => {
       ['input', [message('assistant', 'input_text')]],
       ['input', [message('system', 'input_text')]],
       ['input', [{ ...message('user', 'input_text'), extra: true }]],
+      [
+        'input',
+        [
+          {
+            type: 'message',
+            role: 'user',
+            content: [{ type: 'input_text', text: 'Hi', extra: true }],
+          },
+        ],
+      ],
       ['input', [{ type: 'message', role: 'user', content: [] }]],
+      [
+        'input',
+        [
+          {
+            type: 'message',
+            role: 'user',
+            content: [
+              { type: 'input_text', text: 'Hi' },
+              { type: 'input_text', text: 'Again' },
+            ],
+          },
+        ],
+      ],
       [
         'input',
         Array.from({ length: 129 }, () => message('user', 'input_text')),
@@ -300,6 +324,37 @@ describe('GatewayRealtimeModelLive', () => {
         }),
       ).toThrow(InvalidArgumentError);
     });
+
+    it.each(['HIGH', 'extreme', '', null, 1, { level: 'high' }])(
+      'rejects speechEagerness %o with a clear error',
+      speechEagerness => {
+        expect(() =>
+          createTestModel().buildSessionConfig({
+            providerOptions: { openai: { speechEagerness } },
+          }),
+        ).toThrow(
+          new InvalidArgumentError({
+            argument: 'providerOptions.openai.speechEagerness',
+            message: 'speechEagerness must be "low", "medium", or "high".',
+          }),
+        );
+      },
+    );
+
+    it.each(['low', 'medium', 'high'])(
+      'forwards speechEagerness %s in session-start',
+      speechEagerness => {
+        expect(
+          createTestModel().serializeClientEvent({
+            type: 'session-start',
+            config: { providerOptions: { openai: { speechEagerness } } },
+          }),
+        ).toMatchObject({
+          type: 'session-start',
+          config: { providerOptions: { openai: { speechEagerness } } },
+        });
+      },
+    );
 
     it('rejects delegation objects with extra keys', () => {
       expect(() =>
@@ -352,6 +407,7 @@ describe('GatewayRealtimeModelLive', () => {
               content: [{ type: 'input_text', text: 'Hi' }],
             },
           ],
+          speechEagerness: 'high',
           store: false,
           voice: { id: 'voice_1' },
           unset: undefined,
@@ -360,6 +416,42 @@ describe('GatewayRealtimeModelLive', () => {
       expect(createTestModel().buildSessionConfig({ providerOptions })).toEqual(
         { providerOptions },
       );
+    });
+
+    it('ignores extra properties set to undefined in session and context options', () => {
+      expect(() =>
+        createTestModel().buildSessionConfig({
+          providerOptions: {
+            google: undefined,
+            openai: {
+              delegation: { type: 'client', extra: undefined },
+              voice: { id: 'voice_1', extra: undefined },
+              input: [
+                {
+                  type: 'message',
+                  role: 'user',
+                  extra: undefined,
+                  content: [
+                    { type: 'input_text', text: 'Hi', extra: undefined },
+                  ],
+                },
+              ],
+            },
+          },
+        }),
+      ).not.toThrow();
+
+      expect(() =>
+        createTestModel().serializeClientEvent({
+          type: 'context-append',
+          content: 'Note',
+          delegationId: null,
+          providerOptions: {
+            google: undefined,
+            openai: { channel: 'thinking', priority: undefined },
+          } as unknown as SharedV4ProviderOptions,
+        }),
+      ).not.toThrow();
     });
 
     it('ignores unset settings', () => {
@@ -450,7 +542,7 @@ describe('GatewayRealtimeModelLive', () => {
 describe('gateway.experimental_realtime Live routing', () => {
   const gateway = createGateway({ apiKey: 'vck_test-token' });
 
-  it.each(['openai/gpt-live-1', 'openai/gpt-live-1.1'])(
+  it.each(['openai/gpt-live-1', 'openai/gpt-live-1.1', 'openai/gpt-live-1.2'])(
     'creates a Live model for %s',
     modelId => {
       const model = gateway.experimental_realtime(modelId);

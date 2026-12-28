@@ -1,24 +1,20 @@
-import { HarnessAgent, type HarnessAgentSession } from '@ai-sdk/harness/agent';
-import { createPi } from './_create';
+import { HarnessAgent } from '@ai-sdk/harness/agent';
+import { createPi } from '@ai-sdk/harness-pi';
+import { getHarnessAgentAuth } from '../_auth';
+import { createExampleSandbox } from '../_sandbox';
 import { printFullStream } from '../../lib/print-full-stream';
 import { run } from '../../lib/run';
-import { createVercelNetworkSandboxSession } from '@ai-sdk/sandbox-vercel';
-
-const pi = createPi();
 
 run(async () => {
+  const sandbox = createExampleSandbox();
   const agent = new HarnessAgent({
-    harness: pi,
+    auth: getHarnessAgentAuth(),
+    harness: createPi(),
+    getSandboxSession: sandbox.getSandboxSession,
   });
 
-  const sandboxSession = await createVercelNetworkSandboxSession({
-    runtime: 'node24',
-    timeout: 10 * 60 * 1000,
-    template: await agent.getSandboxTemplate(),
-  });
-  let session: HarnessAgentSession | undefined;
   try {
-    session = await agent.createSession({ sandboxSession });
+    const session = await agent.createSession({ sandboxId: sandbox.sandboxId });
     console.log('--- turn 1 ---');
     const first = await agent.stream({
       session,
@@ -42,7 +38,6 @@ run(async () => {
       throw new Error('Second turn did not retain context from previous turn');
     }
   } finally {
-    await session?.destroy();
-    await sandboxSession.destroy();
+    await sandbox.destroy();
   }
 });

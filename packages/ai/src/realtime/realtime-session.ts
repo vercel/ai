@@ -2,6 +2,7 @@ import {
   UnsupportedFunctionalityError,
   type Experimental_RealtimeModelV4Transport as RealtimeModelTransport,
 } from '@ai-sdk/provider';
+import { parseJSON } from '@ai-sdk/provider-utils';
 import type {
   RealtimeClientEvent,
   RealtimeModel,
@@ -448,9 +449,12 @@ export abstract class AbstractRealtimeSession {
     if (!current()) return;
     if (!response.ok)
       throw new Error(`Failed to fetch realtime setup: ${response.status}`);
-    const payload: unknown = await response.json().catch(() => {
-      throw new Error('Invalid realtime setup response');
-    });
+    const payload: unknown = await response
+      .text()
+      .then(text => parseJSON({ text }))
+      .catch(() => {
+        throw new Error('Invalid realtime setup response');
+      });
     if (!current() || attempt.closing) return;
     return validateRealtimeSetup(payload);
   }

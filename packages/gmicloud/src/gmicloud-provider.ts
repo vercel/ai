@@ -1,7 +1,10 @@
+import type { OpenAICompatibleLanguageModelChatOptions } from '@ai-sdk/openai-compatible';
 import {
   NoSuchModelError,
+  type ExtensibleProviderOptions,
   type LanguageModelV4,
   type ProviderV4,
+  type WithProviderOptions,
 } from '@ai-sdk/provider';
 import {
   resolveWith,
@@ -38,21 +41,28 @@ export interface GmicloudProviderSettings {
   fetch?: FetchFunction;
 }
 
+type GmicloudTypedLanguageModel = WithProviderOptions<
+  LanguageModelV4,
+  {
+    gmicloud?: ExtensibleProviderOptions<OpenAICompatibleLanguageModelChatOptions>;
+  }
+>;
+
 export interface GmicloudProvider extends ProviderV4 {
   /**
    * Creates a GMI Cloud model for text generation.
    */
-  (modelId: GmicloudChatModelId): LanguageModelV4;
+  (modelId: GmicloudChatModelId): GmicloudTypedLanguageModel;
 
   /**
    * Creates a GMI Cloud model for text generation.
    */
-  languageModel(modelId: GmicloudChatModelId): LanguageModelV4;
+  languageModel(modelId: GmicloudChatModelId): GmicloudTypedLanguageModel;
 
   /**
    * Creates a GMI Cloud chat model for text generation.
    */
-  chat(modelId: GmicloudChatModelId): LanguageModelV4;
+  chat(modelId: GmicloudChatModelId): GmicloudTypedLanguageModel;
 
   /**
    * @deprecated Use `embeddingModel` instead.

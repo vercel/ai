@@ -3,18 +3,12 @@ import {
   type Experimental_DecisionModelV4Result as DecisionModelV4Result,
   type Experimental_DecisionModelV4Question as DecisionQuestion,
 } from '@ai-sdk/provider';
+import { isRecord } from '@ai-sdk/provider-utils';
 import type { DecisionState } from './decision-state';
 import { InvalidArgumentError } from '../error/invalid-argument-error';
 
 // Absolute tolerance for sums and means. Never renormalize provider output.
 const tolerance = 1e-6;
-
-export function isRecord(value: unknown): value is Record<string, unknown> {
-  if (value == null || typeof value !== 'object' || Array.isArray(value))
-    return false;
-  const prototype = Object.getPrototypeOf(value);
-  return prototype === Object.prototype || prototype === null;
-}
 
 /**
  * Checks the JSON constraints that types cannot express: finite numbers, no

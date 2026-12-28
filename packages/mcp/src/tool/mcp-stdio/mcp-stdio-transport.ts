@@ -1,7 +1,7 @@
 import type { ChildProcess, IOType } from 'node:child_process';
 import type { Stream } from 'node:stream';
 import { parseJSONRPCMessage, type JSONRPCMessage } from '../json-rpc-message';
-import type { MCPTransport } from '../mcp-transport';
+import type { MCPTransport, MCPTransportSendOptions } from '../mcp-transport';
 import { MCPClientError } from '../../error/mcp-client-error';
 import { createChildProcess } from './create-child-process';
 
@@ -16,6 +16,7 @@ export interface StdioConfig {
 
 export class StdioMCPTransport implements MCPTransport {
   readonly supportsProtocolVersionDiscovery = true;
+  readonly sendsCancellationNotification = true;
   private process?: ChildProcess;
   private abortController: AbortController = new AbortController();
   private readBuffer: ReadBuffer = new ReadBuffer();
@@ -105,8 +106,13 @@ export class StdioMCPTransport implements MCPTransport {
     this.readBuffer.clear();
   }
 
-  send(message: JSONRPCMessage): Promise<void> {
-    return new Promise(resolve => {
+  send(
+    message: JSONRPCMessage,
+    options?: MCPTransportSendOptions,
+  ): Promise<void> {
+    return new Promise((resolve, reject) => {
+      options?.signal?.throwIfAborted();
+
       if (!this.process?.stdin) {
         throw new MCPClientError({
           message: 'StdioClientTransport not connected',
@@ -117,7 +123,17 @@ export class StdioMCPTransport implements MCPTransport {
       if (this.process.stdin.write(json)) {
         resolve();
       } else {
-        this.process.stdin.once('drain', resolve);
+        const stdin = this.process.stdin;
+        const onDrain = () => {
+          options?.signal?.removeEventListener('abort', onAbort);
+          resolve();
+        };
+        const onAbort = () => {
+          stdin.off('drain', onDrain);
+          reject(options?.signal?.reason);
+        };
+        options?.signal?.addEventListener('abort', onAbort, { once: true });
+        stdin.once('drain', onDrain);
       }
     });
   }

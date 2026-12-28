@@ -1,5 +1,6 @@
 import {
   HarnessBridgeCapabilityUnsupportedError,
+  isRecord,
   runBridge,
   type BridgeEvent,
   type BridgeTurn,
@@ -61,7 +62,6 @@ import {
 } from './session-lifecycle';
 
 const HOST_TOOL_MCP_SERVER_NAME = 'ai-sdk-harness-tools';
-const CATALOG_REFRESH_TIMEOUT_MS = 10_000;
 
 const args = parseArgs({ args: argv.slice(2) });
 const workDir = requireArg({ value: args.workDir, name: '--workdir' });
@@ -339,12 +339,25 @@ async function runTurn(start: StartMessage, turn: BridgeTurn): Promise<void> {
     const promptMeta = createOutputSchemaPromptMeta({ start });
     const startPrompt = () => {
       sessionPrompted = true;
-      return promptActiveSession({
+      const prompted = promptActiveSession({
         session: activeSession,
         agent: connection!.agent,
         prompt: start.prompt,
         meta: promptMeta,
       });
+      /*
+       * The prompt runs from here on, so an abort has to reach the agent from
+       * here on, including while the bridge still waits for the agent to load
+       * the initial host tool catalog.
+       */
+      if (turn.abortSignal.aborted) {
+        void cancel();
+      } else {
+        turn.abortSignal.addEventListener('abort', () => void cancel(), {
+          once: true,
+        });
+      }
+      return prompted;
     };
     if (initialHostToolCatalogRefreshRequired) {
       try {
@@ -353,7 +366,7 @@ async function runTurn(start: StartMessage, turn: BridgeTurn): Promise<void> {
           relay: activeHostToolRelay,
           tools: start.tools ?? [],
           harnessId: bridgeType,
-          timeoutMs: CATALOG_REFRESH_TIMEOUT_MS,
+          abortSignal: turn.abortSignal,
         });
       } catch (error) {
         if (HarnessBridgeCapabilityUnsupportedError.isInstance(error)) {
@@ -362,15 +375,15 @@ async function runTurn(start: StartMessage, turn: BridgeTurn): Promise<void> {
         sessionConfigurationFailure = { error };
         throw error;
       }
+      if (turn.abortSignal.aborted) {
+        /*
+         * The abort ended the wait, so the agent may not have loaded the
+         * catalog. The next prompt waits for it like a first prompt.
+         */
+        sessionPrompted = false;
+      }
     } else {
       void startPrompt();
-    }
-    if (turn.abortSignal.aborted) {
-      await cancel();
-    } else {
-      turn.abortSignal.addEventListener('abort', () => void cancel(), {
-        once: true,
-      });
     }
     let pendingHostToolResolutions: Promise<void> = Promise.resolve();
     for (;;) {
@@ -413,6 +426,10 @@ async function runTurn(start: StartMessage, turn: BridgeTurn): Promise<void> {
         if (!isToolUpdate) {
           hostToolAuthorization.observeUpdate({ update });
           emitStreamEvent.message({ message, rawUpdate: captured?.rawUpdate });
+          for (const rawValue of streamCapture?.drainLeadingFilteredRawValues() ??
+            []) {
+            emitStreamEvent.raw({ rawValue });
+          }
           continue;
         }
         /*
@@ -428,6 +445,10 @@ async function runTurn(start: StartMessage, turn: BridgeTurn): Promise<void> {
         const flushHold = emitStreamEvent.deferFlush();
         const resolution = hostToolCallResolver.resolveUpdate({ update });
         emitStreamEvent.message({ message, rawUpdate: captured?.rawUpdate });
+        for (const rawValue of streamCapture?.drainLeadingFilteredRawValues() ??
+          []) {
+          emitStreamEvent.raw({ rawValue });
+        }
         pendingHostToolResolutions = pendingHostToolResolutions
           .then(() => resolution)
           .catch(() => undefined)
@@ -501,7 +522,6 @@ async function ensureSession({
         relay,
         tools: start.tools ?? [],
         harnessId: bridgeType,
-        timeoutMs: CATALOG_REFRESH_TIMEOUT_MS,
       });
     } catch (error) {
       if (HarnessBridgeCapabilityUnsupportedError.isInstance(error)) {
@@ -559,6 +579,24 @@ async function ensureSession({
   const output = Readable.toWeb(child.stdout) as ReadableStream<Uint8Array>;
   const capturedStream = captureACPStream({
     stream: acp.ndJsonStream(input, output),
+    onFilteredSessionUpdate: ({ sessionId: updateSessionId, rawUpdate }) => {
+      if (historicalUpdatesSuppressed) {
+        return true;
+      }
+      if (activeEmitStreamEvent == null) {
+        return false;
+      }
+      const activeSessionId = session?.sessionId ?? recoveredSessionId;
+      if (
+        activeSessionId != null &&
+        updateSessionId != null &&
+        updateSessionId !== activeSessionId
+      ) {
+        return true;
+      }
+      activeEmitStreamEvent.raw({ rawValue: rawUpdate });
+      return true;
+    },
   });
   streamCapture = capturedStream.capture;
   let client = acp
@@ -952,10 +990,6 @@ function createChildEnvironment({
         : [inheritedPath]),
     ].join(':'),
   };
-}
-
-function isRecord(value: unknown): value is Readonly<Record<string, unknown>> {
-  return value != null && typeof value === 'object' && !Array.isArray(value);
 }
 
 function createOutputSchemaPromptMeta({

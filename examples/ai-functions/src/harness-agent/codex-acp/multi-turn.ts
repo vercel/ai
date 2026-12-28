@@ -10,7 +10,6 @@ run(async () => {
   });
 
   const sandboxSession = await createVercelNetworkSandboxSession({
-    runtime: 'node24',
     ports: [4000],
     timeout: 10 * 60 * 1000,
     template: await agent.getSandboxTemplate(),
@@ -41,7 +40,9 @@ run(async () => {
       throw new Error('Second turn did not retain context from previous turn');
     }
   } finally {
-    await session?.destroy();
+    if (session && 'destroy' in session) {
+      await session.destroy();
+    }
     await sandboxSession.destroy();
   }
 });

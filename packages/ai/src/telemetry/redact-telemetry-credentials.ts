@@ -1,4 +1,8 @@
-import { DownloadError, redactTelemetryValue } from '@ai-sdk/provider-utils';
+import {
+  DownloadError,
+  isRecord,
+  redactTelemetryValue,
+} from '@ai-sdk/provider-utils';
 
 /**
  * Apply provider-owned credential redaction on telemetry-only copies. Only visit SDK
@@ -55,10 +59,6 @@ function redactTools(value: unknown): unknown {
       Object.keys(value).map(key => [key, redactTelemetryCredentials]),
     ),
   );
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return value != null && typeof value === 'object' && !Array.isArray(value);
 }
 
 function mapArray(

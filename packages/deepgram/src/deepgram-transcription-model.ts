@@ -21,7 +21,14 @@ import type { DeepgramTranscriptionAPITypes } from './deepgram-api-types';
 import type { DeepgramConfig } from './deepgram-config';
 import { deepgramFailedResponseHandler } from './deepgram-error';
 import { isDeepgramFluxTranscriptionModelId } from './deepgram-flux-streaming-transcription';
-import { deepgramTranscriptionModelOptionsSchema } from './deepgram-transcription-model-options';
+import {
+  deepgramTranscriptionModelOptionsSchema,
+  getDeepgramKeyterms,
+} from './deepgram-transcription-model-options';
+import {
+  extractDeepgramResponseWarnings,
+  extractDeepgramTranscriptionProviderMetadata,
+} from './deepgram-transcription-provider-metadata';
 import type { DeepgramTranscriptionModelId } from './deepgram-transcription-options';
 import { streamDeepgramTranscription } from './deepgram-streaming-transcription';
 
@@ -89,12 +96,13 @@ export class DeepgramTranscriptionModel implements TranscriptionModelV4 {
       body.diarize = deepgramOptions.diarize ?? undefined;
       body.filler_words = deepgramOptions.fillerWords ?? undefined;
       body.intents = deepgramOptions.intents ?? undefined;
-      body.keyterm = deepgramOptions.keyterm ?? undefined;
+      body.keyterm = getDeepgramKeyterms(deepgramOptions.keyterm);
       body.language = deepgramOptions.language ?? undefined;
       body.mip_opt_out = deepgramOptions.mipOptOut ?? undefined;
       body.paragraphs = deepgramOptions.paragraphs ?? undefined;
       body.punctuate = deepgramOptions.punctuate ?? undefined;
       body.redact = deepgramOptions.redact ?? undefined;
+      body.redact_usage = deepgramOptions.redactUsage ?? undefined;
       body.replace = deepgramOptions.replace ?? undefined;
       body.search = deepgramOptions.search ?? undefined;
       body.sentiment = deepgramOptions.sentiment ?? undefined;
@@ -106,7 +114,8 @@ export class DeepgramTranscriptionModel implements TranscriptionModelV4 {
     }
 
     // Convert body to URL query parameters. Deepgram takes several values of
-    // a list option (`redact`) as a repeated parameter, not a comma-joined one.
+    // a list option (`redact`, `keyterm`) as a repeated parameter, not a
+    // comma-joined one.
     const queryParams = new URLSearchParams();
     for (const [key, value] of Object.entries(body)) {
       if (value === undefined) continue;
@@ -175,6 +184,10 @@ export class DeepgramTranscriptionModel implements TranscriptionModelV4 {
       fetch: this.config.fetch,
     });
     const durationInSeconds = response.metadata?.duration ?? undefined;
+    // Audio intelligence, entities and speakers, from the raw body so that the
+    // transcript schema above stays minimal and these never fail the call.
+    const deepgramMetadata =
+      await extractDeepgramTranscriptionProviderMetadata(rawResponse);
 
     return {
       text:
@@ -195,7 +208,13 @@ export class DeepgramTranscriptionModel implements TranscriptionModelV4 {
       ...(durationInSeconds != null
         ? { usage: { seconds: durationInSeconds } }
         : {}),
-      warnings,
+      // Features Deepgram accepted but did not run come back as warnings.
+      warnings: [...warnings, ...extractDeepgramResponseWarnings(rawResponse)],
+      ...(deepgramMetadata != null && {
+        providerMetadata: {
+          deepgram: deepgramMetadata,
+        },
+      }),
       response: {
         timestamp: currentDate,
         modelId: this.modelId,

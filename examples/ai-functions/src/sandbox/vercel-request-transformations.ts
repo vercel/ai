@@ -6,7 +6,6 @@ const injectedHeaderValue = 'injected-outside-the-sandbox';
 
 run(async () => {
   const session = await createVercelNetworkSandboxSession({
-    runtime: 'node24',
     timeout: 10 * 60 * 1000,
     networkPolicy: 'deny-all',
   });

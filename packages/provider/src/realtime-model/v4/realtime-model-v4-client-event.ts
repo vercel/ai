@@ -40,7 +40,7 @@ export type RealtimeModelV4ClientEvent =
       providerOptions?: SharedV4ProviderOptions;
     }
 
-  // ── Input audio buffer ─────────────────────────────────────────────
+  // ── Input audio buffer and video ───────────────────────────────────
   | {
       type: 'input-audio-append';
 
@@ -55,6 +55,20 @@ export type RealtimeModelV4ClientEvent =
     }
   | {
       type: 'input-audio-clear';
+    }
+  | {
+      type: 'input-video-append';
+
+      /**
+       * Base64-encoded still frame from the video stream (one image).
+       */
+      frame: string;
+
+      /**
+       * IANA media type of the frame, e.g. `image/jpeg` or `image/png`.
+       */
+      mediaType: string;
+      eventId?: string;
     }
 
   // ── Conversation items ─────────────────────────────────────────────

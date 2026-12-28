@@ -84,6 +84,7 @@ export interface AnthropicAssistantMessage {
     | AnthropicBashCodeExecutionToolResultContent
     | AnthropicTextEditorCodeExecutionToolResultContent
     | AnthropicAdvisorToolResultContent
+    | AnthropicMcpToolListing
     | AnthropicMcpToolUseContent
     | AnthropicMcpToolResultContent
     | AnthropicCompactionContent
@@ -284,7 +285,8 @@ export interface AnthropicToolResultContent {
         | AnthropicNestedDocumentContent
         | AnthropicToolReferenceContent
       >;
-  is_error: boolean | undefined;
+  status?: 'running' | 'completed' | 'failed';
+  is_error?: boolean;
   cache_control: AnthropicCacheControl | undefined;
 }
 
@@ -455,6 +457,26 @@ export interface AnthropicWebFetchToolResultContent {
   caller?: AnthropicToolCallCaller;
   cache_control: AnthropicCacheControl | undefined;
 }
+
+// Anthropic reuses the original tool definitions on subsequent turns.
+// https://platform.claude.com/docs/en/agents-and-tools/mcp-connector#pin-mcp-tool-list
+const anthropicMcpToolListingSchema = () =>
+  z.object({
+    type: z.literal('mcp_tool_listing'),
+    mcp_server_name: z.string(),
+    tools: z.array(z.record(z.string(), z.json())),
+  });
+
+export const anthropicMcpToolListingValidator = lazySchema(() =>
+  zodSchema(anthropicMcpToolListingSchema()),
+);
+
+export type AnthropicMcpToolListing = InferSchema<
+  typeof anthropicMcpToolListingValidator
+> & {
+  cache_control?: never;
+};
+
 export interface AnthropicMcpToolUseContent {
   type: 'mcp_tool_use';
   id: string;
@@ -468,17 +490,16 @@ export interface AnthropicMcpToolResultContent {
   type: 'mcp_tool_result';
   tool_use_id: string;
   is_error: boolean;
-  content:
-    | string
-    | Array<{
-        type: 'text';
-        text: string;
-        citations?: Citation[] | null;
-      }>;
+  content: z.infer<ReturnType<typeof anthropicMcpToolResultContentSchema>>;
   cache_control: AnthropicCacheControl | undefined;
 }
 
 export type AnthropicTool =
+  | {
+      type: 'wait_20261101';
+      name: 'wait';
+      max_wait_seconds?: number;
+    }
   | {
       name: string;
       description: string | undefined;
@@ -821,6 +842,14 @@ const anthropicMcpToolResultContentSchema = () =>
           // Keep them permissive so new shapes do not reject whole responses.
           citations: z.array(z.json()).nullable().optional(),
         }),
+        z.object({
+          type: z.literal('image'),
+          source: z.object({
+            type: z.literal('base64'),
+            media_type: z.string(),
+            data: z.string(),
+          }),
+        }),
       ]),
     ),
   ]);
@@ -896,6 +925,7 @@ export const anthropicResponseSchema = lazySchema(() =>
             input: z.record(z.string(), z.unknown()).nullish(),
             caller: anthropicToolCallCallerSchema().optional(),
           }),
+          anthropicMcpToolListingSchema(),
           z.object({
             type: z.literal('mcp_tool_use'),
             id: z.string(),
@@ -1398,6 +1428,7 @@ export const anthropicChunkSchema = lazySchema(() =>
                   caller: anthropicToolCallCallerSchema().optional(),
                   toolset_name: z.string().nullish(),
                 }),
+                anthropicMcpToolListingSchema(),
                 ...anthropicToolResultSchemas(),
               ]),
             )
@@ -1460,6 +1491,7 @@ export const anthropicChunkSchema = lazySchema(() =>
             input: z.unknown(),
             server_name: z.string(),
           }),
+          anthropicMcpToolListingSchema(),
           ...anthropicToolResultSchemas(),
           anthropicFallbackContentSchema(),
         ]),
@@ -1479,6 +1511,7 @@ export const anthropicChunkSchema = lazySchema(() =>
           z.object({
             type: z.literal('thinking_delta'),
             thinking: z.string(),
+            estimated_tokens: z.number().nullish(),
           }),
           z.object({
             type: z.literal('signature_delta'),
@@ -1590,6 +1623,8 @@ export const anthropicReasoningMetadataSchema = lazySchema(() =>
     z.object({
       signature: z.string().optional(),
       redactedData: z.string().optional(),
+      /** Incremental estimate for this delta, separate from billed usage. */
+      estimatedTokens: z.number().optional(),
     }),
   ),
 );

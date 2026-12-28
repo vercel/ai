@@ -3,7 +3,7 @@ import {
   zodSchema,
   type InferSchema,
 } from '@ai-sdk/provider-utils';
-import { z } from 'zod/v4';
+import { z } from './zod';
 import type { AlibabaModelIds } from './alibaba-model-catalog';
 
 // https://www.alibabacloud.com/help/en/model-studio/models

@@ -4,5 +4,10 @@
     "rootDir": "src",
     "outDir": "dist"
   },
-  "exclude": ["dist", "build", "node_modules", "tsdown.config.ts"]
+  "exclude": [
+    "dist",
+    "build",
+    "node_modules",
+    "tsdown.config.ts"
+  ]
 }

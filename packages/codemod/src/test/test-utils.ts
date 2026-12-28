@@ -1,8 +1,24 @@
 import jscodeshift, { type API, type FileInfo } from 'jscodeshift';
 import { join } from 'path';
 import { existsSync, readFileSync, writeFileSync } from 'fs';
-import ts from 'typescript';
-import { expect } from 'vitest';
+import {
+  API as TypeScriptAPI,
+  JsxEmit,
+  flattenDiagnosticMessage,
+} from 'typescript/sync';
+import { afterAll, expect } from 'vitest';
+
+let tsApi: TypeScriptAPI | undefined;
+
+afterAll(() => {
+  tsApi?.close();
+  tsApi = undefined;
+});
+
+function getTypeScriptApi(): TypeScriptAPI {
+  tsApi ??= new TypeScriptAPI();
+  return tsApi;
+}
 
 /**
  * Applies a codemod transform to the input code.
@@ -69,48 +85,20 @@ export function readFixture(
  * @throws If the code contains syntax errors.
  */
 export function validateSyntax(code: string, extension: string): void {
-  let scriptKind: ts.ScriptKind;
-  switch (extension) {
-    case '.tsx':
-      scriptKind = ts.ScriptKind.TSX;
-      break;
-    case '.jsx':
-      scriptKind = ts.ScriptKind.JSX;
-      break;
-    case '.ts':
-      scriptKind = ts.ScriptKind.TS;
-      break;
-    case '.js':
-    default:
-      scriptKind = ts.ScriptKind.JS;
-  }
-
-  const sourceFile = ts.createSourceFile(
-    `test${extension}`,
-    code,
-    ts.ScriptTarget.Latest,
-    true,
-    scriptKind,
-  );
-
-  // `parseDiagnostics` is the parser's own error list — populated by
-  // `createSourceFile` without needing a Program or lib.d.ts. Using it avoids the
-  // multi-second cold-start cost of `ts.createProgram` + `getSemanticDiagnostics`.
-  const diagnostics = (
-    sourceFile as ts.SourceFile & {
-      parseDiagnostics: ts.DiagnosticWithLocation[];
-    }
-  ).parseDiagnostics;
+  const { diagnostics = [] } = getTypeScriptApi().transpileModule(code, {
+    fileName: `test${extension}`,
+    compilerOptions: {
+      jsx: JsxEmit.Preserve,
+    },
+    reportDiagnostics: true,
+  });
 
   if (diagnostics.length > 0) {
     const errors = diagnostics
       .map(diagnostic => {
-        const { line, character } = sourceFile.getLineAndCharacterOfPosition(
-          diagnostic.start,
-        );
-        return `${line + 1}:${
-          character + 1
-        } - ${ts.flattenDiagnosticMessageText(diagnostic.messageText, '\n')}`;
+        const line = diagnostic.startPosition?.line ?? 0;
+        const character = diagnostic.startPosition?.character ?? 0;
+        return `${line + 1}:${character + 1} - ${flattenDiagnosticMessage(diagnostic, '\n')}`;
       })
       .join('\n');
 

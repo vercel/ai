@@ -416,15 +416,22 @@ async function runTurn(start: StartMessage, turn: BridgeTurn): Promise<void> {
         content:
           typeof start.prompt === 'string'
             ? start.prompt
-            : start.prompt.map(part =>
-                part.type === 'text'
-                  ? part
-                  : {
+            : start.prompt.map(part => {
+                switch (part.type) {
+                  case 'text':
+                    return part;
+                  case 'image':
+                    return {
                       type: 'image' as const,
                       mimeType: part.mediaType,
                       data: part.data,
-                    },
-              ),
+                    };
+                  case 'image-url':
+                    throw new Error(
+                      "Harness 'deepagents' does not support remote image URLs in user messages.",
+                    );
+                }
+              }),
       },
     ],
   };

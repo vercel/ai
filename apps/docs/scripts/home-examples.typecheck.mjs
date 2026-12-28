@@ -2,7 +2,15 @@
 // validate it. Check every selectable example against the workspace SDK.
 // Run from the repository root: pnpm --filter ai-sdk-docs exec node scripts/home-examples.typecheck.mjs
 import { fileURLToPath } from 'node:url';
-import ts from 'typescript';
+import { createFileSystemLayer } from 'typescript/fs';
+import {
+  API,
+  JsxEmit,
+  ModuleKind,
+  ModuleResolutionKind,
+  ScriptTarget,
+  formatDiagnosticsWithColorAndContext,
+} from 'typescript/sync';
 import { CORE_EXAMPLES, providersFor } from '../lib/home/code-examples.ts';
 import { UI_EXAMPLES } from '../lib/home/ui-examples.ts';
 
@@ -20,15 +28,17 @@ for (const example of UI_EXAMPLES) {
 }
 
 const options = {
-  target: ts.ScriptTarget.ESNext,
-  module: ts.ModuleKind.ESNext,
-  moduleResolution: ts.ModuleResolutionKind.Bundler,
-  jsx: ts.JsxEmit.ReactJSX,
+  target: ScriptTarget.ESNext,
+  module: ModuleKind.ESNext,
+  moduleResolution: ModuleResolutionKind.Bundler,
+  jsx: JsxEmit.ReactJSX,
   strict: true,
   noEmit: true,
   skipLibCheck: true,
   esModuleInterop: true,
-  baseUrl: root,
+  typeRoots: [`${root}packages/ai/node_modules/@types`],
+  types: ['node'],
+  pathsBasePath: root,
   paths: {
     ai: ['packages/ai/src/index.ts'],
     '@ai-sdk/*': ['packages/*/src/index.ts'],
@@ -39,22 +49,34 @@ const options = {
 
 // The compiler sees virtual files beside the SDK, where zod and Node types
 // resolve normally. No generated source or test build is written to the repo.
-const host = ts.createCompilerHost(options);
-const readFile = host.readFile.bind(host);
-const fileExists = host.fileExists.bind(host);
-host.readFile = file => files.get(file) ?? readFile(file);
-host.fileExists = file => files.has(file) || fileExists(file);
-const program = ts.createProgram([...files.keys()], options, host);
-const diagnostics = [...files.keys()].flatMap(file => {
-  const source = program.getSourceFile(file);
-  return [...program.getSyntacticDiagnostics(source), ...program.getSemanticDiagnostics(source)];
-});
-if (diagnostics.length) {
-  console.error(ts.formatDiagnosticsWithColorAndContext(diagnostics, {
-    getCurrentDirectory: () => root,
-    getCanonicalFileName: file => file,
-    getNewLine: () => '\n',
-  }));
+const api = new API({ cwd: root });
+let diagnosticCount = 0;
+try {
+  const snapshot = api.createSnapshot({
+    fileSystem: createFileSystemLayer([...files.entries()]),
+    createPrograms: [
+      {
+        rootFiles: [...files.keys()],
+        compilerOptions: options,
+      },
+    ],
+  });
+  try {
+    const program = snapshot.operation.createdPrograms[0];
+    const fileNames = [...files.keys()];
+    const diagnostics = [
+      ...program.getSyntacticDiagnostics(fileNames),
+      ...program.getSemanticDiagnostics(fileNames),
+    ];
+    diagnosticCount = diagnostics.length;
+    if (diagnostics.length) {
+      console.error(formatDiagnosticsWithColorAndContext(diagnostics, api));
+    }
+  } finally {
+    snapshot.dispose();
+  }
+} finally {
+  api.close();
 }
-console.log(`Checked ${files.size} displayed examples; ${diagnostics.length} diagnostics`);
-process.exitCode = diagnostics.length ? 1 : 0;
+console.log(`Checked ${files.size} displayed examples; ${diagnosticCount} diagnostics`);
+process.exitCode = diagnosticCount ? 1 : 0;

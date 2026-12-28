@@ -1,8 +1,8 @@
 import type { ProviderErrorStructure } from '@ai-sdk/openai-compatible';
 import { createJsonErrorResponseHandler } from '@ai-sdk/provider-utils';
-import { z } from 'zod/v4';
+import { z, type ZodInfer } from './zod';
 
-export type BasetenErrorData = z.infer<typeof basetenErrorSchema>;
+export type BasetenErrorData = ZodInfer<typeof basetenErrorSchema>;
 
 // Baseten returns two different envelopes. The Model APIs send a bare string
 // (`{"error":"please check the model you provided"}`), while dedicated

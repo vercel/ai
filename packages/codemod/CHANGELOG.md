@@ -1,5 +1,11 @@
 # @ai-sdk/codemod
 
+## 4.0.7
+
+### Patch Changes
+
+- 58718c8: chore: fix declaration types for TypeScript 7.1 compatibility
+
 ## 4.0.6
 
 ### Patch Changes

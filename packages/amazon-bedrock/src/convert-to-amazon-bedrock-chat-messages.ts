@@ -7,9 +7,11 @@ import {
   type LanguageModelV4Prompt,
   type LanguageModelV4ToolResultPart,
   type SharedV4ProviderMetadata,
+  type SharedV4Warning,
 } from '@ai-sdk/provider';
 import {
   stringifyWithBigIntAndCycles,
+  convertBase64ToUint8Array,
   convertToBase64,
   getTopLevelMediaType,
   isFullMediaType,
@@ -24,6 +26,7 @@ import {
   BEDROCK_VIDEO_MIME_TYPES,
   type AmazonBedrockAssistantMessage,
   type AmazonBedrockCachePoint,
+  type AmazonBedrockDocumentBlock,
   type AmazonBedrockDocumentFormat,
   type AmazonBedrockDocumentMimeType,
   type AmazonBedrockImageBlock,
@@ -109,6 +112,25 @@ function getAmazonBedrockMediaSource({
   }
 }
 
+// Bedrock parses the bytes of a citation-enabled document as a PDF, so plain
+// text has to be sent as text. Without citations it only accepts bytes.
+function getAmazonBedrockDocumentSource({
+  data,
+  format,
+  enableCitations,
+}: {
+  data: string | Uint8Array;
+  format: AmazonBedrockDocumentFormat;
+  enableCitations: boolean;
+}): AmazonBedrockDocumentBlock['document']['source'] {
+  if (enableCitations && format === 'txt') {
+    const bytes =
+      typeof data === 'string' ? convertBase64ToUint8Array(data) : data;
+    return { text: new TextDecoder().decode(bytes) };
+  }
+  return { bytes: convertToBase64(data) };
+}
+
 async function shouldEnableCitations(
   providerMetadata: SharedV4ProviderMetadata | undefined,
 ): Promise<boolean> {
@@ -164,6 +186,7 @@ async function getImagePartGuardContentOptions(
 export async function convertToAmazonBedrockChatMessages(
   prompt: LanguageModelV4Prompt,
   isMistral: boolean = false,
+  warnings: SharedV4Warning[] = [],
 ): Promise<{
   system: AmazonBedrockSystemMessages;
   messages: AmazonBedrockMessages;
@@ -308,16 +331,18 @@ export async function convertToAmazonBedrockChatMessages(
                           part.providerOptions,
                         );
 
+                        const textFormat =
+                          getAmazonBedrockDocumentFormat(textMediaType);
+
                         amazonBedrockContent.push({
                           document: {
-                            format:
-                              getAmazonBedrockDocumentFormat(textMediaType),
+                            format: textFormat,
                             name: getDocumentName(part.filename),
-                            source: {
-                              bytes: convertToBase64(
-                                new TextEncoder().encode(part.data.text),
-                              ),
-                            },
+                            source: getAmazonBedrockDocumentSource({
+                              data: new TextEncoder().encode(part.data.text),
+                              format: textFormat,
+                              enableCitations,
+                            }),
                             ...(enableCitations && {
                               citations: { enabled: true },
                             }),
@@ -372,14 +397,18 @@ export async function convertToAmazonBedrockChatMessages(
                               part.providerOptions,
                             );
 
+                            const format =
+                              getAmazonBedrockDocumentFormat(fullMediaType);
+
                             amazonBedrockContent.push({
                               document: {
-                                format:
-                                  getAmazonBedrockDocumentFormat(fullMediaType),
+                                format,
                                 name: getDocumentName(part.filename),
-                                source: {
-                                  bytes: convertToBase64(part.data.data),
-                                },
+                                source: getAmazonBedrockDocumentSource({
+                                  data: part.data.data,
+                                  format,
+                                  enableCitations,
+                                }),
                                 ...(enableCitations && {
                                   citations: { enabled: true },
                                 }),
@@ -556,6 +585,19 @@ export async function convertToAmazonBedrockChatMessages(
                 break;
               }
 
+              case 'custom': {
+                // Converse has no block for provider-specific custom content
+                // (e.g. an OpenAI compaction item), so it cannot be replayed.
+                // Warn instead of dropping it silently: the content it stands
+                // for is lost from the conversation.
+                warnings.push({
+                  type: 'unsupported',
+                  feature: `custom content part '${part.kind}'`,
+                  details: `Amazon Bedrock cannot replay custom content of kind '${part.kind}'. It was removed from the assistant message.`,
+                });
+                break;
+              }
+
               case 'tool-result': {
                 flushAssistantContent();
                 toolResultContent.push({
@@ -680,13 +722,17 @@ async function convertToolResultOutput({
                     contentPart.providerOptions,
                   );
 
+                  const format = getAmazonBedrockDocumentFormat(fullMediaType);
+
                   return {
                     document: {
-                      format: getAmazonBedrockDocumentFormat(fullMediaType),
+                      format,
                       name: getDocumentName(contentPart.filename),
-                      source: {
-                        bytes: convertToBase64(contentPart.data.data),
-                      },
+                      source: getAmazonBedrockDocumentSource({
+                        data: contentPart.data.data,
+                        format,
+                        enableCitations,
+                      }),
                       ...(enableCitations && {
                         citations: { enabled: true },
                       }),
