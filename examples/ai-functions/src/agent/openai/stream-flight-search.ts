@@ -170,9 +170,12 @@ const agent = new ToolLoopAgent({
 });
 
 run(async () => {
+  const departure = new Date();
+  departure.setUTCDate(departure.getUTCDate() + 30);
+  const date = departure.toISOString().slice(0, 10);
+
   const result = await agent.stream({
-    prompt:
-      'Find a one-way flight from SFO to JFK on 2026-07-15 and include a booking URL for the best option.',
+    prompt: `Find a one-way flight from SFO to JFK on ${date} and include a booking URL for the best option.`,
   });
 
   for await (const textPart of result.textStream) {
