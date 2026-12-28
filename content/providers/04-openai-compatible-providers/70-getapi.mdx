@@ -1,0 +1,107 @@
+---
+title: GetAPI
+description: Use the GetAPI OpenAI-compatible API with the AI SDK.
+---
+
+# GetAPI Provider
+
+[GetAPI](https://getapi.pro) is a multi-modal AI API gateway operated by Kaelis Technologies, S.L. that serves flagship language, image, video, and speech models through one pay-as-you-go USD balance (0% top-up fee, zero prompt retention). You can use its OpenAI-compatible Chat Completions endpoint with the AI SDK through the `@ai-sdk/openai-compatible` module.
+
+## Setup
+
+Install the OpenAI Compatible provider:
+
+<InstallPackages packages="@ai-sdk/openai-compatible" />
+
+Create an account at [GetAPI](https://getapi.pro/register), generate an API key in the console, and set it as a server-side environment variable:
+
+```bash
+export GETAPI_API_KEY=your-api-key
+```
+
+See the [GetAPI quickstart guide](https://getapi.pro/docs/quickstart) for step-by-step setup details.
+
+## Provider Instance
+
+Create a GetAPI provider instance with `createOpenAICompatible`:
+
+```ts
+import { createOpenAICompatible } from '@ai-sdk/openai-compatible';
+
+const getapi = createOpenAICompatible({
+  name: 'getapi',
+  apiKey: process.env.GETAPI_API_KEY,
+  baseURL: 'https://api.getapi.pro/v1',
+});
+```
+
+The `apiKey` setting sends your key as a Bearer token in the `Authorization` header.
+
+## Language Models
+
+Create a language model by passing a canonical `vendor/model` ID from the [GetAPI model catalog](https://getapi.pro/models) to the provider instance:
+
+```ts
+const model = getapi('anthropic/claude-sonnet-5.6');
+```
+
+Other examples include `openai/gpt-6.2-sol`, `google/gemini-4-neon`, `deepseek/deepseek-v4.1-flash-1214`, and `qwen/qwen3.7-max`.
+
+### Generate Text
+
+Use `generateText` to generate text with the model:
+
+```ts
+import { createOpenAICompatible } from '@ai-sdk/openai-compatible';
+import { generateText } from 'ai';
+
+const getapi = createOpenAICompatible({
+  name: 'getapi',
+  apiKey: process.env.GETAPI_API_KEY,
+  baseURL: 'https://api.getapi.pro/v1',
+});
+
+const { text } = await generateText({
+  model: getapi('anthropic/claude-sonnet-5.6'),
+  prompt: 'Explain what an API gateway does in one sentence.',
+});
+
+console.log(text);
+```
+
+### Stream Text
+
+Use `streamText` to stream text as it is generated:
+
+```ts
+import { createOpenAICompatible } from '@ai-sdk/openai-compatible';
+import { streamText } from 'ai';
+
+const getapi = createOpenAICompatible({
+  name: 'getapi',
+  apiKey: process.env.GETAPI_API_KEY,
+  baseURL: 'https://api.getapi.pro/v1',
+});
+
+const result = streamText({
+  model: getapi('openai/gpt-6.2-sol'),
+  prompt: 'Count from 1 to 5, separated by spaces.',
+});
+
+for await (const textPart of result.textStream) {
+  process.stdout.write(textPart);
+}
+```
+
+## Supported Models and Capabilities
+
+This integration uses GetAPI's OpenAI-compatible Chat Completions endpoint for text generation and streaming. Support for tool calling, vision, structured outputs, and reasoning depends on the selected model. GetAPI also provides native Anthropic Messages, OpenAI Responses, and Gemini endpoints when you need protocol-native features such as Prompt Caching or Extended Thinking.
+
+Use the authenticated `GET https://api.getapi.pro/v1/models` endpoint to list the model IDs available to your key, and check the [live pricing feed](https://getapi.pro/api/public/pricing.json) or [model catalog](https://getapi.pro/models) for current USD pricing.
+
+## Resources
+
+- [GetAPI quickstart guide](https://getapi.pro/docs/quickstart)
+- [GetAPI documentation](https://getapi.pro/docs)
+- [GetAPI model catalog](https://getapi.pro/models)
+- [AI SDK OpenAI Compatible provider](/providers/openai-compatible-providers)
