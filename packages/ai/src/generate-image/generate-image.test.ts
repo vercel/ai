@@ -603,6 +603,7 @@ describe('generateImage', () => {
         expect(maxImagesPerCallMock).toHaveBeenCalledTimes(1);
         expect(maxImagesPerCallMock).toHaveBeenCalledWith({
           modelId: 'mock-model-id',
+          providerOptions: { 'mock-provider': { style: 'vivid' } },
         });
       },
     );

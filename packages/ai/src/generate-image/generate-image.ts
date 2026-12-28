@@ -191,7 +191,9 @@ export async function generateImage<
   // default to 1 if the model has not specified limits on
   // how many images can be generated in a single call
   const maxImagesPerCallWithDefault =
-    maxImagesPerCall ?? (await invokeModelMaxImagesPerCall(model)) ?? 1;
+    maxImagesPerCall ??
+    (await invokeModelMaxImagesPerCall(model, providerOptions ?? {})) ??
+    1;
 
   // parallelize calls to the model:
   const callCount = Math.ceil(n / maxImagesPerCallWithDefault);
@@ -433,7 +435,10 @@ export function getImageProviderMetadata(
   return imageMetadata;
 }
 
-async function invokeModelMaxImagesPerCall(model: ImageModelV4) {
+async function invokeModelMaxImagesPerCall(
+  model: ImageModelV4,
+  providerOptions: ProviderOptions,
+) {
   const isFunction = model.maxImagesPerCall instanceof Function;
 
   if (!isFunction) {
@@ -442,6 +447,7 @@ async function invokeModelMaxImagesPerCall(model: ImageModelV4) {
 
   return model.maxImagesPerCall({
     modelId: model.modelId,
+    providerOptions,
   });
 }
 
