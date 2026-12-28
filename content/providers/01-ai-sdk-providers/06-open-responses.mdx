@@ -177,7 +177,7 @@ You can use the following optional settings to customize the Open Responses prov
   URL patterns by media type that the endpoint can fetch directly instead of
   downloading client-side. Defaults to `{ 'image/*': [/^https?:\/\/.*$/] }`.
 
-- **transformRequestBody** _(args, { providerOptions, warnings }) =&gt; Record&lt;string, unknown&gt;_
+- **transformRequestBody** _(args, \{ providerOptions, warnings \}) =&gt; Record&lt;string, unknown&gt;_
 
   Optional hook to transform the request body before sending it to the endpoint
   (for example, to inject vendor-specific fields). Models configured with

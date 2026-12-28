@@ -1,5 +1,14 @@
 # @ai-sdk/harness-claude-code
 
+## 2.0.15
+
+### Patch Changes
+
+- d772fe3: feat(harness-claude-code): add `backgroundTasks.waitMs` configurable ceiling and track `session_state_changed` idle
+- fd41d96: chore(harness): update to latest underlying SDKs
+- Updated dependencies [b8fbc9d]
+  - @ai-sdk/harness@2.0.15
+
 ## 2.0.14
 
 ### Patch Changes

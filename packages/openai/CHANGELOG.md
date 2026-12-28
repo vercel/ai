@@ -1,5 +1,11 @@
 # @ai-sdk/openai
 
+## 4.0.145
+
+### Patch Changes
+
+- 0903de3: chore(openai): remove Meta-specific internal `OpenAIConfig` options (`providerOptionsName` and `supportsEncryptedReasoningWithPreviousResponseId`)
+
 ## 4.0.144
 
 ### Patch Changes
