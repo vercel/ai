@@ -402,16 +402,6 @@ export const gatewayModelDefinitions = {
       autoCache: 'anthropic',
       overrides: { anthropic: { taskBudget: 'unknown' } },
     },
-    'anthropic/claude-opus-4.8-fast': {
-      providers: ['anthropic', 'bedrock', 'claudeaws', 'vertex'],
-      variant: 'fast',
-      reasoning: true,
-      fast: true,
-      autoCache: 'anthropic',
-      bedrockAnthropic: true,
-      vertexAnthropic: true,
-      overrides: { anthropic: { taskBudget: 'unknown' } },
-    },
     'anthropic/claude-opus-5': {
       providers: ['anthropic', 'bedrock', 'claudeaws', 'vertex'],
       reasoning: true,
@@ -1169,7 +1159,6 @@ export const gatewayModelDefinitions = {
       reasoning: true,
     },
     'humansand/ampersand-v0.1': { providers: ['humansand'], reasoning: true },
-    'inception/mercury-3': { providers: ['inception'], reasoning: true },
     'inclusionai/ling-3.0-flash': { providers: ['novita'], reasoning: true },
     'inclusionai/ling-3.0-flash-fin': {
       providers: ['novita'],
@@ -1322,6 +1311,10 @@ export const gatewayModelDefinitions = {
       reasoning: true,
       autoCache: 'alibaba',
       overrides: { moonshotai: { thinking: false } },
+    },
+    'moonshotai/kimi-k3.2-flash': {
+      providers: ['moonshotai'],
+      reasoning: true,
     },
     'morph/morph-v3-fast': { providers: ['morph'], reasoning: false },
     'morph/morph-v3-large': { providers: ['morph'], reasoning: false },
@@ -2689,6 +2682,7 @@ export const gatewayModelDefinitions = {
     },
     'modaic/mo': { providers: ['modaic'] },
     'nace-ai/drex-max-v2': { providers: ['nace-ai'] },
+    'nace-ai/drex-max-v2.5': { providers: ['nace-ai'] },
     'openai/gpt-6-luna-decisions': { providers: ['openai'] },
     'parallel/parallel-decisions-fast': { providers: ['parallel'] },
     'perplexity/pplx-decider-flash-v1.2': { providers: ['perplexity'] },
