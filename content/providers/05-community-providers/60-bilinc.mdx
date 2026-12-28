@@ -36,7 +36,7 @@ import { bilincTools } from 'bilinc-ai-sdk';
 import { generateText, isStepCount } from 'ai';
 
 const { text } = await generateText({
-  model: 'anthropic/claude-sonnet-5.5',
+  model: 'anthropic/claude-sonnet-5.6',
   tools: bilincTools({ namespace: 'user-123' }),
   stopWhen: isStepCount(5),
   prompt: 'Remember that my favorite editor is Neovim.',
@@ -62,7 +62,7 @@ import { bilincMemoryMiddleware } from 'bilinc-ai-sdk';
 import { generateText, wrapLanguageModel } from 'ai';
 
 const model = wrapLanguageModel({
-  model: anthropic('claude-sonnet-5.5'),
+  model: anthropic('claude-sonnet-5-6'),
   middleware: bilincMemoryMiddleware({ namespace: 'user-123' }),
 });
 
