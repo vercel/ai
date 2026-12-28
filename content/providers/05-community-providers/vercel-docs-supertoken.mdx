@@ -1,0 +1,62 @@
+---
+title: SuperToken
+description: SuperToken Provider for the AI SDK
+---
+
+# SuperToken
+
+[SuperToken](https://supertoken.id) is a prepaid AI API service: one API key reaches a hosted model catalog through an OpenAI-compatible endpoint, paid with prepaid quota packages instead of per-token billing or a subscription.
+
+## Setup
+
+The SuperToken provider is available in the `supertoken-ai-provider` module. You can install it with:
+
+<InstallPackages packages="supertoken-ai-provider" />
+
+## API Key Setup
+
+Sign in at [supertoken.id](https://supertoken.id), buy a quota package, and create an API key from the dashboard. For security, set your API key as an environment variable named `SUPERTOKEN_API_KEY`:
+
+```bash
+export SUPERTOKEN_API_KEY="st-..."
+```
+
+The website and signup live at supertoken.id; the API origin is `https://std.ai.id/v1`.
+
+## Provider Instance
+
+You can import the default provider instance `supertoken` from `supertoken-ai-provider`:
+
+```typescript
+import { supertoken } from 'supertoken-ai-provider';
+```
+
+For custom configuration, use `createSuperToken`:
+
+```typescript
+import { createSuperToken } from 'supertoken-ai-provider';
+
+const supertoken = createSuperToken({
+  apiKey: process.env.SUPERTOKEN_API_KEY,
+});
+```
+
+## Language Models
+
+Model IDs keep SuperToken's `st/` prefix exactly as the API expects them. Availability depends on your package; see the [models page](https://supertoken.id/models) for the current catalog.
+
+```typescript
+import { supertoken } from 'supertoken-ai-provider';
+import { generateText } from 'ai';
+
+const { text } = await generateText({
+  model: supertoken('st/GLM-5.3-Flash'),
+  prompt: 'Hello from SuperToken',
+});
+```
+
+Examples available on every paid plan include `st/GLM-5.3-Flash`, `st/deepseek-v4.1-flash`, `st/MiniMaxAI/MiniMax-M2.7`, `st/qwen/qwen-3.8-27b`, and `st/gpt-6-luna`.
+
+## Pricing
+
+SuperToken does not bill per token. Usage deducts prepaid quota as (uncached prompt + completion tokens) x a per-model multiplier, and time-based packages are unlimited within their window. See [supertoken.id/pricing](https://supertoken.id/pricing).
