@@ -1171,4 +1171,42 @@ console.log(text);`,
     websiteUrl: 'https://clawfetch.ai',
     npmUrl: 'https://www.npmjs.com/package/@clawfetch/ai-sdk',
   },
+  {
+    slug: 'agent-service-ranking',
+    name: 'Agent Service Ranking (ASR)',
+    description:
+      'Route tasks across 4,900+ permissionless AI agent services (x402, MCP, L402, MPP, Cashu), provision dedicated @inbox.agentserviceranking.com Agent Mail inboxes (free 24h receive-only trial or Base USDC x402 with OTP extraction & prompt-injection scanning), and invoke external APIs through a prompt-injection-shielded Execution Relay with auto-failover.',
+    packageName: 'asr-ai-sdk',
+    tags: [
+      'agent-discovery',
+      'email',
+      'x402',
+      'payments',
+      'security',
+      'routing',
+    ],
+    installCommand: {
+      pnpm: 'pnpm add asr-ai-sdk',
+      npm: 'npm install asr-ai-sdk',
+      yarn: 'yarn add asr-ai-sdk',
+      bun: 'bun add asr-ai-sdk',
+    },
+    codeExample: `import { generateText, isStepCount } from 'ai';
+import { createAsrTools } from 'asr-ai-sdk';
+
+const tools = createAsrTools();
+
+const { text } = await generateText({
+  model: 'openai/gpt-5-mini',
+  prompt:
+    'Provision a free 24h receive-only email inbox (tier: "trial_24h") and return the address and inbox_id.',
+  tools,
+  stopWhen: isStepCount(5),
+});
+
+console.log(text);`,
+    docsUrl: 'https://agentserviceranking.com/docs/integrations',
+    websiteUrl: 'https://agentserviceranking.com',
+    npmUrl: 'https://www.npmjs.com/package/asr-ai-sdk',
+  },
 ];
