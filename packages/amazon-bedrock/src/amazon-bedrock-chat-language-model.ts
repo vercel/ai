@@ -1164,7 +1164,10 @@ export class AmazonBedrockChatLanguageModel implements LanguageModelV4 {
                 ),
                 raw: value.messageStop.stopReason ?? undefined,
               };
-              if (finishReason.unified === 'tool-calls') {
+              if (
+                finishReason.unified === 'tool-calls' ||
+                finishReason.unified === 'length'
+              ) {
                 for (const call of pendingToolCalls) controller.enqueue(call);
               }
               pendingToolCalls.length = 0;
