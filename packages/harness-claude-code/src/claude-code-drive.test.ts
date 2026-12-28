@@ -5567,4 +5567,38 @@ describe('ClaudeCodeDrive', () => {
     expect(emptyOptions?.agents).toBeUndefined();
     expect(emptyOptions && 'agents' in emptyOptions).toBe(false);
   });
+
+  test('forwards rate_limit_event messages emitted before result as raw stream parts', async () => {
+    const { context, emitted } = createContext({
+      submissions: [prompt({ id: 'p1', text: 'Hello.' })],
+    });
+    const rateLimitEvent: SDKMessage = {
+      type: 'rate_limit_event',
+      rate_limit_info: {
+        status: 'rejected',
+        resetsAt: 1798300800,
+        rateLimitType: 'five_hour',
+      },
+      uuid: '00000000-0000-4000-8000-000000000001',
+      session_id: 'session-1',
+    };
+    scriptQuery(async function* () {
+      yield sessionMessage('session-1');
+      yield rateLimitEvent;
+      yield* textResponse('Done.');
+      yield result();
+    });
+
+    await new ClaudeCodeDrive({ context, sessionId: 'session-1' }).run();
+
+    expect(emitted).toContainEqual({
+      type: 'raw',
+      rawValue: rateLimitEvent,
+    });
+    expect(context.finishTurn).toHaveBeenCalledWith(
+      expect.objectContaining({
+        finishReason: { unified: 'stop', raw: 'end_turn' },
+      }),
+    );
+  });
 });

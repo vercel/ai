@@ -1,6 +1,7 @@
 import type {
   SDKAssistantMessage,
   SDKMessage,
+  SDKRateLimitInfo,
 } from '@anthropic-ai/claude-agent-sdk';
 import { describe, expect, test } from 'vitest';
 import { isClaudeCodeBuiltinToolName } from './claude-code-builtin-tools';
@@ -773,21 +774,56 @@ describe('createClaudeCodeStreamPartTranslator', () => {
     });
   });
 
-  test('forwards rate_limit_event messages as raw stream parts', () => {
+  test.each<SDKRateLimitInfo>([
+    {
+      status: 'rejected',
+      resetsAt: 1798300800,
+      rateLimitType: 'five_hour',
+    },
+    { status: 'rejected' },
+    {
+      status: 'allowed_warning',
+      utilization: 0.85,
+      rateLimitType: 'seven_day',
+    },
+    { status: 'allowed' },
+  ])(
+    'forwards rate_limit_event messages as raw stream parts (%j)',
+    rateLimitInfo => {
+      const translator = createTranslator();
+      const event: SDKMessage = {
+        type: 'rate_limit_event',
+        rate_limit_info: rateLimitInfo,
+        uuid: '00000000-0000-4000-8000-000000000001',
+        session_id: 'session-1',
+      };
+
+      expect(translator.translate(event)).toEqual([
+        {
+          type: 'raw',
+          rawValue: event,
+        },
+      ]);
+    },
+  );
+
+  test('preserves extra metadata on rate_limit_event messages', () => {
     const translator = createTranslator();
-    const event = {
+    const event: Extract<SDKMessage, { type: 'rate_limit_event' }> & {
+      additional_metadata: { preserve: boolean };
+    } = {
       type: 'rate_limit_event',
       rate_limit_info: {
-        status: 'rejected',
+        status: 'allowed_warning',
         resetsAt: 1798300800,
         rateLimitType: 'five_hour',
       },
-      uuid: '00000000-0000-4000-8000-000000000001',
+      uuid: '00000000-0000-4000-8000-000000000002',
       session_id: 'session-1',
+      additional_metadata: { preserve: true },
     };
 
-    const parts = translator.translate(event as never);
-    expect(parts).toEqual([
+    expect(translator.translate(event)).toEqual([
       {
         type: 'raw',
         rawValue: event,
