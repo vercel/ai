@@ -164,13 +164,13 @@ export function createAiSdkReadFileTool(): AiSdkBuiltinToolDefinition<
       }
 
       const allLines = rawText.split(/\r?\n/);
+      if (allLines.length > 1 && allLines[allLines.length - 1] === '') {
+        allLines.pop();
+      }
       const totalLines = allLines.length;
       const safeCount = Math.min(
         MAX_LINE_COUNT,
-        Math.max(
-          1,
-          Math.floor(tailLines ?? lineCount ?? DEFAULT_LINE_COUNT),
-        ),
+        Math.max(1, Math.floor(tailLines ?? lineCount ?? DEFAULT_LINE_COUNT)),
       );
       const safeStart =
         tailLines !== undefined
