@@ -452,10 +452,10 @@ function shouldAdoptExternalLoginToken(options: {
 
 /**
  * Decides whether an external login token can be tried as a recovery fallback
- * when refreshing the cached session-store token fails (for example after a
- * single-use refresh token was rotated by another session within clock/second
- * skew, or replaced by an opaque re-authenticated credential without
- * `expiresAt`).
+ * when the OAuth server explicitly rejects refreshing the cached session-store
+ * token (HTTP 400/401, e.g., after a single-use refresh token was rotated by
+ * another session within clock/second skew, or replaced by a different
+ * credential without `expiresAt`).
  */
 function canFallbackToExternalLoginToken(options: {
   readonly storedToken: HarnessV2LoginToken;
@@ -469,7 +469,11 @@ function canFallbackToExternalLoginToken(options: {
   }
 
   if (externalToken.expiresAt == null) {
-    return true;
+    return (
+      !isNonEmptyString(externalToken.refreshToken) ||
+      (hasOAuthConfig &&
+        externalToken.refreshToken !== storedToken.refreshToken)
+    );
   }
 
   if (!isAccessTokenExpiringSoon({ expiresAt: externalToken.expiresAt })) {
@@ -570,51 +574,81 @@ async function resolveLoginProvider(options: {
   const isRefreshable = (): boolean =>
     oauthConfig != null && isNonEmptyString(currentToken?.refreshToken);
 
-  const performRefresh = async (): Promise<HarnessV2LoginToken> => {
-    if (oauthConfig == null || !isNonEmptyString(currentToken?.refreshToken)) {
-      throw new Error(
-        `Login provider '${provider}' does not support OAuth token refresh.`,
-      );
+  const exchangeOAuthToken = async (exchangeOptions: {
+    readonly token: HarnessV2LoginToken;
+  }): Promise<{
+    readonly updatedToken?: HarnessV2LoginToken;
+    readonly error?: unknown;
+    readonly rejectedByServer: boolean;
+  }> => {
+    const { token } = exchangeOptions;
+    if (oauthConfig == null || !isNonEmptyString(token.refreshToken)) {
+      return {
+        error: new Error(
+          `Login provider '${provider}' does not support OAuth token refresh.`,
+        ),
+        rejectedByServer: false,
+      };
     }
 
-    const tokenUrl =
-      typeof oauthConfig.tokenUrl === 'function'
-        ? await oauthConfig.tokenUrl({
-            token: currentToken,
-            fetch: createValidatedOAuthFetch({ fetch: fetchImplementation }),
-          })
-        : oauthConfig.tokenUrl;
-    const validatedTokenUrl = validateOAuthUrl({
-      url: tokenUrl,
-      label: 'OAuth token URL',
-    }).href;
-    const clientId =
-      typeof oauthConfig.clientId === 'function'
-        ? oauthConfig.clientId({ token: currentToken, env })
-        : oauthConfig.clientId;
+    let tokenEndpointStatus: number | undefined;
+    try {
+      const tokenUrl =
+        typeof oauthConfig.tokenUrl === 'function'
+          ? await oauthConfig.tokenUrl({
+              token,
+              fetch: createValidatedOAuthFetch({ fetch: fetchImplementation }),
+            })
+          : oauthConfig.tokenUrl;
+      const validatedTokenUrl = validateOAuthUrl({
+        url: tokenUrl,
+        label: 'OAuth token URL',
+      }).href;
+      const clientId =
+        typeof oauthConfig.clientId === 'function'
+          ? oauthConfig.clientId({ token, env })
+          : oauthConfig.clientId;
 
-    const refreshed = await refreshOAuthAccessToken({
-      tokenUrl: validatedTokenUrl,
-      clientId,
-      refreshToken: currentToken.refreshToken,
-      requestFormat: oauthConfig.requestFormat ?? 'form',
-      fetch: fetchImplementation,
-    });
+      const refreshed = await refreshOAuthAccessToken({
+        tokenUrl: validatedTokenUrl,
+        clientId,
+        refreshToken: token.refreshToken,
+        requestFormat: oauthConfig.requestFormat ?? 'form',
+        fetch: async (input, init) => {
+          const response = await fetchImplementation(input, init);
+          tokenEndpointStatus = response.status;
+          return response;
+        },
+      });
 
-    const updatedToken: HarnessV2LoginToken =
-      currentToken.metadata != null
-        ? {
-            accessToken: refreshed.accessToken,
-            refreshToken: refreshed.refreshToken ?? currentToken.refreshToken,
-            expiresAt: refreshed.expiresAt,
-            metadata: currentToken.metadata,
-          }
-        : {
-            accessToken: refreshed.accessToken,
-            refreshToken: refreshed.refreshToken ?? currentToken.refreshToken,
-            expiresAt: refreshed.expiresAt,
-          };
+      const updatedToken: HarnessV2LoginToken =
+        token.metadata != null
+          ? {
+              accessToken: refreshed.accessToken,
+              refreshToken: refreshed.refreshToken ?? token.refreshToken,
+              expiresAt: refreshed.expiresAt,
+              metadata: token.metadata,
+            }
+          : {
+              accessToken: refreshed.accessToken,
+              refreshToken: refreshed.refreshToken ?? token.refreshToken,
+              expiresAt: refreshed.expiresAt,
+            };
 
+      return { updatedToken, rejectedByServer: false };
+    } catch (error) {
+      return {
+        error,
+        rejectedByServer:
+          tokenEndpointStatus === 400 || tokenEndpointStatus === 401,
+      };
+    }
+  };
+
+  const persistRefreshedToken = async (persistOptions: {
+    readonly updatedToken: HarnessV2LoginToken;
+  }): Promise<HarnessV2LoginToken> => {
+    const { updatedToken } = persistOptions;
     currentToken = updatedToken;
 
     await store.set({ key: storeKey, value: updatedToken });
@@ -636,36 +670,58 @@ async function resolveLoginProvider(options: {
     return updatedToken;
   };
 
+  const performRefresh = async (): Promise<HarnessV2LoginToken> => {
+    if (currentToken == null) {
+      throw new Error(
+        `Login provider '${provider}' does not support OAuth token refresh.`,
+      );
+    }
+    const exchanged = await exchangeOAuthToken({ token: currentToken });
+    if (exchanged.updatedToken == null) {
+      throw exchanged.error;
+    }
+    return persistRefreshedToken({ updatedToken: exchanged.updatedToken });
+  };
+
   const needsImmediateRefresh = (): boolean =>
     isRefreshable() &&
     currentToken?.expiresAt != null &&
     isAccessTokenExpiringSoon({ expiresAt: currentToken.expiresAt });
 
   if (needsImmediateRefresh()) {
-    try {
-      await performRefresh();
-    } catch (refreshError) {
-      if (
-        origin === 'store' &&
-        storedToken != null &&
-        externalToken != null &&
-        externalOrigin != null &&
-        canFallbackToExternalLoginToken({
-          storedToken,
-          externalToken,
-          hasOAuthConfig: oauthConfig != null,
-        })
-      ) {
+    const exchanged = await exchangeOAuthToken({ token: currentToken });
+    if (exchanged.updatedToken != null) {
+      await persistRefreshedToken({ updatedToken: exchanged.updatedToken });
+    } else if (
+      exchanged.rejectedByServer &&
+      origin === 'store' &&
+      storedToken != null &&
+      externalToken != null &&
+      externalOrigin != null &&
+      canFallbackToExternalLoginToken({
+        storedToken,
+        externalToken,
+        hasOAuthConfig: oauthConfig != null,
+      })
+    ) {
+      if (oauthConfig != null && isNonEmptyString(externalToken.refreshToken)) {
+        const fallbackExchanged = await exchangeOAuthToken({
+          token: externalToken,
+        });
+        if (fallbackExchanged.updatedToken == null) {
+          throw exchanged.error;
+        }
+        origin = externalOrigin;
+        await persistRefreshedToken({
+          updatedToken: fallbackExchanged.updatedToken,
+        });
+      } else {
         currentToken = externalToken;
         origin = externalOrigin;
-        if (needsImmediateRefresh()) {
-          await performRefresh();
-        } else {
-          await store.set({ key: storeKey, value: currentToken });
-        }
-      } else {
-        throw refreshError;
+        await store.set({ key: storeKey, value: currentToken });
       }
+    } else {
+      throw exchanged.error;
     }
   } else if (adoptedExternalToken) {
     await store.set({ key: storeKey, value: currentToken });

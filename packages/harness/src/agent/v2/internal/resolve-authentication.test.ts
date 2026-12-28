@@ -783,7 +783,6 @@ describe('resolveAuthentication', () => {
                   },
                 );
               }
-              return;
             },
           },
         },
@@ -1142,6 +1141,194 @@ describe('resolveAuthentication', () => {
       accessToken: 'fresher-host-access',
       refreshToken: 'R3-host',
       expiresAt: fresherTime,
+    });
+  });
+
+  it('preserves cached store credentials when OAuth refresh fails transiently (HTTP 503)', async () => {
+    const { store, abortController } = await setupEngineStore();
+    const mockFetch: typeof globalThis.fetch = vi.fn(
+      async () => new Response('service unavailable', { status: 503 }),
+    );
+    const expiringTime = Date.now() + 60_000;
+
+    await store.set({
+      key: 'auth:login:claude',
+      value: {
+        accessToken: 'rotated-A1',
+        refreshToken: 'R1',
+        expiresAt: expiringTime,
+      },
+    });
+
+    await expect(
+      resolveAuthentication({
+        auth: {
+          mode: 'login',
+          env: {
+            CLAUDE_CODE_OAUTH_JSON: JSON.stringify({
+              accessToken: 'static-A0',
+              refreshToken: 'R0',
+            }),
+          },
+        },
+        spec: sampleSpec,
+        harnessId: 'test',
+        sessionId: 'sess_1',
+        store,
+        abortSignal: abortController.signal,
+        fetch: mockFetch,
+      }),
+    ).rejects.toThrow('OAuth access token refresh failed with status 503.');
+
+    expect(mockFetch).toHaveBeenCalledTimes(1);
+    expect(store.get({ key: 'auth:login:claude' })).toEqual({
+      accessToken: 'rotated-A1',
+      refreshToken: 'R1',
+      expiresAt: expiringTime,
+    });
+  });
+
+  it('validates a no-expiresAt refreshable env token via OAuth before overwriting store on 400 rejection', async () => {
+    const { store, abortController } = await setupEngineStore();
+    const onCredentialsRefresh = vi.fn();
+    const requestedRefreshTokens: string[] = [];
+    const mockFetch: typeof globalThis.fetch = vi.fn(async (_url, init) => {
+      const body = JSON.parse(String(init?.body ?? '{}')) as {
+        refresh_token?: string;
+      };
+      requestedRefreshTokens.push(body.refresh_token ?? '');
+      if (body.refresh_token === 'R2-valid') {
+        return new Response(
+          JSON.stringify({
+            access_token: 'validated-A3',
+            refresh_token: 'R3',
+            expires_in: 3600,
+          }),
+          { status: 200, headers: { 'content-type': 'application/json' } },
+        );
+      }
+      return new Response('invalid_grant', { status: 400 });
+    });
+
+    const expiringTime = Date.now() - 10_000;
+    await store.set({
+      key: 'auth:login:claude',
+      value: {
+        accessToken: 'store-A1',
+        refreshToken: 'R1-revoked',
+        expiresAt: expiringTime,
+      },
+    });
+
+    // Stale static A0/R0 without expiresAt fails OAuth validation and does NOT overwrite store
+    await expect(
+      resolveAuthentication({
+        auth: {
+          mode: 'login',
+          env: {
+            CLAUDE_CODE_OAUTH_JSON: JSON.stringify({
+              accessToken: 'static-A0',
+              refreshToken: 'R0-revoked',
+            }),
+          },
+          onCredentialsRefresh,
+        },
+        spec: sampleSpec,
+        harnessId: 'test',
+        sessionId: 'sess_1',
+        store,
+        abortSignal: abortController.signal,
+        fetch: mockFetch,
+      }),
+    ).rejects.toThrow('OAuth access token refresh failed with status 400.');
+    expect(requestedRefreshTokens).toEqual(['R1-revoked', 'R0-revoked']);
+    expect(store.get({ key: 'auth:login:claude' })).toEqual({
+      accessToken: 'store-A1',
+      refreshToken: 'R1-revoked',
+      expiresAt: expiringTime,
+    });
+    expect(onCredentialsRefresh).not.toHaveBeenCalled();
+
+    // Fresh rotated A2/R2 without expiresAt passes OAuth validation and persists validated R3
+    requestedRefreshTokens.length = 0;
+    const recovered = await resolveAuthentication({
+      auth: {
+        mode: 'login',
+        env: {
+          CLAUDE_CODE_OAUTH_JSON: JSON.stringify({
+            accessToken: 'rotated-A2',
+            refreshToken: 'R2-valid',
+          }),
+        },
+        onCredentialsRefresh,
+      },
+      spec: sampleSpec,
+      harnessId: 'test',
+      sessionId: 'sess_1',
+      store,
+      abortSignal: abortController.signal,
+      fetch: mockFetch,
+    });
+    expect(requestedRefreshTokens).toEqual(['R1-revoked', 'R2-valid']);
+    expect(recovered.mode).toBe('login');
+    if (recovered.mode === 'login') {
+      expect(recovered.token.accessToken).toBe('validated-A3');
+      expect(recovered.token.refreshToken).toBe('R3');
+    }
+    expect(onCredentialsRefresh).toHaveBeenCalledTimes(1);
+  });
+
+  it('preserves rotated credentials and propagates onCredentialsRefresh failures without triggering fallback', async () => {
+    const { store, abortController } = await setupEngineStore();
+    const mockFetch: typeof globalThis.fetch = vi.fn(
+      async () =>
+        new Response(
+          JSON.stringify({
+            access_token: 'rotated-A2',
+            refresh_token: 'R2',
+            expires_in: 3600,
+          }),
+          { status: 200, headers: { 'content-type': 'application/json' } },
+        ),
+    );
+    const onCredentialsRefresh = vi.fn(async () => {
+      throw new Error('shared store unavailable');
+    });
+
+    await store.set({
+      key: 'auth:login:claude',
+      value: {
+        accessToken: 'expiring-A1',
+        refreshToken: 'R1',
+        expiresAt: Date.now() - 10_000,
+      },
+    });
+
+    await expect(
+      resolveAuthentication({
+        auth: {
+          mode: 'login',
+          env: {
+            CLAUDE_CODE_OAUTH_JSON: JSON.stringify({
+              accessToken: 'old-opaque-A0',
+            }),
+          },
+          onCredentialsRefresh,
+        },
+        spec: sampleSpec,
+        harnessId: 'test',
+        sessionId: 'sess_1',
+        store,
+        abortSignal: abortController.signal,
+        fetch: mockFetch,
+      }),
+    ).rejects.toThrow('shared store unavailable');
+
+    expect(mockFetch).toHaveBeenCalledTimes(1);
+    expect(onCredentialsRefresh).toHaveBeenCalledTimes(1);
+    expect(store.get({ key: 'auth:login:claude' })).toMatchObject({
+      accessToken: 'rotated-A2',
+      refreshToken: 'R2',
     });
   });
 });
