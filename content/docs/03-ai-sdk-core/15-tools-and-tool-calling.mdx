@@ -1347,6 +1347,16 @@ const result = await generateText({
     messages,
     instructions,
   }) => {
+    // Strip execute functions so the inner generateText returns the
+    // repaired tool call without executing it. The parent generateText
+    // will execute the tool after the repair.
+    const toolsWithoutExecute = Object.fromEntries(
+      Object.entries(tools).map(([name, tool]) => {
+        const { execute, ...rest } = tool;
+        return [name, rest];
+      }),
+    );
+
     const result = await generateText({
       model,
       instructions,
@@ -1375,7 +1385,7 @@ const result = await generateText({
           ],
         },
       ],
-      tools,
+      tools: toolsWithoutExecute,
     });
 
     const newToolCall = result.toolCalls.find(
