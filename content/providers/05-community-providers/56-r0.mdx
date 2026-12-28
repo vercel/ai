@@ -1,0 +1,79 @@
+---
+title: r0
+description: r0 provider for the AI SDK
+---
+
+# r0
+
+[r0](https://r0.computer) gives you open models that run in hardware enclaves (Intel TDX or AMD SEV-SNP with NVIDIA confidential GPUs). The `@r0computer/ai-sdk` provider checks the enclave's hardware report in your process and encrypts each request to that enclave. If a check fails, nothing is sent. Every answer to a text conversation comes with a signed receipt that you can check later.
+
+<Note>
+  Payments are on a test network for now: they use test USDC on Base Sepolia,
+  which has no value.
+</Note>
+
+## Setup
+
+<InstallPackages packages="@r0computer/ai-sdk" />
+
+Node.js 22 or newer is required.
+
+## Provider Instance
+
+Create a provider with `createR0`. The free tier allows a few requests a day and needs no account:
+
+```ts
+import { createR0 } from '@r0computer/ai-sdk';
+
+const r0 = createR0({ free: true });
+```
+
+To pay with x402, give the key of a Base Sepolia test wallet that holds test USDC. It signs one authorization for each pack of 100 credits:
+
+```ts
+const r0 = createR0({ privateKey: process.env.R0_TEST_WALLET_KEY });
+```
+
+## Language Models
+
+Pass a model id, or `'auto'` for the cheapest model:
+
+```ts
+import { generateText } from 'ai';
+
+const { text } = await generateText({
+  model: r0('auto'),
+  prompt: 'What is a Merkle tree?',
+});
+```
+
+List the models with their price in credits:
+
+```ts
+const { data } = await r0.client.models.list();
+```
+
+## Receipts
+
+The result of the enclave check and the receipt are in `providerMetadata.r0`:
+
+```ts
+const { providerMetadata } = await generateText({
+  model: r0('auto'),
+  prompt: 'What is a Merkle tree?',
+});
+
+const { verification, receipt } = providerMetadata.r0;
+const { ok, checks } = await r0.client.receipts.verify(receipt);
+```
+
+Receipts contain the conversation, so keep them private.
+
+## Errors
+
+A refused check throws an `R0Error` with `type: 'r0_verification_failed'`. The AI SDK does not retry it.
+
+## Additional Resources
+
+- [Guide](https://docs.r0.computer/agents)
+- [npm package](https://www.npmjs.com/package/@r0computer/ai-sdk)
