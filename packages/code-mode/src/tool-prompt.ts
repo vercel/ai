@@ -177,20 +177,17 @@ function renderToolExamples(
     ];
   }
 
-  const variableNames = uniqueToolVariableNames(
-    toolEntries.map(([toolName]) => toolName),
-  );
   const calls = toolEntries.map(
     toolEntry => `  ${renderToolExampleCall(toolEntry, charge)},`,
   );
   return [
-    `const [${variableNames.join(', ')}] = await Promise.all([`,
+    'const results = await Promise.all([',
     ...calls,
     ']);',
     'return {',
     ...toolEntries.map(([toolName, tool], index) => {
       const projection = renderToolProjection(
-        variableNames[index]!,
+        `results[${index}]`,
         tool,
         charge,
       );
@@ -750,23 +747,6 @@ function formatObjectKey(key: string): string {
 
 export function formatPropertyAccess(key: string): string {
   return isIdentifier(key) ? `.${key}` : `[${JSON.stringify(key)}]`;
-}
-
-function uniqueToolVariableNames(toolNames: string[]): string[] {
-  const seen = new Map<string, number>();
-  return toolNames.map(toolName => {
-    const base = toIdentifier(toolName);
-    const count = seen.get(base) ?? 0;
-    seen.set(base, count + 1);
-    return count === 0 ? base : `${base}${count + 1}`;
-  });
-}
-
-function toIdentifier(value: string): string {
-  const identifier = value
-    .replace(/[^A-Za-z0-9_$]/g, '_')
-    .replace(/^[^A-Za-z_$]+/, '');
-  return identifier.length === 0 ? 'tool' : identifier;
 }
 
 function isIdentifier(value: string): boolean {
