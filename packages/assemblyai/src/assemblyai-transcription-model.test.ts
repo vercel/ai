@@ -500,6 +500,25 @@ describe('doGenerate', () => {
     });
   });
 
+  it('should send language_codes in the request body', async () => {
+    prepareJsonResponse();
+
+    await provider.transcription('assemblyai-stt-3-7').doGenerate({
+      audio: audioData,
+      mediaType: 'audio/wav',
+      providerOptions: {
+        assemblyai: {
+          languageCodes: ['en', 'es', 'fr'],
+        },
+      },
+    });
+
+    const requestBody = await server.calls[1].requestBodyJson;
+    expect(requestBody).toMatchObject({
+      language_codes: ['en', 'es', 'fr'],
+    });
+  });
+
   it('should warn when deprecated wordBoost/boostParam options are used', async () => {
     prepareJsonResponse();
 
