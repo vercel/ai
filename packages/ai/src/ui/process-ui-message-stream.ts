@@ -12,7 +12,10 @@ import {
 import { createIdMap } from '../util/create-id-map';
 import type { ErrorHandler } from '../util/error-handler';
 import { mergeObjects } from '../util/merge-objects';
-import { parsePartialJson } from '../util/parse-partial-json';
+import {
+  createPartialJsonParser,
+  type PartialJsonParser,
+} from '../util/parse-partial-json';
 import type { UIDataTypesToSchemas } from './chat';
 import {
   getStaticToolName,
@@ -49,6 +52,8 @@ export type StreamingUIMessageState<UI_MESSAGE extends UIMessage> = {
     {
       text: string;
       inputEncoding?: 'json' | 'text';
+      /** Created with the first JSON delta, including after a resumption. */
+      inputParser?: PartialJsonParser;
       index: number;
       toolName: string;
       dynamic?: boolean;
@@ -580,12 +585,23 @@ export function processUIMessageStream<UI_MESSAGE extends UIMessage>({
                 });
               }
 
+              const previousText = partialToolCall.text;
               partialToolCall.text += chunk.inputTextDelta;
 
-              const partialArgs =
-                partialToolCall.inputEncoding === 'text'
-                  ? partialToolCall.text
-                  : (await parsePartialJson(partialToolCall.text)).value;
+              let partialArgs: unknown = partialToolCall.text;
+
+              if (partialToolCall.inputEncoding !== 'text') {
+                let newText = chunk.inputTextDelta;
+
+                if (partialToolCall.inputParser == null) {
+                  partialToolCall.inputParser = createPartialJsonParser();
+                  newText = previousText + newText;
+                }
+
+                partialArgs = (
+                  await partialToolCall.inputParser.append(newText)
+                ).value;
+              }
 
               updateToolPart({
                 dynamic: partialToolCall.dynamic,
