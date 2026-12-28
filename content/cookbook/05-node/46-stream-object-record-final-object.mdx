@@ -47,7 +47,7 @@ try {
 ## `output` Promise
 
 The `streamText` result contains an `output` promise that resolves to the final object.
-The object is fully typed. When the type validation according to the schema fails, the promise will be rejected with a `TypeValidationError`.
+The object is fully typed. If the completed text cannot be parsed as JSON or does not match the schema, the promise rejects with [`NoObjectGeneratedError`](/docs/reference/ai-sdk-errors/ai-no-object-generated-error). Its `cause` is the underlying `JSONParseError` or `TypeValidationError`, respectively.
 
 ```ts file='index.ts' highlight={"21-26"}
 import { streamText, Output } from 'ai';
