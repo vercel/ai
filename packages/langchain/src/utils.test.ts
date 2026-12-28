@@ -128,6 +128,48 @@ describe('convertToolResultPart', () => {
     expect(result.content).toBe('{"temperature":72}');
   });
 
+  it('should preserve multimodal content blocks in json output', () => {
+    const imageBlock = {
+      type: 'image',
+      mimeType: 'image/png',
+      data: 'iVBORw0KGgo=',
+    };
+    const part: ToolResultPart = {
+      type: 'tool-result',
+      toolCallId: 'call-1',
+      toolName: 'read_file',
+      output: {
+        type: 'json',
+        value: [{ type: 'text', text: 'Chart image' }, imageBlock],
+      },
+    };
+
+    const result = convertToolResultPart(part);
+
+    expect(result).toBeInstanceOf(ToolMessage);
+    expect(result.tool_call_id).toBe('call-1');
+    expect(result.content).toEqual([
+      { type: 'text', text: 'Chart image' },
+      imageBlock,
+    ]);
+  });
+
+  it('should keep text-only content block arrays in json output as JSON strings', () => {
+    const part: ToolResultPart = {
+      type: 'tool-result',
+      toolCallId: 'call-1',
+      toolName: 'get_notes',
+      output: {
+        type: 'json',
+        value: [{ type: 'text', text: 'plain text' }],
+      },
+    };
+
+    const result = convertToolResultPart(part);
+
+    expect(result.content).toBe('[{"type":"text","text":"plain text"}]');
+  });
+
   it('should convert error-json output', () => {
     const part: ToolResultPart = {
       type: 'tool-result',

@@ -139,13 +139,58 @@ function createLangGraphNamespaceController(
  * @param block - The ToolResultPart to convert.
  * @returns The converted ToolMessage.
  */
+const MULTIMODAL_CONTENT_BLOCK_TYPES = new Set([
+  'image',
+  'image_url',
+  'audio',
+  'video',
+  'file',
+]);
+
+function isMultimodalContentBlockArray(
+  value: unknown,
+): value is ContentBlock.Standard[] {
+  if (!Array.isArray(value) || value.length === 0) {
+    return false;
+  }
+
+  let hasMultimodalBlock = false;
+  for (const item of value) {
+    if (
+      typeof item !== 'object' ||
+      item === null ||
+      Array.isArray(item) ||
+      typeof (item as Record<string, unknown>).type !== 'string'
+    ) {
+      return false;
+    }
+
+    if (
+      MULTIMODAL_CONTENT_BLOCK_TYPES.has(
+        (item as Record<string, unknown>).type as string,
+      )
+    ) {
+      hasMultimodalBlock = true;
+    }
+  }
+
+  return hasMultimodalBlock;
+}
+
 export function convertToolResultPart(block: ToolResultPart): ToolMessage {
   const content = (() => {
     if (block.output.type === 'text' || block.output.type === 'error-text') {
       return block.output.value;
     }
 
-    if (block.output.type === 'json' || block.output.type === 'error-json') {
+    if (block.output.type === 'json') {
+      if (isMultimodalContentBlockArray(block.output.value)) {
+        return block.output.value;
+      }
+      return JSON.stringify(block.output.value);
+    }
+
+    if (block.output.type === 'error-json') {
       return JSON.stringify(block.output.value);
     }
 
