@@ -1,0 +1,144 @@
+---
+title: Kie AI
+description: Use Kie AI OpenAI-compatible and native protocol endpoints with the AI SDK.
+---
+
+# Kie AI Provider
+
+[Kie AI](https://kie.ai/) exposes language models over OpenAI-compatible Chat Completions endpoints as well as native OpenAI Responses, xAI Responses, and Anthropic Messages endpoints using a single `Authorization: Bearer` API key.
+
+## Setup
+
+Install the OpenAI Compatible provider:
+
+<InstallPackages packages="@ai-sdk/openai-compatible" />
+
+Create an API key at [kie.ai/api-key](https://kie.ai/api-key) and set it as a server-side environment variable:
+
+```bash
+export KIE_API_KEY=your-api-key
+```
+
+## Provider Instance
+
+Kie AI serves Gemini language models on model-scoped OpenAI-compatible Chat Completions endpoints (`https://api.kie.ai/<model>-openai/v1`). Create a provider instance with `createOpenAICompatible`:
+
+```ts
+import { createOpenAICompatible } from '@ai-sdk/openai-compatible';
+
+const kie = createOpenAICompatible({
+  name: 'kie',
+  apiKey: process.env.KIE_API_KEY,
+  baseURL: 'https://api.kie.ai/gemini-4-neon-openai/v1',
+});
+```
+
+The `apiKey` option sends your key as `Authorization: Bearer $KIE_API_KEY`.
+
+## Language Models
+
+### Generate Text
+
+```ts
+import { createOpenAICompatible } from '@ai-sdk/openai-compatible';
+import { generateText } from 'ai';
+
+const kie = createOpenAICompatible({
+  name: 'kie',
+  apiKey: process.env.KIE_API_KEY,
+  baseURL: 'https://api.kie.ai/gemini-4-neon-openai/v1',
+});
+
+const { text } = await generateText({
+  model: kie('gemini-4-neon'),
+  prompt: 'Explain idempotency keys in HTTP APIs in two sentences.',
+});
+
+console.log(text);
+```
+
+### Stream Text
+
+```ts
+import { createOpenAICompatible } from '@ai-sdk/openai-compatible';
+import { streamText } from 'ai';
+
+const kie = createOpenAICompatible({
+  name: 'kie',
+  apiKey: process.env.KIE_API_KEY,
+  baseURL: 'https://api.kie.ai/gemini-4-neon-openai/v1',
+});
+
+const result = streamText({
+  model: kie('gemini-4-neon'),
+  prompt: 'Count from 1 to 5, separated by spaces.',
+});
+
+for await (const textPart of result.textStream) {
+  process.stdout.write(textPart);
+}
+```
+
+## Native Protocol Endpoints (OpenAI Responses, xAI Responses, and Anthropic Messages)
+
+Kie AI routes OpenAI (`gpt-*`), xAI (`grok-*`), and Anthropic (`claude-*`) models on their native wire protocols so tool calling and reasoning blocks work without translation:
+
+- **OpenAI & xAI Responses (`/openai/v1`, `/xai/v1`)** via `@ai-sdk/openai` (`.responses()`). Because Kie AI `/responses` endpoints default to Server-Sent Events when `"stream"` is omitted, include `"stream": false` in a lightweight `fetch` wrapper if you call non-streaming `generateText`:
+
+```ts
+import { createOpenAI } from '@ai-sdk/openai';
+import { generateText } from 'ai';
+
+const explicitStreamFetch: typeof fetch = async (input, init) => {
+  if (typeof init?.body === 'string') {
+    const body = JSON.parse(init.body);
+    if (body && typeof body === 'object' && body.stream === undefined) {
+      return fetch(input, { ...init, body: JSON.stringify({ ...body, stream: false }) });
+    }
+  }
+  return fetch(input, init);
+};
+
+const kieOpenAI = createOpenAI({
+  apiKey: process.env.KIE_API_KEY,
+  baseURL: 'https://api.kie.ai/openai/v1', // or 'https://api.kie.ai/xai/v1' for Grok models
+  fetch: explicitStreamFetch,
+});
+
+const { text } = await generateText({
+  model: kieOpenAI.responses('gpt-6.1-sol'),
+  prompt: 'Summarize HTTP 429 retry-after handling in two bullet points.',
+});
+```
+
+- **Anthropic Messages (`/anthropic/v1`)** via `@ai-sdk/anthropic` using `authToken` (which sends `Authorization: Bearer`):
+
+```ts
+import { createAnthropic } from '@ai-sdk/anthropic';
+import { generateText } from 'ai';
+
+const kieAnthropic = createAnthropic({
+  baseURL: 'https://api.kie.ai/anthropic/v1',
+  authToken: process.env.KIE_API_KEY,
+});
+
+const { text } = await generateText({
+  model: kieAnthropic('claude-haiku-4-5'),
+  prompt: 'List two invariants of event-sourced systems.',
+});
+```
+
+## Supported Models and Capabilities
+
+Query the authenticated model discovery endpoints with `Authorization: Bearer $KIE_API_KEY` for active model IDs:
+
+- OpenAI Responses catalog: `GET https://api.kie.ai/openai/v1/models`
+- xAI Responses catalog: `GET https://api.kie.ai/xai/v1/models`
+- Anthropic Messages catalog: `GET https://api.kie.ai/anthropic/v1/models`
+- Gemini OpenAI-compatible Chat Completions: `https://api.kie.ai/<model>-openai/v1` (for example `gemini-4-neon`, `gemini-4-carbon`, `gemini-4-argon`, `gemini-4-hydrogen`)
+
+## Resources
+
+- [Kie AI API documentation](https://docs.kie.ai/)
+- [Kie AI API key management](https://kie.ai/api-key)
+- [AI SDK OpenAI Compatible provider](/providers/openai-compatible-providers)
