@@ -1583,7 +1583,7 @@ describe('extractReasoningMiddleware', () => {
       expect(reasoningEndIndex).toBeGreaterThanOrEqual(0);
       expect(reasoningEndIndex).toBeGreaterThan(reasoningStartIndex);
     });
-  }
+  });
 it('should extract reasoning from an unclosed tag in generate', async () => {
   const result = await generateText({
     model: wrapLanguageModel({
