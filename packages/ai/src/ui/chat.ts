@@ -805,6 +805,9 @@ export abstract class AbstractChat<UI_MESSAGE extends UIMessage> {
         : messageIndex + 1,
     );
 
+    // regenerating is the user taking over after a stop or an error:
+    this.isQueuePaused = false;
+
     await this.makeRequest({
       trigger: 'regenerate-message',
       messageId,

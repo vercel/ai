@@ -7159,6 +7159,320 @@ describe('Chat', () => {
       ]);
     });
 
+    const streamClientToolCall = (
+      controller: ReadableStreamDefaultController<UIMessageChunk>,
+    ) => {
+      controller.enqueue({ type: 'start' });
+      controller.enqueue({ type: 'start-step' });
+      controller.enqueue({
+        type: 'tool-input-available',
+        toolCallId: 'call-1',
+        toolName: 'getLocation',
+        input: {},
+      });
+      controller.enqueue({ type: 'finish-step' });
+      controller.enqueue({ type: 'finish', finishReason: 'tool-calls' });
+      controller.close();
+    };
+
+    it('should queue messages waiting on a client tool call after regenerating while streaming', async () => {
+      const { transport, requests, startAnswer, answer, waitForRequest } =
+        createQueueTransport();
+      const chat = createQueueChat(transport);
+
+      void chat.sendMessage({ text: 'first' });
+      await waitForRequest(1);
+      startAnswer(0, 'answer one');
+      await vi.waitFor(() => expect(chat.status).toBe('streaming'));
+
+      const regenerated = chat.regenerate();
+      await waitForRequest(2);
+      streamClientToolCall(requests[1].controller);
+      await regenerated;
+
+      expect(chat.status).toBe('ready');
+
+      const followUp = chat.sendMessage({ text: 'follow up' });
+      await Promise.resolve();
+
+      expect(requests).toHaveLength(2);
+      expect(chat.status).toBe('ready');
+      expect(chat.experimental_queuedMessages.map(getMessageText)).toEqual([
+        'follow up',
+      ]);
+      await followUp;
+
+      await chat.addToolOutput({
+        tool: 'getLocation',
+        toolCallId: 'call-1',
+        output: 'Paris',
+      });
+      await waitForRequest(3);
+      expect(requests[2].messages.at(-1)).toBe('user: follow up');
+      answer(2, 'sunny');
+      await vi.waitFor(() => expect(chat.status).toBe('ready'));
+      expect(chat.experimental_queuedMessages).toEqual([]);
+    });
+
+    it('should queue messages waiting on a tool approval after regenerating while streaming', async () => {
+      const { transport, requests, startAnswer, waitForRequest } =
+        createQueueTransport();
+      const chat = createQueueChat(transport);
+
+      void chat.sendMessage({ text: 'delete the file' });
+      await waitForRequest(1);
+      startAnswer(0, 'answer one');
+      await vi.waitFor(() => expect(chat.status).toBe('streaming'));
+
+      const regenerated = chat.regenerate();
+      await waitForRequest(2);
+      streamApprovalRequest(requests[1].controller);
+      await regenerated;
+
+      expect(chat.status).toBe('ready');
+
+      const followUp = chat.sendMessage({ text: 'then list the files' });
+      await Promise.resolve();
+
+      expect(requests).toHaveLength(2);
+      expect(chat.status).toBe('ready');
+      expect(chat.experimental_queuedMessages.map(getMessageText)).toEqual([
+        'then list the files',
+      ]);
+      await followUp;
+    });
+
+    it('should queue messages waiting on a tool call after regenerating following a stop', async () => {
+      const { transport, requests, startAnswer, waitForRequest } =
+        createQueueTransport();
+      const chat = createQueueChat(transport);
+
+      void chat.sendMessage({ text: 'first' });
+      await waitForRequest(1);
+      startAnswer(0, 'answer one');
+      await vi.waitFor(() => expect(chat.status).toBe('streaming'));
+      await chat.stop();
+
+      const regenerated = chat.regenerate();
+      await waitForRequest(2);
+      streamClientToolCall(requests[1].controller);
+      await regenerated;
+
+      expect(chat.status).toBe('ready');
+
+      const followUp = chat.sendMessage({ text: 'follow up' });
+      await Promise.resolve();
+
+      expect(requests).toHaveLength(2);
+      expect(chat.status).toBe('ready');
+      expect(chat.experimental_queuedMessages.map(getMessageText)).toEqual([
+        'follow up',
+      ]);
+      await followUp;
+    });
+
+    it('should queue messages waiting on a tool call after regenerating following a stream error', async () => {
+      const { transport, requests, startAnswer, waitForRequest } =
+        createQueueTransport();
+      const chat = createQueueChat(transport);
+
+      const sent = chat.sendMessage({ text: 'first' });
+      await waitForRequest(1);
+      startAnswer(0, 'answer one');
+      requests[0].controller.error(new Error('boom'));
+      await sent;
+      expect(chat.status).toBe('error');
+
+      const regenerated = chat.regenerate();
+      await waitForRequest(2);
+      streamClientToolCall(requests[1].controller);
+      await regenerated;
+
+      expect(chat.status).toBe('ready');
+
+      const followUp = chat.sendMessage({ text: 'follow up' });
+      await Promise.resolve();
+
+      expect(requests).toHaveLength(2);
+      expect(chat.status).toBe('ready');
+      expect(chat.experimental_queuedMessages.map(getMessageText)).toEqual([
+        'follow up',
+      ]);
+      await followUp;
+    });
+
+    it('should queue messages waiting on a tool call after regenerating following an interrupted response', async () => {
+      const { transport, requests, startAnswer, waitForRequest } =
+        createQueueTransport();
+      const chat = createQueueChat(transport);
+
+      const sent = chat.sendMessage({ text: 'first' });
+      await waitForRequest(1);
+      startAnswer(0, 'partial');
+      await vi.waitFor(() => expect(chat.status).toBe('streaming'));
+      requests[0].controller.enqueue({ type: 'text-end', id: 'text-0' });
+      requests[0].controller.enqueue({ type: 'finish-step' });
+      requests[0].controller.enqueue({
+        type: 'finish',
+        finishReason: 'interrupted',
+      });
+      requests[0].controller.close();
+      await sent;
+
+      const regenerated = chat.regenerate();
+      await waitForRequest(2);
+      streamClientToolCall(requests[1].controller);
+      await regenerated;
+
+      const followUp = chat.sendMessage({ text: 'follow up' });
+      await Promise.resolve();
+
+      expect(requests).toHaveLength(2);
+      expect(chat.experimental_queuedMessages.map(getMessageText)).toEqual([
+        'follow up',
+      ]);
+      await followUp;
+    });
+
+    it('should pause the queue if stopped during regenerate and allow recovery sendMessage', async () => {
+      const { transport, requests, answer, waitForRequest } =
+        createQueueTransport();
+      const chat = createQueueChat(transport);
+
+      const first = chat.sendMessage({ text: 'first' });
+      await waitForRequest(1);
+      answer(0, 'answer one');
+      await first;
+
+      void chat.regenerate();
+      await waitForRequest(2);
+      requests[1].controller.enqueue({ type: 'start' });
+      requests[1].controller.enqueue({ type: 'start-step' });
+      requests[1].controller.enqueue({
+        type: 'tool-input-start',
+        toolCallId: 'call-1',
+        toolName: 'weather',
+      });
+      await vi.waitFor(() => expect(chat.status).toBe('streaming'));
+
+      await chat.sendMessage({ text: 'second' });
+      await chat.stop();
+
+      expect(chat.status).toBe('ready');
+      expect(requests).toHaveLength(2);
+      expect(chat.experimental_queuedMessages.map(getMessageText)).toEqual([
+        'second',
+      ]);
+
+      const resumed = chat.sendMessage({ text: 'third' });
+      await waitForRequest(3);
+      expect(requests[2].messages.at(-1)).toBe('user: second');
+
+      answer(2, 'answer two');
+      await waitForRequest(4);
+      expect(requests[3].messages.at(-1)).toBe('user: third');
+      answer(3, 'answer three');
+      await resumed;
+    });
+
+    it('should allow recovery sendMessage after stopping a regenerated response waiting on a tool call', async () => {
+      const { transport, requests, startAnswer, answer, waitForRequest } =
+        createQueueTransport();
+      const chat = createQueueChat(transport);
+
+      void chat.sendMessage({ text: 'first' });
+      await waitForRequest(1);
+      startAnswer(0, 'answer one');
+      await vi.waitFor(() => expect(chat.status).toBe('streaming'));
+
+      const regenerated = chat.regenerate();
+      await waitForRequest(2);
+      streamClientToolCall(requests[1].controller);
+      await regenerated;
+
+      await chat.stop();
+
+      const recovered = chat.sendMessage({ text: 'recovery' });
+      await waitForRequest(3);
+      expect(requests[2].messages.at(-1)).toBe('user: recovery');
+      expect(chat.experimental_queuedMessages).toEqual([]);
+
+      answer(2, 'recovered answer');
+      await recovered;
+    });
+
+    it('should pause the queue if regenerate fails with a stream error and allow recovery sendMessage', async () => {
+      const { transport, requests, answer, waitForRequest } =
+        createQueueTransport();
+      const chat = createQueueChat(transport);
+
+      const first = chat.sendMessage({ text: 'first' });
+      await waitForRequest(1);
+      answer(0, 'answer one');
+      await first;
+
+      const regenerated = chat.regenerate();
+      await waitForRequest(2);
+      requests[1].controller.enqueue({ type: 'start' });
+      requests[1].controller.enqueue({ type: 'start-step' });
+      requests[1].controller.enqueue({
+        type: 'tool-input-start',
+        toolCallId: 'call-1',
+        toolName: 'weather',
+      });
+      await vi.waitFor(() => expect(chat.status).toBe('streaming'));
+
+      await chat.sendMessage({ text: 'second' });
+      requests[1].controller.error(new Error('regen boom'));
+      await regenerated;
+
+      expect(chat.status).toBe('error');
+      expect(requests).toHaveLength(2);
+      expect(chat.experimental_queuedMessages.map(getMessageText)).toEqual([
+        'second',
+      ]);
+
+      const recovered = chat.sendMessage({ text: 'third' });
+      await waitForRequest(3);
+      expect(requests[2].messages.at(-1)).toBe('user: second');
+
+      answer(2, 'answer two');
+      await waitForRequest(4);
+      expect(requests[3].messages.at(-1)).toBe('user: third');
+      answer(3, 'answer three');
+      await recovered;
+    });
+
+    it('should keep the queue paused when regenerate fails validation with an invalid messageId', async () => {
+      const { transport, requests, answer, waitForRequest } =
+        createQueueTransport();
+      const chat = createQueueChat(transport);
+
+      void chat.sendMessage({ text: 'first' });
+      await waitForRequest(1);
+      requests[0].controller.enqueue({ type: 'start' });
+      requests[0].controller.enqueue({ type: 'start-step' });
+      requests[0].controller.enqueue({
+        type: 'tool-input-start',
+        toolCallId: 'call-1',
+        toolName: 'weather',
+      });
+      await vi.waitFor(() => expect(chat.status).toBe('streaming'));
+      await chat.stop();
+
+      await expect(
+        chat.regenerate({ messageId: 'non-existent' }),
+      ).rejects.toThrow();
+
+      const recovered = chat.sendMessage({ text: 'recovery' });
+      await waitForRequest(2);
+      expect(requests[1].messages.at(-1)).toBe('user: recovery');
+      expect(chat.experimental_queuedMessages).toEqual([]);
+
+      answer(1, 'recovered answer');
+      await recovered;
+    });
+
     it('should send right away while a response is in progress when the queue is disabled', async () => {
       const { transport, startAnswer, waitForRequest } = createQueueTransport();
       const chat = new TestChat({ id: '123', generateId: mockId(), transport });
