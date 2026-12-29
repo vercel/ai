@@ -1583,5 +1583,81 @@ describe('extractReasoningMiddleware', () => {
       expect(reasoningEndIndex).toBeGreaterThanOrEqual(0);
       expect(reasoningEndIndex).toBeGreaterThan(reasoningStartIndex);
     });
+  }
+it('should extract reasoning from an unclosed tag in generate', async () => {
+  const result = await generateText({
+    model: wrapLanguageModel({
+      model: new MockLanguageModelV4({
+        doGenerate: {
+          content: [{ type: 'text', text: '<think>thinking' }],
+          finishReason: { unified: 'length', raw: 'length' },
+          usage: testUsage,
+          warnings: [],
+        },
+      }),
+      middleware: extractReasoningMiddleware({ tagName: 'think' }),
+    }),
+    prompt: 'Test prompt',
   });
+
+  expect(result.text).toBe('');
+  expect(result.reasoningText).toBe('thinking');
+});
+
+it('should extract reasoning when startWithReasoning output is unclosed', async () => {
+  const result = await generateText({
+    model: wrapLanguageModel({
+      model: new MockLanguageModelV4({
+        doGenerate: {
+          content: [{ type: 'text', text: 'thinking' }],
+          finishReason: { unified: 'length', raw: 'length' },
+          usage: testUsage,
+          warnings: [],
+        },
+      }),
+      middleware: extractReasoningMiddleware({
+        tagName: 'think',
+        startWithReasoning: true,
+      }),
+    }),
+    prompt: 'Test prompt',
+  });
+
+  expect(result.text).toBe('');
+  expect(result.reasoningText).toBe('thinking');
+});
+
+it('should emit reasoning-end for an unclosed tag in stream', async () => {
+  const result = streamText({
+    model: wrapLanguageModel({
+      model: new MockLanguageModelV4({
+        doStream: {
+          stream: convertArrayToReadableStream([
+            { type: 'text-start', id: '1' },
+            { type: 'text-delta', id: '1', delta: '<think>thinking' },
+            { type: 'text-end', id: '1' },
+            {
+              type: 'finish',
+              finishReason: { unified: 'length', raw: 'length' },
+              usage: testUsage,
+            },
+          ]),
+        },
+      }),
+      middleware: extractReasoningMiddleware({ tagName: 'think' }),
+    }),
+    prompt: 'Test prompt',
+  });
+
+  const stream = await convertAsyncIterableToArray(result.stream);
+  const reasoningEndIndex = stream.findIndex(
+    part => part.type === 'reasoning-end' && part.id === 'reasoning-0',
+  );
+  const textEndIndex = stream.findIndex(part => part.type === 'text-end');
+
+  expect(await result.reasoningText).toBe('thinking');
+  expect(await result.text).toBe('');
+  expect(reasoningEndIndex).toBeGreaterThanOrEqual(0);
+  expect(reasoningEndIndex).toBeLessThan(textEndIndex);
+});
 });
