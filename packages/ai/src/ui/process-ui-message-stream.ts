@@ -49,114 +49,345 @@ type ToolCallEntry = {
   firstDynamic?: number;
 };
 
-type ToolPartIndex = {
-  parts: UIMessage['parts'];
-  indexedLength: number;
-  lastStepStart: number;
-  currentStepStaticToolCount: number;
-  byCallId: Map<string, ToolCallEntry>;
-  byApprovalId: Map<string, number> | undefined;
-};
+/**
+ * Lazily-maintained index over `state.message.parts` for O(1) tool and step
+ * lookups. Assumes parts are normally append-only (or replaced/truncated as a
+ * whole); detectable stale hits from in-place external edits rebuild once.
+ */
+class ToolPartIndex {
+  private parts: UIMessage['parts'] | undefined;
+  private indexedLength = 0;
+  private lastStepStart = -1;
+  private currentStepStaticToolCount = 0;
+  private byCallId = new Map<string, ToolCallEntry>();
+  private byApprovalId: Map<string, number> | undefined = new Map();
 
-function syncToolPartIndex(
-  index: ToolPartIndex | undefined,
-  parts: UIMessage['parts'],
-): ToolPartIndex {
-  if (
-    index == null ||
-    index.parts !== parts ||
-    parts.length < index.indexedLength
-  ) {
-    index = {
-      parts,
-      indexedLength: 0,
-      lastStepStart: -1,
-      currentStepStaticToolCount: 0,
-      byCallId: new Map(),
-      byApprovalId: new Map(),
-    };
+  reset() {
+    this.parts = undefined;
+    this.indexedLength = 0;
+    this.lastStepStart = -1;
+    this.currentStepStaticToolCount = 0;
+    this.byCallId.clear();
+    this.byApprovalId = new Map();
   }
 
-  for (let i = index.indexedLength; i < parts.length; i++) {
-    const part = parts[i];
+  private rebuild(parts: UIMessage['parts']) {
+    this.parts = parts;
+    this.indexedLength = 0;
+    this.lastStepStart = -1;
+    this.currentStepStaticToolCount = 0;
+    this.byCallId.clear();
+    this.byApprovalId = new Map();
+    this.indexRange(parts, 0);
+  }
 
-    if (isStepStart(part)) {
-      index.lastStepStart = i;
-      index.currentStepStaticToolCount = 0;
-      continue;
+  private sync(parts: UIMessage['parts']) {
+    if (this.parts !== parts || parts.length < this.indexedLength) {
+      this.rebuild(parts);
+      return;
     }
 
-    if (!isToolUIPart(part)) {
-      continue;
+    if (this.indexedLength < parts.length) {
+      this.indexRange(parts, this.indexedLength);
     }
+  }
 
-    const isDynamic = isDynamicToolUIPart(part);
-    if (!isDynamic) {
-      index.currentStepStaticToolCount++;
-    }
+  private indexRange(parts: UIMessage['parts'], start: number) {
+    for (let i = start; i < parts.length; i++) {
+      const part = parts[i];
 
-    const entry = index.byCallId.get(part.toolCallId);
-    if (entry == null) {
-      index.byCallId.set(part.toolCallId, {
-        latest: i,
-        step: index.lastStepStart,
-        ...(isDynamic ? { firstDynamic: i } : { firstStatic: i }),
-      });
-    } else {
-      entry.latest = i;
-      if (entry.step !== index.lastStepStart) {
-        entry.step = index.lastStepStart;
-        entry.firstStatic = isDynamic ? undefined : i;
-        entry.firstDynamic = isDynamic ? i : undefined;
-      } else if (isDynamic) {
-        entry.firstDynamic ??= i;
+      if (isStepStart(part)) {
+        this.lastStepStart = i;
+        this.currentStepStaticToolCount = 0;
+        continue;
+      }
+
+      if (!isToolUIPart(part)) {
+        continue;
+      }
+
+      const isDynamic = isDynamicToolUIPart(part);
+      if (!isDynamic) {
+        this.currentStepStaticToolCount++;
+      }
+
+      const entry = this.byCallId.get(part.toolCallId);
+      if (entry == null) {
+        this.byCallId.set(part.toolCallId, {
+          latest: i,
+          step: this.lastStepStart,
+          ...(isDynamic ? { firstDynamic: i } : { firstStatic: i }),
+        });
       } else {
-        entry.firstStatic ??= i;
+        entry.latest = i;
+        if (entry.step !== this.lastStepStart) {
+          entry.step = this.lastStepStart;
+          entry.firstStatic = isDynamic ? undefined : i;
+          entry.firstDynamic = isDynamic ? i : undefined;
+        } else if (isDynamic) {
+          entry.firstDynamic ??= i;
+        } else {
+          entry.firstStatic ??= i;
+        }
+      }
+
+      if (
+        this.byApprovalId != null &&
+        part.approval?.id != null &&
+        !this.byApprovalId.has(part.approval.id)
+      ) {
+        this.byApprovalId.set(part.approval.id, i);
       }
     }
 
-    if (
-      index.byApprovalId != null &&
-      part.approval?.id != null &&
-      !index.byApprovalId.has(part.approval.id)
-    ) {
-      index.byApprovalId.set(part.approval.id, i);
-    }
+    this.indexedLength = parts.length;
   }
 
-  index.indexedLength = parts.length;
-  return index;
-}
+  private getCurrentStepPosition(
+    entry: ToolCallEntry | undefined,
+  ): number | undefined {
+    if (entry == null || entry.step !== this.lastStepStart) {
+      return undefined;
+    }
+    if (entry.firstStatic != null && entry.firstDynamic != null) {
+      return Math.min(entry.firstStatic, entry.firstDynamic);
+    }
+    return entry.firstStatic ?? entry.firstDynamic;
+  }
 
-function getCurrentStepPosition(
-  entry: ToolCallEntry | undefined,
-  lastStepStart: number,
-): number | undefined {
-  if (entry == null || entry.step !== lastStepStart) {
+  private getApprovalMap(parts: UIMessage['parts']): Map<string, number> {
+    if (this.byApprovalId == null) {
+      const byApprovalId = new Map<string, number>();
+      for (let i = 0; i < parts.length; i++) {
+        const part = parts[i];
+        if (
+          isToolUIPart(part) &&
+          part.approval?.id != null &&
+          !byApprovalId.has(part.approval.id)
+        ) {
+          byApprovalId.set(part.approval.id, i);
+        }
+      }
+      this.byApprovalId = byApprovalId;
+    }
+    return this.byApprovalId;
+  }
+
+  private findToolInvocation(
+    parts: UIMessage['parts'],
+    toolCallId: string,
+    allowRebuild = true,
+  ): { part: ToolPart; position: number } | undefined {
+    this.sync(parts);
+    const entry = this.byCallId.get(toolCallId);
+    const position = this.getCurrentStepPosition(entry) ?? entry?.latest;
+
+    if (position == null) {
+      return undefined;
+    }
+
+    const part = parts[position];
+    if (part != null && isToolUIPart(part) && part.toolCallId === toolCallId) {
+      return { part, position };
+    }
+
+    if (allowRebuild) {
+      this.rebuild(parts);
+      return this.findToolInvocation(parts, toolCallId, false);
+    }
+
     return undefined;
   }
-  if (entry.firstStatic != null && entry.firstDynamic != null) {
-    return Math.min(entry.firstStatic, entry.firstDynamic);
-  }
-  return entry.firstStatic ?? entry.firstDynamic;
-}
 
-function getApprovalIndex(index: ToolPartIndex): Map<string, number> {
-  if (index.byApprovalId == null) {
-    const byApprovalId = new Map<string, number>();
-    for (let i = 0; i < index.parts.length; i++) {
-      const part = index.parts[i];
+  getToolInvocation(parts: UIMessage['parts'], toolCallId: string): ToolPart {
+    const match = this.findToolInvocation(parts, toolCallId);
+    if (match == null) {
+      throw new UIMessageStreamError({
+        chunkType: 'tool-invocation',
+        chunkId: toolCallId,
+        message: `No tool invocation found for tool call ID "${toolCallId}".`,
+      });
+    }
+    return match.part;
+  }
+
+  getToolInvocationByApprovalId(
+    parts: UIMessage['parts'],
+    approvalId: string,
+    allowRebuild = true,
+  ): ToolPart {
+    this.sync(parts);
+    const position = this.getApprovalMap(parts).get(approvalId);
+
+    if (position != null) {
+      const part = parts[position];
       if (
+        part != null &&
         isToolUIPart(part) &&
-        part.approval?.id != null &&
-        !byApprovalId.has(part.approval.id)
+        part.approval?.id === approvalId
       ) {
-        byApprovalId.set(part.approval.id, i);
+        return part;
+      }
+
+      if (allowRebuild) {
+        this.rebuild(parts);
+        return this.getToolInvocationByApprovalId(parts, approvalId, false);
       }
     }
-    index.byApprovalId = byApprovalId;
+
+    throw new UIMessageStreamError({
+      chunkType: 'tool-approval-response',
+      chunkId: approvalId,
+      message: `No tool invocation found for approval ID "${approvalId}".`,
+    });
   }
-  return index.byApprovalId;
+
+  getCurrentStepTool(
+    parts: UIMessage['parts'],
+    toolCallId: string,
+    dynamic?: boolean,
+    allowRebuild = true,
+  ): ToolPart | undefined {
+    this.sync(parts);
+    const entry = this.byCallId.get(toolCallId);
+    if (entry == null || entry.step !== this.lastStepStart) {
+      return undefined;
+    }
+
+    const position =
+      dynamic === undefined
+        ? this.getCurrentStepPosition(entry)
+        : dynamic
+          ? entry.firstDynamic
+          : entry.firstStatic;
+
+    if (position == null) {
+      return undefined;
+    }
+
+    const part = parts[position];
+    const matchesKind =
+      part != null &&
+      isToolUIPart(part) &&
+      part.toolCallId === toolCallId &&
+      (dynamic === undefined || isDynamicToolUIPart(part) === dynamic);
+
+    if (matchesKind) {
+      return part;
+    }
+
+    if (allowRebuild) {
+      this.rebuild(parts);
+      return this.getCurrentStepTool(parts, toolCallId, dynamic, false);
+    }
+
+    return undefined;
+  }
+
+  setApproval(
+    parts: UIMessage['parts'],
+    toolCallId: string,
+    approval: NonNullable<ToolPart['approval']>,
+  ): ToolPart {
+    const match = this.findToolInvocation(parts, toolCallId);
+    if (match == null) {
+      throw new UIMessageStreamError({
+        chunkType: 'tool-invocation',
+        chunkId: toolCallId,
+        message: `No tool invocation found for tool call ID "${toolCallId}".`,
+      });
+    }
+
+    const { part, position } = match;
+    const previousApprovalId = part.approval?.id;
+    part.state = 'approval-requested';
+    part.approval = approval;
+
+    if (this.byApprovalId != null) {
+      const existingPosition = this.byApprovalId.get(approval.id);
+      if (
+        (previousApprovalId != null &&
+          previousApprovalId !== approval.id &&
+          this.byApprovalId.get(previousApprovalId) === position) ||
+        (existingPosition != null && existingPosition !== position)
+      ) {
+        this.byApprovalId = undefined;
+      } else {
+        this.byApprovalId.set(approval.id, position);
+      }
+    }
+
+    return part;
+  }
+
+  getToolStep(
+    parts: UIMessage['parts'],
+    toolCallId: string,
+    allowRebuild = true,
+  ): StepStartUIPart | undefined {
+    this.sync(parts);
+    const entry = this.byCallId.get(toolCallId);
+    if (entry == null) {
+      return undefined;
+    }
+
+    const toolPart = parts[entry.latest];
+    const stepPart = entry.step >= 0 ? parts[entry.step] : undefined;
+    const isConsistent =
+      toolPart != null &&
+      isToolUIPart(toolPart) &&
+      toolPart.toolCallId === toolCallId &&
+      (entry.step < 0 || (stepPart != null && isStepStart(stepPart)));
+
+    if (isConsistent) {
+      return stepPart != null && isStepStart(stepPart) ? stepPart : undefined;
+    }
+
+    if (allowRebuild) {
+      this.rebuild(parts);
+      return this.getToolStep(parts, toolCallId, false);
+    }
+
+    return undefined;
+  }
+
+  getCurrentStep(
+    parts: UIMessage['parts'],
+    allowRebuild = true,
+  ): StepStartUIPart | undefined {
+    this.sync(parts);
+    if (this.lastStepStart < 0) {
+      return undefined;
+    }
+
+    const part = parts[this.lastStepStart];
+    if (part != null && isStepStart(part)) {
+      return part;
+    }
+
+    if (allowRebuild) {
+      this.rebuild(parts);
+      return this.getCurrentStep(parts, false);
+    }
+
+    return undefined;
+  }
+
+  getCurrentStepStartIndex(parts: UIMessage['parts']): number {
+    this.sync(parts);
+    if (this.lastStepStart >= 0) {
+      const part = parts[this.lastStepStart];
+      if (part == null || !isStepStart(part)) {
+        this.rebuild(parts);
+      }
+    }
+    return this.lastStepStart + 1;
+  }
+
+  getCurrentStepStaticToolCount(parts: UIMessage['parts']): number {
+    this.sync(parts);
+    return this.currentStepStaticToolCount;
+  }
 }
 
 export type StreamingUIMessageState<UI_MESSAGE extends UIMessage> = {
@@ -272,59 +503,12 @@ export function processUIMessageStream<UI_MESSAGE extends UIMessage>({
   resetStateOnFirstMessageStart?: boolean;
 }): ReadableStream<InferUIMessageChunk<UI_MESSAGE>> {
   let isFirstMessageStart = true;
-  let toolPartIndex: ToolPartIndex | undefined;
+  const toolPartIndex = new ToolPartIndex();
 
   return stream.pipeThrough(
     new TransformStream<UIMessageChunk, InferUIMessageChunk<UI_MESSAGE>>({
       async transform(chunk, controller) {
         await runUpdateMessageJob(async ({ state, write }) => {
-          function getToolPartIndex(): ToolPartIndex {
-            toolPartIndex = syncToolPartIndex(
-              toolPartIndex,
-              state.message.parts,
-            );
-            return toolPartIndex;
-          }
-
-          function getToolInvocationPosition(toolCallId: string): number {
-            const index = getToolPartIndex();
-            const entry = index.byCallId.get(toolCallId);
-            const position =
-              getCurrentStepPosition(entry, index.lastStepStart) ??
-              entry?.latest;
-
-            if (position == null) {
-              throw new UIMessageStreamError({
-                chunkType: 'tool-invocation',
-                chunkId: toolCallId,
-                message: `No tool invocation found for tool call ID "${toolCallId}".`,
-              });
-            }
-
-            return position;
-          }
-
-          function getToolInvocation(toolCallId: string): ToolPart {
-            return state.message.parts[
-              getToolInvocationPosition(toolCallId)
-            ] as ToolPart;
-          }
-
-          function getToolInvocationByApprovalId(approvalId: string): ToolPart {
-            const index = getToolPartIndex();
-            const position = getApprovalIndex(index).get(approvalId);
-
-            if (position == null) {
-              throw new UIMessageStreamError({
-                chunkType: 'tool-approval-response',
-                chunkId: approvalId,
-                message: `No tool invocation found for approval ID "${approvalId}".`,
-              });
-            }
-
-            return state.message.parts[position] as ToolPart;
-          }
-
           function updateToolPart(
             options: {
               dynamic: boolean | undefined;
@@ -367,19 +551,13 @@ export function processUIMessageStream<UI_MESSAGE extends UIMessage>({
             ),
             existingPart?: ToolUIPart | DynamicToolUIPart,
           ) {
-            const index = existingPart == null ? getToolPartIndex() : undefined;
-            const entry = index?.byCallId.get(options.toolCallId);
-            const position =
-              entry != null && entry.step === index!.lastStepStart
-                ? options.dynamic
-                  ? entry.firstDynamic
-                  : entry.firstStatic
-                : undefined;
             const part =
               existingPart ??
-              (position != null
-                ? (state.message.parts[position] as ToolPart)
-                : undefined);
+              toolPartIndex.getCurrentStepTool(
+                state.message.parts,
+                options.toolCallId,
+                !!options.dynamic,
+              );
 
             const anyOptions = options as any;
             const anyPart = part as any;
@@ -654,7 +832,9 @@ export function processUIMessageStream<UI_MESSAGE extends UIMessage>({
                 text: '',
                 inputEncoding: chunk.inputEncoding,
                 toolName: chunk.toolName,
-                index: getToolPartIndex().currentStepStaticToolCount,
+                index: toolPartIndex.getCurrentStepStaticToolCount(
+                  state.message.parts,
+                ),
                 dynamic: chunk.dynamic,
                 title: chunk.title,
                 toolMetadata: chunk.toolMetadata,
@@ -743,15 +923,10 @@ export function processUIMessageStream<UI_MESSAGE extends UIMessage>({
               // When a part already exists for this toolCallId (e.g. from
               // tool-input-start), honour its type so we update in place
               // instead of creating a duplicate with a mismatched type.
-              const index = getToolPartIndex();
-              const existingPosition = getCurrentStepPosition(
-                index.byCallId.get(chunk.toolCallId),
-                index.lastStepStart,
+              const existingPart = toolPartIndex.getCurrentStepTool(
+                state.message.parts,
+                chunk.toolCallId,
               );
-              const existingPart =
-                existingPosition != null
-                  ? (state.message.parts[existingPosition] as ToolPart)
-                  : undefined;
               const isDynamic =
                 existingPart != null
                   ? existingPart.type === 'dynamic-tool'
@@ -777,11 +952,7 @@ export function processUIMessageStream<UI_MESSAGE extends UIMessage>({
             }
 
             case 'tool-approval-request': {
-              const position = getToolInvocationPosition(chunk.toolCallId);
-              const toolInvocation = state.message.parts[position] as ToolPart;
-              const previousApprovalId = toolInvocation.approval?.id;
-              toolInvocation.state = 'approval-requested';
-              toolInvocation.approval = {
+              toolPartIndex.setApproval(state.message.parts, chunk.toolCallId, {
                 id: chunk.approvalId,
                 ...(chunk.approvalDescriptor != null
                   ? { descriptor: chunk.approvalDescriptor }
@@ -799,31 +970,17 @@ export function processUIMessageStream<UI_MESSAGE extends UIMessage>({
                 ...(chunk.signature != null
                   ? { signature: chunk.signature }
                   : {}),
-              };
-              if (toolPartIndex?.byApprovalId != null) {
-                const existingPosition = toolPartIndex.byApprovalId.get(
-                  chunk.approvalId,
-                );
-                if (
-                  (previousApprovalId != null &&
-                    previousApprovalId !== chunk.approvalId &&
-                    toolPartIndex.byApprovalId.get(previousApprovalId) ===
-                      position) ||
-                  (existingPosition != null && existingPosition !== position)
-                ) {
-                  toolPartIndex.byApprovalId = undefined;
-                } else {
-                  toolPartIndex.byApprovalId.set(chunk.approvalId, position);
-                }
-              }
+              });
               write();
               break;
             }
 
             case 'tool-approval-response': {
-              const toolInvocation = getToolInvocationByApprovalId(
-                chunk.approvalId,
-              );
+              const toolInvocation =
+                toolPartIndex.getToolInvocationByApprovalId(
+                  state.message.parts,
+                  chunk.approvalId,
+                );
               const approval =
                 toolInvocation.approval == null
                   ? { id: chunk.approvalId }
@@ -847,7 +1004,10 @@ export function processUIMessageStream<UI_MESSAGE extends UIMessage>({
             }
 
             case 'tool-output-denied': {
-              const toolInvocation = getToolInvocation(chunk.toolCallId);
+              const toolInvocation = toolPartIndex.getToolInvocation(
+                state.message.parts,
+                chunk.toolCallId,
+              );
               toolInvocation.state = 'output-denied';
               write();
               break;
@@ -856,7 +1016,10 @@ export function processUIMessageStream<UI_MESSAGE extends UIMessage>({
             case 'tool-output-available':
             case 'tool-output-error': {
               // Late results update the original invocation, even across steps.
-              const invocation = getToolInvocation(chunk.toolCallId);
+              const invocation = toolPartIndex.getToolInvocation(
+                state.message.parts,
+                chunk.toolCallId,
+              );
               const isDynamic = isDynamicToolUIPart(invocation);
               updateToolPart(
                 {
@@ -910,22 +1073,16 @@ export function processUIMessageStream<UI_MESSAGE extends UIMessage>({
                 // Merged streams can start another step before this one
                 // finishes. Keep each acknowledgement with its own call.
                 const parts = state.message.parts;
-                const toolIndex = getToolPartIndex();
 
                 for (const result of runningToolResults ?? []) {
-                  const stepIndex =
-                    toolIndex.byCallId.get(result.toolCallId)?.step ?? -1;
-                  const step =
-                    stepIndex >= 0
-                      ? (parts[stepIndex] as StepStartUIPart)
-                      : undefined;
+                  const step = toolPartIndex.getToolStep(
+                    parts,
+                    result.toolCallId,
+                  );
                   if (step) (step.runningToolResults ??= []).push(result);
                 }
                 if (lateToolCallIds) {
-                  const step =
-                    toolIndex.lastStepStart >= 0
-                      ? (parts[toolIndex.lastStepStart] as StepStartUIPart)
-                      : undefined;
+                  const step = toolPartIndex.getCurrentStep(parts);
                   if (step)
                     (step.lateToolCallIds ??= []).push(...lateToolCallIds);
                 }
@@ -938,7 +1095,7 @@ export function processUIMessageStream<UI_MESSAGE extends UIMessage>({
 
             case 'reset-step': {
               const currentStepStartIndex =
-                getToolPartIndex().lastStepStart + 1;
+                toolPartIndex.getCurrentStepStartIndex(state.message.parts);
               const currentStepPartCount =
                 state.message.parts.length - currentStepStartIndex;
 
@@ -951,7 +1108,7 @@ export function processUIMessageStream<UI_MESSAGE extends UIMessage>({
                   currentStepStartIndex,
                   currentStepPartCount,
                 );
-                toolPartIndex = undefined;
+                toolPartIndex.reset();
                 write();
               }
               break;
@@ -978,7 +1135,7 @@ export function processUIMessageStream<UI_MESSAGE extends UIMessage>({
                   }),
                   { finishReason: undefined },
                 );
-                toolPartIndex = undefined;
+                toolPartIndex.reset();
               }
 
               if (chunk.messageId != null) {

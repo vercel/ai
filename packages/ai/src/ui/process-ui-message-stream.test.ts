@@ -10470,6 +10470,142 @@ describe('processUIMessageStream', () => {
       ]);
     });
 
+    it('rebuilds on stale position when state.message.parts is reordered in place', async () => {
+      state = createStreamingUIMessageState({
+        messageId: 'msg-reorder',
+        lastMessage: {
+          id: 'msg-reorder',
+          role: 'assistant',
+          parts: [
+            {
+              type: 'tool-weather',
+              toolCallId: 'call-a',
+              state: 'input-available',
+              input: { city: 'NYC' },
+            },
+            {
+              type: 'tool-weather',
+              toolCallId: 'call-b',
+              state: 'input-available',
+              input: { city: 'LA' },
+            },
+          ],
+        },
+      });
+
+      let reversed = false;
+      const stream = createUIMessageStream([
+        { type: 'start', messageId: 'msg-reorder' },
+        {
+          type: 'tool-approval-request',
+          approvalId: 'approval-a',
+          toolCallId: 'call-a',
+        },
+        {
+          type: 'tool-output-denied',
+          toolCallId: 'call-a',
+        },
+        { type: 'finish' },
+      ]);
+
+      await consumeStream({
+        stream: processUIMessageStream({
+          stream,
+          runUpdateMessageJob: async job => {
+            await job({
+              state: state!,
+              write: () => {
+                if (!reversed) {
+                  reversed = true;
+                  state!.message.parts.reverse();
+                }
+              },
+            });
+          },
+          onError: error => {
+            throw error;
+          },
+        }),
+      });
+
+      expect(reversed).toBe(true);
+      expect(state.message.parts).toEqual([
+        {
+          type: 'tool-weather',
+          toolCallId: 'call-b',
+          state: 'input-available',
+          input: { city: 'LA' },
+        },
+        {
+          type: 'tool-weather',
+          toolCallId: 'call-a',
+          state: 'output-denied',
+          input: { city: 'NYC' },
+          approval: {
+            id: 'approval-a',
+          },
+        },
+      ]);
+    });
+
+    it('throws instead of mutating a non-tool part when a tool part is replaced in place', async () => {
+      state = createStreamingUIMessageState({
+        messageId: 'msg-replace-kind',
+        lastMessage: {
+          id: 'msg-replace-kind',
+          role: 'assistant',
+          parts: [
+            {
+              type: 'tool-weather',
+              toolCallId: 'call-a',
+              state: 'input-available',
+              input: { city: 'NYC' },
+            },
+          ],
+        },
+      });
+
+      let replaced = false;
+      const stream = createUIMessageStream([
+        { type: 'start', messageId: 'msg-replace-kind' },
+        {
+          type: 'tool-approval-request',
+          approvalId: 'approval-a',
+          toolCallId: 'call-a',
+        },
+        {
+          type: 'tool-output-denied',
+          toolCallId: 'call-a',
+        },
+        { type: 'finish' },
+      ]);
+
+      await expect(
+        consumeStream({
+          stream: processUIMessageStream({
+            stream,
+            runUpdateMessageJob: async job => {
+              await job({
+                state: state!,
+                write: () => {
+                  if (!replaced) {
+                    replaced = true;
+                    state!.message.parts[0] = { type: 'text', text: 'hello' };
+                  }
+                },
+              });
+            },
+            onError: () => {},
+          }),
+          onError: error => {
+            throw error;
+          },
+        }),
+      ).rejects.toThrow('No tool invocation found for tool call ID "call-a".');
+
+      expect(state.message.parts).toEqual([{ type: 'text', text: 'hello' }]);
+    });
+
     it('restores earlier step lookup after reset-step removes a reused toolCallId', async () => {
       state = createStreamingUIMessageState({
         messageId: 'msg-reset-step',
@@ -10577,7 +10713,7 @@ describe('processUIMessageStream', () => {
       ]);
     });
 
-    it('processes thousands of refused tool calls and approval responses in linear time', async () => {
+    it('reads message parts linearly when replaying thousands of refused tool calls and approval responses', async () => {
       const count = 4000;
       const parts: UIMessage['parts'] = [];
       const chunks: UIMessageChunk[] = [
