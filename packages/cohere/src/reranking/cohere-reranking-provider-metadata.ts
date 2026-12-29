@@ -1,10 +1,18 @@
+import type { CohereBilledUnits } from '../cohere-chat-provider-metadata';
+
 export type CohereRerankingProviderMetadata = {
   cohere: {
+    /**
+     * The units Cohere bills for the reranking call, as reported in
+     * `meta.billed_units`. Keys that Cohere omits are absent.
+     */
+    billedUnits?: CohereBilledUnits;
+
     /**
      * The relevant spans of the ranked documents, in the order of the ranking.
      * Returned when the `relevantSpans` provider option is set.
      */
-    relevantSpans: Array<{
+    relevantSpans?: Array<{
       /**
        * The index of the document in the original list of documents.
        */

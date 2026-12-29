@@ -22,6 +22,18 @@ export const cohereRerankingResponseSchema = lazySchema(() =>
   zodSchema(
     z.object({
       id: z.string().nullish(),
+      meta: z
+        .object({
+          billed_units: z
+            .object({
+              input_tokens: z.number().nullish(),
+              output_tokens: z.number().nullish(),
+              search_units: z.number().nullish(),
+              classifications: z.number().nullish(),
+            })
+            .nullish(),
+        })
+        .nullish(),
       results: z.array(
         z.object({
           index: z.number(),

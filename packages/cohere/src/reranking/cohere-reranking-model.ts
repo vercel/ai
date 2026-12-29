@@ -8,6 +8,7 @@ import {
   postJsonToApi,
   type FetchFunction,
 } from '@ai-sdk/provider-utils';
+import { getCohereBilledUnits } from '../cohere-chat-provider-metadata';
 import { cohereFailedResponseHandler } from '../cohere-error';
 import {
   cohereRerankingResponseSchema,
@@ -101,21 +102,34 @@ export class CohereRerankingModel implements RerankingModelV4 {
       fetch: this.config.fetch,
     });
 
+    const billedUnits = getCohereBilledUnits(
+      response.meta?.billed_units == null
+        ? undefined
+        : { billed_units: response.meta.billed_units },
+    );
+    const relevantSpans =
+      rerankingOptions?.relevantSpans != null
+        ? response.results.map(result => ({
+            index: result.index,
+            spans: result.relevant_spans ?? [],
+          }))
+        : undefined;
+
     return {
       ranking: response.results.map(result => ({
         index: result.index,
         relevanceScore: result.relevance_score,
       })),
-      ...(rerankingOptions?.relevantSpans != null && {
-        providerMetadata: {
-          cohere: {
-            relevantSpans: response.results.map(result => ({
-              index: result.index,
-              spans: result.relevant_spans ?? [],
-            })),
-          },
-        } satisfies CohereRerankingProviderMetadata,
-      }),
+      ...(billedUnits != null || relevantSpans != null
+        ? {
+            providerMetadata: {
+              cohere: {
+                ...(billedUnits != null && { billedUnits }),
+                ...(relevantSpans != null && { relevantSpans }),
+              },
+            } satisfies CohereRerankingProviderMetadata,
+          }
+        : {}),
       warnings,
       response: {
         id: response.id ?? undefined,
