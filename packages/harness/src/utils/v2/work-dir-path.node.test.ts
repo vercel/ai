@@ -217,5 +217,56 @@ describe
         await readWorkDirSkills({ sandboxSession, directoryPaths: ['.'] }),
       ).toEqual({});
     });
+
+    test('fails closed when resolver output lacks a trailing newline delimiter', async () => {
+      const { bin, workDir, sandboxSession } = await setup({ resolver });
+      await writeFile(join(workDir, 'AGENTS.md'), 'MUST_NOT_LOAD');
+      await rm(join(bin, resolver));
+      await writeFile(
+        join(bin, resolver),
+        '#!/bin/sh\nprintf "%s" "$PWD/$1"\nexit 0\n',
+        { mode: 0o755 },
+      );
+      expect(
+        await readWorkDirInstructions({
+          sandboxSession,
+          filePaths: ['AGENTS.md'],
+        }),
+      ).toEqual({});
+      expect(
+        await readWorkDirSkills({ sandboxSession, directoryPaths: ['.'] }),
+      ).toEqual({});
+    });
+
+    test('does not collide visited directories on newline suffixes or clobber sibling prefixes', async () => {
+      const { workDir, sandboxSession } = await setup({ resolver });
+      const skillDir = join(workDir, '.agents/skills/example');
+      await mkdir(join(skillDir, 'a'), { recursive: true });
+      await mkdir(join(skillDir, 'a\n'), { recursive: true });
+      await writeFile(join(skillDir, 'SKILL.md'), skillSource);
+      await writeFile(join(skillDir, 'a', 'inside-a.txt'), 'FROM_A');
+      await writeFile(join(skillDir, 'a\n', 'inside-a-nl.txt'), 'FROM_A_NL');
+      await writeFile(join(skillDir, 'z.txt'), 'FROM_Z');
+      // Sorts before `a` and `SKILL.md` so `a\n` is recorded in VISITED_DIRS first.
+      await symlink('a\n', join(skillDir, '0-link'));
+
+      const result = await readWorkDirSkills({
+        sandboxSession,
+        directoryPaths: ['.agents/skills'],
+        includeReferenceFiles: true,
+      });
+      expect(result['.agents/skills']).toEqual([
+        {
+          name: 'example',
+          description: 'Example skill',
+          content: 'Instructions',
+          files: [
+            { path: '0-link/inside-a-nl.txt', content: 'FROM_A_NL' },
+            { path: 'a/inside-a.txt', content: 'FROM_A' },
+            { path: 'z.txt', content: 'FROM_Z' },
+          ],
+        },
+      ]);
+    });
   },
 );

@@ -22,9 +22,16 @@ resolve_canon() {
   else
     canon_framed=$(readlink -f "$1" 2>/dev/null; canon_status=$?; printf '%s' "$CANON_FRAME"; exit "$canon_status") || return 1
   fi
-  # Remove the frame and exactly one tool-owned delimiter, not filename bytes.
-  resolved_canon=\${canon_framed%"$CANON_FRAME"}
-  resolved_canon=\${resolved_canon%"$CANON_NL"}
+  # Require and remove the tool-owned newline plus frame suffix together so
+  # filename-owned trailing newlines are never stripped on malformed output.
+  case "$canon_framed" in
+    *"$CANON_NL$CANON_FRAME")
+      resolved_canon=\${canon_framed%"$CANON_NL$CANON_FRAME"}
+      ;;
+    *)
+      return 1
+      ;;
+  esac
   case "$resolved_canon" in
     /*) ;;
     *) return 1 ;;
