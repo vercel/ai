@@ -4,6 +4,12 @@
 
 ### Patch Changes
 
+- ai@6.0.356
+
+## 0.0.1
+
+### Patch Changes
+
 - Updated dependencies [73e67bb]
   - ai@6.0.355
 
