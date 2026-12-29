@@ -14,6 +14,7 @@ import {
   vectorizeSvgResponseFixture,
 } from './__fixtures__/quiverai-fixtures';
 import { prepareQuiverAIImageReference } from './prepare-quiverai-image-reference';
+import { quiveraiModelCapabilities } from './quiverai-model-capabilities';
 import { createQuiverAI } from './quiverai-provider';
 
 const decoder = new TextDecoder();
@@ -26,6 +27,8 @@ const canonicalModelIds = [
   'arrow-1.1-max',
   'arrow-2',
   'arrow-2-telos',
+  'arrow-2.5',
+  'arrow-2.5-telos',
 ] as const;
 
 const server = createTestServer({
@@ -179,6 +182,59 @@ describe('createQuiverAI', () => {
     );
   });
 
+  it.each([
+    { modelId: 'arrow-2.5', sampling: true },
+    { modelId: 'arrow-2.5-telos', sampling: false },
+  ])('exposes both endpoints for $modelId', ({ modelId, sampling }) => {
+    expect(quiveraiModelCapabilities(modelId)?.endpoints).toMatchObject({
+      responses: {
+        capabilities: {
+          inputs: { image: true, audio: false },
+          reasoning: { support: true },
+          sampling: { temperature: sampling, topP: sampling },
+        },
+      },
+      image: {
+        capabilities: {
+          fileInput: true,
+          maskInput: false,
+          animation: true,
+          editing: { condition: expect.stringContaining('svg_edit') },
+        },
+        providerOptions: {
+          temperature: { support: sampling },
+          topP: {
+            support: sampling ? { condition: expect.any(String) } : false,
+          },
+          presencePenalty: {
+            support: sampling ? { condition: expect.any(String) } : false,
+          },
+        },
+      },
+    });
+  });
+
+  it.each([
+    ['generate', 'temperature'],
+    ['generate', 'topP'],
+    ['generate', 'presencePenalty'],
+    ['vectorize', 'topP'],
+    ['animate', 'temperature'],
+    ['edit', 'temperature'],
+  ])(
+    'rejects unsupported Arrow 2.5 Telos %s option %s before sending a request',
+    async (operation, option) => {
+      const provider = createQuiverAI({ apiKey: 'test-api-key' });
+      await expect(
+        provider.image('arrow-2.5-telos').doGenerate({
+          ...generateOptions,
+          providerOptions: { quiverai: { operation, [option]: 0 } },
+        }),
+      ).rejects.toThrow(`does not support ${option}`);
+      expect(server.calls).toHaveLength(0);
+    },
+  );
+
   it('supports all canonical Quiver model ids', async () => {
     const provider = createQuiverAI({ apiKey: 'test-api-key' });
 
@@ -229,6 +285,25 @@ describe('createQuiverAI', () => {
       },
     });
   });
+
+  it.each(['arrow-2.5', 'arrow-2.5-telos'])(
+    'animates an SVG with %s',
+    async modelId => {
+      const provider = createQuiverAI({ apiKey: 'test-api-key' });
+      await provider.image(modelId).doGenerate({
+        ...generateOptions,
+        files: [{ type: 'url', url: 'https://example.com/source.svg' }],
+        providerOptions: { quiverai: { operation: 'animate' } },
+      });
+      expect(server.calls[0].requestUrl).toBe(
+        'https://api.quiver.ai/v1/svgs/animations',
+      );
+      expect(await server.calls[0].requestBodyJson).toHaveProperty(
+        'model',
+        modelId,
+      );
+    },
+  );
 
   it('animates binary SVG input without an instruction', async () => {
     const sourceSvg =
@@ -1097,7 +1172,7 @@ describe('createQuiverAI', () => {
     });
   });
 
-  it.each(['arrow-2', 'arrow-2-telos'])(
+  it.each(['arrow-2', 'arrow-2-telos', 'arrow-2.5', 'arrow-2.5-telos'])(
     'forwards Arrow 2 options for %s on both endpoints',
     async modelId => {
       const provider = createQuiverAI({ apiKey: 'test-api-key' });
@@ -1139,7 +1214,7 @@ describe('createQuiverAI', () => {
     },
   );
 
-  it.each(['arrow-2', 'arrow-2-telos'])(
+  it.each(['arrow-2', 'arrow-2-telos', 'arrow-2.5', 'arrow-2.5-telos'])(
     'rejects output budgets above the limit for %s',
     async modelId => {
       const provider = createQuiverAI({ apiKey: 'test-api-key' });

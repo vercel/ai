@@ -7,6 +7,7 @@ import {
   bootstrapAiSdkCodingRepo,
   refreshAiSdkCodingRepo,
 } from '../../lib/ai-sdk-coding-repo';
+import { getOrCreateTUISandboxSession } from '../../lib/sandbox';
 
 // Default sandbox resources won't allow for a full parallel build of all packages.
 // Not worth bumping all demo sandboxes' resources for just this, we can easily
@@ -19,12 +20,17 @@ will exceed sandbox memory. When asked to do this, use the corresponding
 
 export const aiSdkCodingPiHarnessAgent = new HarnessAgent({
   harness: pi,
+  getSandboxSession: getOrCreateTUISandboxSession,
   instructions,
   sandboxConfig: {
     workDir: aiSdkCodingSandboxWorkDir,
     bootstrapHash: aiSdkCodingSandboxBootstrapHash,
     onBootstrap: bootstrapAiSdkCodingRepo,
     onSession: refreshAiSdkCodingRepo,
+    trustPolicy: {
+      workDirAgentInstructions: true,
+      workDirAgentSkills: true,
+    },
   },
 });
 

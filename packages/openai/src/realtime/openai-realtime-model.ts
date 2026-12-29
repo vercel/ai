@@ -1,9 +1,13 @@
 import {
+  createJsonResponseHandler,
+  lazySchema,
+  postJsonToApi,
   type Resolvable,
   resolve,
   resolveWith,
   removeUndefinedEntries,
   type FetchFunction,
+  zodSchema,
 } from '@ai-sdk/provider-utils';
 import type {
   Experimental_RealtimeModelV4 as RealtimeModelV4,
@@ -15,11 +19,22 @@ import type {
   Experimental_RealtimeModelV4SessionConfig as RealtimeModelV4SessionConfig,
   Experimental_RealtimeModelV4SessionIntent as RealtimeModelV4SessionIntent,
 } from '@ai-sdk/provider';
+import { z } from 'zod/v4';
+import { openaiFailedResponseHandler } from '../openai-error';
 import {
   buildOpenAISessionConfig,
   parseOpenAIRealtimeServerEvent,
   serializeOpenAIRealtimeClientEvent,
 } from './openai-realtime-event-mapper';
+
+const openaiClientSecretResponseSchema = lazySchema(() =>
+  zodSchema(
+    z.object({
+      value: z.string(),
+      expires_at: z.number().nullish(),
+    }),
+  ),
+);
 
 export type OpenAIRealtimeModelConfig = {
   provider: string;
@@ -49,7 +64,6 @@ export class OpenAIRealtimeModel implements RealtimeModelV4 {
   async doCreateClientSecret(
     options: RealtimeModelV4ClientSecretOptions,
   ): Promise<RealtimeModelV4ClientSecretResult> {
-    const fetchFn = this.config.fetch ?? fetch;
     const url = `${this.config.baseURL}/realtime/client_secrets`;
 
     const session =
@@ -57,13 +71,10 @@ export class OpenAIRealtimeModel implements RealtimeModelV4 {
         ? buildOpenAISessionConfig(options.sessionConfig, this.modelId)
         : { type: 'realtime', model: this.modelId };
 
-    const response = await fetchFn(url, {
-      method: 'POST',
-      headers: {
-        ...(await resolve(this.config.headers)),
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify({
+    const { value: data } = await postJsonToApi({
+      url,
+      headers: await resolve(this.config.headers),
+      body: {
         session,
         ...(options.expiresAfterSeconds != null
           ? {
@@ -76,25 +87,18 @@ export class OpenAIRealtimeModel implements RealtimeModelV4 {
               },
             }
           : {}),
-      }),
+      },
+      failedResponseHandler: openaiFailedResponseHandler,
+      successfulResponseHandler: createJsonResponseHandler(
+        openaiClientSecretResponseSchema,
+      ),
+      fetch: this.config.fetch,
     });
-
-    if (!response.ok) {
-      const text = await response.text();
-      throw new Error(
-        `OpenAI realtime client secret request failed: ${response.status} ${text}`,
-      );
-    }
-
-    const data = (await response.json()) as {
-      value: string;
-      expires_at?: number;
-    };
 
     return {
       token: data.value,
       url: `wss://${new URL(this.config.baseURL).host}/v1/realtime?model=${encodeURIComponent(this.modelId)}`,
-      expiresAt: data.expires_at,
+      expiresAt: data.expires_at ?? undefined,
     };
   }
 

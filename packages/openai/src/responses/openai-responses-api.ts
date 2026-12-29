@@ -330,6 +330,7 @@ export type OpenAIResponsesInputItem =
   | OpenAIResponsesVideoMetadataCallOutput
   | OpenAIResponsesVideoReadCall
   | OpenAIResponsesVideoReadCallOutput
+  | OpenAIResponsesCodeInterpreterCall
   | OpenAIResponsesWebSearchCall
   | OpenAIResponsesReasoning
   | OpenAIResponsesItemReference
@@ -537,11 +538,23 @@ export type OpenAIResponsesProgramOutput = {
   status: 'completed' | 'incomplete';
 };
 
+export type OpenAIResponsesCodeInterpreterCall = {
+  type: 'code_interpreter_call';
+  id: string;
+  status: 'completed';
+  code: string | null;
+  container_id: string;
+  outputs: Array<
+    { type: 'logs'; logs: string } | { type: 'image'; url: string }
+  > | null;
+};
+
 export type OpenAIResponsesWebSearchCall = {
   type: 'web_search_call';
   id: string;
   status: 'completed';
-  action: OpenAIResponsesWebSearchAction;
+  action?: OpenAIResponsesWebSearchAction;
+  results?: Array<OpenAIResponsesWebSearchResult>;
 };
 
 export type OpenAIResponsesCustomToolCall = {
@@ -854,6 +867,13 @@ export type OpenAIResponsesTool =
             blocked_domains: string[] | undefined;
           }
         | undefined;
+      image_settings:
+        | {
+            caption: boolean | undefined;
+            max_results: number | undefined;
+          }
+        | undefined;
+      search_content_types: Array<'text' | 'image'> | undefined;
       search_context_size: 'low' | 'medium' | 'high' | undefined;
       user_location:
         | {
@@ -1069,6 +1089,27 @@ const openaiResponsesNestedErrorChunkSchema = () =>
       param: z.string().nullish(),
     }),
   });
+
+const openaiResponsesWebSearchResultSchema = () =>
+  z.discriminatedUnion('type', [
+    z.object({
+      type: z.literal('image_result'),
+      image_url: z.string(),
+      source_website_url: z.string(),
+      thumbnail_url: z.string().nullish(),
+      caption: z.string().nullish(),
+      image_width: z.number().nullish(),
+      image_height: z.number().nullish(),
+      thumbnail_width: z.number().nullish(),
+      thumbnail_height: z.number().nullish(),
+    }),
+    z.object({
+      type: z.literal('text_result'),
+      url: z.string().nullish(),
+      title: z.string().nullish(),
+      snippet: z.string().nullish(),
+    }),
+  ]);
 
 // Current OpenAI OpenAPI docs define ResponseErrorEvent with top-level
 // code/message/param fields:
@@ -1509,6 +1550,7 @@ export const openaiResponsesChunkSchema = lazySchema(() =>
                 }),
               ])
               .nullish(),
+            results: z.array(openaiResponsesWebSearchResultSchema()).nullish(),
           }),
           z.object({
             type: z.literal('file_search_call'),
@@ -1801,6 +1843,14 @@ export type OpenAIResponsesWebSearchAction = NonNullable<
   })['action']
 >;
 
+export type OpenAIResponsesWebSearchResult = NonNullable<
+  ((OpenAIResponsesChunk & {
+    type: 'response.output_item.done';
+  })['item'] & {
+    type: 'web_search_call';
+  })['results']
+>[number];
+
 export const openaiResponsesResponseSchema = lazySchema(() =>
   zodSchema(
     z.object({
@@ -1913,6 +1963,9 @@ export const openaiResponsesResponseSchema = lazySchema(() =>
                     pattern: z.string().nullish(),
                   }),
                 ])
+                .nullish(),
+              results: z
+                .array(openaiResponsesWebSearchResultSchema())
                 .nullish(),
             }),
             z.object({

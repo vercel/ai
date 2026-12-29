@@ -49,6 +49,7 @@ export type GoogleInteractionsDocumentContent = {
 };
 
 export type GoogleInteractionsFileProcessing =
+  | 'auto'
   | 'agentic'
   | 'static'
   | {

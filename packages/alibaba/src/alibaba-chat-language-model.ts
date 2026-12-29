@@ -85,6 +85,7 @@ export class AlibabaChatLanguageModel implements LanguageModelV4 {
   }
 
   readonly supportedUrls: Record<string, RegExp[]> = {
+    'audio/*': [/^https?:\/\/.*$/],
     'image/*': [/^https?:\/\/.*$/],
     'video/*': [/^https?:\/\/.*$/],
   };

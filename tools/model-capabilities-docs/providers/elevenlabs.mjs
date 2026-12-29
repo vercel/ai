@@ -64,6 +64,10 @@ export const elevenLabsDocs = {
         [
           "Language Detection",
           "languageDetection"
+        ],
+        [
+          "Turn Prediction",
+          "turnPrediction"
         ]
       ]
     }

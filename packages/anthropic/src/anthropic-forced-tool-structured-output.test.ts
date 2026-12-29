@@ -78,6 +78,8 @@ describe('structured outputs for models that reject forced tool use', () => {
   }
 
   it.each([
+    'claude-sonnet-5-6',
+    'claude-opus-5-6',
     'claude-sonnet-5-5',
     'claude-opus-5-5',
     'claude-fable-5-1',

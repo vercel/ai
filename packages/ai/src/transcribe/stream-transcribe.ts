@@ -230,11 +230,13 @@ export function streamTranscription<
       responses: [currentResponseMetadata()],
     });
 
-  // When the consumer cancels `fullStream` early, we abort the model pipe below
-  // with a defined reason via this controller. Relying on the default cancel
-  // cascade aborts the pipe with an `undefined` reason, which surfaces as a
-  // spurious unhandled rejection on Node.js 26 when the transform drops chunks.
-  const pipeAbortController = new AbortController();
+  // Aborted when the consumer cancels `fullStream` so a pending or active
+  // doStream() call receives cancellation via its abortSignal. Do not pass this
+  // signal to pipeTo(): aborting pipeTo() synchronously inside
+  // transformer.cancel() re-entrantly aborts transform.writable while readable
+  // cancellation is in progress. TransformStream already propagates readable
+  // cancellation to transform.writable and through pipeTo().
+  const cancelAbortController = new AbortController();
 
   // `Transformer.cancel` is part of the Streams spec (and supported at runtime),
   // but not yet reflected in the ambient `Transformer` type, so widen it here.
@@ -330,7 +332,7 @@ export function streamTranscription<
     },
 
     cancel(reason) {
-      pipeAbortController.abort(
+      cancelAbortController.abort(
         reason ?? new Error('Transcription stream was cancelled.'),
       );
     },
@@ -359,10 +361,20 @@ export function streamTranscription<
         inputAudioFormat,
         providerOptions,
         // merged so cancelling fullStream also aborts a still-pending doStream
-        abortSignal: mergeAbortSignals(abortSignal, pipeAbortController.signal),
+        abortSignal: mergeAbortSignals(
+          abortSignal,
+          cancelAbortController.signal,
+        ),
         headers: headersWithUserAgent,
         includeRawChunks,
       });
+
+      if (cancelAbortController.signal.aborted) {
+        await result.stream
+          .cancel(cancelAbortController.signal.reason)
+          .catch(() => {});
+        throw cancelAbortController.signal.reason;
+      }
 
       response = {
         timestamp: result.response?.timestamp ?? startedAt,
@@ -370,9 +382,7 @@ export function streamTranscription<
         headers: result.response?.headers,
       };
 
-      await result.stream.pipeTo(transform.writable, {
-        signal: pipeAbortController.signal,
-      });
+      await result.stream.pipeTo(transform.writable);
     },
   }).catch(async error => {
     const reason =

@@ -1,5 +1,54 @@
 # @ai-sdk/topaz
 
+## 3.0.46
+
+### Patch Changes
+
+- Updated dependencies [b6942d3]
+  - @ai-sdk/provider-utils@5.0.99
+
+## 3.0.45
+
+### Patch Changes
+
+- Updated dependencies [9bd9af3]
+- Updated dependencies [07cec96]
+  - @ai-sdk/provider-utils@5.0.98
+
+## 3.0.44
+
+### Patch Changes
+
+- Updated dependencies [645ac88]
+- Updated dependencies [e281018]
+  - @ai-sdk/provider-utils@5.0.97
+
+## 3.0.43
+
+### Patch Changes
+
+- Updated dependencies [d4d07c1]
+- Updated dependencies [38a108e]
+  - @ai-sdk/provider-utils@5.0.96
+
+## 3.0.42
+
+### Patch Changes
+
+- Updated dependencies [afb8e01]
+  - @ai-sdk/provider@4.0.43
+  - @ai-sdk/provider-utils@5.0.95
+
+## 3.0.41
+
+### Patch Changes
+
+- Updated dependencies [759022f]
+- Updated dependencies [ea7d695]
+- Updated dependencies [759022f]
+  - @ai-sdk/provider-utils@5.0.94
+  - @ai-sdk/provider@4.0.42
+
 ## 3.0.40
 
 ### Patch Changes

@@ -60,10 +60,11 @@ describe('XaiRealtimeModel', () => {
 
   describe('doCreateClientSecret', () => {
     it('includes the model as a query param on the WebSocket URL', async () => {
-      const mockFetch = vi.fn().mockResolvedValue({
-        ok: true,
-        json: async () => ({ value: 'secret', expires_at: 123 }),
-      });
+      const mockFetch = vi
+        .fn()
+        .mockResolvedValue(
+          new Response(JSON.stringify({ value: 'secret', expires_at: 123 })),
+        );
 
       const result = await createModel(mockFetch).doCreateClientSecret({});
 

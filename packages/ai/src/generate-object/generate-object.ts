@@ -1,5 +1,5 @@
 import { sanitizeRequestMetadata } from '../telemetry/get-request-origin';
-import type { JSONValue, ModelProviderOptionsInput } from '@ai-sdk/provider';
+import type { JSONValue } from '@ai-sdk/provider';
 import {
   createIdGenerator,
   withUserAgentSuffix,
@@ -22,6 +22,7 @@ import { wrapGatewayError } from '../prompt/wrap-gateway-error';
 import { createTelemetryDispatcher } from '../telemetry/create-telemetry-dispatcher';
 import type { TelemetryOptions } from '../telemetry/telemetry-options';
 import type { LanguageModel } from '../types/language-model';
+import type { LanguageModelProviderOptionsInput } from '../types/language-model-provider-options';
 import type { LanguageModelRequestMetadata } from '../types/language-model-request-metadata';
 import type { LanguageModelResponseMetadata } from '../types/language-model-response-metadata';
 import { asLanguageModelUsage } from '../types/usage';
@@ -128,8 +129,8 @@ export async function generateObject<
     ? Array<InferSchema<SCHEMA>>
     : InferSchema<SCHEMA>,
   MODEL extends LanguageModel = LanguageModel,
-  const OPTIONS extends ModelProviderOptionsInput<MODEL, OPTIONS> =
-    ModelProviderOptionsInput<MODEL, never>,
+  const OPTIONS extends LanguageModelProviderOptionsInput<MODEL, OPTIONS> =
+    LanguageModelProviderOptionsInput<MODEL, never>,
 >(
   options: Omit<LanguageModelCallOptions, 'stopSequences'> &
     Omit<RequestOptions, 'timeout'> &

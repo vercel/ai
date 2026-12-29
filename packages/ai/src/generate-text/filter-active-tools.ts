@@ -24,15 +24,25 @@ export function filterActiveTools<
 >({
   tools,
   activeTools,
+  historyTools,
 }: {
   tools: TOOLS;
   activeTools: ACTIVE_TOOL_NAMES;
+  historyTools?: ToolSet;
 }): ActiveToolSubset<TOOLS, ACTIVE_TOOL_NAMES> {
   if (tools == null || activeTools == null) {
     return tools as ActiveToolSubset<TOOLS, ACTIVE_TOOL_NAMES>;
   }
 
   return Object.fromEntries(
-    Object.entries(tools).filter(([name]) => activeTools.includes(name)),
+    // Keep the protocol's wait call available to collect outstanding results.
+    // Inactive custom tools remain declaration-only.
+    Object.entries(tools).filter(
+      ([name, tool]) =>
+        activeTools.includes(name) ||
+        (activeTools.length > 0 &&
+          historyTools?.[name] === tool &&
+          tool.type === 'provider'),
+    ),
   ) as ActiveToolSubset<TOOLS, ACTIVE_TOOL_NAMES>;
 }

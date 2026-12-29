@@ -1,8 +1,9 @@
-import { HarnessAgent, type HarnessAgentSession } from '@ai-sdk/harness/agent';
-import { createVercelNetworkSandboxSession } from '@ai-sdk/sandbox-vercel';
+import { HarnessAgent } from '@ai-sdk/harness/agent';
 import { Output } from 'ai';
 import { z } from 'zod';
-import { createCodex } from './_create';
+import { createCodex } from '@ai-sdk/harness-codex';
+import { getHarnessAgentAuth } from '../_auth';
+import { createExampleSandbox } from '../_sandbox';
 import { run } from '../../lib/run';
 
 const output = Output.object({
@@ -22,19 +23,24 @@ const output = Output.object({
 });
 
 run(async () => {
+  const sandbox = createExampleSandbox();
+  const harness = createCodex();
+  if (!harness.capabilities.structuredOutput) {
+    console.log(
+      `Harness '${harness.harnessId}' does not advertise structured output support; skipping.`,
+    );
+    return;
+  }
+
   const agent = new HarnessAgent({
-    harness: createCodex(),
+    auth: getHarnessAgentAuth(),
+    harness,
     output,
+    getSandboxSession: sandbox.getSandboxSession,
   });
-  const sandboxSession = await createVercelNetworkSandboxSession({
-    runtime: 'node24',
-    ports: [4000],
-    timeout: 10 * 60 * 1000,
-    template: await agent.getSandboxTemplate(),
-  });
-  let session: HarnessAgentSession | undefined;
+  let session: Awaited<ReturnType<typeof agent.createSession>> | undefined;
   try {
-    session = await agent.createSession({ sandboxSession });
+    session = await agent.createSession({ sandboxId: sandbox.sandboxId });
     const result = await agent.stream({
       session,
       prompt: 'Generate a lasagna recipe.',
@@ -45,9 +51,16 @@ run(async () => {
       console.dir(partialObject, { depth: Infinity });
     }
 
-    await result.output;
+    const structured = await result.output;
+    console.log('output:', JSON.stringify(structured, null, 2));
   } finally {
-    await session?.destroy();
-    await sandboxSession.destroy();
+    if (
+      session != null &&
+      'destroy' in session &&
+      typeof session.destroy === 'function'
+    ) {
+      await session.destroy();
+    }
+    await sandbox.destroy();
   }
 });

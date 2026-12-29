@@ -13,6 +13,7 @@ import type {
 } from '@ai-sdk/provider';
 import type { ProviderOptions } from '@ai-sdk/provider-utils';
 import { describe, expectTypeOf, it } from 'vitest';
+import { ToolLoopAgent } from '../agent';
 import { embed, embedMany } from '../embed';
 import { generateImage } from '../generate-image';
 import { generateSpeech } from '../generate-speech';
@@ -250,6 +251,45 @@ describe('core model-aware providerOptions', () => {
           taggedRange: ['avg', 5],
         },
       },
+    });
+  });
+
+  it('checks ToolLoopAgent options against its model without changing the agent type', () => {
+    const agent = new ToolLoopAgent({
+      model: pro,
+      providerOptions: { sample: { reasoningEffort: 'high', store: false } },
+    });
+    expectTypeOf(agent).toEqualTypeOf<ToolLoopAgent>();
+    expectTypeOf(agent.settings.providerOptions).toEqualTypeOf<
+      ProviderOptions | undefined
+    >();
+
+    new ToolLoopAgent({
+      model: pro,
+      // @ts-expect-error store expects boolean
+      providerOptions: { sample: { store: 'yes' } },
+    });
+    new ToolLoopAgent({
+      model: lite,
+      providerOptions: {
+        // @ts-expect-error invalid serviceTier value
+        sample: { serviceTier: 'invalid' },
+      },
+    });
+
+    const widened = { sample: { serviceTier: 'priority' }, custom: { a: 1 } };
+    new ToolLoopAgent({ model: pro, providerOptions: widened });
+    const providerOptions: ProviderOptions = { sample: { store: false } };
+    new ToolLoopAgent({ model: pro, providerOptions });
+    new ToolLoopAgent({
+      model: new MockLanguageModelV4(),
+      providerOptions: { custom: { foo: 'bar' } },
+    });
+
+    // Explicit type arguments turn inference off, as before.
+    new ToolLoopAgent<{ topic: string }>({
+      model: pro,
+      providerOptions: { sample: { store: 'custom' } },
     });
   });
 

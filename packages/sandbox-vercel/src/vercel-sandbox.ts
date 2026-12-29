@@ -51,10 +51,8 @@ export type VercelNetworkSandboxSessionResumeOptions = Prettify<
 
 export {
   DEFAULT_SANDBOX_TIMEOUT_MS,
-  DEFAULT_SANDBOX_RUNTIME,
   VERCEL_PROVIDER_ID,
   getSandboxLookupParams,
-  hasExplicitSandboxEnvironment,
   pollForTemplateSnapshot,
   withVercelSandboxAuthenticationError,
 } from './utils';
@@ -91,12 +89,18 @@ export async function createVercelNetworkSandboxSession(
     return createVercelNetworkSandboxSessionFromNativeSandbox(sandbox);
   }
 
+  const architectureSelection =
+    'architecture' in baseParams && baseParams.architecture != null
+      ? { architecture: baseParams.architecture }
+      : {};
   const selection =
     'source' in baseParams && baseParams.source != null
       ? baseParams.source
       : 'image' in baseParams && baseParams.image != null
-        ? { image: baseParams.image }
-        : { runtime: baseParams.runtime };
+        ? { image: baseParams.image, ...architectureSelection }
+        : 'runtime' in baseParams && baseParams.runtime != null
+          ? { runtime: baseParams.runtime }
+          : { default: true, ...architectureSelection };
   const material = JSON.stringify([
     TEMPLATE_VERSION,
     template.identity,

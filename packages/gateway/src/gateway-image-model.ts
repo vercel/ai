@@ -9,9 +9,7 @@ import {
   combineHeaders,
   convertBase64ToUint8Array,
   convertUint8ArrayToBase64,
-  createJsonErrorResponseHandler,
   createJsonResponseHandler,
-  getErrorMessage,
   postJsonToApi,
   resolve,
   serializeModelOptions,
@@ -21,8 +19,10 @@ import {
 } from '@ai-sdk/provider-utils';
 import { z } from './zod';
 import type { GatewayConfig } from './gateway-config';
+import { gatewayFailedResponseHandler } from './gateway-failed-response-handler';
 import { asGatewayError } from './errors';
 import { parseAuthMethod } from './errors/parse-auth-method';
+import { gatewayWarningSchema } from './gateway-warning-schema';
 import { withGatewayRequestTelemetryRedaction } from './redact-gateway-request-credentials';
 
 type GatewayImageConfig = GatewayConfig & {
@@ -125,16 +125,18 @@ export class GatewayImageModel implements ImageModelV4 {
             ? { experimental_binaryFields: ['images[*]'] }
             : undefined,
         ),
-        failedResponseHandler: createJsonErrorResponseHandler({
-          errorSchema: z.any(),
-          errorToMessage: data => getErrorMessage(data) ?? 'unknown error',
-        }),
+        failedResponseHandler: gatewayFailedResponseHandler,
         ...(abortSignal && { abortSignal }),
         fetch: this.config.fetch,
       });
 
       return {
         images: toImageModelImages(responseBody.images),
+        ...(responseBody.mediaTypes != null && {
+          mediaTypes: responseBody.mediaTypes.map(
+            mediaType => mediaType ?? undefined,
+          ),
+        }),
         ...(responseBody.isRetryable != null && {
           isRetryable: responseBody.isRetryable,
         }),
@@ -207,29 +209,6 @@ const providerMetadataEntrySchema = () =>
     z.unknown(),
   );
 
-const gatewayImageWarningSchema = () =>
-  z.discriminatedUnion('type', [
-    z.object({
-      type: z.literal('unsupported'),
-      feature: z.string(),
-      details: z.optional(z.string()),
-    }),
-    z.object({
-      type: z.literal('compatibility'),
-      feature: z.string(),
-      details: z.optional(z.string()),
-    }),
-    z.object({
-      type: z.literal('deprecated'),
-      setting: z.string(),
-      message: z.string(),
-    }),
-    z.object({
-      type: z.literal('other'),
-      message: z.string(),
-    }),
-  ]);
-
 const gatewayImageUsageSchema = () =>
   z.object({
     inputTokens: z.nullish(z.number()),
@@ -244,8 +223,9 @@ const gatewayImageResponseSchema = lazySchema(() =>
       // response is read (`experimental_binaryFields`), see
       // `toImageModelImages`.
       images: z.array(z.union([z.string(), z.instanceof(Uint8Array)])),
+      mediaTypes: z.optional(z.array(z.nullish(z.string()))),
       isRetryable: z.optional(z.boolean()),
-      warnings: z.optional(z.array(gatewayImageWarningSchema())),
+      warnings: z.optional(z.array(gatewayWarningSchema())),
       providerMetadata: z.optional(
         z.record(z.string(), providerMetadataEntrySchema()),
       ),

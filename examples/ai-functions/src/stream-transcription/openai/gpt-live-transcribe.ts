@@ -29,6 +29,8 @@ run(async () => {
     providerOptions: {
       openai: {
         language: 'en',
+        keywords: ['AI SDK'],
+        prompt: 'A developer introduces streaming transcription.',
         streaming: { delay: 'low' },
       },
     },

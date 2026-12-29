@@ -17,6 +17,8 @@ export function mapAnthropicStopReason({
       return 'stop';
     case 'refusal':
       return 'content-filter';
+    case 'schema_enforcement_failed':
+      return 'error';
     case 'tool_use':
       return isJsonResponseFromTool ? 'stop' : 'tool-calls';
     case 'max_tokens':

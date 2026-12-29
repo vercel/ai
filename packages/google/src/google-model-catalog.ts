@@ -22,6 +22,9 @@ export const googleProviderOptions = {
       description: 'Thinking budget, level, and thought output.',
     },
     cachedContent: { description: 'Cached content to use as request context.' },
+    cacheControl: {
+      description: 'Request-level context caching control.',
+    },
     structuredOutputs: {
       description: 'Whether to send the JSON response schema.',
     },
@@ -355,6 +358,41 @@ const modelDefinitions = {
       codeExecution: true,
       reasoning: true,
       thinkingLevels: ['low', 'medium', 'high', 'xhigh'],
+      thinkingFormat: 'level',
+      minThinkingBudget: 0,
+      maxThinkingBudget: 24576,
+      sampling: true,
+      penalties: vertexOnly,
+      systemInstruction: 'system',
+      providerOptions: {
+        audioTimestamp: vertexOnly,
+        imageConfig: imageSizeOnly,
+      },
+    },
+  },
+  'gemini-helium': {
+    types: ['language', 'interactions'],
+    interactions: { systemInput: true },
+    language: {
+      documented: true,
+      image: true,
+      audio: true,
+      externalFileUrls: true,
+      objectGeneration: true,
+      googleSearch: true,
+      urlContext: true,
+      functionTools: [
+        'streaming',
+        'with-provider-tools',
+        'multimodal-responses',
+        'thought-signatures',
+        'with-response-schema',
+        'json-response-tool',
+      ],
+      providerTools: 'with-file-search',
+      codeExecution: true,
+      reasoning: true,
+      thinkingLevels: ['minimal', 'low', 'medium', 'high', 'xhigh'],
       thinkingFormat: 'level',
       minThinkingBudget: 0,
       maxThinkingBudget: 24576,
@@ -1663,6 +1701,9 @@ const modelDefinitions = {
     types: ['speechTranslation'],
   },
   'gemini-decision-1': {
+    types: ['decision'],
+  },
+  'gemini-decision-2': {
     types: ['decision'],
   },
 } as const satisfies Record<string, GoogleModelDefinition>;

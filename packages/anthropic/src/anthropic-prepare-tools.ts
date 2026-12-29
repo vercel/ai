@@ -5,6 +5,8 @@ import {
 } from '@ai-sdk/provider';
 import type { AnthropicTool, AnthropicToolChoice } from './anthropic-api';
 import { CacheControlValidator } from './get-cache-control';
+import { sanitizeJsonSchema } from './sanitize-json-schema';
+import { wait_20261101ArgsSchema } from './tool/wait_20261101';
 import { advisor_20260301ArgsSchema } from './tool/advisor_20260301';
 import { computerToolset_20260801ArgsSchema } from './tool/computer-toolset_20260801';
 import { textEditor_20250728ArgsSchema } from './tool/text-editor_20250728';
@@ -17,6 +19,8 @@ import { webFetch_20250910ArgsSchema } from './tool/web-fetch-20250910';
 import { validateTypes } from '@ai-sdk/provider-utils';
 
 export interface AnthropicToolOptions {
+  /** Run this custom tool in the background when the wait tool is available. */
+  async?: boolean;
   deferLoading?: boolean;
   allowedCallers?: Array<
     'direct' | 'code_execution_20250825' | 'code_execution_20260120'
@@ -32,6 +36,7 @@ export async function prepareTools({
   cacheControlValidator,
   supportsStructuredOutput,
   supportsStrictTools,
+  strictSchemaEnforcement,
   defaultEagerInputStreaming = false,
   rejectsForcedToolUse = false,
 }: {
@@ -56,6 +61,8 @@ export async function prepareTools({
    * Whether the model supports strict mode on tool definitions.
    */
   supportsStrictTools: boolean;
+  /** Apply the same schema restrictions to strict tools as to native output. */
+  strictSchemaEnforcement?: boolean;
 
   /**
    * Default for `eager_input_streaming` on function tools that do not set
@@ -118,7 +125,10 @@ export async function prepareTools({
         anthropicTools.push({
           name: tool.name,
           description: tool.description,
-          input_schema: tool.inputSchema,
+          input_schema:
+            strictSchemaEnforcement && supportsStrictTools && tool.strict
+              ? sanitizeJsonSchema(tool.inputSchema)
+              : tool.inputSchema,
           cache_control: cacheControl,
           ...(eagerInputStreaming ? { eager_input_streaming: true } : {}),
           ...(supportsStrictTools === true && tool.strict != null
@@ -155,6 +165,18 @@ export async function prepareTools({
         // so cache_control cannot be set on them. The Anthropic API supports caching all tools,
         // but the SDK would need to be updated to expose providerOptions on provider-defined tools.
         switch (tool.id) {
+          case 'anthropic.wait_20261101': {
+            const args = await validateTypes({
+              value: tool.args,
+              schema: wait_20261101ArgsSchema,
+            });
+            anthropicTools.push({
+              type: 'wait_20261101',
+              name: 'wait',
+              max_wait_seconds: args.maxWaitSeconds,
+            });
+            break;
+          }
           case 'anthropic.code_execution_20250522': {
             betas.add('code-execution-2025-05-22');
             anthropicTools.push({
@@ -555,18 +577,25 @@ export async function prepareTools({
       };
     case 'tool':
       if (rejectsForcedToolUse) {
+        // The wait tool is part of the async protocol, even when the model
+        // cannot be forced to call the selected function.
+        const selected = declaredTools?.filter(
+          tool =>
+            ('name' in tool && tool.name === toolChoice.toolName) ||
+            ('type' in tool && tool.type === 'wait_20261101'),
+        );
         toolWarnings.push({
           type: 'unsupported',
           feature: 'toolChoice',
           details:
             `toolChoice 'tool' is not supported with this model or thinking configuration. ` +
-            `Only the '${toolChoice.toolName}' tool is sent with 'auto' tool choice. ` +
+            (selected && selected.length > 1
+              ? `The '${toolChoice.toolName}' and wait tools are sent with 'auto' tool choice. `
+              : `Only the '${toolChoice.toolName}' tool is sent with 'auto' tool choice. `) +
             `Instruct the model to use the tool in the prompt and verify that a tool call was made.`,
         });
         return {
-          tools: declaredTools?.filter(
-            tool => 'name' in tool && tool.name === toolChoice.toolName,
-          ),
+          tools: selected,
           toolChoice: {
             type: 'auto',
             disable_parallel_tool_use: disableParallelToolUse,

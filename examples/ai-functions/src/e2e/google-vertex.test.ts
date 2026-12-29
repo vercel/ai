@@ -75,6 +75,7 @@ const createModelsForRuntime = (
   languageModels: [
     ...createModelVariants(vertex, 'gemini-2.5-flash-image'),
     ...createModelVariants(vertex, 'gemini-4-hydrogen'),
+    ...createModelVariants(vertex, 'gemini-helium'),
   ],
   embeddingModels: [
     createEmbeddingModelWithCapabilities(

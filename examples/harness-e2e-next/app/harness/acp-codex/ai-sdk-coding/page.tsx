@@ -2,7 +2,7 @@ import ChatIdProvider from '@/components/chat-id-provider';
 import ACPHarnessChat from '@/components/acp-harness-chat';
 
 export const metadata = {
-  title: 'ACP: Codex — AI SDK Checkout',
+  title: 'ACP: Codex — AI SDK Coding',
 };
 
 const STORAGE_KEY = 'harness-acp-codex-ai-sdk-coding-chat-id';
@@ -12,7 +12,7 @@ export default function CodexACPAiSdkCodingPage() {
     <ChatIdProvider storageKey={STORAGE_KEY}>
       <ACPHarnessChat
         apiRoute="/api/harness/acp-codex/ai-sdk-coding"
-        exampleLabel="AI SDK Checkout"
+        exampleLabel="AI SDK Coding"
         harnessLabel="ACP: Codex"
       />
     </ChatIdProvider>

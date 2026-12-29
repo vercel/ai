@@ -34,7 +34,6 @@ run(async () => {
   });
 
   const sandboxSession = await createVercelNetworkSandboxSession({
-    runtime: 'node24',
     timeout: 10 * 60 * 1000,
     template: await agent.getSandboxTemplate(),
     ports: [4000],
@@ -109,7 +108,9 @@ run(async () => {
       );
     }
   } finally {
-    await session?.destroy();
+    if (session && 'destroy' in session) {
+      await session.destroy();
+    }
     await sandboxSession.destroy();
   }
 });

@@ -125,6 +125,7 @@ async function readToolCatalog({
   path: string;
 }): Promise<ReadonlyArray<HarnessV1BridgeToolWire>> {
   const text = await readFile(path, 'utf8');
+  // oxlint-disable-next-line ai-sdk/no-direct-json-parse -- `provider-utils` cannot be imported in the bridge; written by this bridge and validated below.
   const value = await new Response(text, {
     headers: { 'content-type': 'application/json' },
   }).json();

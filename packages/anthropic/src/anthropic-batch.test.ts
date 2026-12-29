@@ -1213,6 +1213,11 @@ describe('Anthropic batch', () => {
   });
 
   it('preserves client and provider-executed tool content', async () => {
+    const listing = {
+      type: 'mcp_tool_listing',
+      mcp_server_name: 'weather',
+      tools: [{ name: 'lookup', input_schema: { type: 'object' } }],
+    };
     server.urls[urls.batch].response = {
       type: 'json-value',
       body: batchResponse(),
@@ -1227,6 +1232,7 @@ describe('Anthropic batch', () => {
             message: {
               ...messageResultBody(''),
               content: [
+                listing,
                 {
                   type: 'tool_use',
                   id: 'toolu_123',
@@ -1306,6 +1312,11 @@ describe('Anthropic batch', () => {
         status: 'succeeded',
         result: {
           content: [
+            {
+              type: 'custom',
+              kind: 'anthropic.mcp_tool_listing',
+              providerMetadata: { anthropic: listing },
+            },
             {
               type: 'tool-call',
               toolCallId: 'toolu_123',

@@ -4,7 +4,6 @@ import type {
   LanguageModelV4FinishReason,
   LanguageModelV4StreamPart,
   LanguageModelV4Usage,
-  ModelProviderOptionsInput,
   SharedV4ProviderMetadata,
   SharedV4Warning,
 } from '@ai-sdk/provider';
@@ -34,6 +33,7 @@ import type {
   FinishReason,
   LanguageModel,
 } from '../types/language-model';
+import type { LanguageModelProviderOptionsInput } from '../types/language-model-provider-options';
 import type { LanguageModelRequestMetadata } from '../types/language-model-request-metadata';
 import type { LanguageModelResponseMetadata } from '../types/language-model-response-metadata';
 import type { ProviderMetadata } from '../types/provider-metadata';
@@ -199,8 +199,8 @@ export function streamObject<
     ? Array<InferSchema<SCHEMA>>
     : InferSchema<SCHEMA>,
   MODEL extends LanguageModel = LanguageModel,
-  const OPTIONS extends ModelProviderOptionsInput<MODEL, OPTIONS> =
-    ModelProviderOptionsInput<MODEL, never>,
+  const OPTIONS extends LanguageModelProviderOptionsInput<MODEL, OPTIONS> =
+    LanguageModelProviderOptionsInput<MODEL, never>,
 >(
   options: Omit<LanguageModelCallOptions, 'stopSequences'> &
     Omit<RequestOptions, 'timeout'> &

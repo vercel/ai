@@ -42,20 +42,44 @@ function serializeToolCallArguments(input: unknown): string {
 
 type OpenAIPromptCacheBreakpoint = { mode: 'explicit' };
 
+function getProviderOption(
+  providerOptions: SharedV4ProviderOptions | undefined,
+  namespaces: readonly string[],
+  key: string,
+) {
+  // Later namespaces win, like the request options that are merged in the
+  // same order.
+  let value: SharedV4ProviderOptions[string][string];
+  for (const namespace of namespaces) {
+    value = providerOptions?.[namespace]?.[key] ?? value;
+  }
+
+  return value;
+}
+
 function getPromptCacheBreakpoint(
   providerOptions: SharedV4ProviderOptions | undefined,
+  namespaces: readonly string[],
 ): OpenAIPromptCacheBreakpoint | undefined {
-  return providerOptions?.openai?.promptCacheBreakpoint as
-    | OpenAIPromptCacheBreakpoint
-    | undefined;
+  return getProviderOption(
+    providerOptions,
+    namespaces,
+    'promptCacheBreakpoint',
+  ) as OpenAIPromptCacheBreakpoint | undefined;
 }
 
 export async function convertToOpenAIChatMessages({
   prompt,
   systemMessageMode = 'system',
+  providerOptionsNames = ['openai'],
 }: {
   prompt: LanguageModelV4Prompt;
   systemMessageMode?: 'system' | 'developer' | 'remove';
+  /**
+   * `providerOptions` keys that message and part options (`promptCacheBreakpoint`,
+   * `imageDetail`) are read from. Later keys win.
+   */
+  providerOptionsNames?: readonly string[];
 }): Promise<{
   messages: OpenAIChatPrompt;
   warnings: Array<SharedV4Warning>;
@@ -75,8 +99,10 @@ export async function convertToOpenAIChatMessages({
       case 'system': {
         switch (systemMessageMode) {
           case 'system': {
-            const promptCacheBreakpoint =
-              getPromptCacheBreakpoint(providerOptions);
+            const promptCacheBreakpoint = getPromptCacheBreakpoint(
+              providerOptions,
+              providerOptionsNames,
+            );
             messages.push({
               role: 'system',
               ...(name != null && { name }),
@@ -94,8 +120,10 @@ export async function convertToOpenAIChatMessages({
             break;
           }
           case 'developer': {
-            const promptCacheBreakpoint =
-              getPromptCacheBreakpoint(providerOptions);
+            const promptCacheBreakpoint = getPromptCacheBreakpoint(
+              providerOptions,
+              providerOptionsNames,
+            );
             messages.push({
               role: 'developer',
               ...(name != null && { name }),
@@ -133,7 +161,10 @@ export async function convertToOpenAIChatMessages({
         if (
           content.length === 1 &&
           content[0].type === 'text' &&
-          getPromptCacheBreakpoint(content[0].providerOptions) == null
+          getPromptCacheBreakpoint(
+            content[0].providerOptions,
+            providerOptionsNames,
+          ) == null
         ) {
           messages.push({
             role: 'user',
@@ -151,6 +182,7 @@ export async function convertToOpenAIChatMessages({
               case 'text': {
                 const promptCacheBreakpoint = getPromptCacheBreakpoint(
                   part.providerOptions,
+                  providerOptionsNames,
                 );
                 return {
                   type: 'text',
@@ -163,6 +195,7 @@ export async function convertToOpenAIChatMessages({
               case 'file': {
                 const promptCacheBreakpoint = getPromptCacheBreakpoint(
                   part.providerOptions,
+                  providerOptionsNames,
                 );
                 switch (part.data.type) {
                   case 'reference': {
@@ -197,7 +230,11 @@ export async function convertToOpenAIChatMessages({
                               ? part.data.url.toString()
                               : `data:${resolveFullMediaType({ part })};base64,${convertToBase64(part.data.data)}`,
 
-                          detail: part.providerOptions?.openai?.imageDetail,
+                          detail: getProviderOption(
+                            part.providerOptions,
+                            providerOptionsNames,
+                            'imageDetail',
+                          ),
                         },
                         ...(promptCacheBreakpoint != null && {
                           prompt_cache_breakpoint: promptCacheBreakpoint,
@@ -300,6 +337,7 @@ export async function convertToOpenAIChatMessages({
             case 'text': {
               const promptCacheBreakpoint = getPromptCacheBreakpoint(
                 part.providerOptions,
+                providerOptionsNames,
               );
               text += part.text;
               textParts.push({
@@ -356,10 +394,21 @@ export async function convertToOpenAIChatMessages({
           const promptCacheBreakpoint =
             (output.type === 'content'
               ? output.value
-                  .map(part => getPromptCacheBreakpoint(part.providerOptions))
+                  .map(part =>
+                    getPromptCacheBreakpoint(
+                      part.providerOptions,
+                      providerOptionsNames,
+                    ),
+                  )
                   .find(breakpoint => breakpoint != null)
-              : getPromptCacheBreakpoint(output.providerOptions)) ??
-            getPromptCacheBreakpoint(toolResponse.providerOptions);
+              : getPromptCacheBreakpoint(
+                  output.providerOptions,
+                  providerOptionsNames,
+                )) ??
+            getPromptCacheBreakpoint(
+              toolResponse.providerOptions,
+              providerOptionsNames,
+            );
 
           let contentValue: string;
           switch (output.type) {

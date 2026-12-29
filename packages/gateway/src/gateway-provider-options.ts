@@ -54,6 +54,14 @@ export type GatewayProviderOptions<QUESTION_ID extends string = string> = {
    */
   [key: string]: unknown;
 
+  /**
+   * When `speed: 'fast'` (or a `-fast` model ID) is requested and no fast
+   * provider is available, fall back to the standard model. Set to `false` to
+   * skip the automatic attempt at the standard version. Explicit
+   * `gateway.models` fallbacks still apply. Defaults to `true`.
+   */
+  allowFallbackFromFast?: boolean;
+
   /** Request-scoped BYOK credentials to use instead of cached credentials. */
   byok?: Record<string, Array<Record<string, unknown>>>;
 
@@ -129,11 +137,34 @@ export type GatewayProviderOptions<QUESTION_ID extends string = string> = {
   /** Entity identifier against which quota is tracked. */
   quotaEntityId?: string;
 
-  /** Unified service tier intent. */
-  serviceTier?: 'flex' | 'priority';
+  /**
+   * Unified service tier intent. AI Gateway translates it into the tier
+   * option of the provider that serves the request. `'fast'` is an alias
+   * for `'priority'`.
+   */
+  serviceTier?: 'flex' | 'priority' | 'fast';
+
+  /**
+   * Set to `false` to stop AI Gateway from pinning and promoting providers
+   * for this request. Session affinity is on by default for language models.
+   */
+  sessionAffinity?: boolean;
+
+  /**
+   * Stable, opaque identifier for the conversation, agent run, or workflow
+   * that this request belongs to. AI Gateway groups requests with the same ID
+   * into a session and tries the provider that served the session's last
+   * request first, so that provider's prompt cache stays warm.
+   */
+  sessionId?: string;
 
   /** Sort providers by a performance or cost metric before routing. */
   sort?: 'cost' | 'tps' | 'ttft';
+
+  /**
+   * Request the faster serving path (`'fast'`) for models that offer one.
+   */
+  speed?: 'fast';
 
   /** User-specified tags for reporting and filtering usage. */
   tags?: string[];

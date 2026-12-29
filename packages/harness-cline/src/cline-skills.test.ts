@@ -25,7 +25,7 @@ describe('createClineSkillsRuntime', () => {
     });
 
     expect(runtime.tool?.description).toContain(
-      'Available skills: release-notes.',
+      'Available skills:\n- release-notes: Use when drafting release notes.',
     );
     await expect(
       runtime.tool?.execute(

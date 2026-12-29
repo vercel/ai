@@ -1177,6 +1177,44 @@ describe('doGenerate', () => {
     ]);
   });
 
+  it('should send mediaProcessing on video file parts', async () => {
+    prepareJsonResponse({ content: 'done' });
+
+    await model.doGenerate({
+      prompt: [
+        {
+          role: 'user',
+          content: [
+            {
+              type: 'file',
+              data: {
+                type: 'url',
+                url: new URL('https://www.youtube.com/watch?v=example'),
+              },
+              mediaType: 'video/mp4',
+              providerOptions: { google: { mediaProcessing: 'AGENTIC' } },
+            },
+          ],
+        },
+      ],
+    });
+
+    expect((await server.calls[0].requestBodyJson).contents).toEqual([
+      {
+        role: 'user',
+        parts: [
+          {
+            fileData: {
+              mimeType: 'video/mp4',
+              fileUri: 'https://www.youtube.com/watch?v=example',
+            },
+            mediaProcessing: 'AGENTIC',
+          },
+        ],
+      },
+    ]);
+  });
+
   it('should omit function call IDs from Vertex requests', async () => {
     prepareJsonResponse({ content: 'done' });
 
@@ -1942,6 +1980,77 @@ describe('doGenerate', () => {
     const body = await server.calls[0].requestBodyJson;
     expect(body).not.toHaveProperty('serviceTier');
   });
+
+  it('should send cacheControl in request body when specified', async () => {
+    prepareJsonResponse({ content: 'test response' });
+
+    await model.doGenerate({
+      prompt: TEST_PROMPT,
+      providerOptions: {
+        google: {
+          cacheControl: { mode: 'OFF' },
+        },
+      },
+    });
+
+    expect(await server.calls[0].requestBodyJson).toMatchObject({
+      cacheControl: { mode: 'OFF' },
+    });
+  });
+
+  it('should not send cacheControl in request body when not specified', async () => {
+    prepareJsonResponse({ content: 'test response' });
+
+    await model.doGenerate({
+      prompt: TEST_PROMPT,
+    });
+
+    const body = await server.calls[0].requestBodyJson;
+    expect(body).not.toHaveProperty('cacheControl');
+  });
+
+  it.each(['googleVertex', 'vertex', 'google'] as const)(
+    'should send cacheControl in request body on Vertex using %s providerOptions',
+    async namespace => {
+      prepareJsonResponse({ content: 'test response' });
+
+      const vertexModel = new GoogleLanguageModel('gemini-pro', {
+        provider: 'google.vertex.chat',
+        baseURL: 'https://generativelanguage.googleapis.com/v1beta',
+        headers: { 'x-goog-api-key': 'test-api-key' },
+        generateId: () => 'test-id',
+      });
+
+      await vertexModel.doGenerate({
+        prompt: TEST_PROMPT,
+        providerOptions: {
+          [namespace]: {
+            cacheControl: { mode: 'OFF' },
+          },
+        },
+      });
+
+      expect(await server.calls[0].requestBodyJson).toMatchObject({
+        cacheControl: { mode: 'OFF' },
+      });
+    },
+  );
+
+  it.each(['off', 'invalid'])(
+    'should reject invalid cacheControl mode %s',
+    async mode => {
+      await expect(
+        model.doGenerate({
+          prompt: TEST_PROMPT,
+          providerOptions: {
+            google: {
+              cacheControl: { mode },
+            },
+          },
+        }),
+      ).rejects.toThrow();
+    },
+  );
 
   it('should send sharedRequestType as X-Vertex-AI-LLM-Shared-Request-Type header on Vertex', async () => {
     prepareJsonResponse({ content: 'test response' });
@@ -6926,6 +7035,63 @@ describe('doStream', () => {
         ],
       },
     ]);
+  });
+
+  it('should send mediaProcessing on video file parts', async () => {
+    prepareStreamResponse({ content: ['done'] });
+
+    const result = await model.doStream({
+      prompt: [
+        {
+          role: 'user',
+          content: [
+            {
+              type: 'file',
+              data: {
+                type: 'url',
+                url: new URL('https://www.youtube.com/watch?v=example'),
+              },
+              mediaType: 'video/mp4',
+              providerOptions: { google: { mediaProcessing: 'AGENTIC' } },
+            },
+          ],
+        },
+      ],
+    });
+    await convertReadableStreamToArray(result.stream);
+
+    expect((await server.calls[0].requestBodyJson).contents).toEqual([
+      {
+        role: 'user',
+        parts: [
+          {
+            fileData: {
+              mimeType: 'video/mp4',
+              fileUri: 'https://www.youtube.com/watch?v=example',
+            },
+            mediaProcessing: 'AGENTIC',
+          },
+        ],
+      },
+    ]);
+  });
+
+  it('should send cacheControl in stream request body when specified', async () => {
+    prepareStreamResponse({ content: ['done'] });
+
+    const result = await model.doStream({
+      prompt: TEST_PROMPT,
+      providerOptions: {
+        google: {
+          cacheControl: { mode: 'OFF' },
+        },
+      },
+    });
+    await convertReadableStreamToArray(result.stream);
+
+    expect(await server.calls[0].requestBodyJson).toMatchObject({
+      cacheControl: { mode: 'OFF' },
+    });
   });
 
   describe('in-stream errors', () => {

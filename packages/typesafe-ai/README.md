@@ -17,7 +17,7 @@ import { typeSafeAi } from '@ai-sdk/typesafe-ai';
 import { experimental_decide } from 'ai';
 
 const result = await experimental_decide({
-  model: typeSafeAi.decisionModel('jev-latest'),
+  model: typeSafeAi.decisionModel('jev-1.16.0'),
   state: 'I was charged twice. Please refund the duplicate.',
   questions: {
     department: {

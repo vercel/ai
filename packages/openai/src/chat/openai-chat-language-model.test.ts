@@ -2680,6 +2680,77 @@ describe('doGenerate', () => {
     ]);
   });
 
+  it('should omit prompt cache breakpoints for models without support', async () => {
+    prepareJsonFixtureResponse('openai-text');
+
+    const result = await provider.chat('gpt-5.5').doGenerate({
+      prompt: [
+        {
+          role: 'user',
+          content: [
+            {
+              type: 'text',
+              text: 'Hello',
+              providerOptions: {
+                openai: { promptCacheBreakpoint: { mode: 'explicit' } },
+              },
+            },
+          ],
+        },
+      ],
+    });
+
+    expect((await server.calls[0].requestBodyJson).messages).toStrictEqual([
+      { role: 'user', content: 'Hello' },
+    ]);
+    expect(result.warnings).toStrictEqual([
+      {
+        type: 'unsupported',
+        feature: 'promptCacheBreakpoint',
+        details:
+          'This model does not support prompt cache breakpoints, so they were not sent.',
+      },
+    ]);
+  });
+
+  it.each(['gpt-5.6', 'custom-model'])(
+    'should send prompt cache breakpoints for %s',
+    async modelId => {
+      prepareJsonFixtureResponse('openai-text');
+
+      const result = await provider.chat(modelId).doGenerate({
+        prompt: [
+          {
+            role: 'user',
+            content: [
+              {
+                type: 'text',
+                text: 'Hello',
+                providerOptions: {
+                  openai: { promptCacheBreakpoint: { mode: 'explicit' } },
+                },
+              },
+            ],
+          },
+        ],
+      });
+
+      expect((await server.calls[0].requestBodyJson).messages).toStrictEqual([
+        {
+          role: 'user',
+          content: [
+            {
+              type: 'text',
+              text: 'Hello',
+              prompt_cache_breakpoint: { mode: 'explicit' },
+            },
+          ],
+        },
+      ]);
+      expect(result.warnings).toStrictEqual([]);
+    },
+  );
+
   it('should send safetyIdentifier extension value', async () => {
     prepareJsonFixtureResponse('openai-text');
 

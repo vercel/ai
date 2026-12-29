@@ -205,6 +205,8 @@ it('warns about unsupported options without adding fields to the request', async
 });
 
 it.each([
+  'pplx-decider-v1.3',
+  'pplx-decider-flash-v1.3',
   'pplx-decider-v1.2',
   'pplx-decider-flash-v1.2',
   'pplx-decider-latest',

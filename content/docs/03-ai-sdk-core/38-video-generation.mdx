@@ -314,7 +314,9 @@ const { video } = await generateVideo({
 
 ### Polling
 
-Video generation is an asynchronous process that can take several minutes to complete. The SDK automatically polls the provider to check if the video is ready. You can configure the polling behavior:
+For models that support asynchronous generation, the SDK polls the provider until the video is ready.
+If you're updating an older fal example, move `providerOptions.fal.pollTimeoutMs` to `poll.timeoutMs`.
+Set `poll.intervalMs` to control how often the SDK checks the status:
 
 ```tsx highlight={"8-11"}
 import { experimental_generateVideo as generateVideo } from 'ai';

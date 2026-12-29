@@ -8,16 +8,13 @@ import {
   type ProviderV4,
 } from '@ai-sdk/provider';
 import { gateway } from '@ai-sdk/gateway';
-import {
-  detectMediaType,
-  type ToolSet,
-  withUserAgentSuffix,
-} from '@ai-sdk/provider-utils';
+import { type ToolSet, withUserAgentSuffix } from '@ai-sdk/provider-utils';
 import { InvalidArgumentError } from '../error/invalid-argument-error';
 import { convertLanguageModelContent } from '../generate-text/convert-language-model-content';
 import {
   getImageProviderMetadata,
   normalizePrompt as normalizeImagePrompt,
+  resolveImageMediaType,
 } from '../generate-image/generate-image';
 import { DefaultGeneratedFile } from '../generate-text/generated-file';
 import { NoOutputGeneratedError } from '../error/no-output-generated-error';
@@ -602,9 +599,7 @@ function convertImageResult(
       (image, index) =>
         new DefaultGeneratedFile({
           data: image,
-          mediaType:
-            detectMediaType({ data: image, topLevelType: 'image' }) ??
-            'image/png',
+          mediaType: resolveImageMediaType(image, result.mediaTypes?.[index]),
           providerMetadata: getImageProviderMetadata(
             result.providerMetadata,
             index,

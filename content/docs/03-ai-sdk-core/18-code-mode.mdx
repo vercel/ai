@@ -149,11 +149,18 @@ const result = await generateText({
 });
 ```
 
-The AI SDK adds a complete code mode capability catalog to the conversation
-before calling the model. The catalog contains TypeScript signatures and call
-examples for the tools routed through code mode. When the effective tools or
-their definitions change in a later step or generation call, the SDK adds a
-new catalog that replaces earlier catalogs.
+The AI SDK adds a code mode capability catalog to the conversation before
+calling the model. When the effective tools or their definitions change in a
+later step or generation call, the SDK adds a new catalog that replaces earlier
+catalogs.
+
+In both discovery modes, the SDK limits each catalog to 98,304 UTF-16 code
+units, measured with JavaScript's `string.length`. It prioritizes tool names
+and signatures over descriptions and call examples. Large schemas can use
+TypeScript aliases for shared definitions. If a type still cannot fit, the
+catalog shows `unknown`. If even the tool names and minimal signatures exceed
+the limit, the catalog indicates that it omitted tools. For large tool sets,
+consider [deferring tools](#searching-deferred-tools) until needed.
 
 This mode can improve prompt-cache reuse because the provider-visible tool
 definition stays unchanged. Actual cache behavior depends on the model

@@ -5,6 +5,7 @@ import type {
   ProviderOptionDefinition,
   ProviderOptionDefinitions,
 } from '@ai-sdk/provider';
+import type { OpenAIImageModelGenerationOptions } from './image/openai-image-model-options';
 import type { OpenAILanguageModelResponsesOptions } from './responses/openai-responses-language-model-options';
 
 type OpenAILanguageProviderOption = keyof OpenAILanguageModelResponsesOptions;
@@ -80,6 +81,8 @@ export type OpenAILanguageModelEntry = {
       promptCache: {
         retention: boolean;
         options: ModelCapability;
+        /** `false` means the model rejects `prompt_cache_breakpoint`. */
+        breakpoints: ModelCapability;
       };
       endpoints: {
         chat: {
@@ -135,6 +138,8 @@ export type OpenAILanguageModelRow = {
   configurationUpdates: boolean;
   promptCacheRetention: boolean;
   promptCacheOptions: boolean;
+  /** Accepts prompt cache breakpoints on messages and content parts. */
+  promptCacheBreakpoints: ModelCapability;
   /** Chat Completions accepts temperature when the model is not reasoning. */
   chatTemperature: boolean;
   /** Chat Completions accepts function tools together with reasoning. */
@@ -205,6 +210,7 @@ export const openaiModelDefinitions = {
     configurationUpdates: true,
     promptCacheRetention: false,
     promptCacheOptions: true,
+    promptCacheBreakpoints: true,
     chatTemperature: true,
     chatFunctionToolsWithReasoning: false,
     responsesLogprobsRequireNonReasoning: true,
@@ -229,6 +235,7 @@ export const openaiModelDefinitions = {
     configurationUpdates: true,
     promptCacheRetention: false,
     promptCacheOptions: true,
+    promptCacheBreakpoints: true,
     chatTemperature: true,
     chatFunctionToolsWithReasoning: false,
     responsesLogprobsRequireNonReasoning: true,
@@ -248,6 +255,7 @@ export const openaiModelDefinitions = {
     configurationUpdates: true,
     promptCacheRetention: false,
     promptCacheOptions: true,
+    promptCacheBreakpoints: true,
     chatTemperature: true,
     chatFunctionToolsWithReasoning: false,
     responsesLogprobsRequireNonReasoning: true,
@@ -267,6 +275,7 @@ export const openaiModelDefinitions = {
     configurationUpdates: true,
     promptCacheRetention: false,
     promptCacheOptions: true,
+    promptCacheBreakpoints: true,
     chatTemperature: true,
     chatFunctionToolsWithReasoning: false,
     responsesLogprobsRequireNonReasoning: true,
@@ -286,6 +295,7 @@ export const openaiModelDefinitions = {
     configurationUpdates: true,
     promptCacheRetention: false,
     promptCacheOptions: true,
+    promptCacheBreakpoints: true,
     chatTemperature: true,
     chatFunctionToolsWithReasoning: false,
     responsesLogprobsRequireNonReasoning: true,
@@ -305,6 +315,7 @@ export const openaiModelDefinitions = {
     configurationUpdates: true,
     promptCacheRetention: false,
     promptCacheOptions: true,
+    promptCacheBreakpoints: true,
     chatTemperature: true,
     chatFunctionToolsWithReasoning: false,
     responsesLogprobsRequireNonReasoning: true,
@@ -327,6 +338,7 @@ export const openaiModelDefinitions = {
     configurationUpdates: true,
     promptCacheRetention: false,
     promptCacheOptions: true,
+    promptCacheBreakpoints: true,
     chatTemperature: true,
     chatFunctionToolsWithReasoning: false,
     responsesLogprobsRequireNonReasoning: true,
@@ -349,6 +361,7 @@ export const openaiModelDefinitions = {
     configurationUpdates: true,
     promptCacheRetention: false,
     promptCacheOptions: true,
+    promptCacheBreakpoints: true,
     chatTemperature: true,
     chatFunctionToolsWithReasoning: false,
     responsesLogprobsRequireNonReasoning: true,
@@ -371,6 +384,7 @@ export const openaiModelDefinitions = {
     configurationUpdates: true,
     promptCacheRetention: true,
     promptCacheOptions: true,
+    promptCacheBreakpoints: true,
     chatTemperature: true,
     chatFunctionToolsWithReasoning: false,
     responsesLogprobsRequireNonReasoning: true,
@@ -398,6 +412,7 @@ export const openaiModelDefinitions = {
     configurationUpdates: true,
     promptCacheRetention: true,
     promptCacheOptions: true,
+    promptCacheBreakpoints: true,
     chatTemperature: true,
     chatFunctionToolsWithReasoning: false,
     responsesLogprobsRequireNonReasoning: true,
@@ -425,6 +440,7 @@ export const openaiModelDefinitions = {
     configurationUpdates: true,
     promptCacheRetention: true,
     promptCacheOptions: true,
+    promptCacheBreakpoints: true,
     chatTemperature: true,
     chatFunctionToolsWithReasoning: false,
     responsesLogprobsRequireNonReasoning: true,
@@ -452,6 +468,7 @@ export const openaiModelDefinitions = {
     configurationUpdates: true,
     promptCacheRetention: true,
     promptCacheOptions: true,
+    promptCacheBreakpoints: true,
     chatTemperature: true,
     chatFunctionToolsWithReasoning: false,
     responsesLogprobsRequireNonReasoning: true,
@@ -479,6 +496,7 @@ export const openaiModelDefinitions = {
     configurationUpdates: false,
     promptCacheRetention: true,
     promptCacheOptions: false,
+    promptCacheBreakpoints: false,
     chatTemperature: true,
     chatFunctionToolsWithReasoning: false,
     responsesLogprobsRequireNonReasoning: true,
@@ -507,6 +525,7 @@ export const openaiModelDefinitions = {
     configurationUpdates: false,
     promptCacheRetention: true,
     promptCacheOptions: false,
+    promptCacheBreakpoints: false,
     chatTemperature: true,
     chatFunctionToolsWithReasoning: true,
     responsesLogprobsRequireNonReasoning: true,
@@ -531,6 +550,7 @@ export const openaiModelDefinitions = {
     configurationUpdates: false,
     promptCacheRetention: true,
     promptCacheOptions: false,
+    promptCacheBreakpoints: false,
     chatTemperature: true,
     chatFunctionToolsWithReasoning: false,
     responsesLogprobsRequireNonReasoning: true,
@@ -558,6 +578,7 @@ export const openaiModelDefinitions = {
     configurationUpdates: false,
     promptCacheRetention: true,
     promptCacheOptions: false,
+    promptCacheBreakpoints: false,
     chatTemperature: true,
     chatFunctionToolsWithReasoning: false,
     responsesLogprobsRequireNonReasoning: true,
@@ -585,6 +606,7 @@ export const openaiModelDefinitions = {
     configurationUpdates: false,
     promptCacheRetention: true,
     promptCacheOptions: false,
+    promptCacheBreakpoints: false,
     chatTemperature: true,
     chatFunctionToolsWithReasoning: false,
     responsesLogprobsRequireNonReasoning: true,
@@ -614,6 +636,7 @@ export const openaiModelDefinitions = {
     configurationUpdates: false,
     promptCacheRetention: true,
     promptCacheOptions: false,
+    promptCacheBreakpoints: false,
     chatTemperature: true,
     chatFunctionToolsWithReasoning: true,
     responsesLogprobsRequireNonReasoning: false,
@@ -633,6 +656,7 @@ export const openaiModelDefinitions = {
     configurationUpdates: false,
     promptCacheRetention: true,
     promptCacheOptions: false,
+    promptCacheBreakpoints: false,
     chatTemperature: true,
     chatFunctionToolsWithReasoning: true,
     responsesLogprobsRequireNonReasoning: true,
@@ -660,6 +684,7 @@ export const openaiModelDefinitions = {
     configurationUpdates: false,
     promptCacheRetention: true,
     promptCacheOptions: false,
+    promptCacheBreakpoints: false,
     chatTemperature: true,
     chatFunctionToolsWithReasoning: true,
     responsesLogprobsRequireNonReasoning: false,
@@ -679,6 +704,7 @@ export const openaiModelDefinitions = {
     configurationUpdates: false,
     promptCacheRetention: true,
     promptCacheOptions: false,
+    promptCacheBreakpoints: false,
     chatTemperature: true,
     chatFunctionToolsWithReasoning: true,
     responsesLogprobsRequireNonReasoning: true,
@@ -709,6 +735,7 @@ export const openaiModelDefinitions = {
     configurationUpdates: false,
     promptCacheRetention: true,
     promptCacheOptions: false,
+    promptCacheBreakpoints: false,
     chatTemperature: true,
     chatFunctionToolsWithReasoning: true,
     responsesLogprobsRequireNonReasoning: false,
@@ -730,6 +757,7 @@ export const openaiModelDefinitions = {
     configurationUpdates: false,
     promptCacheRetention: true,
     promptCacheOptions: false,
+    promptCacheBreakpoints: false,
     chatTemperature: true,
     chatFunctionToolsWithReasoning: true,
     responsesLogprobsRequireNonReasoning: false,
@@ -751,6 +779,7 @@ export const openaiModelDefinitions = {
     configurationUpdates: false,
     promptCacheRetention: true,
     promptCacheOptions: false,
+    promptCacheBreakpoints: false,
     chatTemperature: true,
     chatFunctionToolsWithReasoning: true,
     responsesLogprobsRequireNonReasoning: false,
@@ -770,6 +799,7 @@ export const openaiModelDefinitions = {
     configurationUpdates: false,
     promptCacheRetention: true,
     promptCacheOptions: false,
+    promptCacheBreakpoints: false,
     chatTemperature: true,
     chatFunctionToolsWithReasoning: true,
     responsesLogprobsRequireNonReasoning: true,
@@ -798,6 +828,7 @@ export const openaiModelDefinitions = {
     configurationUpdates: false,
     promptCacheRetention: true,
     promptCacheOptions: false,
+    promptCacheBreakpoints: false,
     chatTemperature: true,
     chatFunctionToolsWithReasoning: true,
     responsesLogprobsRequireNonReasoning: true,
@@ -821,6 +852,7 @@ export const openaiModelDefinitions = {
     configurationUpdates: false,
     promptCacheRetention: true,
     promptCacheOptions: false,
+    promptCacheBreakpoints: false,
     chatTemperature: true,
     chatFunctionToolsWithReasoning: true,
     responsesLogprobsRequireNonReasoning: true,
@@ -846,6 +878,7 @@ export const openaiModelDefinitions = {
     configurationUpdates: false,
     promptCacheRetention: true,
     promptCacheOptions: false,
+    promptCacheBreakpoints: false,
     chatTemperature: true,
     chatFunctionToolsWithReasoning: true,
     responsesLogprobsRequireNonReasoning: true,
@@ -871,6 +904,7 @@ export const openaiModelDefinitions = {
     configurationUpdates: false,
     promptCacheRetention: true,
     promptCacheOptions: false,
+    promptCacheBreakpoints: false,
     chatTemperature: true,
     chatFunctionToolsWithReasoning: true,
     responsesLogprobsRequireNonReasoning: true,
@@ -898,6 +932,7 @@ export const openaiModelDefinitions = {
     configurationUpdates: false,
     promptCacheRetention: true,
     promptCacheOptions: false,
+    promptCacheBreakpoints: false,
     chatTemperature: true,
     chatFunctionToolsWithReasoning: true,
     responsesLogprobsRequireNonReasoning: false,
@@ -919,6 +954,7 @@ export const openaiModelDefinitions = {
     configurationUpdates: false,
     promptCacheRetention: true,
     promptCacheOptions: false,
+    promptCacheBreakpoints: false,
     chatTemperature: true,
     chatFunctionToolsWithReasoning: true,
     responsesLogprobsRequireNonReasoning: false,
@@ -940,6 +976,7 @@ export const openaiModelDefinitions = {
     configurationUpdates: false,
     promptCacheRetention: true,
     promptCacheOptions: false,
+    promptCacheBreakpoints: false,
     chatTemperature: true,
     chatFunctionToolsWithReasoning: true,
     responsesLogprobsRequireNonReasoning: false,
@@ -963,6 +1000,7 @@ export const openaiModelDefinitions = {
     configurationUpdates: false,
     promptCacheRetention: true,
     promptCacheOptions: false,
+    promptCacheBreakpoints: false,
     chatTemperature: true,
     chatFunctionToolsWithReasoning: true,
     responsesLogprobsRequireNonReasoning: false,
@@ -988,6 +1026,7 @@ export const openaiModelDefinitions = {
     configurationUpdates: false,
     promptCacheRetention: true,
     promptCacheOptions: false,
+    promptCacheBreakpoints: false,
     chatTemperature: true,
     chatFunctionToolsWithReasoning: true,
     responsesLogprobsRequireNonReasoning: false,
@@ -1010,6 +1049,7 @@ export const openaiModelDefinitions = {
     configurationUpdates: false,
     promptCacheRetention: true,
     promptCacheOptions: false,
+    promptCacheBreakpoints: false,
     chatTemperature: true,
     chatFunctionToolsWithReasoning: true,
     responsesLogprobsRequireNonReasoning: false,
@@ -1033,6 +1073,7 @@ export const openaiModelDefinitions = {
     configurationUpdates: false,
     promptCacheRetention: true,
     promptCacheOptions: false,
+    promptCacheBreakpoints: false,
     chatTemperature: true,
     chatFunctionToolsWithReasoning: true,
     responsesLogprobsRequireNonReasoning: false,
@@ -1056,6 +1097,7 @@ export const openaiModelDefinitions = {
     configurationUpdates: false,
     promptCacheRetention: true,
     promptCacheOptions: false,
+    promptCacheBreakpoints: false,
     chatTemperature: true,
     chatFunctionToolsWithReasoning: true,
     responsesLogprobsRequireNonReasoning: false,
@@ -1075,6 +1117,7 @@ export const openaiModelDefinitions = {
     configurationUpdates: false,
     promptCacheRetention: true,
     promptCacheOptions: false,
+    promptCacheBreakpoints: false,
     chatTemperature: true,
     chatFunctionToolsWithReasoning: true,
     responsesLogprobsRequireNonReasoning: false,
@@ -1094,6 +1137,7 @@ export const openaiModelDefinitions = {
     configurationUpdates: false,
     promptCacheRetention: true,
     promptCacheOptions: false,
+    promptCacheBreakpoints: false,
     chatTemperature: true,
     chatFunctionToolsWithReasoning: true,
     responsesLogprobsRequireNonReasoning: false,
@@ -1113,6 +1157,7 @@ export const openaiModelDefinitions = {
     configurationUpdates: false,
     promptCacheRetention: true,
     promptCacheOptions: false,
+    promptCacheBreakpoints: false,
     chatTemperature: true,
     chatFunctionToolsWithReasoning: true,
     responsesLogprobsRequireNonReasoning: false,
@@ -1132,6 +1177,7 @@ export const openaiModelDefinitions = {
     configurationUpdates: false,
     promptCacheRetention: true,
     promptCacheOptions: false,
+    promptCacheBreakpoints: false,
     chatTemperature: true,
     chatFunctionToolsWithReasoning: true,
     responsesLogprobsRequireNonReasoning: false,
@@ -1151,6 +1197,7 @@ export const openaiModelDefinitions = {
     configurationUpdates: false,
     promptCacheRetention: true,
     promptCacheOptions: false,
+    promptCacheBreakpoints: false,
     chatTemperature: true,
     chatFunctionToolsWithReasoning: true,
     responsesLogprobsRequireNonReasoning: false,
@@ -1170,6 +1217,7 @@ export const openaiModelDefinitions = {
     configurationUpdates: false,
     promptCacheRetention: true,
     promptCacheOptions: false,
+    promptCacheBreakpoints: false,
     chatTemperature: true,
     chatFunctionToolsWithReasoning: true,
     responsesLogprobsRequireNonReasoning: false,
@@ -1189,6 +1237,7 @@ export const openaiModelDefinitions = {
     configurationUpdates: false,
     promptCacheRetention: true,
     promptCacheOptions: false,
+    promptCacheBreakpoints: false,
     chatTemperature: true,
     chatFunctionToolsWithReasoning: true,
     responsesLogprobsRequireNonReasoning: false,
@@ -1208,6 +1257,7 @@ export const openaiModelDefinitions = {
     configurationUpdates: false,
     promptCacheRetention: true,
     promptCacheOptions: false,
+    promptCacheBreakpoints: false,
     chatTemperature: true,
     chatFunctionToolsWithReasoning: true,
     responsesLogprobsRequireNonReasoning: false,
@@ -1227,6 +1277,7 @@ export const openaiModelDefinitions = {
     configurationUpdates: false,
     promptCacheRetention: true,
     promptCacheOptions: false,
+    promptCacheBreakpoints: false,
     chatTemperature: true,
     chatFunctionToolsWithReasoning: true,
     responsesLogprobsRequireNonReasoning: false,
@@ -1246,6 +1297,7 @@ export const openaiModelDefinitions = {
     configurationUpdates: false,
     promptCacheRetention: true,
     promptCacheOptions: false,
+    promptCacheBreakpoints: false,
     chatTemperature: true,
     chatFunctionToolsWithReasoning: true,
     responsesLogprobsRequireNonReasoning: false,
@@ -1265,6 +1317,7 @@ export const openaiModelDefinitions = {
     configurationUpdates: false,
     promptCacheRetention: true,
     promptCacheOptions: false,
+    promptCacheBreakpoints: false,
     chatTemperature: true,
     chatFunctionToolsWithReasoning: true,
     responsesLogprobsRequireNonReasoning: false,
@@ -1284,6 +1337,7 @@ export const openaiModelDefinitions = {
     configurationUpdates: false,
     promptCacheRetention: true,
     promptCacheOptions: false,
+    promptCacheBreakpoints: false,
     chatTemperature: true,
     chatFunctionToolsWithReasoning: true,
     responsesLogprobsRequireNonReasoning: false,
@@ -1303,6 +1357,7 @@ export const openaiModelDefinitions = {
     configurationUpdates: false,
     promptCacheRetention: true,
     promptCacheOptions: false,
+    promptCacheBreakpoints: false,
     chatTemperature: true,
     chatFunctionToolsWithReasoning: true,
     responsesLogprobsRequireNonReasoning: false,
@@ -1322,6 +1377,7 @@ export const openaiModelDefinitions = {
     configurationUpdates: false,
     promptCacheRetention: true,
     promptCacheOptions: false,
+    promptCacheBreakpoints: false,
     chatTemperature: true,
     chatFunctionToolsWithReasoning: true,
     responsesLogprobsRequireNonReasoning: false,
@@ -1341,6 +1397,7 @@ export const openaiModelDefinitions = {
     configurationUpdates: false,
     promptCacheRetention: true,
     promptCacheOptions: false,
+    promptCacheBreakpoints: false,
     chatTemperature: true,
     chatFunctionToolsWithReasoning: true,
     responsesLogprobsRequireNonReasoning: false,
@@ -1360,6 +1417,7 @@ export const openaiModelDefinitions = {
     configurationUpdates: false,
     promptCacheRetention: true,
     promptCacheOptions: false,
+    promptCacheBreakpoints: false,
     chatTemperature: false,
     chatFunctionToolsWithReasoning: true,
     responsesLogprobsRequireNonReasoning: false,
@@ -1379,6 +1437,7 @@ export const openaiModelDefinitions = {
     configurationUpdates: false,
     promptCacheRetention: true,
     promptCacheOptions: false,
+    promptCacheBreakpoints: false,
     chatTemperature: false,
     chatFunctionToolsWithReasoning: true,
     responsesLogprobsRequireNonReasoning: false,
@@ -1398,6 +1457,7 @@ export const openaiModelDefinitions = {
     configurationUpdates: false,
     promptCacheRetention: true,
     promptCacheOptions: false,
+    promptCacheBreakpoints: false,
     chatTemperature: false,
     chatFunctionToolsWithReasoning: true,
     responsesLogprobsRequireNonReasoning: false,
@@ -1417,6 +1477,7 @@ export const openaiModelDefinitions = {
     configurationUpdates: false,
     promptCacheRetention: true,
     promptCacheOptions: false,
+    promptCacheBreakpoints: false,
     chatTemperature: false,
     chatFunctionToolsWithReasoning: true,
     responsesLogprobsRequireNonReasoning: false,
@@ -1436,6 +1497,7 @@ export const openaiModelDefinitions = {
     configurationUpdates: false,
     promptCacheRetention: true,
     promptCacheOptions: false,
+    promptCacheBreakpoints: false,
     chatTemperature: true,
     chatFunctionToolsWithReasoning: true,
     responsesLogprobsRequireNonReasoning: false,
@@ -1455,6 +1517,7 @@ export const openaiModelDefinitions = {
     configurationUpdates: false,
     promptCacheRetention: true,
     promptCacheOptions: false,
+    promptCacheBreakpoints: false,
     chatTemperature: true,
     chatFunctionToolsWithReasoning: true,
     responsesLogprobsRequireNonReasoning: false,
@@ -1474,6 +1537,7 @@ export const openaiModelDefinitions = {
     configurationUpdates: false,
     promptCacheRetention: true,
     promptCacheOptions: false,
+    promptCacheBreakpoints: false,
     chatTemperature: true,
     chatFunctionToolsWithReasoning: true,
     responsesLogprobsRequireNonReasoning: false,
@@ -1493,6 +1557,7 @@ export const openaiModelDefinitions = {
     configurationUpdates: false,
     promptCacheRetention: true,
     promptCacheOptions: false,
+    promptCacheBreakpoints: false,
     chatTemperature: true,
     chatFunctionToolsWithReasoning: true,
     responsesLogprobsRequireNonReasoning: false,
@@ -1512,6 +1577,7 @@ export const openaiModelDefinitions = {
     configurationUpdates: false,
     promptCacheRetention: true,
     promptCacheOptions: false,
+    promptCacheBreakpoints: false,
     chatTemperature: true,
     chatFunctionToolsWithReasoning: true,
     responsesLogprobsRequireNonReasoning: false,
@@ -1531,6 +1597,7 @@ export const openaiModelDefinitions = {
     configurationUpdates: false,
     promptCacheRetention: true,
     promptCacheOptions: false,
+    promptCacheBreakpoints: false,
     chatTemperature: true,
     chatFunctionToolsWithReasoning: true,
     responsesLogprobsRequireNonReasoning: false,
@@ -1550,6 +1617,7 @@ export const openaiModelDefinitions = {
     configurationUpdates: false,
     promptCacheRetention: true,
     promptCacheOptions: false,
+    promptCacheBreakpoints: false,
     chatTemperature: true,
     chatFunctionToolsWithReasoning: true,
     responsesLogprobsRequireNonReasoning: false,
@@ -1569,6 +1637,7 @@ export const openaiModelDefinitions = {
     configurationUpdates: false,
     promptCacheRetention: true,
     promptCacheOptions: false,
+    promptCacheBreakpoints: false,
     chatTemperature: true,
     chatFunctionToolsWithReasoning: true,
     responsesLogprobsRequireNonReasoning: false,
@@ -1588,6 +1657,7 @@ export const openaiModelDefinitions = {
     configurationUpdates: false,
     promptCacheRetention: true,
     promptCacheOptions: false,
+    promptCacheBreakpoints: false,
     chatTemperature: true,
     chatFunctionToolsWithReasoning: true,
     responsesLogprobsRequireNonReasoning: false,
@@ -1607,6 +1677,7 @@ export const openaiModelDefinitions = {
     configurationUpdates: false,
     promptCacheRetention: true,
     promptCacheOptions: false,
+    promptCacheBreakpoints: false,
     chatTemperature: true,
     chatFunctionToolsWithReasoning: true,
     responsesLogprobsRequireNonReasoning: false,
@@ -1626,6 +1697,7 @@ export const openaiModelDefinitions = {
     configurationUpdates: false,
     promptCacheRetention: true,
     promptCacheOptions: false,
+    promptCacheBreakpoints: false,
     chatTemperature: true,
     chatFunctionToolsWithReasoning: true,
     responsesLogprobsRequireNonReasoning: false,
@@ -1645,6 +1717,7 @@ export const openaiModelDefinitions = {
     configurationUpdates: false,
     promptCacheRetention: true,
     promptCacheOptions: false,
+    promptCacheBreakpoints: false,
     chatTemperature: true,
     chatFunctionToolsWithReasoning: true,
     responsesLogprobsRequireNonReasoning: false,
@@ -1664,6 +1737,7 @@ export const openaiModelDefinitions = {
     configurationUpdates: false,
     promptCacheRetention: true,
     promptCacheOptions: false,
+    promptCacheBreakpoints: false,
     chatTemperature: true,
     chatFunctionToolsWithReasoning: true,
     responsesLogprobsRequireNonReasoning: false,
@@ -1683,6 +1757,7 @@ export const openaiModelDefinitions = {
     configurationUpdates: false,
     promptCacheRetention: true,
     promptCacheOptions: false,
+    promptCacheBreakpoints: false,
     chatTemperature: true,
     chatFunctionToolsWithReasoning: true,
     responsesLogprobsRequireNonReasoning: false,
@@ -1702,6 +1777,7 @@ export const openaiModelDefinitions = {
     configurationUpdates: false,
     promptCacheRetention: true,
     promptCacheOptions: false,
+    promptCacheBreakpoints: false,
     chatTemperature: true,
     chatFunctionToolsWithReasoning: true,
     responsesLogprobsRequireNonReasoning: false,
@@ -1721,6 +1797,7 @@ export const openaiModelDefinitions = {
     configurationUpdates: false,
     promptCacheRetention: true,
     promptCacheOptions: false,
+    promptCacheBreakpoints: false,
     chatTemperature: true,
     chatFunctionToolsWithReasoning: true,
     responsesLogprobsRequireNonReasoning: false,
@@ -1740,6 +1817,7 @@ export const openaiModelDefinitions = {
     configurationUpdates: false,
     promptCacheRetention: true,
     promptCacheOptions: false,
+    promptCacheBreakpoints: false,
     chatTemperature: true,
     chatFunctionToolsWithReasoning: true,
     responsesLogprobsRequireNonReasoning: false,
@@ -1759,6 +1837,7 @@ export const openaiModelDefinitions = {
     configurationUpdates: false,
     promptCacheRetention: true,
     promptCacheOptions: false,
+    promptCacheBreakpoints: false,
     chatTemperature: true,
     chatFunctionToolsWithReasoning: true,
     responsesLogprobsRequireNonReasoning: false,
@@ -1778,6 +1857,7 @@ export const openaiModelDefinitions = {
     configurationUpdates: false,
     promptCacheRetention: true,
     promptCacheOptions: false,
+    promptCacheBreakpoints: false,
     chatTemperature: true,
     chatFunctionToolsWithReasoning: true,
     responsesLogprobsRequireNonReasoning: false,
@@ -1797,6 +1877,7 @@ export const openaiModelDefinitions = {
     configurationUpdates: false,
     promptCacheRetention: true,
     promptCacheOptions: false,
+    promptCacheBreakpoints: false,
     chatTemperature: true,
     chatFunctionToolsWithReasoning: true,
     responsesLogprobsRequireNonReasoning: false,
@@ -1816,6 +1897,7 @@ export const openaiModelDefinitions = {
     configurationUpdates: false,
     promptCacheRetention: true,
     promptCacheOptions: false,
+    promptCacheBreakpoints: false,
     chatTemperature: true,
     chatFunctionToolsWithReasoning: true,
     responsesLogprobsRequireNonReasoning: false,
@@ -1835,6 +1917,7 @@ export const openaiModelDefinitions = {
     configurationUpdates: false,
     promptCacheRetention: true,
     promptCacheOptions: false,
+    promptCacheBreakpoints: false,
     chatTemperature: true,
     chatFunctionToolsWithReasoning: true,
     responsesLogprobsRequireNonReasoning: false,
@@ -1854,6 +1937,7 @@ export const openaiModelDefinitions = {
     configurationUpdates: false,
     promptCacheRetention: true,
     promptCacheOptions: false,
+    promptCacheBreakpoints: false,
     chatTemperature: true,
     chatFunctionToolsWithReasoning: true,
     responsesLogprobsRequireNonReasoning: false,
@@ -1873,6 +1957,7 @@ export const openaiModelDefinitions = {
     configurationUpdates: false,
     promptCacheRetention: true,
     promptCacheOptions: false,
+    promptCacheBreakpoints: false,
     chatTemperature: true,
     chatFunctionToolsWithReasoning: true,
     responsesLogprobsRequireNonReasoning: false,
@@ -1892,6 +1977,7 @@ export const openaiModelDefinitions = {
     configurationUpdates: false,
     promptCacheRetention: true,
     promptCacheOptions: false,
+    promptCacheBreakpoints: false,
     chatTemperature: true,
     chatFunctionToolsWithReasoning: true,
     responsesLogprobsRequireNonReasoning: false,
@@ -1973,6 +2059,7 @@ function createOpenAILanguageModelEntry(
           promptCache: {
             retention: row.promptCacheRetention,
             options: row.promptCacheOptions,
+            breakpoints: row.promptCacheBreakpoints,
           },
           endpoints: {
             chat: {
@@ -2019,6 +2106,9 @@ const unknownModel: OpenAILanguageModelRow = {
   configurationUpdates: false,
   promptCacheRetention: true,
   promptCacheOptions: false,
+  // Custom deployments and models of other providers can support breakpoints,
+  // so they are sent as before.
+  promptCacheBreakpoints: 'unknown',
   chatTemperature: true,
   chatFunctionToolsWithReasoning: true,
   responsesLogprobsRequireNonReasoning: false,
@@ -2043,6 +2133,7 @@ const unknownReasoningModel: OpenAILanguageModelRow = {
   configurationUpdates: true,
   promptCacheRetention: false,
   promptCacheOptions: true,
+  promptCacheBreakpoints: true,
   chatTemperature: true,
   chatFunctionToolsWithReasoning: true,
   responsesLogprobsRequireNonReasoning: true,
@@ -2128,7 +2219,16 @@ type OperationModelEntry<Section extends keyof ModelCapabilities> = {
   };
 };
 
-export type OpenAIImageModelEntry = OperationModelEntry<'image'> & {
+type OpenAIImageCapabilities = NonNullable<ModelCapabilities['image']> & {
+  /** Formats available for generation. Edits exclude GIF. */
+  readonly outputFormats?: readonly NonNullable<
+    OpenAIImageModelGenerationOptions['outputFormat']
+  >[];
+  readonly complexity?: boolean;
+};
+
+export type OpenAIImageModelEntry = {
+  readonly capabilities: { readonly image: OpenAIImageCapabilities };
   readonly discontinued?: boolean;
   readonly requestConfig: {
     readonly image: {
@@ -2137,16 +2237,25 @@ export type OpenAIImageModelEntry = OperationModelEntry<'image'> & {
   };
 };
 
-export type OpenAITranscriptionModelEntry =
-  OperationModelEntry<'transcription'> & {
-    readonly requestConfig: {
-      readonly transcription: {
-        readonly responseFormat?: 'verbose_json' | 'diarized_json';
-        readonly chunkingStrategy?: 'auto';
-        readonly languageField: 'language' | 'languages';
-      };
+type OpenAITranscriptionCapabilities = NonNullable<
+  ModelCapabilities['transcription']
+> & {
+  readonly streamingKeywords: ModelCapability;
+  readonly streamingPrompt: ModelCapability;
+};
+
+export type OpenAITranscriptionModelEntry = {
+  readonly capabilities: {
+    readonly transcription: OpenAITranscriptionCapabilities;
+  };
+  readonly requestConfig: {
+    readonly transcription: {
+      readonly responseFormat?: 'verbose_json' | 'diarized_json';
+      readonly chunkingStrategy?: 'auto';
+      readonly languageField: 'language' | 'languages';
     };
   };
+};
 
 const openaiEmbeddingModelEntries = {
   'text-embedding-3-large': {
@@ -2169,6 +2278,13 @@ const openaiEmbeddingModelEntries = {
 export type OpenAIEmbeddingModelDefinitions =
   typeof openaiEmbeddingModelEntries;
 
+const dallEOutputFormats = ['png'] as const;
+const gptImageOutputFormats = ['png', 'jpeg', 'webp'] as const;
+const gptImage26OutputFormats = [
+  ...gptImageOutputFormats,
+  'gif',
+  'svg',
+] as const;
 const gptImageSizes = ['1024x1024', '1536x1024', '1024x1536'];
 const customImageSizes = {
   description: 'Standard presets and custom dimensions',
@@ -2178,6 +2294,8 @@ const openaiImageModelEntries = {
   'gpt-image-2.6-flare': {
     capabilities: {
       image: {
+        outputFormats: gptImage26OutputFormats,
+        complexity: true,
         sizes: customImageSizes,
         fileInput: true,
         maskInput: true,
@@ -2189,6 +2307,8 @@ const openaiImageModelEntries = {
   'gpt-image-2.6-sunburst': {
     capabilities: {
       image: {
+        outputFormats: gptImage26OutputFormats,
+        complexity: true,
         sizes: customImageSizes,
         fileInput: true,
         maskInput: true,
@@ -2200,6 +2320,8 @@ const openaiImageModelEntries = {
   'gpt-image-2.5-flare': {
     capabilities: {
       image: {
+        outputFormats: gptImageOutputFormats,
+        complexity: false,
         sizes: customImageSizes,
         fileInput: true,
         maskInput: true,
@@ -2211,6 +2333,8 @@ const openaiImageModelEntries = {
   'gpt-image-2.5-sunburst': {
     capabilities: {
       image: {
+        outputFormats: gptImageOutputFormats,
+        complexity: false,
         sizes: customImageSizes,
         fileInput: true,
         maskInput: true,
@@ -2222,6 +2346,8 @@ const openaiImageModelEntries = {
   'gpt-image-2': {
     capabilities: {
       image: {
+        outputFormats: gptImageOutputFormats,
+        complexity: false,
         sizes: customImageSizes,
         fileInput: true,
         maskInput: true,
@@ -2235,6 +2361,8 @@ const openaiImageModelEntries = {
     discontinued: true,
     capabilities: {
       image: {
+        outputFormats: gptImageOutputFormats,
+        complexity: false,
         sizes: gptImageSizes,
         fileInput: true,
         maskInput: true,
@@ -2248,6 +2376,8 @@ const openaiImageModelEntries = {
     discontinued: true,
     capabilities: {
       image: {
+        outputFormats: gptImageOutputFormats,
+        complexity: false,
         sizes: gptImageSizes,
         fileInput: true,
         maskInput: true,
@@ -2261,6 +2391,8 @@ const openaiImageModelEntries = {
     discontinued: true,
     capabilities: {
       image: {
+        outputFormats: gptImageOutputFormats,
+        complexity: false,
         sizes: gptImageSizes,
         fileInput: true,
         maskInput: true,
@@ -2274,6 +2406,8 @@ const openaiImageModelEntries = {
     discontinued: true,
     capabilities: {
       image: {
+        outputFormats: dallEOutputFormats,
+        complexity: false,
         sizes: ['1024x1024', '1792x1024', '1024x1792'],
         fileInput: false,
         maskInput: false,
@@ -2287,6 +2421,8 @@ const openaiImageModelEntries = {
     discontinued: true,
     capabilities: {
       image: {
+        outputFormats: dallEOutputFormats,
+        complexity: false,
         sizes: ['256x256', '512x512', '1024x1024'],
         fileInput: true,
         maskInput: true,
@@ -2295,7 +2431,7 @@ const openaiImageModelEntries = {
     },
     requestConfig: { image: { responseFormat: 'b64_json' } },
   },
-} satisfies Readonly<Record<string, OpenAIImageModelEntry>>;
+} as const satisfies Readonly<Record<string, OpenAIImageModelEntry>>;
 
 const imageModelAliases = {
   'gpt-image-2.5-flare-2026-09-08':
@@ -2305,6 +2441,8 @@ const imageModelAliases = {
   'chatgpt-image-latest': {
     capabilities: {
       image: {
+        outputFormats: gptImageOutputFormats,
+        complexity: false,
         sizes: { description: 'Unknown' },
         fileInput: true,
         maskInput: true,
@@ -2313,7 +2451,10 @@ const imageModelAliases = {
     },
     requestConfig: { image: { responseFormat: 'provider-default' } },
   },
-} satisfies Readonly<Record<string, OpenAIImageModelEntry>>;
+} as const satisfies Readonly<Record<string, OpenAIImageModelEntry>>;
+
+export type OpenAIImageModelDefinitions = typeof openaiImageModelEntries &
+  typeof imageModelAliases;
 
 function resolveOpenAIImageModelEntry(modelId: string): OpenAIImageModelEntry {
   if (Object.prototype.hasOwnProperty.call(openaiImageModelEntries, modelId)) {
@@ -2367,6 +2508,8 @@ const openaiTranscriptionModelEntries = {
         transcription: true,
         streaming: true,
         streamingDelay: false,
+        streamingKeywords: false,
+        streamingPrompt: true,
         duration: true,
         segments: true,
         language: true,
@@ -2385,6 +2528,8 @@ const openaiTranscriptionModelEntries = {
         transcription: true,
         streaming: true,
         streamingDelay: false,
+        streamingKeywords: false,
+        streamingPrompt: true,
         duration: false,
         segments: false,
         language: false,
@@ -2398,6 +2543,8 @@ const openaiTranscriptionModelEntries = {
         transcription: true,
         streaming: true,
         streamingDelay: false,
+        streamingKeywords: false,
+        streamingPrompt: true,
         duration: false,
         segments: false,
         language: false,
@@ -2411,6 +2558,8 @@ const openaiTranscriptionModelEntries = {
         transcription: true,
         streaming: false,
         streamingDelay: false,
+        streamingKeywords: false,
+        streamingPrompt: false,
         duration: true,
         segments: true,
         language: false,
@@ -2430,6 +2579,8 @@ const openaiTranscriptionModelEntries = {
         transcription: true,
         streaming: true,
         streamingDelay: false,
+        streamingKeywords: true,
+        streamingPrompt: true,
         duration: true,
         segments: false,
         language: true,
@@ -2443,6 +2594,8 @@ const openaiTranscriptionModelEntries = {
         transcription: false,
         streaming: true,
         streamingDelay: true,
+        streamingKeywords: true,
+        streamingPrompt: true,
         duration: false,
         segments: false,
         language: false,
@@ -2456,6 +2609,8 @@ const openaiTranscriptionModelEntries = {
         transcription: false,
         streaming: true,
         streamingDelay: true,
+        streamingKeywords: false,
+        streamingPrompt: false,
         duration: false,
         segments: false,
         language: false,
@@ -2500,6 +2655,8 @@ function resolveOpenAITranscriptionModelEntry(
         transcription: 'unknown',
         streaming: 'unknown',
         streamingDelay: 'unknown',
+        streamingKeywords: 'unknown',
+        streamingPrompt: 'unknown',
         duration: 'unknown',
         segments: 'unknown',
         language: 'unknown',
@@ -2577,6 +2734,8 @@ type OpenAIModelEntry = ModelEntry<OpenAIRequestConfig> & {
   discontinued?: boolean;
   capabilities: ModelCapabilities & {
     language?: OpenAILanguageModelEntry['capabilities']['language'];
+    image?: OpenAIImageCapabilities;
+    transcription?: OpenAITranscriptionCapabilities;
   };
   providerOptions?: {
     language?: OpenAILanguageModelEntry['providerOptions']['language'];
@@ -2619,6 +2778,8 @@ const realtimeModelEntry = {
 
 const realtimeModelEntries = {
   'gpt-live-1': liveModelEntry,
+  'gpt-live-1.1': liveModelEntry,
+  'gpt-live-1.2': liveModelEntry,
   'gpt-realtime': realtimeModelEntry,
 } as const;
 
@@ -2837,8 +2998,14 @@ export function openaiModelCapabilities(
 }
 
 export function getOpenAILanguageModelEntry(
-  modelId: string,
+  requestedModelId: string,
 ): OpenAILanguageModelEntry {
+  // Bedrock prefixes OpenAI model IDs with the provider and optionally a region.
+  const modelId = requestedModelId.replace(
+    /^(?:(?:global|us|eu|apac|us-gov|jp|au|ca)\.)?openai\./,
+    '',
+  );
+
   if (
     Object.prototype.hasOwnProperty.call(
       openaiListedLanguageModelEntries,
@@ -2993,7 +3160,7 @@ export type OpenAIModelIds = {
   completion: OpenAIEndpointModelId<'completion'>;
   decision: OpenAIEndpointModelId<'decision'>;
   embedding: keyof typeof openaiEmbeddingModelEntries;
-  image: keyof typeof openaiImageModelEntries | keyof typeof imageModelAliases;
+  image: keyof OpenAIImageModelDefinitions;
   transcription: keyof typeof openaiTranscriptionModelEntries;
   speechTranslation: keyof typeof openaiSpeechTranslationModelEntries;
   speech: keyof typeof openaiSpeechModelEntries;

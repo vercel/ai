@@ -4,7 +4,6 @@ import {
   type TranscriptionModelV4StreamOptions,
   type TranscriptionModelV4StreamPart,
   type TranscriptionModelV4StreamResult,
-  getErrorMessage,
 } from '@ai-sdk/provider';
 import {
   lazySchema,
@@ -12,7 +11,6 @@ import {
   combineHeaders,
   convertBase64ToUint8Array,
   convertUint8ArrayToBase64,
-  createJsonErrorResponseHandler,
   createJsonResponseHandler,
   connectToWebSocket,
   normalizeHeaders,
@@ -32,6 +30,7 @@ import { z } from './zod';
 import { asGatewayError } from './errors';
 import { parseAuthMethod } from './errors/parse-auth-method';
 import type { GatewayConfig } from './gateway-config';
+import { gatewayFailedResponseHandler } from './gateway-failed-response-handler';
 import {
   createErrorFromServerErrorPart,
   errorControllerWithGatewayError,
@@ -41,6 +40,7 @@ import {
   GATEWAY_TRANSCRIPTION_SUBPROTOCOL,
   getGatewayTranscriptionProtocols,
 } from './gateway-realtime-auth';
+import { gatewayWarningSchema } from './gateway-warning-schema';
 import { withGatewayRequestTelemetryRedaction } from './redact-gateway-request-credentials';
 
 export class GatewayTranscriptionModel implements TranscriptionModelV4 {
@@ -98,10 +98,7 @@ export class GatewayTranscriptionModel implements TranscriptionModelV4 {
         successfulResponseHandler: createJsonResponseHandler(
           gatewayTranscriptionResponseSchema,
         ),
-        failedResponseHandler: createJsonErrorResponseHandler({
-          errorSchema: z.any(),
-          errorToMessage: data => getErrorMessage(data) ?? 'unknown error',
-        }),
+        failedResponseHandler: gatewayFailedResponseHandler,
         ...(abortSignal && { abortSignal }),
         fetch: this.config.fetch,
       });
@@ -470,29 +467,6 @@ function createGatewayTranscriptionStream({
 
 const providerMetadataEntrySchema = () => z.catchall(z.object({}), z.unknown());
 
-const gatewayTranscriptionWarningSchema = () =>
-  z.discriminatedUnion('type', [
-    z.object({
-      type: z.literal('unsupported'),
-      feature: z.string(),
-      details: z.optional(z.string()),
-    }),
-    z.object({
-      type: z.literal('compatibility'),
-      feature: z.string(),
-      details: z.optional(z.string()),
-    }),
-    z.object({
-      type: z.literal('deprecated'),
-      setting: z.string(),
-      message: z.string(),
-    }),
-    z.object({
-      type: z.literal('other'),
-      message: z.string(),
-    }),
-  ]);
-
 const gatewayTranscriptionResponseSchema = lazySchema(() =>
   zodSchema(
     z.object({
@@ -517,7 +491,7 @@ const gatewayTranscriptionResponseSchema = lazySchema(() =>
       ),
       language: z.nullish(z.string()),
       durationInSeconds: z.nullish(z.number()),
-      warnings: z.optional(z.array(gatewayTranscriptionWarningSchema())),
+      warnings: z.optional(z.array(gatewayWarningSchema())),
       usage: z.optional(z.record(z.string(), z.json())),
       providerMetadata: z.optional(
         z.record(z.string(), providerMetadataEntrySchema()),

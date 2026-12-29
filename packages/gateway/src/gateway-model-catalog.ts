@@ -402,16 +402,6 @@ export const gatewayModelDefinitions = {
       autoCache: 'anthropic',
       overrides: { anthropic: { taskBudget: 'unknown' } },
     },
-    'anthropic/claude-opus-4.8-fast': {
-      providers: ['anthropic', 'bedrock', 'claudeaws', 'vertex'],
-      variant: 'fast',
-      reasoning: true,
-      fast: true,
-      autoCache: 'anthropic',
-      bedrockAnthropic: true,
-      vertexAnthropic: true,
-      overrides: { anthropic: { taskBudget: 'unknown' } },
-    },
     'anthropic/claude-opus-5': {
       providers: ['anthropic', 'bedrock', 'claudeaws', 'vertex'],
       reasoning: true,
@@ -473,6 +463,23 @@ export const gatewayModelDefinitions = {
     'anthropic/claude-opus-5.5-fast': {
       providers: ['anthropic', 'bedrock', 'claudeaws', 'vertex'],
       variant: 'fast',
+      reasoning: true,
+      fast: true,
+      autoCache: 'anthropic',
+      bedrockAnthropic: true,
+      vertexAnthropic: true,
+      overrides: {
+        anthropic: {
+          structuredOutputMode: {
+            condition:
+              'Use auto or outputFormat; jsonTool is converted to outputFormat.',
+          },
+          taskBudget: 'unknown',
+        },
+      },
+    },
+    'anthropic/claude-opus-5.6': {
+      providers: ['anthropic', 'bedrock', 'claudeaws', 'vertex'],
       reasoning: true,
       fast: true,
       autoCache: 'anthropic',
@@ -574,6 +581,24 @@ export const gatewayModelDefinitions = {
       autoCache: 'anthropic',
       overrides: {
         anthropic: {
+          structuredOutputMode: {
+            condition:
+              'Use auto or outputFormat; jsonTool is converted to outputFormat.',
+          },
+          taskBudget: 'unknown',
+          speed: false,
+        },
+      },
+    },
+    'anthropic/claude-sonnet-5.6': {
+      providers: ['anthropic', 'bedrock', 'claudeaws', 'vertex'],
+      reasoning: true,
+      autoCache: 'anthropic',
+      bedrockAnthropic: true,
+      vertexAnthropic: true,
+      overrides: {
+        anthropic: {
+          fallbacks: false,
           structuredOutputMode: {
             condition:
               'Use auto or outputFormat; jsonTool is converted to outputFormat.',
@@ -725,6 +750,14 @@ export const gatewayModelDefinitions = {
     },
     'deepseek/deepseek-v4.1-flash-1214': {
       providers: ['deepseek', 'relace'],
+      reasoning: true,
+    },
+    'deepseek/deepseek-v4.1-flash-1214-fast': {
+      providers: ['baseten', 'modal'],
+      reasoning: true,
+    },
+    'deepseek/deepseek-v4.1-flash-1214-ultrafast': {
+      providers: ['fireworks'],
       reasoning: true,
     },
     'deepseek/deepseek-v4.1-flash-fast': {
@@ -1077,6 +1110,18 @@ export const gatewayModelDefinitions = {
         },
       },
     },
+    'google/gemini-helium': {
+      providers: ['google', 'vertex'],
+      reasoning: true,
+      overrides: {
+        google: {
+          imageConfig: {
+            condition:
+              'The Gemini API accepts imageSize, but does not support aspectRatio for this model. Image generation was not verified. 8K imageSize is rejected by Gateway.',
+          },
+        },
+      },
+    },
     'google/gemini-nano-banana-2.1': {
       providers: ['google', 'vertex'],
       reasoning: true,
@@ -1114,7 +1159,6 @@ export const gatewayModelDefinitions = {
       reasoning: true,
     },
     'humansand/ampersand-v0.1': { providers: ['humansand'], reasoning: true },
-    'inception/mercury-3': { providers: ['inception'], reasoning: true },
     'inclusionai/ling-3.0-flash': { providers: ['novita'], reasoning: true },
     'inclusionai/ling-3.0-flash-fin': {
       providers: ['novita'],
@@ -1139,6 +1183,7 @@ export const gatewayModelDefinitions = {
       reasoning: false,
     },
     'interfaze/interfaze-beta': { providers: ['interfaze'], reasoning: true },
+    'juice/juice-1': { providers: ['juice'], reasoning: true },
     'liquid/lfm2.5-24b-a2b': { providers: ['liquid'], reasoning: true },
     'meituan/longcat-2.5': { providers: ['meituan'], reasoning: true },
     'meta/llama-3.1-70b': { providers: ['bedrock'], reasoning: false },
@@ -1152,12 +1197,11 @@ export const gatewayModelDefinitions = {
     'meta/llama-guard-4-12b': { providers: ['deepinfra'], reasoning: false },
     'meta/muse-ember': { providers: ['meta'], reasoning: true },
     'meta/muse-ember-1.1': { providers: ['meta'], reasoning: true },
+    'meta/muse-glimmer-1.5': { providers: ['deepinfra'], reasoning: true },
     'meta/muse-glimmer-30b': { providers: ['togetherai'], reasoning: true },
     'meta/muse-spark-1.1': { providers: ['meta'], reasoning: true },
     'meta/muse-spark-1.2': { providers: ['meta'], reasoning: true },
-    'meta/muse-spark-1.2-contributor': { providers: ['meta'], reasoning: true },
     'meta/muse-spark-1.3': { providers: ['meta'], reasoning: true },
-    'meta/muse-spark-1.3-contributor': { providers: ['meta'], reasoning: true },
     'meta/muse-spark-open': {
       providers: ['baseten', 'fireworks', 'modal', 'nebius', 'togetherai'],
       reasoning: true,
@@ -1165,7 +1209,6 @@ export const gatewayModelDefinitions = {
     'meta/muse-wonder-1.0': { providers: ['meta'], reasoning: true },
     'minimax/minimax-m2.1': { providers: ['bedrock'], reasoning: true },
     'minimax/minimax-m2.5': { providers: ['bedrock'], reasoning: true },
-    'minimax/minimax-m2.7': { providers: ['novita'], reasoning: true },
     'minimax/minimax-m3': {
       providers: ['fireworks', 'minimax', 'nebius'],
       reasoning: true,
@@ -1194,29 +1237,20 @@ export const gatewayModelDefinitions = {
     'mistral/ministral-14b': { providers: ['mistral'], reasoning: false },
     'mistral/ministral-3b': { providers: ['mistral'], reasoning: false },
     'mistral/ministral-8b': { providers: ['mistral'], reasoning: false },
+    'mistral/mistral-5-flash': { providers: ['mistral'], reasoning: true },
+    'mistral/mistral-5-nano': { providers: ['mistral'], reasoning: true },
     'mistral/mistral-large-3': { providers: ['mistral'], reasoning: false },
     'mistral/mistral-large-4': { providers: ['mistral'], reasoning: true },
     'mistral/mistral-medium-3.5': { providers: ['mistral'], reasoning: true },
     'mistral/mistral-nemo': { providers: ['deepinfra'], reasoning: false },
     'mistral/mistral-small': { providers: ['mistral'], reasoning: false },
     'mixedbread/toast-1': { providers: ['mixedbread'], reasoning: false },
-    'moonshotai/kimi-k2': { providers: ['novita'], reasoning: false },
     'moonshotai/kimi-k2.5': {
       providers: ['bedrock', 'novita'],
       reasoning: true,
     },
     'moonshotai/kimi-k2.6': {
       providers: ['digitalocean', 'moonshotai', 'novita', 'parasail'],
-      reasoning: true,
-      overrides: { moonshotai: { reasoningEffort: false } },
-    },
-    'moonshotai/kimi-k2.7-code': {
-      providers: ['moonshotai'],
-      reasoning: true,
-      overrides: { moonshotai: { reasoningEffort: false } },
-    },
-    'moonshotai/kimi-k2.7-code-highspeed': {
-      providers: ['moonshotai'],
       reasoning: true,
       overrides: { moonshotai: { reasoningEffort: false } },
     },
@@ -1277,6 +1311,10 @@ export const gatewayModelDefinitions = {
       reasoning: true,
       autoCache: 'alibaba',
       overrides: { moonshotai: { thinking: false } },
+    },
+    'moonshotai/kimi-k3.2-flash': {
+      providers: ['moonshotai'],
+      reasoning: true,
     },
     'morph/morph-v3-fast': { providers: ['morph'], reasoning: false },
     'morph/morph-v3-large': { providers: ['morph'], reasoning: false },
@@ -2290,9 +2328,7 @@ export const gatewayModelDefinitions = {
       providers: ['bedrock', 'groq'],
       reasoning: true,
     },
-    'openai/o1': { providers: ['azure'], reasoning: true },
     'openai/o3-mini': { providers: ['azure'], reasoning: true },
-    'openai/o4-mini': { providers: ['azure'], reasoning: true },
     'paperinstruments/ultramarine-1-flash': {
       providers: ['fireworks'],
       reasoning: true,
@@ -2301,6 +2337,8 @@ export const gatewayModelDefinitions = {
     'perplexity/sonar': { providers: ['perplexity'], reasoning: true },
     'quiverai/arrow-2': { providers: ['quiverai'], reasoning: true },
     'quiverai/arrow-2-telos': { providers: ['quiverai'], reasoning: true },
+    'quiverai/arrow-2.5': { providers: ['quiverai'], reasoning: true },
+    'quiverai/arrow-2.5-telos': { providers: ['quiverai'], reasoning: true },
     'recursive/flint-v1.1': { providers: ['recursive'], reasoning: true },
     'reflection/beam': {
       providers: ['baseten', 'nebius', 'reflection', 'togetherai'],
@@ -2411,6 +2449,10 @@ export const gatewayModelDefinitions = {
       providers: ['subquadratic'],
       reasoning: true,
     },
+    'subquadratic/subq-savant-1.5': {
+      providers: ['subquadratic'],
+      reasoning: true,
+    },
     'tencent/hy-mt2-lite': { providers: ['tencent'], reasoning: false },
     'tencent/hy-mt2-plus': { providers: ['tencent'], reasoning: false },
     'tencent/hy-mt2-pro': { providers: ['tencent'], reasoning: false },
@@ -2421,10 +2463,7 @@ export const gatewayModelDefinitions = {
       reasoning: true,
     },
     'tencent/hy4-preview': { providers: ['tencent'], reasoning: true },
-    'thinkingmachines/inkling': {
-      providers: ['thinkingmachines', 'togetherai'],
-      reasoning: true,
-    },
+    'tencent/hy4.1-flash': { providers: ['tencent'], reasoning: true },
     'thinkingmachines/inkling-2-mini': {
       providers: ['boundless', 'deepinfra', 'fireworks'],
       reasoning: true,
@@ -2437,6 +2476,9 @@ export const gatewayModelDefinitions = {
       providers: ['deepinfra', 'thinkingmachines'],
       reasoning: true,
     },
+    'upstage/solar-mini-4.5': { providers: ['upstage'], reasoning: true },
+    'upstage/solar-pro-4': { providers: ['upstage'], reasoning: true },
+    'vercel/auto': { providers: [], router: true },
     'xiaomi/mimo-v2.6-flash': {
       providers: ['boundless', 'deepinfra', 'novita', 'tencent', 'xiaomi'],
       reasoning: true,
@@ -2626,8 +2668,10 @@ export const gatewayModelDefinitions = {
     'baseten/mammoth-1': { providers: ['baseten'] },
     'convaiinnovations/laya': { providers: ['boundless'] },
     'google/gemini-decision-1': { providers: ['google'] },
+    'google/gemini-decision-2': { providers: ['google', 'vertex'] },
     'heygen/heygen-decision-1': { providers: ['heygen'] },
     'heygen/heygen-decision-1-turbo': { providers: ['heygen'] },
+    'langchain/raven-1': { providers: ['langchain'] },
     'liquid/d1.2': { providers: ['liquid'] },
     'liquid/d1.2-ultra': { providers: ['liquid'] },
     'liquid/d1.3-ultra': { providers: ['liquid'] },
@@ -2637,7 +2681,8 @@ export const gatewayModelDefinitions = {
       azureTypesafe: true,
     },
     'modaic/mo': { providers: ['modaic'] },
-    'nace-ai/drex-max-v1.2': { providers: ['nace-ai'] },
+    'nace-ai/drex-max-v2': { providers: ['nace-ai'] },
+    'nace-ai/drex-max-v2.5': { providers: ['nace-ai'] },
     'openai/gpt-6-luna-decisions': { providers: ['openai'] },
     'parallel/parallel-decisions-fast': { providers: ['parallel'] },
     'perplexity/pplx-decider-flash-v1.2': { providers: ['perplexity'] },
@@ -2645,10 +2690,11 @@ export const gatewayModelDefinitions = {
     'perplexity/pplx-decider-v1.2': { providers: ['perplexity'] },
     'perplexity/pplx-decider-v1.3': { providers: ['perplexity'] },
     'scaledown/scaledown-classify-1': { providers: ['scaledown'] },
-    'subquadratic/subq-snap-1.2': { providers: ['subquadratic'] },
+    'subquadratic/subq-snap-1.3': { providers: ['subquadratic'] },
     'typesafe-ai/jev': { providers: ['typesafe-ai'] },
     'typesafe-ai/jev-1.13.0': { providers: ['digitalocean', 'typesafe-ai'] },
     'typesafe-ai/jev-1.14.0': { providers: ['typesafe-ai'] },
+    'typesafe-ai/jev-1.16.0': { providers: ['typesafe-ai'] },
   },
   extraction: {
     'scaledown/extract-1': { providers: ['scaledown'] },
@@ -2672,7 +2718,9 @@ export const gatewayModelDefinitions = {
     'bytedance/seedream-5.0-lite': { providers: ['bytedance'] },
     'bytedance/seedream-5.0-pro': { providers: ['bytedance'] },
     'bytedance/seedream-5.5': { providers: ['bytedance'] },
+    'klingai/kling-image-4.0': { providers: ['klingai'] },
     'meta/muse-image-1.0': { providers: ['meta'] },
+    'meta/muse-image-2.0': { providers: ['meta'] },
     'microsoft/mai-image-2.6': {
       providers: ['azure'],
       azureMai: true,
@@ -2878,12 +2926,17 @@ export const gatewayModelDefinitions = {
     'bytedance/seedance-2.0-mini': { providers: ['bytedance'] },
     'bytedance/seedance-2.5': { providers: ['bytedance', 'tencent'] },
     'bytedance/seedance-2.5-flash': { providers: ['bytedance'] },
+    'bytedance/seedance-2.6': { providers: ['bytedance'] },
+    'bytedance/seedance-2.6-flash': { providers: ['bytedance'] },
     'bytedance/seedance-v1.0-pro': { providers: ['bytedance'] },
     'bytedance/seedance-v1.0-pro-fast': { providers: ['bytedance'] },
     'google/veo-3.1-fast-generate-001': { providers: ['vertex'] },
     'google/veo-3.1-generate-001': { providers: ['vertex'] },
     'google/veo-3.1-lite-generate-001': { providers: ['vertex'] },
     'heygen/heygen-video-1': { providers: ['heygen'] },
+    'klingai/kling-4.0': { providers: ['klingai'] },
+    'klingai/kling-4.0-flash': { providers: ['klingai'] },
+    'klingai/kling-4.5-preview': { providers: ['klingai'] },
     'klingai/kling-v2.5-turbo-i2v': { providers: ['klingai'] },
     'klingai/kling-v2.5-turbo-t2v': { providers: ['klingai'] },
     'klingai/kling-v2.6-i2v': { providers: ['klingai'] },
@@ -2892,6 +2945,7 @@ export const gatewayModelDefinitions = {
     'klingai/kling-v3.0-i2v': { providers: ['klingai'] },
     'klingai/kling-v3.0-motion-control': { providers: ['klingai'] },
     'klingai/kling-v3.0-t2v': { providers: ['klingai'] },
+    'meta/muse-video-2.0': { providers: ['meta'] },
     'minimax/minimax-h3': { providers: ['minimax'] },
     'minimax/minimax-h3-max': {
       providers: ['minimax'],
@@ -2944,8 +2998,12 @@ export const gatewayModelDefinitions = {
       providers: ['google'],
       reasoning: true,
     },
+    'google/gemini-live-1': { providers: ['google'] },
+    'google/gemini-live-duplex-1': { providers: ['google'] },
+    'meta/muse-realtime-voice-1.0': { providers: ['meta'] },
     'openai/gpt-live-1': { providers: ['openai'], openaiLive: true },
     'openai/gpt-live-1.1': { providers: ['openai'], openaiLive: true },
+    'openai/gpt-live-1.2': { providers: ['openai'], openaiLive: true },
     'openai/gpt-realtime-1.5': { providers: ['openai'] },
     'openai/gpt-realtime-2': { providers: ['openai'] },
     'openai/gpt-realtime-2.1': { providers: ['openai'] },
@@ -2975,6 +3033,8 @@ export const gatewayModelDefinitions = {
   speech: {
     'assemblyai/tts-1': { providers: ['assemblyai'] },
     'assemblyai/tts-1.1': { providers: ['assemblyai'] },
+    'deepgram/aura-2': { providers: ['deepgram'] },
+    'deepgram/flux-tts': { providers: ['deepgram'] },
     'elevenlabs/eleven-flash-v2': { providers: ['elevenlabs'] },
     'elevenlabs/eleven-flash-v2.5': { providers: ['elevenlabs'] },
     'elevenlabs/eleven-multilingual-v2': { providers: ['elevenlabs'] },
@@ -3129,6 +3189,7 @@ export const gatewayModelDefinitions = {
     'microsoft/mai-voice-2.1': { providers: ['azure'], azureMai: true },
     'microsoft/mai-voice-2.1-flash': { providers: ['azure'], azureMai: true },
     'mistral/voxtral-mini-tts-3': { providers: ['mistral'] },
+    'mistral/voxtral-mini-tts-3.1': { providers: ['mistral'] },
     'openai/tts-1': {
       providers: ['openai'],
       overrides: { openai: { instructions: false } },
@@ -3141,12 +3202,19 @@ export const gatewayModelDefinitions = {
   },
   transcription: {
     'assemblyai/stt-3.7': { providers: ['assemblyai'] },
+    'assemblyai/stt-3.7-realtime': { providers: ['assemblyai'] },
+    'assemblyai/stt-3.7-realtime-agent': { providers: ['assemblyai'] },
     'assemblyai/universal-2': {
       providers: ['assemblyai'],
       overrides: {
         assemblyai: { boostParam: true, wordBoost: true, prompt: false },
       },
     },
+    'assemblyai/universal-3.6-pro-realtime': { providers: ['assemblyai'] },
+    'deepgram/flux-general-en': { providers: ['deepgram'] },
+    'deepgram/flux-general-multi': { providers: ['deepgram'] },
+    'deepgram/nova-3': { providers: ['deepgram'] },
+    'deepgram/nova-3-medical': { providers: ['deepgram'] },
     'elevenlabs/scribe-v2': { providers: ['elevenlabs'] },
     'elevenlabs/scribe-v2-realtime': {
       providers: ['elevenlabs'],
@@ -3172,6 +3240,7 @@ export const gatewayModelDefinitions = {
     'google/gemini-transcribe-1': { providers: ['google'] },
     'google/gemini-transcribe-live-1': { providers: ['google'] },
     'inworld/inworld-stt-1': { providers: ['inworld'] },
+    'inworld/inworld-stt-1.5': { providers: ['inworld'] },
     'microsoft/mai-transcribe-2': { providers: ['azure'], azureMai: true },
     'microsoft/mai-transcribe-2-streaming': {
       providers: ['azure'],
@@ -3189,7 +3258,10 @@ export const gatewayModelDefinitions = {
     },
     'microsoft/mai-transcribe-2.5': { providers: ['azure'], azureMai: true },
     'mistral/voxtral-mini-transcribe-3': { providers: ['mistral'] },
+    'mistral/voxtral-mini-transcribe-3.1': { providers: ['mistral'] },
+    'mistral/voxtral-mini-transcribe-realtime-3.1': { providers: ['mistral'] },
     'mistral/voxtral-small-transcribe-3': { providers: ['mistral'] },
+    'mistral/voxtral-small-transcribe-3.1': { providers: ['mistral'] },
     'openai/gpt-4o-mini-transcribe': { providers: ['openai'] },
     'openai/gpt-4o-transcribe': { providers: ['openai'] },
     'openai/gpt-live-transcribe': {
@@ -3292,7 +3364,11 @@ function cloneProviderOptions(
   return cloned;
 }
 
-/** Returns the declared capabilities and resolved options for a Gateway model. */
+/**
+ * Returns the declared capabilities and resolved options for a Gateway model.
+ * Router models such as `vercel/auto` choose the model per request, so they
+ * list no providers and no per-model options; `gateway` options still apply.
+ */
 export function gatewayModelCapabilities(
   modelId: GatewayCatalogModelId | (string & {}),
 ) {

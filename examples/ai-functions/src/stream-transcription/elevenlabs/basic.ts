@@ -44,7 +44,7 @@ run(async () => {
   });
 
   const result = streamTranscription({
-    model: elevenLabs.transcription('scribe_v2_realtime'),
+    model: elevenLabs.transcription('scribe_v3_live'),
     audio,
     inputAudioFormat: { type: 'audio/pcm', rate: 24000 },
     providerOptions: {

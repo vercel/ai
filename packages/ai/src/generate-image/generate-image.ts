@@ -270,11 +270,7 @@ export async function generateImage<
       (image, index) =>
         new DefaultGeneratedFile({
           data: image,
-          mediaType:
-            detectMediaType({
-              data: image,
-              topLevelType: 'image',
-            }) ?? 'image/png',
+          mediaType: resolveImageMediaType(image, result.mediaTypes?.[index]),
           providerMetadata: getImageProviderMetadata(
             result.providerMetadata,
             index,
@@ -387,6 +383,30 @@ class DefaultGenerateImageResult implements GenerateImageResult {
   get image() {
     return this.images[0];
   }
+}
+
+/**
+ * Resolves the media type for a generated image, preferring an explicit
+ * provider-reported media type over magic-byte detection.
+ */
+export function resolveImageMediaType(
+  image: string | Uint8Array,
+  explicitMediaType: string | undefined,
+): string {
+  if (
+    explicitMediaType != null &&
+    explicitMediaType.length > 0 &&
+    explicitMediaType !== 'application/octet-stream'
+  ) {
+    return explicitMediaType;
+  }
+
+  return (
+    detectMediaType({
+      data: image,
+      topLevelType: 'image',
+    }) ?? 'image/png'
+  );
 }
 
 /**

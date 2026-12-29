@@ -15,6 +15,11 @@ export type {
 } from './google-vertex-video-model-options';
 export type { GoogleVertexVideoModelId } from './google-vertex-video-settings';
 export type {
+  GoogleVertexDecisionFileOptions,
+  GoogleVertexDecisionModelId,
+  GoogleVertexDecisionModelOptions,
+} from './google-vertex-decision-model-options';
+export type {
   GoogleVertexSpeechModelId,
   GoogleVertexSpeechModelOptions,
 } from './google-vertex-speech-model-options';

@@ -12,9 +12,11 @@ import {
 } from '@ai-sdk/harness/agent';
 import { pi } from '@ai-sdk/harness-pi';
 import type { InferUITools, UIMessage } from 'ai';
+import { getOrCreateTUISandboxSession } from '../../lib/sandbox';
 
 export const weatherPiHarnessAgent = new HarnessAgent({
   harness: pi,
+  getSandboxSession: getOrCreateTUISandboxSession,
   instructions: weatherInstructions,
   skills: [weatherForecastSkill, weatherCodesSkill],
   tools: { get_weather: weatherTool },
@@ -28,7 +30,6 @@ export const weatherPiHarnessAgent = new HarnessAgent({
       });
     },
   },
-  debug: { enabled: true },
   telemetry: {
     integrations: [
       createTraceTreeReporter(),

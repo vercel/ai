@@ -265,12 +265,16 @@ JSON. Other combinations of text and JSON parts are joined with newlines.
 
 SubQ's confidence values and Score legends are available in
 `providerMetadata.subquadratic`, keyed by question ID. Confidence is distinct
-from the selected option's probability.
+from the selected option's probability. `providerMetadata.subquadratic.usage`
+holds SubQ's raw usage object. When the state includes images, its
+`input_tokens_details.multimodal_tokens.image` is the number of image tokens
+included in `input_tokens`.
 
 ```ts
 const metadata = result.providerMetadata?.subquadratic;
 console.log(metadata?.confidence); // Choice and Score confidence by question ID
 console.log(metadata?.legend); // Score index-to-description maps by question ID
+console.log(metadata?.usage); // Raw SubQ usage, including image token counts
 console.log(result.usage.inputTokens);
 ```
 

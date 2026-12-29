@@ -21,6 +21,10 @@ describe('OpenAI realtime factory', () => {
     ['gpt-live-1', undefined, OpenAIRealtimeModelLive],
     ['gpt-live-1', {}, OpenAIRealtimeModelLive],
     ['gpt-live-1', { api: undefined }, OpenAIRealtimeModelLive],
+    ['gpt-live-1.1', undefined, OpenAIRealtimeModelLive],
+    ['gpt-live-1.2', undefined, OpenAIRealtimeModelLive],
+    ['gpt-live-1.2', { api: 'realtime' }, OpenAIRealtimeModel],
+    ['gpt-live-1.3', undefined, OpenAIRealtimeModel],
     ['gpt-realtime', undefined, OpenAIRealtimeModel],
     ['unknown', undefined, OpenAIRealtimeModel],
     ['gpt-live', undefined, OpenAIRealtimeModel],
@@ -119,6 +123,8 @@ describe('OpenAI realtime factory', () => {
 describe('OpenAI realtime factory getToken', () => {
   it.each([
     { model: 'gpt-live-1' },
+    { model: 'gpt-live-1.1' },
+    { model: 'gpt-live-1.2' },
     { model: 'not-yet-released', api: 'live' },
     { model: 'gpt-realtime', api: 'live' },
   ] as const)(
@@ -175,7 +181,7 @@ describe('OpenAI realtime factory getToken', () => {
             'openai-organization': 'org-test',
             'openai-project': 'proj-test',
             'x-custom': 'value',
-            'Content-Type': 'application/json',
+            'content-type': 'application/json',
           }),
           body: JSON.stringify({
             session: { type: 'realtime', model: options.model },
@@ -215,7 +221,11 @@ describe('OpenAI realtime factory getToken', () => {
         apiKey: 'test-key',
         fetch: customFetch,
       }).experimental_realtime.getToken({ model: 'not-yet-released' }),
-    ).rejects.toThrow('404 Unknown model');
+    ).rejects.toMatchObject({
+      name: 'AI_APICallError',
+      statusCode: 404,
+      responseBody: 'Unknown model',
+    });
     expect(customFetch).toHaveBeenCalledTimes(1);
   });
 });
