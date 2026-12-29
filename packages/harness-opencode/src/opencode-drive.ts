@@ -782,6 +782,7 @@ export class OpenCodeDrive {
       promise: Promise<void>;
     };
     const pendingStepEffects: ActiveModelEffectEntry[] = [];
+    const pendingModelEffects = new Set<Promise<void>>();
     let activeStep: ActiveModelEffectEntry | undefined;
     let lastPrimaryEffect: Promise<void> | undefined;
     const commitStepEffect = async () => {
@@ -791,7 +792,7 @@ export class OpenCodeDrive {
       entry.resolveStepDone();
       await entry.promise;
     };
-    const drainActiveModelEffects = async (beforeSequence = Infinity) => {
+    const drainActiveModelEffects = async (beforeSequence: number) => {
       while (
         activeStep != null ||
         (pendingStepEffects.length > 0 &&
@@ -800,6 +801,11 @@ export class OpenCodeDrive {
         activeStep ??= pendingStepEffects.shift();
         await commitStepEffect();
       }
+    };
+    const stopModelEffects = async () => {
+      turnAbortController.abort(new HarnessCancellationError());
+      await drainActiveModelEffects(Infinity);
+      await Promise.all(pendingModelEffects);
     };
     let modelEffectFailed = false;
     let executionErrorMessage: string | undefined;
@@ -951,24 +957,39 @@ export class OpenCodeDrive {
       });
       const workspaceDir = checkpoint?.directory ?? '/workspace';
 
+      const checkModelRequest = () => {
+        if (turnAbortController.signal.aborted || suspended || this.halted) {
+          throw new HarnessCancellationError();
+        }
+      };
       const modelFetch: OpenCodeHostCallbacks['fetch'] = async ({
         request,
         afterSequence,
       }) => {
-        if (cancelled || suspended || this.halted) {
-          throw new HarnessCancellationError();
-        }
+        checkModelRequest();
         const rawBody = await request.clone().text();
         const digest = createHash('sha256').update(rawBody).digest('hex');
         const primary = afterSequence != null;
-        const canReplay = (input: OpenCodeModelEffectInput) =>
-          input.primary == null || input.primary === primary;
-        let match = recordedRequests.findIndex(({ input }) => canReplay(input));
-        if (match !== -1 && recordedRequests[match].input.primary == null) {
-          const exact = recordedRequests.findIndex(
-            ({ input }) => input.digest === digest && canReplay(input),
+        let match: number;
+        if (primary) {
+          match = recordedRequests.findIndex(
+            ({ input }) => input.primary !== false,
           );
-          if (exact !== -1) match = exact;
+          if (match !== -1 && recordedRequests[match].input.primary == null) {
+            const exact = recordedRequests.findIndex(
+              ({ input }) => input.primary == null && input.digest === digest,
+            );
+            if (exact !== -1) match = exact;
+          }
+        } else {
+          match = recordedRequests.findIndex(
+            ({ input }) => input.primary !== true && input.digest === digest,
+          );
+          if (match === -1) {
+            match = recordedRequests.findIndex(
+              ({ input }) => input.primary == null,
+            );
+          }
         }
         const recorded =
           match === -1 ? undefined : recordedRequests.splice(match, 1)[0];
@@ -987,9 +1008,7 @@ export class OpenCodeDrive {
           });
         }
 
-        if (cancelled || suspended || this.halted) {
-          throw new HarnessCancellationError();
-        }
+        checkModelRequest();
 
         let resolveResponse!: (response: Response) => void;
         let rejectResponse!: (error: unknown) => void;
@@ -997,6 +1016,7 @@ export class OpenCodeDrive {
         const responsePromise = new Promise<Response>((resolve, reject) => {
           resolveResponse = response => {
             if (responseSettled) return;
+            if (primary && recorded == null) recordedRequests.length = 0;
             responseSettled = true;
             resolve(response);
           };
@@ -1012,6 +1032,7 @@ export class OpenCodeDrive {
           resolveEffectSettled = resolve;
         });
         const precedingPrimary = lastPrimaryEffect;
+        pendingModelEffects.add(effectSettled);
 
         const effectPromise = this.context.effect<OpenCodeModelEffectValue>({
           key: effectKey,
@@ -1026,23 +1047,28 @@ export class OpenCodeDrive {
           deliveredSubmissionIds:
             claimedSteers.length > 0 ? claimedSteers : undefined,
           fn: async effectContext => {
-            if (cancelled || suspended || this.halted) {
-              throw new HarnessCancellationError();
-            }
+            checkModelRequest();
             const liveAbort = AbortSignal.any([
               effectContext.abortSignal,
               turnAbortController.signal,
             ]);
-            const response = await modelRuntime.fetch(request.url, {
-              method: request.method,
-              headers: request.headers,
-              body:
-                request.method === 'GET' || request.method === 'HEAD'
-                  ? undefined
-                  : rawBody,
-              signal: liveAbort,
-            });
-            const body = await response.text();
+            let response: Response;
+            let body: string;
+            try {
+              response = await modelRuntime.fetch(request.url, {
+                method: request.method,
+                headers: request.headers,
+                body:
+                  request.method === 'GET' || request.method === 'HEAD'
+                    ? undefined
+                    : rawBody,
+                signal: liveAbort,
+              });
+              body = await response.text();
+            } catch (error) {
+              liveAbort.throwIfAborted();
+              throw error;
+            }
             if (!response.ok) {
               const targetLabel =
                 modelRuntime.authentication.mode === 'ai-gateway'
@@ -1055,6 +1081,7 @@ export class OpenCodeDrive {
               });
             }
             const sseError = await extractOpenCodeSseError({ body });
+            liveAbort.throwIfAborted();
             if (sseError != null) {
               throw new HarnessEffectError({
                 message: sseError,
@@ -1141,7 +1168,10 @@ export class OpenCodeDrive {
           .catch(error => {
             rejectResponse(error);
           })
-          .finally(resolveEffectSettled);
+          .finally(() => {
+            pendingModelEffects.delete(effectSettled);
+            resolveEffectSettled();
+          });
 
         return responsePromise;
       };
@@ -1172,9 +1202,8 @@ export class OpenCodeDrive {
         callbacks: {
           fetch: modelFetch,
           onBeforeModelRequest: async () => {
-            if (checkCancel() || suspended || this.halted) {
-              throw new HarnessCancellationError();
-            }
+            checkCancel();
+            checkModelRequest();
           },
           executeHostTool: async ({ toolCallId, toolName, input }) => {
             const output = await this.context.executeHostTool({
@@ -1569,7 +1598,6 @@ export class OpenCodeDrive {
                 break;
               }
               case 'session.execution.succeeded':
-                await drainActiveModelEffects();
                 executionDoneResolve?.();
                 return;
               case 'session.execution.failed': {
@@ -1581,7 +1609,6 @@ export class OpenCodeDrive {
                       : 'OpenCode execution failed.';
                 }
                 turnFinishReason = { unified: 'error', raw: undefined };
-                await drainActiveModelEffects();
                 executionDoneResolve?.();
                 return;
               }
@@ -1589,7 +1616,6 @@ export class OpenCodeDrive {
                 if (cancelled) {
                   turnFinishReason = { unified: 'cancelled', raw: undefined };
                 }
-                await drainActiveModelEffects();
                 executionDoneResolve?.();
                 return;
             }
@@ -1624,7 +1650,7 @@ export class OpenCodeDrive {
       eventAbort.abort();
       await eventLoop;
 
-      await drainActiveModelEffects();
+      await stopModelEffects();
 
       if (this.halted && !cancelled) {
         return undefined;
@@ -1665,7 +1691,7 @@ export class OpenCodeDrive {
     } finally {
       unsubscribeLog();
       this.context.stopAbortSignal.removeEventListener('abort', onStopAbort);
-      await drainActiveModelEffects();
+      await stopModelEffects();
       await mcpRuntime?.close().catch(() => {});
       await activeHost?.dispose().catch(() => {});
     }
