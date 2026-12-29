@@ -40,11 +40,11 @@ describe('CartesiaRealtimeModel', () => {
         'https://api.cartesia.ai/access-token',
         {
           method: 'POST',
-          headers: {
-            Authorization: 'Bearer test-key',
-            'Cartesia-Version': '2026-03-01',
-            'Content-Type': 'application/json',
-          },
+          headers: expect.objectContaining({
+            authorization: 'Bearer test-key',
+            'cartesia-version': '2026-03-01',
+            'content-type': 'application/json',
+          }),
           body: JSON.stringify({
             grants: { stt: true },
             expires_in: 60,

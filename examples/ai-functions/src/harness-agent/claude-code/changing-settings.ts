@@ -1,12 +1,9 @@
 import { HarnessAgent } from '@ai-sdk/harness/agent';
 import { createClaudeCode } from '@ai-sdk/harness-claude-code';
-import {
-  createVercelNetworkSandboxSession,
-  resumeVercelNetworkSandboxSession,
-} from '@ai-sdk/sandbox-vercel';
 import { tool } from 'ai';
 import { z } from 'zod/v4';
 import { getHarnessAgentAuth } from '../_auth';
+import { createExampleSandbox } from '../_sandbox';
 import { printFullStream } from '../../lib/print-full-stream';
 import { run } from '../../lib/run';
 
@@ -53,12 +50,12 @@ const turns = [
 ] as const;
 
 run(async () => {
+  const sandbox = createExampleSandbox();
   const runtimeContext: { profile: Profile } = { profile: 'frontend' };
   const agent = new HarnessAgent({
     auth: getHarnessAgentAuth(),
     harness: createClaudeCode(),
-    getSandboxSession: ({ sandboxId }) =>
-      resumeVercelNetworkSandboxSession({ sandboxId }),
+    getSandboxSession: sandbox.getSandboxSession,
     tools: {
       getPolicy: tool({
         description:
@@ -97,13 +94,9 @@ run(async () => {
     },
   });
 
-  const sandboxSession = await createVercelNetworkSandboxSession({
-    timeout: 10 * 60 * 1000,
-    template: await agent.getSandboxTemplate(),
-  });
   let session: Awaited<ReturnType<typeof agent.createSession>> | undefined;
   try {
-    session = await agent.createSession({ sandboxSession });
+    session = await agent.createSession({ sandboxId: sandbox.sandboxId });
     for (const turn of turns) {
       console.log(`--- ${turn.label} turn ---`);
       const result = await agent.stream({
@@ -146,6 +139,6 @@ run(async () => {
       typeof session.destroy === 'function'
     )
       await session.destroy();
-    await sandboxSession.destroy();
+    await sandbox.destroy();
   }
 });

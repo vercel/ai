@@ -82,7 +82,7 @@ const TOOL_APPROVAL_STATUSES = new Set<string>([
  * counts as an approval requirement and fails closed, including unknown values
  * of malformed tool definitions.
  */
-export function requiresApproval(tool: Tool): boolean {
+export function hasDeprecatedNeedsApproval(tool: Tool): boolean {
   const needsApproval = (tool as { needsApproval?: unknown }).needsApproval;
   return needsApproval != null && needsApproval !== false;
 }
@@ -139,7 +139,7 @@ export function assertNoToolApprovalRequirements(options: {
 }): void {
   const kind = options.kind ?? 'tool';
   const toolNames = Object.entries(options.tools)
-    .filter(([, tool]) => requiresApproval(tool))
+    .filter(([, tool]) => hasDeprecatedNeedsApproval(tool))
     .map(([name]) => name);
   if (toolNames.length === 0) return;
 

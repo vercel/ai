@@ -22,11 +22,13 @@ import {
   createWriteTool,
   createWriteToolDefinition,
   type BashToolInput,
+  type EditOperations,
   type EditToolInput,
   type FindToolInput,
   type GrepToolInput,
   type LsToolInput,
   type ReadToolInput,
+  type WriteOperations,
   type WriteToolInput,
 } from '@earendil-works/pi-coding-agent';
 import { posix } from 'node:path';
@@ -435,14 +437,137 @@ function withSandboxPath<PARAMETERS extends object, DETAILS>(options: {
 }
 
 /**
+ * Wraps `EditOperations` / `WriteOperations` so every filesystem operation is
+ * pinned to a single policy-approved absolute path (and its parent directory
+ * for `mkdir`).
+ *
+ * Pi's `edit` and `write` tools run internal path normalization and alternate
+ * spelling lookups (such as Unicode space normalization or typographic
+ * apostrophe / NFD candidates) after policy evaluation. Rejecting any path
+ * other than `approvedPath` ensures Pi cannot redirect I/O to a different
+ * file or symlink than the one approved by `builtinToolApprovalPolicy`.
+ */
+function createPinnedFileOperations(options: {
+  /**
+   * Underlying sandbox operations.
+   */
+  operations: EditOperations & WriteOperations;
+
+  /**
+   * Exact absolute POSIX path approved by policy.
+   */
+  approvedPath: string;
+}): EditOperations & WriteOperations {
+  const { operations, approvedPath } = options;
+  const approvedDir = posix.dirname(approvedPath);
+  const assertApprovedPath = (filePath: string): void => {
+    if (filePath !== approvedPath) {
+      throw new Error(
+        `Refused to access '${filePath}': path differs from approved path '${approvedPath}'.`,
+      );
+    }
+  };
+  return {
+    async access(filePath) {
+      if (filePath !== approvedPath) {
+        const error = new Error(
+          `ENOENT: no such file or directory, access '${filePath}'`,
+        ) as NodeJS.ErrnoException;
+        error.code = 'ENOENT';
+        throw error;
+      }
+      await operations.access(filePath);
+    },
+    async readFile(filePath) {
+      assertApprovedPath(filePath);
+      return operations.readFile(filePath);
+    },
+    // oxlint-disable-next-line ai-sdk/require-object-parameter -- Pi `WriteOperations` signature.
+    async writeFile(filePath, content) {
+      assertApprovedPath(filePath);
+      await operations.writeFile(filePath, content);
+    },
+    async mkdir(directory) {
+      if (directory !== approvedDir) {
+        throw new Error(
+          `Refused to create directory '${directory}': outside approved path '${approvedPath}'.`,
+        );
+      }
+      await operations.mkdir(directory);
+    },
+  };
+}
+
+/**
+ * Wraps a Pi file-mutation tool (`write` or `edit`) so each call resolves
+ * `input.path` to an absolute sandbox POSIX path and runs against operations
+ * pinned strictly to that resolved path.
+ */
+function withPinnedSandboxPath<PARAMETERS extends object, DETAILS>(options: {
+  /**
+   * Creates a Pi tool instance backed by the supplied operations.
+   */
+  createTool: (
+    operations: EditOperations & WriteOperations,
+  ) => AgentTool<PARAMETERS, DETAILS>;
+
+  /**
+   * Shared sandbox operations.
+   */
+  operations: EditOperations & WriteOperations;
+
+  /**
+   * Working directory that relative paths resolve against.
+   */
+  workDir: string;
+
+  /**
+   * Home directory of the sandbox user.
+   */
+  home: string;
+}): AgentTool<PARAMETERS, DETAILS> {
+  const { createTool, operations, workDir, home } = options;
+  const baseTool = createTool(operations);
+  return {
+    ...baseTool,
+    execute: (toolCallId, input, signal, onUpdate) => {
+      const resolvedInput = resolveInputPath({ input, workDir, home });
+      const approvedPath =
+        typeof resolvedInput === 'object' &&
+        resolvedInput !== null &&
+        'path' in resolvedInput &&
+        typeof resolvedInput.path === 'string'
+          ? resolvedInput.path
+          : undefined;
+      if (approvedPath == null) {
+        throw new Error('Pi file tool input must include a string `path`.');
+      }
+      const pinnedOperations = createPinnedFileOperations({
+        operations,
+        approvedPath,
+      });
+      return createTool(pinnedOperations).execute(
+        toolCallId,
+        resolvedInput,
+        signal,
+        onUpdate,
+      );
+    },
+  };
+}
+
+/**
  * Creates Pi's built-in tools operating on a sandbox.
  *
  * The write, edit, find and ls tools are Pi's own implementations, operating
- * on the sandbox through `createPiSandboxOperations()`. Pi's read tool probes
- * the local filesystem for filename variants via `resolveReadPathAsync()`, and
- * Pi's grep and bash tools run ripgrep and a shell on the local machine, so
- * their sandbox counterparts from `createPiReadTool()`, `createPiGrepTool()`
- * and `createPiBashTool()` are used instead. A leading `~` in the `path` input
+ * on the sandbox through `createPiSandboxOperations()`. Write and edit pin
+ * their per-call operations to the exact resolved input path so Pi's internal
+ * Unicode normalization and alternate-spelling lookups cannot redirect I/O
+ * away from the policy-approved path. Pi's read tool probes the local
+ * filesystem for filename variants via `resolveReadPathAsync()`, and Pi's grep
+ * and bash tools run ripgrep and a shell on the local machine, so their
+ * sandbox counterparts from `createPiReadTool()`, `createPiGrepTool()` and
+ * `createPiBashTool()` are used instead. A leading `~` in the `path` input
  * refers to the sandbox user's home directory, and all `path` inputs are
  * resolved to absolute sandbox POSIX paths before Pi's tools run. Failures are
  * thrown, like Pi's tools throw them.
@@ -461,13 +586,17 @@ export function createPiBuiltinToolExecutors(options: {
       workDir,
       home,
     }),
-    write: withSandboxPath({
-      tool: createWriteTool(workDir, { operations }),
+    write: withPinnedSandboxPath({
+      createTool: pinnedOperations =>
+        createWriteTool(workDir, { operations: pinnedOperations }),
+      operations,
       workDir,
       home,
     }),
-    edit: withSandboxPath({
-      tool: createEditTool(workDir, { operations }),
+    edit: withPinnedSandboxPath({
+      createTool: pinnedOperations =>
+        createEditTool(workDir, { operations: pinnedOperations }),
+      operations,
       workDir,
       home,
     }),

@@ -64,13 +64,18 @@ export interface OpenResponsesProviderSettings<NAME extends string = string> {
   /**
    * Custom headers to include in the requests.
    */
-  headers?: Resolvable<Record<string, string>>;
+  headers?: Resolvable<Record<string, string | undefined>>;
 
   /**
    * Custom fetch implementation. You can use it as a middleware to intercept requests,
    * or to provide a custom fetch implementation for e.g. testing.
    */
   fetch?: FetchFunction;
+
+  /**
+   * Optional ID generator for generated parts such as URL citation sources.
+   */
+  generateId?: () => string;
 
   /**
    * Custom handler for non-successful HTTP responses.
@@ -115,6 +120,19 @@ export interface OpenResponsesProviderSettings<NAME extends string = string> {
   userAgentSuffix?: string;
 
   /**
+   * Supported URL patterns by media type that the endpoint can fetch directly.
+   *
+   * @default `{ 'image/*': [/^https?:\/\/.*$/] }`
+   */
+  supportedUrls?: OpenResponsesConfig['supportedUrls'];
+
+  /**
+   * Optional function to transform the request body before sending it to the
+   * endpoint (for example, to inject vendor-specific fields).
+   */
+  transformRequestBody?: OpenResponsesConfig['transformRequestBody'];
+
+  /**
    * Codecs for Open Responses extension tools, items, and streaming events.
    *
    * @experimental This API may change in a future release.
@@ -157,11 +175,13 @@ export function createOpenResponses<NAME extends string = string>(
       fetch: options.fetch,
       failedResponseHandler: options.failedResponseHandler,
       getResponseErrorMetadata: options.getResponseErrorMetadata,
-      generateId: () => generateId(),
+      generateId: options.generateId ?? (() => generateId()),
       extensionRegistry,
       strictResponseInput: options.strictResponseInput,
       customToolId,
       structuredOutputs: options.structuredOutputs,
+      supportedUrls: options.supportedUrls,
+      transformRequestBody: options.transformRequestBody,
     });
   };
 

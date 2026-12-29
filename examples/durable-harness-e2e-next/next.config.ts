@@ -10,6 +10,7 @@ const nextConfig = {
   // Turbo excludes .next/cache from the build outputs restored in CI.
   experimental: {
     turbopackFileSystemCacheForBuild: !process.env.CI,
+    turbopackDetectGlobalVirtualStore: true,
   },
   /*
    * Kept as runtime node_modules: the Worlds must be one module instance per

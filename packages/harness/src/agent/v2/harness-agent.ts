@@ -71,10 +71,12 @@ import { createGateBuiltinToolFunction } from './internal/create-gate-builtin-to
 import {
   createLog,
   type HarnessAgentLog,
-  type HarnessAgentLogSubmissionEvent,
   type HarnessAgentPromptCallInput,
-  type HarnessAgentSubmission,
 } from './internal/create-log';
+import {
+  findLatestPromptSubmission,
+  type HarnessAgentPromptSubmissionEvent,
+} from './internal/find-latest-prompt-submission';
 import { createStore } from './internal/create-store';
 import { resolveAuthentication } from './internal/resolve-authentication';
 import {
@@ -170,7 +172,10 @@ import {
   type ToolApprovalPolicy,
   type ToolApprovalResponseInput,
 } from './internal/tool-approval';
-import { createHarnessSandboxTemplate } from '../create-harness-sandbox-template';
+import {
+  createHarnessSandboxTemplate,
+  type HarnessSandboxTemplate,
+} from '../create-harness-sandbox-template';
 import type {
   HarnessAgentAuthentication,
   HarnessAgentSandboxConfig,
@@ -363,7 +368,12 @@ export type HarnessAgentReadStreamEnd =
  *   id: 'support-agent',
  *   harness,
  *   world,
- *   getSandboxSession: ({ sandboxId }) => sandboxProvider.getSession({ sandboxId }),
+ *   getSandboxSession: async ({ sandboxId, abortSignal, getSandboxTemplate }) =>
+ *     sandboxProvider.getOrCreateSession({
+ *       sandboxId,
+ *       abortSignal,
+ *       template: await getSandboxTemplate(),
+ *     }),
  * });
  * ```
  */
@@ -412,6 +422,10 @@ export class HarnessAgent<
   private readonly getSandboxSession: NonNullable<
     HarnessAgentSettings['getSandboxSession']
   >;
+
+  private sandboxTemplatePromise:
+    | Promise<HarnessSandboxTemplate | undefined>
+    | undefined;
 
   /**
    * The app's own tools from the `tools` setting, without the harness's
@@ -854,26 +868,39 @@ export class HarnessAgent<
    * this agent's harness and `sandboxConfig.onBootstrap`, or `undefined` if
    * neither the harness nor `sandboxConfig` requires bootstrap preparation.
    */
-  getSandboxTemplate(): ReturnType<typeof createHarnessSandboxTemplate> {
-    const { onSession: _onSession, onBootstrap, ...rest } = this.sandboxConfig;
-    return createHarnessSandboxTemplate({
-      harnesses: [this.harness],
-      sandboxConfig: {
-        ...rest,
-        ...(onBootstrap != null && {
-          onBootstrap: async ({ session, workDir, abortSignal }) => {
-            await onBootstrap({
-              session: createScopedSandboxSession({
-                session: restrictSandboxSession({ session }),
+  getSandboxTemplate(): Promise<HarnessSandboxTemplate | undefined> {
+    if (this.sandboxTemplatePromise == null) {
+      const {
+        onSession: _onSession,
+        onBootstrap,
+        ...rest
+      } = this.sandboxConfig;
+      const promise = createHarnessSandboxTemplate({
+        harnesses: [this.harness],
+        sandboxConfig: {
+          ...rest,
+          ...(onBootstrap != null && {
+            onBootstrap: async ({ session, workDir, abortSignal }) => {
+              await onBootstrap({
+                session: createScopedSandboxSession({
+                  session: restrictSandboxSession({ session }),
+                  workDir,
+                }),
                 workDir,
-              }),
-              workDir,
-              abortSignal,
-            });
-          },
-        }),
-      },
-    });
+                abortSignal,
+              });
+            },
+          }),
+        },
+      });
+      this.sandboxTemplatePromise = promise;
+      promise.catch(() => {
+        if (this.sandboxTemplatePromise === promise) {
+          this.sandboxTemplatePromise = undefined;
+        }
+      });
+    }
+    return this.sandboxTemplatePromise;
   }
 
   /**
@@ -1093,7 +1120,13 @@ export class HarnessAgent<
    * Binds this agent's sandbox resolver before operating on a session.
    */
   private bindSession(options: { session: HarnessAgentSession }): void {
-    options.session.setSandboxSessionResolver(this.getSandboxSession);
+    options.session.setSandboxSessionResolver(({ sandboxId, abortSignal }) =>
+      this.getSandboxSession({
+        sandboxId,
+        abortSignal,
+        getSandboxTemplate: () => this.getSandboxTemplate(),
+      }),
+    );
   }
 
   /**
@@ -3491,12 +3524,13 @@ async function runDrivePass(options: {
       if (scopedSandboxSession == null) {
         const resolution = (async () => {
           const sandboxSession = await session.getSandboxSession();
-          await bootstrapSandbox({
-            sandboxSession,
-            bootstrap: harness.bootstrap,
-            abortSignal: stopAbortSignal,
-          });
+          let sessionWorkDir: string;
           if (options.onBootstrap != null && options.bootstrapHash != null) {
+            await bootstrapSandbox({
+              sandboxSession,
+              bootstrap: harness.bootstrap,
+              abortSignal: stopAbortSignal,
+            });
             await runSandboxOnBootstrap({
               session: sandboxSession,
               /*
@@ -3510,8 +3544,17 @@ async function runDrivePass(options: {
               onBootstrap: options.onBootstrap,
               abortSignal: stopAbortSignal,
             });
+            sessionWorkDir = await getWorkDir();
+          } else {
+            [, sessionWorkDir] = await Promise.all([
+              bootstrapSandbox({
+                sandboxSession,
+                bootstrap: harness.bootstrap,
+                abortSignal: stopAbortSignal,
+              }),
+              getWorkDir(),
+            ]);
           }
-          const sessionWorkDir = await getWorkDir();
           const scoped = createScopedSandboxSession({
             session: sandboxSession,
             workDir: sessionWorkDir,
@@ -3552,9 +3595,11 @@ async function runDrivePass(options: {
       }
       return resolvedHomeDir;
     };
-    const getActiveBuiltinToolNames = (): ReadonlyArray<string> | undefined =>
-      findLatestPromptSubmission({ log: driveLog })?.data.settings
-        .activeBuiltinToolNames;
+    const getActiveBuiltinToolNames = (): ReadonlyArray<string> | undefined => {
+      const prompt = findLatestPromptSubmission({ log: driveLog });
+      // Missing settings must not be confused with an unrestricted prompt.
+      return prompt == null ? [] : prompt.data.settings.activeBuiltinToolNames;
+    };
     /*
      * The host tools of the turn, as recorded in its `activeTools` settings.
      * They are the only host tools that may run, so the executor can deny a
@@ -3565,7 +3610,7 @@ async function runDrivePass(options: {
     const getActiveHostToolNames = (): ReadonlyArray<string> | undefined =>
       findLatestPromptSubmission({
         log: driveLog,
-      })?.data.settings.activeTools.map(spec => spec.name);
+      })?.data.settings.activeTools.map(spec => spec.name) ?? [];
     const { executeHostTool, executeBuiltinTool, executeMcpTool } =
       createExecuteToolFunctions({
         log,
@@ -4370,60 +4415,6 @@ function assertCallOptionsSerializable(options: { callOptions: object }): void {
       );
     }
   }
-}
-
-/**
- * Prompt submission event stored in the engine log.
- */
-type HarnessAgentPromptSubmissionEvent = Omit<
-  HarnessAgentLogSubmissionEvent,
-  'data'
-> & {
-  /**
-   * Prompt submission payload.
-   */
-  readonly data: Extract<
-    HarnessAgentSubmission,
-    {
-      /**
-       * Prompt submission discriminant.
-       */
-      type: 'prompt';
-    }
-  >;
-};
-
-/**
- * Finds the latest `prompt` submission among `submissionIds` (or in the
- * current turn when `submissionIds` is omitted).
- */
-function findLatestPromptSubmission(options: {
-  log: HarnessAgentLog;
-  submissionIds?: readonly string[];
-}): HarnessAgentPromptSubmissionEvent | undefined {
-  const { log, submissionIds } = options;
-  if (submissionIds != null && submissionIds.length > 0) {
-    const submissionsById = new Map(
-      log.getSubmissions().map(submission => [submission.id, submission]),
-    );
-    for (let index = submissionIds.length - 1; index >= 0; index--) {
-      const candidate = submissionsById.get(submissionIds[index]);
-      if (candidate?.data.type === 'prompt') {
-        return candidate as HarnessAgentPromptSubmissionEvent;
-      }
-    }
-    return undefined;
-  }
-
-  const latestTurn = log.getLatestTurn();
-  if (latestTurn == null) return undefined;
-  for (let index = latestTurn.submissions.length - 1; index >= 0; index--) {
-    const candidate = latestTurn.submissions[index];
-    if (candidate?.data.type === 'prompt') {
-      return candidate as HarnessAgentPromptSubmissionEvent;
-    }
-  }
-  return undefined;
 }
 
 /**

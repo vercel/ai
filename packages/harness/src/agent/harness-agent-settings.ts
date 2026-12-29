@@ -474,7 +474,9 @@ export type HarnessAgentSettings<
   readonly harness: THarness;
 
   /**
-   * Resolves an existing sandbox session for a HarnessV2 session.
+   * Lazily resolves (resumes or creates) a sandbox session for a HarnessV2
+   * session. Receives `getSandboxTemplate` so newly created sandboxes can use
+   * this agent's bootstrap template.
    */
   readonly getSandboxSession?: HarnessAgentSandboxSessionResolver;
 

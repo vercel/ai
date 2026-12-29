@@ -1,5 +1,11 @@
 # @ai-sdk/provider-utils
 
+## 5.0.99
+
+### Patch Changes
+
+- b6942d3: fix: parse API responses with the secure JSON helpers instead of `response.json()`
+
 ## 5.0.98
 
 ### Patch Changes

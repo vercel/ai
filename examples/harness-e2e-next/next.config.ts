@@ -14,6 +14,7 @@ const nextConfig: NextConfig = {
   // Turbo excludes .next/cache from the build outputs restored in CI.
   experimental: {
     turbopackFileSystemCacheForBuild: !process.env.CI,
+    turbopackDetectGlobalVirtualStore: true,
   },
   transpilePackages: ['pi-mcp-adapter'],
   outputFileTracingIncludes: {

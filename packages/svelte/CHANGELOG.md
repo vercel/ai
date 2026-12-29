@@ -1,5 +1,36 @@
 # @ai-sdk/svelte
 
+## 5.0.212
+
+### Patch Changes
+
+- Updated dependencies [fec9dbf]
+  - ai@7.1.22
+
+## 5.0.211
+
+### Patch Changes
+
+- Updated dependencies [5c62c90]
+  - ai@7.1.21
+
+## 5.0.210
+
+### Patch Changes
+
+- 117f41e: chore: update test configuration for pnpm global virtual store
+- Updated dependencies [a49fdd1]
+  - ai@7.1.20
+
+## 5.0.209
+
+### Patch Changes
+
+- Updated dependencies [b6942d3]
+- Updated dependencies [58718c8]
+  - @ai-sdk/provider-utils@5.0.99
+  - ai@7.1.19
+
 ## 5.0.208
 
 ### Patch Changes

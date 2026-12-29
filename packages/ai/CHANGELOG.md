@@ -1,5 +1,40 @@
 # ai
 
+## 7.1.22
+
+### Patch Changes
+
+- fec9dbf: fix(ai): index tool parts in `processUIMessageStream` to avoid quadratic lookup cost during tool approval replay
+- Updated dependencies [9a541c6]
+  - @ai-sdk/gateway@4.0.182
+
+## 7.1.21
+
+### Patch Changes
+
+- 5c62c90: fix(ai): keep raw input on new dynamic tool parts so input streaming can resume, and share static and dynamic tool part updates to reduce bundle size
+- Updated dependencies [359f0de]
+- Updated dependencies [731e76e]
+- Updated dependencies [f95e48f]
+- Updated dependencies [37d7414]
+  - @ai-sdk/gateway@4.0.181
+
+## 7.1.20
+
+### Patch Changes
+
+- a49fdd1: chore(ai): share tool part schemas in UI message validation to reduce bundle size
+
+## 7.1.19
+
+### Patch Changes
+
+- b6942d3: fix: parse API responses with the secure JSON helpers instead of `response.json()`
+- 58718c8: chore: fix declaration types for TypeScript 7.1 compatibility
+- Updated dependencies [b6942d3]
+  - @ai-sdk/provider-utils@5.0.99
+  - @ai-sdk/gateway@4.0.180
+
 ## 7.1.18
 
 ### Patch Changes

@@ -1,6 +1,9 @@
 import { redactToolDefinition } from './redact-tool-definition';
 import type { LanguageModelV4Prompt } from '@ai-sdk/provider';
-import type { Context as AISDKContext } from '@ai-sdk/provider-utils';
+import {
+  secureJsonParse,
+  type Context as AISDKContext,
+} from '@ai-sdk/provider-utils';
 import {
   context,
   SpanStatusCode,
@@ -534,7 +537,7 @@ export class LegacyOpenTelemetry implements Telemetry {
         'ai.response.object': {
           output: () => {
             try {
-              return JSON.stringify(JSON.parse(event.objectText));
+              return JSON.stringify(secureJsonParse(event.objectText));
             } catch {
               return event.objectText;
             }

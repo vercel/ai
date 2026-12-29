@@ -35,7 +35,7 @@ describe('CLAUDE_CODE_BOOTSTRAP', () => {
         ],
         "files": [
           {
-            "content": "{"private":true,"dependencies":{"@anthropic-ai/claude-code":"2.1.353"}}
+            "content": "{"private":true,"dependencies":{"@anthropic-ai/claude-code":"2.1.354"}}
       ",
             "path": ".harness-bootstrap/claude-code/package.json",
           },

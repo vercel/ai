@@ -11,6 +11,8 @@ import {
   validateSandboxBootstrapSettings,
 } from './internal/sandbox-bootstrap';
 
+export type { HarnessSandboxTemplate };
+
 export async function createHarnessSandboxTemplate(options: {
   readonly harnesses: ReadonlyArray<HarnessAgentAdapter>;
   readonly sandboxConfig?: Omit<HarnessAgentSandboxConfig, 'onSession'>;

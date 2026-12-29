@@ -176,9 +176,7 @@ export interface AmazonBedrockDocumentBlock {
   document: {
     format: AmazonBedrockDocumentFormat;
     name: string;
-    source: {
-      bytes: string;
-    };
+    source: { bytes: string } | { text: string };
     citations?: {
       enabled: boolean;
     };

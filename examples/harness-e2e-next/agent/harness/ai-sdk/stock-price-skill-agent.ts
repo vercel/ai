@@ -15,12 +15,7 @@ const harness = createAiSdk({
 
 export const stockPriceSkillAiSdkHarnessAgent = new HarnessAgent({
   harness,
-  getSandboxSession: ({ sandboxId, abortSignal }) =>
-    getOrCreateHarnessSandboxSession({
-      harness,
-      sandboxId,
-      abortSignal,
-    }),
+  getSandboxSession: getOrCreateHarnessSandboxSession,
   skills: [stockPriceLookupSkill],
   telemetry: {
     integrations: [

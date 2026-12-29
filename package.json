@@ -44,7 +44,7 @@
     "konsistent": "1.0.0-beta.15",
     "konsistent-provider": "workspace:*",
     "lint-staged": "^15.5.1",
-    "next": "16.4.6",
+    "next": "16.5.3",
     "oxfmt": "^0.41.0",
     "oxlint": "^1.56.0",
     "oxlint-tsgolint": "^7.0.2009",
@@ -73,5 +73,5 @@
   "keywords": [
     "ai"
   ],
-  "packageManager": "pnpm@12.14.0"
+  "packageManager": "pnpm@12.30.1"
 }

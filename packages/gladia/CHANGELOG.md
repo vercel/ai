@@ -1,5 +1,12 @@
 # @ai-sdk/gladia
 
+## 3.0.100
+
+### Patch Changes
+
+- Updated dependencies [b6942d3]
+  - @ai-sdk/provider-utils@5.0.99
+
 ## 3.0.99
 
 ### Patch Changes

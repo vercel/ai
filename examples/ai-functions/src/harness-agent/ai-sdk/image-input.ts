@@ -1,30 +1,23 @@
 import { HarnessAgent } from '@ai-sdk/harness/agent';
 import { createAiSdk } from '@ai-sdk/harness-ai-sdk';
 import { createAiSdkBuiltinTools } from '@ai-sdk/harness-ai-sdk/builtin-tools';
-import {
-  createVercelNetworkSandboxSession,
-  resumeVercelNetworkSandboxSession,
-} from '@ai-sdk/sandbox-vercel';
 import fs from 'node:fs';
 import { getHarnessAgentAuth } from '../_auth';
+import { createExampleSandbox } from '../_sandbox';
 import { run } from '../../lib/run';
 
 run(async () => {
+  const sandbox = createExampleSandbox();
   const agent = new HarnessAgent({
     auth: getHarnessAgentAuth(),
     harness: createAiSdk({
       tools: createAiSdkBuiltinTools({ toolSearch: true }),
     }),
-    getSandboxSession: ({ sandboxId }) =>
-      resumeVercelNetworkSandboxSession({ sandboxId }),
+    getSandboxSession: sandbox.getSandboxSession,
   });
 
-  const sandboxSession = await createVercelNetworkSandboxSession({
-    timeout: 10 * 60 * 1000,
-    template: await agent.getSandboxTemplate(),
-  });
   try {
-    const session = await agent.createSession({ sandboxSession });
+    const session = await agent.createSession({ sandboxId: sandbox.sandboxId });
     const result = await agent.generate({
       session,
       messages: [
@@ -47,6 +40,6 @@ run(async () => {
     console.log('text:', result.text);
     console.log('finishReason:', result.finishReason);
   } finally {
-    await sandboxSession.destroy();
+    await sandbox.destroy();
   }
 });

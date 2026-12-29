@@ -1,6 +1,9 @@
 import type { NextConfig } from 'next';
 
 const nextConfig: NextConfig = {
+  experimental: {
+    turbopackDetectGlobalVirtualStore: true,
+  },
   rewrites: async () => {
     return [
       {

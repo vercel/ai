@@ -491,6 +491,9 @@ export function createClaudeCodeStreamPartTranslator(options: {
       if (message.type === 'system' && message.subtype === 'task_progress') {
         return [{ type: 'raw', rawValue: toJSONValue({ value: message }) }];
       }
+      if (message.type === 'rate_limit_event') {
+        return [{ type: 'raw', rawValue: toJSONValue({ value: message }) }];
+      }
       if (
         forwardSubagentText &&
         'parent_tool_use_id' in message &&

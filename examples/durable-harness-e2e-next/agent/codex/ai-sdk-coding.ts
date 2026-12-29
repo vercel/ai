@@ -8,7 +8,7 @@ import {
   bootstrapAiSdkRepo,
   refreshAiSdkRepo,
 } from '@/lib/ai-sdk-repo';
-import { createGetSandboxSession } from '@/lib/sandbox';
+import { getSandboxSession } from '@/lib/sandbox';
 import { getWorld } from '@/lib/world';
 
 const sandboxConfig = {
@@ -26,7 +26,7 @@ export const agent = new HarnessAgent({
   id: 'codex-ai-sdk-coding',
   harness: codex,
   world: getWorld(),
-  getSandboxSession: createGetSandboxSession({ harness: codex, sandboxConfig }),
+  getSandboxSession,
   instructions: aiSdkInstructions,
   sandboxConfig,
 });

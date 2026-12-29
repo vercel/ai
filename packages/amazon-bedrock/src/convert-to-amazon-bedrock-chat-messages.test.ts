@@ -2863,6 +2863,123 @@ describe('citations', () => {
     });
   });
 
+  it.each([
+    { name: 'inline text', data: { type: 'text' as const, text: 'Größe: 30' } },
+    {
+      name: 'base64 data',
+      data: {
+        type: 'data' as const,
+        data: Buffer.from('Größe: 30').toString('base64'),
+      },
+    },
+    {
+      name: 'binary data',
+      data: {
+        type: 'data' as const,
+        data: new TextEncoder().encode('Größe: 30'),
+      },
+    },
+  ])(
+    'should send a plain text document as text when citations are enabled ($name)',
+    async ({ data }) => {
+      const result = await convertToAmazonBedrockChatMessages([
+        {
+          role: 'user',
+          content: [
+            {
+              type: 'file',
+              data,
+              mediaType: 'text/plain',
+              filename: 'policy.txt',
+              providerOptions: { bedrock: { citations: { enabled: true } } },
+            },
+          ],
+        },
+      ]);
+
+      expect(result.messages[0].content[0]).toEqual({
+        document: {
+          format: 'txt',
+          name: 'policy',
+          source: { text: 'Größe: 30' },
+          citations: { enabled: true },
+        },
+      });
+    },
+  );
+
+  it('should send a plain text document as bytes when citations are not enabled', async () => {
+    const result = await convertToAmazonBedrockChatMessages([
+      {
+        role: 'user',
+        content: [
+          {
+            type: 'file',
+            data: { type: 'text', text: 'policy' },
+            mediaType: 'text/plain',
+            filename: 'policy.txt',
+          },
+        ],
+      },
+    ]);
+
+    expect(result.messages[0].content[0]).toEqual({
+      document: {
+        format: 'txt',
+        name: 'policy',
+        source: { bytes: Buffer.from('policy').toString('base64') },
+      },
+    });
+  });
+
+  it('should send a plain text tool result document as text when citations are enabled', async () => {
+    const result = await convertToAmazonBedrockChatMessages([
+      {
+        role: 'tool',
+        content: [
+          {
+            type: 'tool-result',
+            toolCallId: 'call-1',
+            toolName: 'lookup',
+            output: {
+              type: 'content',
+              value: [
+                {
+                  type: 'file',
+                  data: {
+                    type: 'data',
+                    data: Buffer.from('policy').toString('base64'),
+                  },
+                  mediaType: 'text/plain',
+                  filename: 'policy.txt',
+                  providerOptions: {
+                    bedrock: { citations: { enabled: true } },
+                  },
+                },
+              ],
+            },
+          },
+        ],
+      },
+    ]);
+
+    expect(result.messages[0].content[0]).toEqual({
+      toolResult: {
+        toolUseId: 'call-1',
+        content: [
+          {
+            document: {
+              format: 'txt',
+              name: 'policy',
+              source: { text: 'policy' },
+              citations: { enabled: true },
+            },
+          },
+        ],
+      },
+    });
+  });
+
   it('should handle citations disabled for PDF', async () => {
     const pdfData = new Uint8Array([0, 1, 2, 3]);
 

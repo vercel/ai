@@ -1,5 +1,45 @@
 # @ai-sdk/harness
 
+## 2.0.16
+
+### Patch Changes
+
+- 7309a12: fix(harness): adopt fresher external login credentials over stale session-store tokens
+- 8dad01b: fix(harness): preserve prompt context across steering-only turns
+- Updated dependencies [fec9dbf]
+  - ai@7.1.22
+
+## 2.0.15
+
+### Patch Changes
+
+- b8fbc9d: chore(harness): clarify check for deprecated tool approval config and remove obsolete TODO comment
+- Updated dependencies [5c62c90]
+  - ai@7.1.21
+
+## 2.0.14
+
+### Patch Changes
+
+- 60bb696: fix(harness): fix sandbox template DX so that the agent's templates can correctly be used in `getSandboxSession` callback
+- Updated dependencies [a49fdd1]
+  - ai@7.1.20
+
+## 2.0.13
+
+### Patch Changes
+
+- c8bde59: feat(harness): clean up `HarnessV2` spec to always use `harnessOptions` instead of `providerOptions` except for the case where it's actually referring to provider options
+- 8a7fb48: fix(harness): ensure `HarnessAgent` v2 captures performance telemetry durably
+- 3698fd5: feat(harness): improve performance by combining sandbox bootstrap in a single command
+- b6942d3: chore: annotate intentional direct JSON parsing for the new lint rule
+- 41acb58: feat(harness): consistently use `harnessMetadata: HarnessV2Metadata` in spec instead of inaccurate `providerMetadata`
+- 314f47b: feat(harness): improve performance by caching sandbox lookups during turn startup
+- Updated dependencies [b6942d3]
+- Updated dependencies [58718c8]
+  - @ai-sdk/provider-utils@5.0.99
+  - ai@7.1.19
+
 ## 2.0.12
 
 ### Patch Changes

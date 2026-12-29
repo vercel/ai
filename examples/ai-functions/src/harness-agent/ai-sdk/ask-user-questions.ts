@@ -5,27 +5,23 @@ import type {
 import { HarnessAgent } from '@ai-sdk/harness/agent';
 import { createAiSdk } from '@ai-sdk/harness-ai-sdk';
 import { createAiSdkBuiltinTools } from '@ai-sdk/harness-ai-sdk/builtin-tools';
-import {
-  createVercelNetworkSandboxSession,
-  resumeVercelNetworkSandboxSession,
-} from '@ai-sdk/sandbox-vercel';
 import type { ModelMessage } from 'ai';
 import { getHarnessAgentAuth } from '../_auth';
+import { createExampleSandbox } from '../_sandbox';
 import { run } from '../../lib/run';
 
 run(async () => {
-  const sandbox = await createVercelNetworkSandboxSession();
-  try {
-    const agent = new HarnessAgent({
-      harness: createAiSdk({
-        tools: createAiSdkBuiltinTools({ toolSearch: true }),
-      }),
-      auth: getHarnessAgentAuth(),
-      getSandboxSession: ({ sandboxId }) =>
-        resumeVercelNetworkSandboxSession({ sandboxId }),
-    });
+  const sandbox = createExampleSandbox();
+  const agent = new HarnessAgent({
+    harness: createAiSdk({
+      tools: createAiSdkBuiltinTools({ toolSearch: true }),
+    }),
+    auth: getHarnessAgentAuth(),
+    getSandboxSession: sandbox.getSandboxSession,
+  });
 
-    const session = await agent.createSession({ sandboxSession: sandbox });
+  try {
+    const session = await agent.createSession({ sandboxId: sandbox.sandboxId });
     const prompt =
       'Use your built-in question tool to ask me a 3-question quiz about movie trivia. Do not continue until I answer, then tell me my score.';
     const messages: ModelMessage[] = [{ role: 'user', content: prompt }];
@@ -111,6 +107,6 @@ run(async () => {
       throw new Error(`Expected stoppedBy='model', got ${response.stoppedBy}`);
     }
   } finally {
-    await sandbox.stop();
+    await sandbox.destroy();
   }
 });

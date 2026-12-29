@@ -576,6 +576,7 @@ async function readJSONBody({
   }
   const text = Buffer.concat(chunks).toString('utf8');
   try {
+    // oxlint-disable-next-line ai-sdk/no-direct-json-parse -- tool inputs may contain keys that the secure parser rejects.
     return await new Response(text, {
       headers: { 'content-type': 'application/json' },
     }).json();

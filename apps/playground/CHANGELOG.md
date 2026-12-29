@@ -1,5 +1,46 @@
 # ai-sdk-playground
 
+## 0.0.18
+
+### Patch Changes
+
+- Updated dependencies [9a541c6]
+- Updated dependencies [fec9dbf]
+  - @ai-sdk/gateway@4.0.182
+  - ai@7.1.22
+  - @ai-sdk/react@4.0.218
+
+## 0.0.17
+
+### Patch Changes
+
+- Updated dependencies [359f0de]
+- Updated dependencies [731e76e]
+- Updated dependencies [f95e48f]
+- Updated dependencies [5c62c90]
+- Updated dependencies [37d7414]
+  - @ai-sdk/gateway@4.0.181
+  - ai@7.1.21
+  - @ai-sdk/react@4.0.217
+
+## 0.0.16
+
+### Patch Changes
+
+- Updated dependencies [a49fdd1]
+  - ai@7.1.20
+  - @ai-sdk/react@4.0.216
+
+## 0.0.15
+
+### Patch Changes
+
+- Updated dependencies [b6942d3]
+- Updated dependencies [58718c8]
+  - ai@7.1.19
+  - @ai-sdk/gateway@4.0.180
+  - @ai-sdk/react@4.0.215
+
 ## 0.0.14
 
 ### Patch Changes

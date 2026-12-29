@@ -20,7 +20,7 @@ describe('getCodexCommand', () => {
         workDir: '/work',
       }),
     ).toMatchInlineSnapshot(
-      `"'/home/user/.ai-sdk-harness/codex' '-c' 'model_provider="aisdk"' '-c' 'model_providers.aisdk={name="AI SDK",base_url="https://api.openai.com/v1",env_key="CODEX_API_KEY",wire_api="responses",supports_websockets=false,http_headers={User-Agent="ai-sdk-harness-codex/1.0.0",x-client-app="ai-sdk-harness-codex/1.0.0"}}' '-c' 'features.apps=false' '-c' 'features.browser_use=false' '-c' 'features.computer_use=false' '-c' 'features.goals=false' '-c' 'features.hooks=false' '-c' 'features.image_generation=false' '-c' 'features.in_app_browser=false' '-c' 'features.multi_agent=false' '-c' 'features.plugins=false' '-c' 'features.remote_plugin=false' '-c' 'features.skill_search=false' '-c' 'features.sleep_tool=false' '-c' 'features.tool_suggest=false' '-c' 'features.unified_exec=false' '-c' 'features.view_image=false' '-c' 'features.default_mode_request_user_input=true' '-c' 'project_root_markers=[]' '-c' 'projects."/work".trust_level="untrusted"' '-c' 'notify=[]' '-c' 'project_doc_max_bytes=0' '-c' 'log_dir="/home/user/codex-home/log"' 'app-server' '--stdio'"`,
+      `"'/home/user/.ai-sdk-harness/codex' '-c' 'model_provider="aisdk"' '-c' 'model_providers.aisdk={name="AI SDK",base_url="https://api.openai.com/v1",env_key="CODEX_API_KEY",wire_api="responses",supports_websockets=false,http_headers={User-Agent="ai-sdk-harness-codex/1.0.0",x-client-app="ai-sdk-harness-codex/1.0.0"}}' '-c' 'features.apps=false' '-c' 'features.browser_use=false' '-c' 'features.computer_use=false' '-c' 'features.goals=false' '-c' 'features.hooks=false' '-c' 'features.image_generation=false' '-c' 'features.in_app_browser=false' '-c' 'features.multi_agent=false' '-c' 'features.plugins=false' '-c' 'features.remote_plugin=false' '-c' 'features.skill_search=false' '-c' 'features.sleep_tool=false' '-c' 'features.tool_suggest=false' '-c' 'features.unified_exec=false' '-c' 'features.unified_exec_tty=false' '-c' 'features.view_image=false' '-c' 'features.default_mode_request_user_input=true' '-c' 'project_root_markers=[]' '-c' 'projects."/work".trust_level="untrusted"' '-c' 'notify=[]' '-c' 'project_doc_max_bytes=0' '-c' 'log_dir="/home/user/codex-home/log"' 'app-server' '--stdio'"`,
     );
   });
 
@@ -81,6 +81,8 @@ describe('getCodexCommand', () => {
         "-c",
         "features.unified_exec=false",
         "-c",
+        "features.unified_exec_tty=false",
+        "-c",
         "features.view_image=false",
         "-c",
         "features.default_mode_request_user_input=true",
@@ -99,11 +101,11 @@ describe('getCodexCommand', () => {
       ]
     `);
     expect(command).toMatchInlineSnapshot(
-      `"'/codex' '-c' 'model_provider="aisdk"' '-c' 'model_providers.aisdk={name="AI SDK",base_url="https://example.com/v1\\",env_key=\\"X'\\''; touch /tmp/pwned; '\\''",env_key="CODEX_API_KEY",wire_api="responses",supports_websockets=false,http_headers={User-Agent="app",x-client-app="app"}}' '-c' 'features.apps=false' '-c' 'features.browser_use=false' '-c' 'features.computer_use=false' '-c' 'features.goals=false' '-c' 'features.hooks=false' '-c' 'features.image_generation=false' '-c' 'features.in_app_browser=false' '-c' 'features.multi_agent=false' '-c' 'features.plugins=false' '-c' 'features.remote_plugin=false' '-c' 'features.skill_search=false' '-c' 'features.sleep_tool=false' '-c' 'features.tool_suggest=false' '-c' 'features.unified_exec=false' '-c' 'features.view_image=false' '-c' 'features.default_mode_request_user_input=true' '-c' 'project_root_markers=[]' '-c' 'projects."/work".trust_level="untrusted"' '-c' 'notify=[]' '-c' 'project_doc_max_bytes=0' '-c' 'log_dir="/codex-home/log"' 'app-server' '--stdio'"`,
+      `"'/codex' '-c' 'model_provider="aisdk"' '-c' 'model_providers.aisdk={name="AI SDK",base_url="https://example.com/v1\\",env_key=\\"X'\\''; touch /tmp/pwned; '\\''",env_key="CODEX_API_KEY",wire_api="responses",supports_websockets=false,http_headers={User-Agent="app",x-client-app="app"}}' '-c' 'features.apps=false' '-c' 'features.browser_use=false' '-c' 'features.computer_use=false' '-c' 'features.goals=false' '-c' 'features.hooks=false' '-c' 'features.image_generation=false' '-c' 'features.in_app_browser=false' '-c' 'features.multi_agent=false' '-c' 'features.plugins=false' '-c' 'features.remote_plugin=false' '-c' 'features.skill_search=false' '-c' 'features.sleep_tool=false' '-c' 'features.tool_suggest=false' '-c' 'features.unified_exec=false' '-c' 'features.unified_exec_tty=false' '-c' 'features.view_image=false' '-c' 'features.default_mode_request_user_input=true' '-c' 'project_root_markers=[]' '-c' 'projects."/work".trust_level="untrusted"' '-c' 'notify=[]' '-c' 'project_doc_max_bytes=0' '-c' 'log_dir="/codex-home/log"' 'app-server' '--stdio'"`,
     );
   });
 
-  test('omits features.unified_exec=false and features.multi_agent=false when opted in', () => {
+  test('omits features.unified_exec=false, features.unified_exec_tty=false, and features.multi_agent=false when opted in', () => {
     const base = {
       executablePath: '/codex',
       provider: {
@@ -118,10 +120,12 @@ describe('getCodexCommand', () => {
 
     const withBg = getCodexCommand({ ...base, backgroundTerminals: true });
     expect(withBg).not.toContain('features.unified_exec=false');
+    expect(withBg).not.toContain('features.unified_exec_tty=false');
     expect(withBg).toContain('features.multi_agent=false');
 
     const withSubAgents = getCodexCommand({ ...base, subAgents: true });
     expect(withSubAgents).toContain('features.unified_exec=false');
+    expect(withSubAgents).toContain('features.unified_exec_tty=false');
     expect(withSubAgents).not.toContain('features.multi_agent=false');
 
     const withBoth = getCodexCommand({
@@ -130,6 +134,7 @@ describe('getCodexCommand', () => {
       subAgents: true,
     });
     expect(withBoth).not.toContain('features.unified_exec=false');
+    expect(withBoth).not.toContain('features.unified_exec_tty=false');
     expect(withBoth).not.toContain('features.multi_agent=false');
   });
 });

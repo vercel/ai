@@ -592,6 +592,7 @@ export class InMemoryWorld implements World, Storable {
   ): (request: Request) => Promise<Response> {
     return async request => {
       try {
+        // oxlint-disable-next-line ai-sdk/no-direct-json-parse -- in-process queue request, validated by the schema.
         const message = QueuePayloadSchema.parse(await request.json());
         const queueName =
           request.headers.get('x-workflow-queue-name') ?? queueNamePrefix;

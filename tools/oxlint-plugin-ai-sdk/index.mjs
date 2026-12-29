@@ -1,5 +1,6 @@
 import noAsUnknownAs from './rules/no-as-unknown-as.mjs';
 import noConditionalObjectSpread from './rules/no-conditional-object-spread.mjs';
+import noDirectJsonParse from './rules/no-direct-json-parse.mjs';
 import noProcessEnvMutation from './rules/no-process-env-mutation.mjs';
 import noPrototypeChainPropertyChecks from './rules/no-prototype-chain-property-checks.mjs';
 import noPrototypeMutation from './rules/no-prototype-mutation.mjs';
@@ -355,6 +356,7 @@ export default {
     'require-optional-properties': requireOptionalProperties,
     'no-as-unknown-as': noAsUnknownAs,
     'no-conditional-object-spread': noConditionalObjectSpread,
+    'no-direct-json-parse': noDirectJsonParse,
     'no-prototype-polluting-objects': noPrototypePollutingObjects,
     'no-prototype-chain-property-checks': noPrototypeChainPropertyChecks,
     'no-process-env-mutation': noProcessEnvMutation,

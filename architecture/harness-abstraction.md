@@ -52,7 +52,7 @@ classDiagram
     HarnessV1Adapter ..|> HarnessV1 : implements
 ```
 
-In `HarnessV2`, the caller configures `getSandboxSession({ sandboxId })` on `HarnessAgent` and passes a serializable `sandboxId` to `HarnessAgent.createSession({ sandboxId })`. On each drive, the engine resolves the sandbox session lazily, ensures the per-session work directory exists, and calls `HarnessV2.drive({ sessionId, context })`.
+In `HarnessV2`, the caller configures `getSandboxSession({ sandboxId, abortSignal, getSandboxTemplate })` on `HarnessAgent` and passes a serializable `sandboxId` to `HarnessAgent.createSession({ sandboxId })`. On each drive, the engine resolves the sandbox session lazily, ensures the per-session work directory exists, and calls `HarnessV2.drive({ sessionId, context })`.
 In legacy `HarnessV1`, the caller creates or reattaches a live `sandboxSession`, passes it to `HarnessAgent.createSession({ sandboxSession })`, and the engine calls `HarnessV1.doStart({ sandboxSession, sessionWorkDir })`.
 
 The adapter must operate on that provided sandbox.
@@ -101,7 +101,7 @@ A harness implementer consumes the `sandboxSession` supplied by `HarnessAgent` (
 
 ## Sandbox ownership and lifecycle
 
-In `HarnessV2`, `HarnessAgent` resolves sandboxes lazily via the constructor's `getSandboxSession({ sandboxId })` callback whenever a drive executes (including background queue drives in another process). Callers pass only a serializable `sandboxId` to `agent.createSession({ sandboxId })` and retain full ownership of creating, resuming, stopping, or destroying sandboxes.
+In `HarnessV2`, `HarnessAgent` resolves sandboxes lazily via the constructor's `getSandboxSession({ sandboxId, abortSignal, getSandboxTemplate })` callback whenever a drive executes (including background queue drives in another process). Callers pass only a serializable `sandboxId` to `agent.createSession({ sandboxId })` and retain full ownership of creating, resuming, stopping, or destroying sandboxes.
 
 In legacy `HarnessV1`, callers pass a live `HarnessV1NetworkSandboxSession` (or `Experimental_SandboxSession`) directly to `createSession({ sandboxSession })`. Passing `sandboxSession` directly likewise leaves its lifecycle with the caller: `session.detach()`, `session.stop()`, and `session.destroy()` call the corresponding adapter hooks and leave the sandbox unchanged.
 
@@ -109,8 +109,8 @@ In both V1 and V2, the adapter never owns the sandbox lifecycle and must never s
 
 ```mermaid
 flowchart TD
-    Template["HarnessAgent.getSandboxTemplate()"]
-    GetSandbox["getSandboxSession({ sandboxId }) creates or resumes sandbox"]
+    Template["getSandboxTemplate() (passed to getSandboxSession / agent.getSandboxTemplate())"]
+    GetSandbox["getSandboxSession({ sandboxId, abortSignal, getSandboxTemplate }) creates or resumes sandbox"]
     CreateSession["createSession({ sandboxId }) (V2) / createSession({ sandboxSession }) (V1)"]
     Setup["HarnessAgent ensures sessionWorkDir"]
     Adapter["HarnessV2.drive({ sessionId, context }) / HarnessV1.doStart(...)"]

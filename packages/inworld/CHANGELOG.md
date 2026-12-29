@@ -1,5 +1,12 @@
 # @ai-sdk/inworld
 
+## 3.0.8
+
+### Patch Changes
+
+- Updated dependencies [b6942d3]
+  - @ai-sdk/provider-utils@5.0.99
+
 ## 3.0.7
 
 ### Patch Changes

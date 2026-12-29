@@ -20,17 +20,7 @@ will exceed sandbox memory. When asked to do this, use the corresponding
 
 export const aiSdkCodingHarnessAgent = new HarnessAgent({
   harness: claudeCode,
-  getSandboxSession: ({ sandboxId, abortSignal }) =>
-    getOrCreateHarnessSandboxSession({
-      harness: claudeCode,
-      sandboxConfig: {
-        workDir: aiSdkSandboxWorkDir,
-        bootstrapHash: aiSdkSandboxBootstrapHash,
-        onBootstrap: bootstrapAiSdkRepo,
-      },
-      sandboxId,
-      abortSignal,
-    }),
+  getSandboxSession: getOrCreateHarnessSandboxSession,
   instructions,
   sandboxConfig: {
     workDir: aiSdkSandboxWorkDir,

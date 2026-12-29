@@ -16,12 +16,7 @@ import type { InferUITools, UIMessage } from 'ai';
 
 export const weatherApprovalPiHarnessAgent = new HarnessAgent({
   harness: pi,
-  getSandboxSession: ({ sandboxId, abortSignal }) =>
-    getOrCreateHarnessSandboxSession({
-      harness: pi,
-      sandboxId,
-      abortSignal,
-    }),
+  getSandboxSession: getOrCreateHarnessSandboxSession,
   instructions: weatherInstructions,
   skills: [weatherForecastSkill, weatherCodesSkill],
   tools: { get_weather: weatherTool },

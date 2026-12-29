@@ -3,7 +3,7 @@ import { openCode } from '@ai-sdk/harness-opencode';
 import type { InferUITools, UIMessage } from 'ai';
 import { addNoteTool } from '@/lib/add-note-tool';
 import { badMarkerTool } from '@/lib/bad-marker-tool';
-import { createGetSandboxSession } from '@/lib/sandbox';
+import { getSandboxSession } from '@/lib/sandbox';
 import { getWorld } from '@/lib/world';
 
 /**
@@ -15,7 +15,7 @@ export const agent = new HarnessAgent({
   id: 'opencode-basic',
   harness: openCode,
   world: getWorld(),
-  getSandboxSession: createGetSandboxSession({ harness: openCode }),
+  getSandboxSession,
   tools: { badMarker: badMarkerTool, addNote: addNoteTool },
 });
 

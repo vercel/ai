@@ -1,16 +1,14 @@
 import { HarnessAgent } from '@ai-sdk/harness/agent';
 import { createPi } from '@ai-sdk/harness-pi';
-import {
-  createVercelNetworkSandboxSession,
-  resumeVercelNetworkSandboxSession,
-} from '@ai-sdk/sandbox-vercel';
 import { tool } from 'ai';
 import { z } from 'zod/v4';
 import { getHarnessAgentAuth } from '../_auth';
+import { createExampleSandbox } from '../_sandbox';
 import { printFullStream } from '../../lib/print-full-stream';
 import { run } from '../../lib/run';
 
 run(async () => {
+  const sandbox = createExampleSandbox();
   let pauseRequested = false;
   let activeSession:
     | Awaited<ReturnType<typeof agent.createSession>>
@@ -19,8 +17,7 @@ run(async () => {
   const agent = new HarnessAgent({
     auth: getHarnessAgentAuth(),
     harness: createPi(),
-    getSandboxSession: ({ sandboxId }) =>
-      resumeVercelNetworkSandboxSession({ sandboxId }),
+    getSandboxSession: sandbox.getSandboxSession,
     tools: {
       getFirstClue: tool({
         description:
@@ -53,12 +50,8 @@ run(async () => {
     },
   });
 
-  const sandboxSession = await createVercelNetworkSandboxSession({
-    timeout: 10 * 60 * 1000,
-    template: await agent.getSandboxTemplate(),
-  });
   try {
-    const session = await agent.createSession({ sandboxSession });
+    const session = await agent.createSession({ sandboxId: sandbox.sandboxId });
     activeSession = session;
 
     let text = '';
@@ -119,6 +112,6 @@ run(async () => {
       typeof activeSession.destroy === 'function'
     )
       await activeSession.destroy();
-    await sandboxSession.destroy();
+    await sandbox.destroy();
   }
 });

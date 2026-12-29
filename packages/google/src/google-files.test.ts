@@ -598,6 +598,37 @@ describe('GoogleFiles', () => {
         ).rejects.toThrow(/No upload URL/);
       });
 
+      it('should throw when the upload response has no file', async () => {
+        const mockFetch = vi
+          .fn()
+          .mockResolvedValueOnce(
+            new Response(null, {
+              headers: {
+                'x-goog-upload-url': 'https://upload.example.com/session',
+              },
+            }),
+          )
+          .mockResolvedValueOnce(new Response('{}'));
+
+        const files = new GoogleFiles({
+          provider: 'google.files',
+          baseURL: 'https://generativelanguage.googleapis.com/v1beta',
+          headers: () => ({}),
+          fetch: mockFetch,
+        });
+
+        await expect(
+          files.uploadFile({
+            data: { type: 'data', data: new Uint8Array([1]) },
+            mediaType: 'text/plain',
+          }),
+        ).rejects.toMatchObject({
+          name: 'AI_APICallError',
+          message: 'Invalid JSON response',
+          url: 'https://generativelanguage.googleapis.com/upload/v1beta/files',
+        });
+      });
+
       it('should throw when upload request fails', async () => {
         const { files } = createMockFiles({ uploadStatus: 500 });
 

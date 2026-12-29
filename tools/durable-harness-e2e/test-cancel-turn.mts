@@ -140,6 +140,10 @@ async function startDevServer(): Promise<DevServer> {
     cwd: repoRoot,
     detached: true,
     stdio: ['ignore', logFd, logFd],
+    env: {
+      ...process.env,
+      WORKFLOW_LOCAL_DATA_DIR: join(logDir, 'world'),
+    },
   });
   let exited = false;
   const server: DevServer = {

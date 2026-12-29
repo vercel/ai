@@ -1,5 +1,12 @@
 # @ai-sdk/parallel
 
+## 3.0.27
+
+### Patch Changes
+
+- Updated dependencies [b6942d3]
+  - @ai-sdk/provider-utils@5.0.99
+
 ## 3.0.26
 
 ### Patch Changes

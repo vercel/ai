@@ -14,12 +14,7 @@ const harness = createAiSdk({
 
 export const mcpContext7AiSdkHarnessAgent = new HarnessAgent({
   harness,
-  getSandboxSession: ({ sandboxId, abortSignal }) =>
-    getOrCreateHarnessSandboxSession({
-      harness,
-      sandboxId,
-      abortSignal,
-    }),
+  getSandboxSession: getOrCreateHarnessSandboxSession,
   mcpServers: {
     context7: { url: 'https://mcp.context7.com/mcp' },
   },

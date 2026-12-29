@@ -89,16 +89,18 @@ const agent = new HarnessAgent({
   id: 'coding-assistant',
   harness: claudeCode,
   world: createWorld(),
-  getSandboxSession: async ({ sandboxId }) => {
+  getSandboxSession: async ({ sandboxId, abortSignal, getSandboxTemplate }) => {
     try {
-      return await resumeVercelNetworkSandboxSession({ sandboxId });
+      return await resumeVercelNetworkSandboxSession({
+        sandboxId,
+        abortSignal,
+      });
     } catch {
       return createVercelNetworkSandboxSession({
         sandboxId,
+        abortSignal,
         runtime: 'node24',
-        template: await createHarnessSandboxTemplate({
-          harnesses: [claudeCode],
-        }),
+        template: await getSandboxTemplate(),
       });
     }
   },

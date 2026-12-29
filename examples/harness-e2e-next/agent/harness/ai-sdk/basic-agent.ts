@@ -15,12 +15,7 @@ const harness = createAiSdk({
 
 export const aiSdkHarnessAgent = new HarnessAgent({
   harness,
-  getSandboxSession: ({ sandboxId, abortSignal }) =>
-    getOrCreateHarnessSandboxSession({
-      harness,
-      sandboxId,
-      abortSignal,
-    }),
+  getSandboxSession: getOrCreateHarnessSandboxSession,
   tools: { getUserName: getUserNameTool },
   telemetry: {
     integrations: [

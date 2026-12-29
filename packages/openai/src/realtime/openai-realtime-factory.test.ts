@@ -181,7 +181,7 @@ describe('OpenAI realtime factory getToken', () => {
             'openai-organization': 'org-test',
             'openai-project': 'proj-test',
             'x-custom': 'value',
-            'Content-Type': 'application/json',
+            'content-type': 'application/json',
           }),
           body: JSON.stringify({
             session: { type: 'realtime', model: options.model },
@@ -221,7 +221,11 @@ describe('OpenAI realtime factory getToken', () => {
         apiKey: 'test-key',
         fetch: customFetch,
       }).experimental_realtime.getToken({ model: 'not-yet-released' }),
-    ).rejects.toThrow('404 Unknown model');
+    ).rejects.toMatchObject({
+      name: 'AI_APICallError',
+      statusCode: 404,
+      responseBody: 'Unknown model',
+    });
     expect(customFetch).toHaveBeenCalledTimes(1);
   });
 });

@@ -1,5 +1,42 @@
 # @ai-sdk/harness-cline
 
+## 1.0.156
+
+### Patch Changes
+
+- Updated dependencies [7309a12]
+- Updated dependencies [8dad01b]
+  - @ai-sdk/harness@2.0.16
+
+## 1.0.155
+
+### Patch Changes
+
+- cfc27f4: fix(harness-cline): use shared glob matcher instead of `path.matchesGlob`
+- Updated dependencies [b8fbc9d]
+  - @ai-sdk/harness@2.0.15
+
+## 1.0.154
+
+### Patch Changes
+
+- Updated dependencies [60bb696]
+  - @ai-sdk/harness@2.0.14
+
+## 1.0.153
+
+### Patch Changes
+
+- Updated dependencies [b6942d3]
+- Updated dependencies [c8bde59]
+- Updated dependencies [8a7fb48]
+- Updated dependencies [3698fd5]
+- Updated dependencies [b6942d3]
+- Updated dependencies [41acb58]
+- Updated dependencies [314f47b]
+  - @ai-sdk/provider-utils@5.0.99
+  - @ai-sdk/harness@2.0.13
+
 ## 1.0.152
 
 ### Patch Changes

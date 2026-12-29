@@ -1,5 +1,48 @@
 # @ai-sdk/harness-codex
 
+## 2.0.16
+
+### Patch Changes
+
+- Updated dependencies [7309a12]
+- Updated dependencies [8dad01b]
+  - @ai-sdk/harness@2.0.16
+
+## 2.0.15
+
+### Patch Changes
+
+- 69ffb47: fix(harness-codex): fix `unified_exec` to not get re-enabled by the Codex SDK
+- Updated dependencies [b8fbc9d]
+  - @ai-sdk/harness@2.0.15
+
+## 2.0.14
+
+### Patch Changes
+
+- Updated dependencies [60bb696]
+  - @ai-sdk/harness@2.0.14
+
+## 2.0.13
+
+### Patch Changes
+
+- c8bde59: feat(harness): clean up `HarnessV2` spec to always use `harnessOptions` instead of `providerOptions` except for the case where it's actually referring to provider options
+- 9591382: feat(harness-codex): improve performance by optimizing bridge-related RPCs
+- a6939f7: feat(harness-codex): improve performance by optimizing Codex sandbox operations on turn startup
+- c92af62: fix(harness-codex): require `item/tool/call` to match the started `dynamicToolCall` item
+- Updated dependencies [b6942d3]
+- Updated dependencies [c8bde59]
+- Updated dependencies [8a7fb48]
+- Updated dependencies [05831f1]
+- Updated dependencies [3698fd5]
+- Updated dependencies [b6942d3]
+- Updated dependencies [41acb58]
+- Updated dependencies [314f47b]
+  - @ai-sdk/provider-utils@5.0.99
+  - @ai-sdk/mcp@2.0.122
+  - @ai-sdk/harness@2.0.13
+
 ## 2.0.12
 
 ### Patch Changes

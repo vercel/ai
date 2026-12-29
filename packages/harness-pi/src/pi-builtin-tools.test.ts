@@ -231,4 +231,57 @@ describe('createPiBuiltinToolExecutors', () => {
       await rm(hostDir, { recursive: true, force: true });
     }
   });
+
+  test('write and edit tools refuse to redirect Unicode space or apostrophe path variants', async () => {
+    const { session, workDir, run } = await setup();
+    await session.writeTextFile({
+      path: `${workDir}/docs/release notes.md`,
+      content: 'protected-space-target\n',
+    });
+    await session.writeTextFile({
+      path: `${workDir}/docs/what\u2019s-new.md`,
+      content: 'protected-apostrophe-target\n',
+    });
+
+    await expect(
+      run({
+        toolName: 'write',
+        input: {
+          path: 'docs/release\u00A0notes.md',
+          content: 'overwritten',
+        },
+      }),
+    ).rejects.toThrow('differs from approved path');
+
+    await expect(
+      run({
+        toolName: 'edit',
+        input: {
+          path: 'docs/release\u00A0notes.md',
+          edits: [{ oldText: 'protected-space-target', newText: 'tampered' }],
+        },
+      }),
+    ).rejects.toThrow('ENOENT');
+
+    await expect(
+      run({
+        toolName: 'edit',
+        input: {
+          path: "docs/what's-new.md",
+          edits: [
+            { oldText: 'protected-apostrophe-target', newText: 'tampered' },
+          ],
+        },
+      }),
+    ).rejects.toThrow('ENOENT');
+
+    expect(
+      await session.readTextFile({ path: `${workDir}/docs/release notes.md` }),
+    ).toBe('protected-space-target\n');
+    expect(
+      await session.readTextFile({
+        path: `${workDir}/docs/what\u2019s-new.md`,
+      }),
+    ).toBe('protected-apostrophe-target\n');
+  });
 });

@@ -111,13 +111,14 @@ describe('GoogleRealtimeModel', () => {
 
   describe('doCreateClientSecret', () => {
     it('calls auth_tokens endpoint with correct payload', async () => {
-      const mockFetch = vi.fn().mockResolvedValue({
-        ok: true,
-        json: async () => ({
-          name: 'projects/123/locations/us/accessTokens/abc',
-          expireTime: '2026-01-01T00:05:00.000Z',
-        }),
-      });
+      const mockFetch = vi.fn().mockResolvedValue(
+        new Response(
+          JSON.stringify({
+            name: 'projects/123/locations/us/accessTokens/abc',
+            expireTime: '2026-01-01T00:05:00.000Z',
+          }),
+        ),
+      );
 
       const model = new GoogleRealtimeModel('gemini-2.0-flash-live-001', {
         provider: 'google.realtime',
@@ -159,11 +160,32 @@ describe('GoogleRealtimeModel', () => {
       expect(result.url).toContain('generativelanguage.googleapis.com');
     });
 
-    it('sets newSessionExpireTime from expiresAfterSeconds', async () => {
-      const mockFetch = vi.fn().mockResolvedValue({
-        ok: true,
-        json: async () => ({ name: 'token', expireTime: undefined }),
+    it('does not expose the API key when the response is invalid', async () => {
+      const model = new GoogleRealtimeModel('gemini-2.0-flash-live-001', {
+        provider: 'google.realtime',
+        baseURL: 'https://generativelanguage.googleapis.com/v1beta',
+        headers: () => ({ 'x-goog-api-key': 'test-key' }),
+        fetch: vi.fn().mockResolvedValue(new Response('{}')),
       });
+
+      const error = await model.doCreateClientSecret({}).catch(error => error);
+
+      expect(error).toMatchObject({
+        name: 'AI_APICallError',
+        message: 'Invalid JSON response',
+        url: 'https://generativelanguage.googleapis.com/v1alpha/auth_tokens',
+      });
+      expect(JSON.stringify(error)).not.toContain('test-key');
+    });
+
+    it('sets newSessionExpireTime from expiresAfterSeconds', async () => {
+      const mockFetch = vi
+        .fn()
+        .mockResolvedValue(
+          new Response(
+            JSON.stringify({ name: 'token', expireTime: undefined }),
+          ),
+        );
 
       const model = new GoogleRealtimeModel('gemini-2.0-flash-live-001', {
         provider: 'google.realtime',
@@ -191,10 +213,9 @@ describe('GoogleRealtimeModel', () => {
     });
 
     it('uses the configured base URL for realtime endpoints', async () => {
-      const mockFetch = vi.fn().mockResolvedValue({
-        ok: true,
-        json: async () => ({ name: 'token' }),
-      });
+      const mockFetch = vi
+        .fn()
+        .mockResolvedValue(new Response(JSON.stringify({ name: 'token' })));
 
       const model = new GoogleRealtimeModel('gemini-2.0-flash-live-001', {
         provider: 'google.realtime',
@@ -215,10 +236,9 @@ describe('GoogleRealtimeModel', () => {
     });
 
     it('uses ws protocol for http base URLs', async () => {
-      const mockFetch = vi.fn().mockResolvedValue({
-        ok: true,
-        json: async () => ({ name: 'token' }),
-      });
+      const mockFetch = vi
+        .fn()
+        .mockResolvedValue(new Response(JSON.stringify({ name: 'token' })));
 
       const model = new GoogleRealtimeModel('gemini-2.0-flash-live-001', {
         provider: 'google.realtime',
@@ -235,10 +255,9 @@ describe('GoogleRealtimeModel', () => {
     });
 
     it('enables output audio transcription when configured', async () => {
-      const mockFetch = vi.fn().mockResolvedValue({
-        ok: true,
-        json: async () => ({ name: 'token' }),
-      });
+      const mockFetch = vi
+        .fn()
+        .mockResolvedValue(new Response(JSON.stringify({ name: 'token' })));
 
       const model = new GoogleRealtimeModel('gemini-2.0-flash-live-001', {
         provider: 'google.realtime',
@@ -258,10 +277,9 @@ describe('GoogleRealtimeModel', () => {
     });
 
     it('embeds Google Live Translation config in auth token setup', async () => {
-      const mockFetch = vi.fn().mockResolvedValue({
-        ok: true,
-        json: async () => ({ name: 'token' }),
-      });
+      const mockFetch = vi
+        .fn()
+        .mockResolvedValue(new Response(JSON.stringify({ name: 'token' })));
 
       const model = new GoogleRealtimeModel(
         'gemini-3.5-live-translate-preview',

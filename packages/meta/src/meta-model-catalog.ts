@@ -144,8 +144,7 @@ function createLanguageModelEntry(efforts: MetaReasoningEfforts) {
         objectGeneration: true,
         tools: { usage: true, streaming: true },
         reasoning: { support: true, efforts },
-        // Models are sent as reasoning models, which omits sampling settings.
-        sampling: { temperature: false, topP: false, logprobs: false },
+        sampling: { temperature: true, topP: true, logprobs: false },
       },
     },
     providerOptions: {

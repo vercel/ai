@@ -10,12 +10,7 @@ import type { InferUITools, UIMessage } from 'ai';
 
 export const openCodeHarnessAgent = new HarnessAgent({
   harness: openCode,
-  getSandboxSession: ({ sandboxId, abortSignal }) =>
-    getOrCreateHarnessSandboxSession({
-      harness: openCode,
-      sandboxId,
-      abortSignal,
-    }),
+  getSandboxSession: getOrCreateHarnessSandboxSession,
   tools: { getUserName: getUserNameTool },
   // Observability wired in code (dev/testing app). Trace tree + diagnostics
   // print to the `pnpm dev` terminal; the file reporter writes a per-agent
