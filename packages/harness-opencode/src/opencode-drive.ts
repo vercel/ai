@@ -49,6 +49,7 @@ import {
   collectPendingTurnPrompts,
   type OpenCodeCheckpointValue,
   type OpenCodeLogState,
+  type OpenCodeModelEffectInput,
   type OpenCodeModelEffectValue,
   type OpenCodePromptSubmission,
   readOpenCodeLogState,
@@ -739,7 +740,21 @@ export class OpenCodeDrive {
 
     let cancelled = false;
     let suspended = false;
-    let modelOrdinal = 0;
+    const modelKeyPrefix = `model:${turnIndex}:`;
+    const modelEffects = alreadyStarted
+      ? this.context.log.getEffects({ keyPrefix: modelKeyPrefix })
+      : [];
+    const recordedRequests = modelEffects
+      .map(({ start: { data }, end }) => ({
+        ordinal: Number(data.key.slice(modelKeyPrefix.length)),
+        input: data.input as OpenCodeModelEffectInput,
+        deliveredSubmissionIds: data.deliveredSubmissionIds,
+        completed: end?.data.output.type === 'result',
+      }))
+      .sort((a, b) => a.ordinal - b.ordinal);
+    let nextOrdinal = (recordedRequests.at(-1)?.ordinal ?? -1) + 1;
+    const nextPrimary = () =>
+      recordedRequests.find(({ input }) => input.primary !== false);
     let turnUsage: HarnessV2Usage = createEmptyHarnessV2Usage();
     /**
      * Live model effect kept open until OpenCode finishes emitting stream parts
@@ -768,6 +783,7 @@ export class OpenCodeDrive {
     };
     const pendingStepEffects: ActiveModelEffectEntry[] = [];
     let activeStep: ActiveModelEffectEntry | undefined;
+    let lastPrimaryEffect: Promise<void> | undefined;
     const commitStepEffect = async () => {
       const entry = activeStep;
       activeStep = undefined;
@@ -775,8 +791,12 @@ export class OpenCodeDrive {
       entry.resolveStepDone();
       await entry.promise;
     };
-    const drainActiveModelEffects = async () => {
-      while (activeStep != null || pendingStepEffects.length > 0) {
+    const drainActiveModelEffects = async (beforeSequence = Infinity) => {
+      while (
+        activeStep != null ||
+        (pendingStepEffects.length > 0 &&
+          pendingStepEffects[0].afterSequence < beforeSequence)
+      ) {
         activeStep ??= pendingStepEffects.shift();
         await commitStepEffect();
       }
@@ -847,8 +867,7 @@ export class OpenCodeDrive {
       if (cancelled || suspended || this.halted || activeHost == null) {
         return steerQueue;
       }
-      const nextEffectKey = `model:${turnIndex}:${modelOrdinal}`;
-      if (this.state.completedModelEffects.has(nextEffectKey)) {
+      if (nextPrimary()?.completed) {
         return steerQueue;
       }
       const undelivered = this.context.log.getUndeliveredSubmissions();
@@ -941,11 +960,32 @@ export class OpenCodeDrive {
         }
         const rawBody = await request.clone().text();
         const digest = createHash('sha256').update(rawBody).digest('hex');
-        const ordinal = modelOrdinal;
-        modelOrdinal += 1;
-        const effectKey = `model:${turnIndex}:${ordinal}`;
-
-        const claimedSteers = pendingSteerIds.splice(0);
+        const primary = afterSequence != null;
+        const canReplay = (input: OpenCodeModelEffectInput) =>
+          input.primary == null || input.primary === primary;
+        let match = recordedRequests.findIndex(({ input }) => canReplay(input));
+        if (match !== -1 && recordedRequests[match].input.primary == null) {
+          const exact = recordedRequests.findIndex(
+            ({ input }) => input.digest === digest && canReplay(input),
+          );
+          if (exact !== -1) match = exact;
+        }
+        const recorded =
+          match === -1 ? undefined : recordedRequests.splice(match, 1)[0];
+        const effectKey = `${modelKeyPrefix}${recorded?.ordinal ?? nextOrdinal++}`;
+        const nextRecorded = nextPrimary();
+        const claimedSteers =
+          primary && !recorded?.completed
+            ? [
+                ...(recorded?.deliveredSubmissionIds ?? []),
+                ...pendingSteerIds.splice(0),
+              ]
+            : [];
+        if (recorded?.deliveredSubmissionIds.length) {
+          await injectRecordedSteers({
+            steerIds: recorded.deliveredSubmissionIds,
+          });
+        }
 
         if (cancelled || suspended || this.halted) {
           throw new HarnessCancellationError();
@@ -971,6 +1011,7 @@ export class OpenCodeDrive {
         const effectSettled = new Promise<void>(resolve => {
           resolveEffectSettled = resolve;
         });
+        const precedingPrimary = lastPrimaryEffect;
 
         const effectPromise = this.context.effect<OpenCodeModelEffectValue>({
           key: effectKey,
@@ -980,6 +1021,7 @@ export class OpenCodeDrive {
             url: request.url,
             digest,
             model: resolvedModelId,
+            primary,
           },
           deliveredSubmissionIds:
             claimedSteers.length > 0 ? claimedSteers : undefined,
@@ -1030,12 +1072,16 @@ export class OpenCodeDrive {
               body,
             };
 
-            if (afterSequence == null) return value;
+            if (!primary) {
+              await precedingPrimary;
+              return value;
+            }
 
             let resolveStepDone!: () => void;
             const stepDone = new Promise<void>(resolve => {
               resolveStepDone = resolve;
             });
+            lastPrimaryEffect = effectSettled;
             pendingStepEffects.push({
               afterSequence,
               effectContext,
@@ -1070,13 +1116,7 @@ export class OpenCodeDrive {
                * promotes them at the next step boundary instead of ending the
                * turn early.
                */
-              const nextEffectKey = `model:${turnIndex}:${ordinal + 1}`;
-              const nextRecorded =
-                this.state.completedModelEffects.get(nextEffectKey);
-              if (
-                nextRecorded != null &&
-                nextRecorded.deliveredSubmissionIds.length > 0
-              ) {
+              if (nextRecorded?.deliveredSubmissionIds.length) {
                 await injectRecordedSteers({
                   steerIds: nextRecorded.deliveredSubmissionIds,
                 });
@@ -1361,6 +1401,9 @@ export class OpenCodeDrive {
             const partId = `${assistantId}:${ordinal}`;
 
             switch (event.type) {
+              case 'session.compaction.started':
+                await drainActiveModelEffects(event.durable.seq);
+                break;
               case 'session.step.started':
                 await commitStepEffect();
                 while (
