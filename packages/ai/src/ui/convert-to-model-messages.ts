@@ -63,29 +63,73 @@ export async function convertToModelMessages<UI_MESSAGE extends UIMessage>(
   warnIfUIMessageHasDeprecatedRawInput(messages);
 
   // A later user message supersedes unresolved approval requests. Keeping
-  // those requests would leave unmatched tool calls at the user boundary.
+  // those requests (or sibling approved-but-unexecuted tool calls from the
+  // same incomplete step) would leave unmatched tool calls at the user boundary.
   const lastUserMessageIndex = messages.reduce(
     (lastIndex, message, index) =>
       message.role === 'user' ? index : lastIndex,
     -1,
   );
 
-  if (options?.ignoreIncompleteToolCalls || lastUserMessageIndex > 0) {
-    messages = messages.map((message, messageIndex) => ({
-      ...message,
-      parts: message.parts.filter(
-        part =>
-          !isToolUIPart(part) ||
-          ((part.state !== 'approval-requested' ||
-            messageIndex >= lastUserMessageIndex) &&
-            (!options?.ignoreIncompleteToolCalls ||
-              part.state === 'approval-responded' ||
-              (part.state === 'output-available' &&
-                part.preliminary !== true) ||
-              part.state === 'output-error' ||
-              part.state === 'output-denied')),
-      ),
-    }));
+  const ignoreIncompleteToolCalls = Boolean(options?.ignoreIncompleteToolCalls);
+
+  if (ignoreIncompleteToolCalls || lastUserMessageIndex > 0) {
+    messages = messages.map((message, messageIndex) => {
+      const isBeforeLastUserMessage = messageIndex < lastUserMessageIndex;
+
+      if (!ignoreIncompleteToolCalls && !isBeforeLastUserMessage) {
+        return message;
+      }
+
+      let stepIndex = 0;
+      const incompleteStepsBeforeLastUserMessage = new Set<number>();
+
+      if (isBeforeLastUserMessage) {
+        for (const part of message.parts) {
+          if (part.type === 'step-start' || part.type === 'steering-message') {
+            stepIndex++;
+          } else if (
+            isToolUIPart(part) &&
+            (part.state === 'approval-requested' ||
+              (ignoreIncompleteToolCalls && !isCompletedToolUIPart(part)))
+          ) {
+            incompleteStepsBeforeLastUserMessage.add(stepIndex);
+          }
+        }
+      }
+
+      stepIndex = 0;
+      return {
+        ...message,
+        parts: message.parts.filter(part => {
+          if (part.type === 'step-start' || part.type === 'steering-message') {
+            stepIndex++;
+            return true;
+          }
+
+          if (!isToolUIPart(part)) {
+            return true;
+          }
+
+          if (isBeforeLastUserMessage) {
+            if (part.state === 'approval-requested') {
+              return false;
+            }
+
+            const { approval } = part;
+            if (
+              incompleteStepsBeforeLastUserMessage.has(stepIndex) &&
+              part.state === 'approval-responded' &&
+              approval?.approved !== false
+            ) {
+              return false;
+            }
+          }
+
+          return !ignoreIncompleteToolCalls || isCompletedToolUIPart(part);
+        }),
+      };
+    });
   }
 
   type ToolPart =
@@ -519,6 +563,15 @@ export async function convertToModelMessages<UI_MESSAGE extends UIMessage>(
   }
 
   return modelMessages;
+}
+
+function isCompletedToolUIPart(part: ToolUIPart | DynamicToolUIPart): boolean {
+  return (
+    part.state === 'approval-responded' ||
+    (part.state === 'output-available' && part.preliminary !== true) ||
+    part.state === 'output-error' ||
+    part.state === 'output-denied'
+  );
 }
 
 function convertUserContentUIPart(
