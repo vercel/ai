@@ -69,7 +69,8 @@ walk_refs() {
     else
       rel_item="$walk_prefix/$item_name"
     fi
-    item_canon=$(resolve_canon "$item") || continue
+    resolve_canon "$item" || continue
+    item_canon=$resolved_canon
     is_confined "$item_canon" || continue
     if [ -d "$item_canon" ]; then
       case "$VISITED_DIRS" in
@@ -107,7 +108,8 @@ for dir in "$@"; do
     break
   fi
   [ -d "$dir" ] || continue
-  dir_canon=$(resolve_canon "$dir") || continue
+  resolve_canon "$dir" || continue
+  dir_canon=$resolved_canon
   is_confined "$dir_canon" || continue
   for entry in "$dir_canon"/*; do
     if [ "$TOTAL_FILES" -ge "$MAX_FILES" ] || [ "$TOTAL_BYTES" -ge "$MAX_TOTAL_BYTES" ]; then
@@ -116,12 +118,14 @@ for dir in "$@"; do
     [ -e "$entry" ] || continue
     folder=\${entry##*/}
     [ "$folder" != "node_modules" ] || continue
-    skill_canon=$(resolve_canon "$entry") || continue
+    resolve_canon "$entry" || continue
+    skill_canon=$resolved_canon
     is_confined "$skill_canon" || continue
     [ -d "$skill_canon" ] || continue
     skill_md="$skill_canon/SKILL.md"
     [ -f "$skill_md" ] || continue
-    skill_md_canon=$(resolve_canon "$skill_md") || continue
+    resolve_canon "$skill_md" || continue
+    skill_md_canon=$resolved_canon
     is_confined "$skill_md_canon" || continue
     remaining=$((MAX_TOTAL_BYTES - TOTAL_BYTES))
     if [ "$remaining" -le 0 ]; then
