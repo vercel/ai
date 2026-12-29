@@ -8,6 +8,7 @@ import {
   languageModelDefinitions,
   listedLanguageRequestConfig,
   maasModelDefinitions,
+  openaiModelDefinitions,
   speechModelDefinitions,
   transcriptionModelDefinitions,
   videoModelDefinitions,
@@ -17,6 +18,7 @@ import {
   type GoogleVertexImageModelRow,
   type GoogleVertexLanguageModelRow,
   type GoogleVertexMaasModelRow,
+  type GoogleVertexOpenAIModelRow,
   type GoogleVertexSpeechModelRow,
   type GoogleVertexTranscriptionModelRow,
   type GoogleVertexVideoModelRow,
@@ -365,6 +367,32 @@ export const googleVertexAnthropicModelCatalog = Object.fromEntries(
       } as const;
       return [id, entry satisfies ModelEntry];
     }),
+);
+
+export const googleVertexOpenAIModelCatalog = Object.fromEntries(
+  Object.entries<GoogleVertexOpenAIModelRow>(openaiModelDefinitions).map(
+    ([id, row]) => {
+      const entry = {
+        capabilities: {
+          language: {
+            inputs: { image: row.image, audio: false },
+            objectGeneration: row.objectGeneration,
+            tools: {
+              usage: row.tools,
+              streaming: row.toolStreaming,
+            },
+            reasoning: { support: row.reasoning },
+            sampling: {
+              temperature: 'unknown',
+              topP: 'unknown',
+              logprobs: 'unknown',
+            },
+          },
+        },
+      } as const;
+      return [id, entry satisfies ModelEntry];
+    },
+  ),
 );
 
 export const googleVertexXaiModelCatalog = Object.fromEntries(

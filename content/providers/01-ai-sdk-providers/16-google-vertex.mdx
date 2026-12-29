@@ -2313,6 +2313,164 @@ See also [Anthropic Model Comparison](https://docs.anthropic.com/en/docs/about-c
   model ID as a string if needed.
 </Note>
 
+## Google Vertex OpenAI Provider Usage
+
+The Google Vertex OpenAI provider offers support for OpenAI partner models through the Google Vertex AI OpenAI Responses API (`publishers/openai/v1/responses`).
+
+For more information, see the [Vertex AI OpenAI documentation](https://docs.cloud.google.com/gemini/platform/models/partner-models/openai/responses) and the [OpenAI on Google Cloud guide](https://developers.openai.com/api/docs/guides/google-cloud).
+
+### Provider Instance
+
+You can import the default provider instance `googleVertexOpenAI` from `@ai-sdk/google-vertex/openai`:
+
+```typescript
+import { googleVertexOpenAI } from '@ai-sdk/google-vertex/openai';
+```
+
+If you need a customized setup, you can import `createGoogleVertexOpenAI` from `@ai-sdk/google-vertex/openai` and create a provider instance with your settings:
+
+```typescript
+import { createGoogleVertexOpenAI } from '@ai-sdk/google-vertex/openai';
+
+const googleVertexOpenAI = createGoogleVertexOpenAI({
+  project: 'my-project', // optional
+  location: 'global', // optional, defaults to 'global' ('global' or 'us')
+});
+```
+
+#### Node.js Runtime
+
+For Node.js environments, the Google Vertex OpenAI provider supports all standard Google Cloud authentication options through the `google-auth-library`:
+
+```typescript
+import { createGoogleVertexOpenAI } from '@ai-sdk/google-vertex/openai';
+
+const googleVertexOpenAI = createGoogleVertexOpenAI({
+  googleAuthOptions: {
+    credentials: {
+      client_email: 'my-email',
+      private_key: 'my-private-key',
+    },
+  },
+});
+```
+
+##### Optional Provider Settings
+
+- **project** _string_
+
+  The Google Cloud project ID. Defaults to the `GOOGLE_VERTEX_PROJECT` environment variable.
+
+- **location** _string_
+
+  The Google Cloud location. OpenAI partner models are available on the `global` and `us` multi-region endpoints. Defaults to the `GOOGLE_VERTEX_LOCATION` environment variable, or `global` if not set.
+
+- **baseURL** _string_
+
+  Optional. Custom base URL for API calls. When provided, `project` and `location` are not required.
+
+- **googleAuthOptions** _object_
+
+  Optional. The Authentication options used by the [Google Auth Library](https://github.com/googleapis/google-auth-library-nodejs/).
+
+- **generateAuthToken** _() => Promise&lt;string | null&gt;_
+
+  Optional. Custom Bearer token generator overriding `google-auth-library`.
+
+- **headers** _Resolvable&lt;Record&lt;string, string | undefined&gt;&gt;_
+
+  Headers to include in requests.
+
+- **fetch** _(input: RequestInfo, init?: RequestInit) => Promise&lt;Response&gt;_
+
+  Custom [fetch](https://developer.mozilla.org/en-US/docs/Web/API/fetch) implementation.
+
+<a id="google-vertex-openai-edge-runtime"></a>
+
+#### Edge Runtime
+
+For Edge runtimes, import from `@ai-sdk/google-vertex/openai/edge`:
+
+```typescript
+import { googleVertexOpenAI } from '@ai-sdk/google-vertex/openai/edge';
+```
+
+```typescript
+import { createGoogleVertexOpenAI } from '@ai-sdk/google-vertex/openai/edge';
+
+const googleVertexOpenAI = createGoogleVertexOpenAI({
+  project: 'my-project',
+  location: 'global',
+});
+```
+
+For Edge runtime authentication, set these environment variables:
+
+- `GOOGLE_CLIENT_EMAIL`
+- `GOOGLE_PRIVATE_KEY`
+- `GOOGLE_PRIVATE_KEY_ID` (optional)
+
+### Language Models
+
+You can create models using the provider instance. The first argument is the model ID:
+
+```ts
+import { googleVertexOpenAI } from '@ai-sdk/google-vertex/openai';
+import { generateText } from 'ai';
+
+const { text } = await generateText({
+  model: googleVertexOpenAI('gpt-6-luna'),
+  prompt: 'Invent a new holiday and describe its traditions.',
+});
+```
+
+Streaming and OpenAI Responses provider options (such as `reasoningEffort` and `store`) are supported via `providerOptions.openai`:
+
+```ts
+import { googleVertexOpenAI } from '@ai-sdk/google-vertex/openai';
+import { streamText } from 'ai';
+
+const result = streamText({
+  model: googleVertexOpenAI('gpt-6.1-sol'),
+  prompt: 'Invent a new holiday and describe its traditions.',
+  providerOptions: {
+    openai: {
+      reasoningEffort: 'medium',
+      store: false,
+    },
+  },
+});
+
+for await (const textPart of result.textStream) {
+  process.stdout.write(textPart);
+}
+```
+
+### Available Models
+
+The following OpenAI partner models are available through the Google Vertex OpenAI provider. You can also pass any valid model ID as a string.
+
+{/* model-capabilities:google-vertex-openai:start */}
+
+| Model           | Image Input | Object Generation | Tool Usage | Tool Streaming | Reasoning |
+| --------------- | ----------- | ----------------- | ---------- | -------------- | --------- |
+| `gpt-6.3-astra` | <Check />   | <Check />         | <Check />  | <Check />      | <Check /> |
+| `gpt-6.2-astra` | <Check />   | <Check />         | <Check />  | <Check />      | <Check /> |
+| `gpt-6.2-sol`   | <Check />   | <Check />         | <Check />  | <Check />      | <Check /> |
+| `gpt-6-luna`    | <Check />   | <Check />         | <Check />  | <Check />      | <Check /> |
+| `gpt-6.1-sol`   | <Check />   | <Check />         | <Check />  | <Check />      | <Check /> |
+| `gpt-6.1-terra` | <Check />   | <Check />         | <Check />  | <Check />      | <Check /> |
+| `gpt-6-astra`   | <Check />   | <Check />         | <Check />  | <Check />      | <Check /> |
+
+{/* model-capabilities:google-vertex-openai:end */}
+
+<Note>
+  Only the Responses API and client-side tools (`applyPatch`, `customTool`,
+  `shell`, `toolSearch`) are supported on Google Cloud. Hosted OpenAI tools (web
+  search, file search, code interpreter, image generation, remote MCP) and Chat
+  Completions are not available through this endpoint.
+</Note>
+
 ## Google Vertex xAI Provider Usage
 
 The Google Vertex xAI provider offers support for xAI's Grok partner models through the Google Vertex AI OpenAI-compatible Chat Completions API.

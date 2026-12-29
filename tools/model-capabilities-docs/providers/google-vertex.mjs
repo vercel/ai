@@ -69,6 +69,18 @@ export const googleVertexDocs = {
       ],
     },
     {
+      id: 'google-vertex-openai',
+      catalogExport: 'googleVertexOpenAIModelCatalog',
+      capability: 'language',
+      columns: [
+        ['Image Input', 'inputs.image'],
+        ['Object Generation', 'objectGeneration'],
+        ['Tool Usage', 'tools.usage'],
+        ['Tool Streaming', 'tools.streaming'],
+        ['Reasoning', 'reasoning.support'],
+      ],
+    },
+    {
       id: 'google-vertex-xai',
       catalogExport: 'googleVertexXaiModelCatalog',
       capability: 'language',

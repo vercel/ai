@@ -22,6 +22,8 @@
     "anthropic/index.d.ts",
     "maas/edge.d.ts",
     "maas/index.d.ts",
+    "openai/edge.d.ts",
+    "openai/index.d.ts",
     "xai/edge.d.ts",
     "xai/index.d.ts"
   ],
@@ -77,6 +79,16 @@
       "import": "./dist/maas/edge/index.js",
       "default": "./dist/maas/edge/index.js"
     },
+    "./openai": {
+      "types": "./dist/openai/index.d.ts",
+      "import": "./dist/openai/index.js",
+      "default": "./dist/openai/index.js"
+    },
+    "./openai/edge": {
+      "types": "./dist/openai/edge/index.d.ts",
+      "import": "./dist/openai/edge/index.js",
+      "default": "./dist/openai/edge/index.js"
+    },
     "./xai": {
       "types": "./dist/xai/index.d.ts",
       "import": "./dist/xai/index.js",
@@ -91,6 +103,7 @@
   "dependencies": {
     "@ai-sdk/anthropic": "workspace:*",
     "@ai-sdk/google": "workspace:*",
+    "@ai-sdk/openai": "workspace:*",
     "@ai-sdk/openai-compatible": "workspace:*",
     "@ai-sdk/provider": "workspace:*",
     "@ai-sdk/provider-utils": "workspace:*",
