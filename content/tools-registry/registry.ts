@@ -971,6 +971,41 @@ console.log(text);`,
     npmUrl: 'https://www.npmjs.com/package/@redis/vercel-ai-sdk',
   },
   {
+    slug: 'clickhouse-loom',
+    name: 'ClickHouse Loom',
+    description:
+      'Long-term memory for agents from ClickHouse Loom, an open-source, self-hosted memory server built on ClickHouse. Tools to remember, recall and update memories scoped to a user, session or run; deduplication, conflict detection and validity times are handled by the server.',
+    packageName: '@clickhouse/loom',
+    tags: ['memory', 'self-hosted', 'open-source', 'clickhouse'],
+    installCommand: {
+      pnpm: 'pnpm add @clickhouse/loom',
+      npm: 'npm install @clickhouse/loom',
+      yarn: 'yarn add @clickhouse/loom',
+      bun: 'bun add @clickhouse/loom',
+    },
+    codeExample: `import { generateText, isStepCount } from 'ai';
+import { Datapack } from '@clickhouse/loom';
+import { loomTools } from '@clickhouse/loom/integrations/ai-sdk';
+
+// Connects to LOOM_BASE_URL with LOOM_API_KEY (default http://localhost:7777).
+const agent = new Datapack('acme', 'support', { consumer: 'my-app' }).agent(
+  'assistant',
+);
+
+const { text } = await generateText({
+  model: 'openai/gpt-5-mini',
+  prompt: 'Remember that I prefer an aisle seat on long flights.',
+  tools: loomTools(agent, { userId: 'alice' }),
+  stopWhen: isStepCount(5),
+});
+
+console.log(text);`,
+    docsUrl:
+      'https://loom.clickhouse.com/docs/features/integrations/frameworks#ai-sdk',
+    websiteUrl: 'https://loom.clickhouse.com',
+    npmUrl: 'https://www.npmjs.com/package/@clickhouse/loom',
+  },
+  {
     slug: 'keenable',
     name: 'Keenable',
     description:
