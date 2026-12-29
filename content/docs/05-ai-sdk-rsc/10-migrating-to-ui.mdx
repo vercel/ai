@@ -104,19 +104,21 @@ The `streamText` function executes as part of a route handler and streams the re
 
 ```ts filename="@/app/api/chat/route.ts"
 import {
+  convertToModelMessages,
   createUIMessageStreamResponse,
   streamText,
   toUIMessageStream,
+  UIMessage,
 } from 'ai';
 import { openai } from '@ai-sdk/openai';
 
-export async function POST(request) {
-  const { messages } = await request.json();
+export async function POST(request: Request) {
+  const { messages }: { messages: UIMessage[] } = await request.json();
 
   const result = streamText({
     model: __MODEL__,
     instructions: 'you are a friendly assistant!',
-    messages,
+    messages: await convertToModelMessages(messages),
     tools: {
       // tool definitions
     },
@@ -134,20 +136,30 @@ export async function POST(request) {
 'use client';
 
 import { useChat } from '@ai-sdk/react';
+import { useState } from 'react';
 
 export default function Page() {
-  const { messages, input, setInput, handleSubmit } = useChat();
+  const [input, setInput] = useState('');
+  const { messages, sendMessage } = useChat();
 
   return (
     <div>
       {messages.map(message => (
         <div key={message.id}>
           <div>{message.role}</div>
-          <div>{message.content}</div>
+          {message.parts.map((part, index) =>
+            part.type === 'text' ? <div key={index}>{part.text}</div> : null,
+          )}
         </div>
       ))}
 
-      <form onSubmit={handleSubmit}>
+      <form
+        onSubmit={event => {
+          event.preventDefault();
+          sendMessage({ text: input });
+          setInput('');
+        }}
+      >
         <input
           type="text"
           value={input}
@@ -217,25 +229,27 @@ As mentioned earlier, `streamUI` generates text and renders the React component 
 
 #### After: Replace with route handler and stream props data to client
 
-The `streamText` function streams the props data as response to the client, while `useChat` decode the stream as `toolInvocations` and renders the chat interface.
+The `streamText` function streams the props data as response to the client, while `useChat` decodes the stream into message `parts`. Tool calls are available as `tool-${toolName}` parts, which you can use to render components in the chat interface.
 
 ```ts filename="@/app/api/chat/route.ts"
 import { z } from 'zod';
 import { openai } from '@ai-sdk/openai';
 import { getWeather } from '@/utils/queries';
 import {
+  convertToModelMessages,
   createUIMessageStreamResponse,
   streamText,
   toUIMessageStream,
+  UIMessage,
 } from 'ai';
 
-export async function POST(request) {
-  const { messages } = await request.json();
+export async function POST(request: Request) {
+  const { messages }: { messages: UIMessage[] } = await request.json();
 
   const result = streamText({
     model: __MODEL__,
     instructions: 'you are a friendly assistant!',
-    messages,
+    messages: await convertToModelMessages(messages),
     tools: {
       displayWeather: {
         description: 'Display the weather for a location',
@@ -257,53 +271,55 @@ export async function POST(request) {
 }
 ```
 
-#### After: Update client to use chat hook and render components using tool invocations
+#### After: Update client to use chat hook and render components using tool parts
 
 ```tsx filename="@/app/page.tsx"
 'use client';
 
 import { useChat } from '@ai-sdk/react';
-import { Weather } from '@/components/weather';
+import { useState } from 'react';
+import { Weather, type WeatherProps } from '@/components/weather';
 
 export default function Page() {
-  const { messages, input, setInput, handleSubmit } = useChat();
+  const [input, setInput] = useState('');
+  const { messages, sendMessage } = useChat();
 
   return (
     <div>
       {messages.map(message => (
         <div key={message.id}>
           <div>{message.role}</div>
-          <div>{message.content}</div>
+          {message.parts.map((part, index) => {
+            if (part.type === 'text') {
+              return <div key={index}>{part.text}</div>;
+            }
 
-          <div>
-            {message.toolInvocations.map(toolInvocation => {
-              const { toolName, toolCallId, state } = toolInvocation;
-
-              if (state === 'result') {
-                const { result } = toolInvocation;
-
-                return (
-                  <div key={toolCallId}>
-                    {toolName === 'displayWeather' ? (
-                      <Weather weatherAtLocation={result} />
-                    ) : null}
-                  </div>
-                );
-              } else {
-                return (
-                  <div key={toolCallId}>
-                    {toolName === 'displayWeather' ? (
-                      <div>Loading weather...</div>
-                    ) : null}
-                  </div>
-                );
+            if (part.type === 'tool-displayWeather') {
+              switch (part.state) {
+                case 'input-streaming':
+                case 'input-available':
+                  return <div key={index}>Loading weather...</div>;
+                case 'output-available':
+                  return (
+                    <Weather key={index} {...(part.output as WeatherProps)} />
+                  );
+                case 'output-error':
+                  return <div key={index}>Error: {part.errorText}</div>;
               }
-            })}
-          </div>
+            }
+
+            return null;
+          })}
         </div>
       ))}
 
-      <form onSubmit={handleSubmit}>
+      <form
+        onSubmit={event => {
+          event.preventDefault();
+          sendMessage({ text: input });
+          setInput('');
+        }}
+      >
         <input
           type="text"
           value={input}
@@ -354,30 +370,30 @@ export function ListFlights({ flights }) {
 }
 ```
 
-#### After: Use another chat hook with same ID from the component
+#### After: Pass `sendMessage` to the component
 
-After switching to AI SDK UI, these messages are synced by initializing the `useChat` hook in the component with the same `id` as the parent component.
+After switching to AI SDK UI, pass the `sendMessage` function from the parent component's `useChat` hook to the component. Calling `useChat` again with the same `id` creates a separate chat whose messages are not synced with the parent component.
 
 ```tsx filename="@/app/components/list-flights.tsx"
 'use client';
 
-import { useChat } from '@ai-sdk/react';
+import type { UIMessage, UseChatHelpers } from '@ai-sdk/react';
 
-export function ListFlights({ chatId, flights }) {
-  const { append } = useChat({
-    id: chatId,
-    body: { id: chatId },
-  });
-
+export function ListFlights({
+  flights,
+  sendMessage,
+}: {
+  flights: Array<{ id: string; name: string }>;
+  sendMessage: UseChatHelpers<UIMessage>['sendMessage'];
+}) {
   return (
     <div>
       {flights.map(flight => (
         <div
           key={flight.id}
           onClick={async () => {
-            await append({
-              role: 'user',
-              content: `I would like to choose flight ${flight.id}!`,
+            await sendMessage({
+              text: `I would like to choose flight ${flight.id}!`,
             });
           }}
         >
@@ -415,48 +431,40 @@ const { value: stream } = await streamUI({
 return stream;
 ```
 
-With AI SDK UI, you can use the tool invocation state to show a loading indicator while the tool is executing.
+With AI SDK UI, you can use the state of the tool part to show a loading indicator while the tool is executing.
 
-#### After: Use tool invocation state to show loading indicator
+#### After: Use tool part state to show loading indicator
 
 ```tsx filename="@/app/components/message.tsx"
 'use client';
 
-export function Message({ role, content, toolInvocations }) {
+import { UIMessage } from 'ai';
+import { Weather, type WeatherProps } from '@/components/weather';
+
+export function Message({ message }: { message: UIMessage }) {
   return (
     <div>
-      <div>{role}</div>
-      <div>{content}</div>
+      <div>{message.role}</div>
 
-      {toolInvocations && (
-        <div>
-          {toolInvocations.map(toolInvocation => {
-            const { toolName, toolCallId, state } = toolInvocation;
+      {message.parts.map((part, index) => {
+        if (part.type === 'text') {
+          return <div key={index}>{part.text}</div>;
+        }
 
-            if (state === 'result') {
-              const { result } = toolInvocation;
+        if (part.type === 'tool-getWeather') {
+          switch (part.state) {
+            case 'input-streaming':
+            case 'input-available':
+              return <div key={index}>Loading weather...</div>;
+            case 'output-available':
+              return <Weather key={index} {...(part.output as WeatherProps)} />;
+            case 'output-error':
+              return <div key={index}>Error: {part.errorText}</div>;
+          }
+        }
 
-              return (
-                <div key={toolCallId}>
-                  {toolName === 'getWeather' ? (
-                    <Weather weatherAtLocation={result} />
-                  ) : null}
-                </div>
-              );
-            } else {
-              return (
-                <div key={toolCallId}>
-                  {toolName === 'getWeather' ? (
-                    <Weather isLoading={true} />
-                  ) : (
-                    <div>Loading...</div>
-                  )}
-                </div>
-              );
-            }
-          })}
-        </div>
-      )}
+        return null;
+      })}
     </div>
   );
 }
@@ -488,43 +496,45 @@ export const AI = createAI({
 });
 ```
 
-#### After: Save chats using callback function of `streamText`
+#### After: Save chats using callback function of `toUIMessageStream`
 
-With AI SDK UI, you will save chats using the `onEnd` callback function of `streamText` in your route handler.
+With AI SDK UI, you will save chats using the `onEnd` callback function of `toUIMessageStream` in your route handler. When you pass `originalMessages`, the callback receives the complete list of UI messages, including the new response.
 
 ```ts filename="@/app/api/chat/route.ts"
 import { openai } from '@ai-sdk/openai';
 import { saveChat } from '@/utils/queries';
 import {
+  convertToModelMessages,
   createUIMessageStreamResponse,
+  generateId,
   streamText,
   toUIMessageStream,
-  convertToModelMessages,
+  UIMessage,
 } from 'ai';
 
-export async function POST(request) {
-  const { id, messages } = await request.json();
-
-  const coreMessages = await convertToModelMessages(messages);
+export async function POST(request: Request) {
+  const { id, messages }: { id: string; messages: UIMessage[] } =
+    await request.json();
 
   const result = streamText({
     model: __MODEL__,
     instructions: 'you are a friendly assistant!',
-    messages: coreMessages,
-    onEnd: async ({ responseMessages }) => {
-      try {
-        await saveChat({
-          id,
-          messages: [...coreMessages, ...responseMessages],
-        });
-      } catch (error) {
-        console.error('Failed to save chat');
-      }
-    },
+    messages: await convertToModelMessages(messages),
   });
 
   return createUIMessageStreamResponse({
-    stream: toUIMessageStream({ stream: result.stream }),
+    stream: toUIMessageStream({
+      stream: result.stream,
+      originalMessages: messages,
+      generateMessageId: generateId,
+      onEnd: async ({ messages }) => {
+        try {
+          await saveChat({ id, messages });
+        } catch (error) {
+          console.error('Failed to save chat');
+        }
+      },
+    }),
   });
 }
 ```
@@ -556,7 +566,7 @@ export const AI = createAI({
 });
 ```
 
-AI SDK UI uses the `messages` field of `useChat` to store messages. To load messages when `useChat` is mounted, you should use `initialMessages`.
+AI SDK UI uses the `messages` field of `useChat` to store messages. To load messages when `useChat` is mounted, pass them to its `messages` option.
 
 As messages are typically loaded from the database, we can use a server actions inside a Page component to fetch an older chat from the database during static generation and pass the messages as props to the `<Chat/>` component.
 
@@ -566,19 +576,15 @@ As messages are typically loaded from the database, we can use a server actions 
 import { Chat } from '@/app/components/chat';
 import { getChatById } from '@/utils/queries';
 
-// link to example implementation: https://github.com/vercel/ai-chatbot/blob/00b125378c998d19ef60b73fe576df0fe5a0e9d4/lib/utils.ts#L87-L127
-import { convertToUIMessages } from '@/utils/functions';
+export default async function Page({
+  params,
+}: {
+  params: Promise<{ id: string }>;
+}) {
+  const { id } = await params;
+  const chat = await getChatById({ id });
 
-export default async function Page({ params }: { params: any }) {
-  const { id } = params;
-  const chatFromDb = await getChatById({ id });
-
-  const chat: Chat = {
-    ...chatFromDb,
-    messages: convertToUIMessages(chatFromDb.messages),
-  };
-
-  return <Chat key={id} id={chat.id} initialMessages={chat.messages} />;
+  return <Chat key={id} id={id} initialMessages={chat.messages} />;
 }
 ```
 
@@ -587,19 +593,19 @@ export default async function Page({ params }: { params: any }) {
 ```tsx filename="@/app/components/chat.tsx"
 'use client';
 
-import { Message } from 'ai';
+import { UIMessage } from 'ai';
 import { useChat } from '@ai-sdk/react';
 
 export function Chat({
   id,
   initialMessages,
 }: {
-  id;
-  initialMessages: Array<Message>;
+  id: string;
+  initialMessages: UIMessage[];
 }) {
   const { messages } = useChat({
     id,
-    initialMessages,
+    messages: initialMessages,
   });
 
   return (
@@ -607,7 +613,9 @@ export function Chat({
       {messages.map(message => (
         <div key={message.id}>
           <div>{message.role}</div>
-          <div>{message.content}</div>
+          {message.parts.map((part, index) =>
+            part.type === 'text' ? <div key={index}>{part.text}</div> : null,
+          )}
         </div>
       ))}
     </div>
