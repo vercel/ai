@@ -115,13 +115,13 @@ PopNow generation is asynchronous: the provider creates a task, polls it until i
 
 Some example image model IDs:
 
-| Model                                    | Image Editing       |
-| ---------------------------------------- | ------------------- |
-| `google/nano-banana-2.1/text-to-image`   | <Cross size={18} /> |
-| `google/nano-banana-2.1/edit`            | <Check size={18} /> |
-| `openai/gpt-image-2/text-to-image`       | <Cross size={18} /> |
-| `openai/gpt-image-2/edit`                | <Check size={18} /> |
-| `bytedance/seedream-5.0-pro/text-to-image` | <Cross size={18} /> |
+| Model                                        | Image Editing       |
+| -------------------------------------------- | ------------------- |
+| `google/nano-banana-2.1/text-to-image`       | <Cross size={18} /> |
+| `google/nano-banana-2.1/edit`                | <Check size={18} /> |
+| `openai/gpt-image-2/text-to-image`           | <Cross size={18} /> |
+| `openai/gpt-image-2/edit`                    | <Check size={18} /> |
+| `bytedance/seedream-5.0-pro/text-to-image`   | <Cross size={18} /> |
 | `black-forest-labs/flux-2-pro/text-to-image` | <Cross size={18} /> |
 
 See the [PopNow model list](https://popnow.ai/docs/models) for every model, its parameters and its price.
@@ -135,9 +135,9 @@ import { popnow } from '@popnow/ai-sdk-provider';
 import { generateSpeech } from 'ai';
 
 const { audio } = await generateSpeech({
-  model: popnow.speech('openai/tts-1/text-to-speech'),
+  model: popnow.speech('xai/grok-tts/text-to-speech'),
   text: 'Hello from PopNow.',
-  voice: 'nova',
+  voice: 'eve',
 });
 ```
 
@@ -151,7 +151,7 @@ import { transcribe } from 'ai';
 import { readFile } from 'node:fs/promises';
 
 const result = await transcribe({
-  model: popnow.transcription('openai/whisper-1/speech-to-text'),
+  model: popnow.transcription('xai/grok-stt/speech-to-text'),
   audio: await readFile('./meeting.mp3'),
 });
 
