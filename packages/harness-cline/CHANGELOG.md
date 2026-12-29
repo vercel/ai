@@ -1,5 +1,13 @@
 # @ai-sdk/harness-cline
 
+## 1.0.157
+
+### Patch Changes
+
+- ff3fb59: Preserve embedded and trailing newlines in canonical sandbox path resolution for Cline remote file operations so workspace confinement checks and file I/O always operate on the same pathname.
+- Updated dependencies [6e0b97f]
+  - @ai-sdk/harness@2.0.17
+
 ## 1.0.156
 
 ### Patch Changes

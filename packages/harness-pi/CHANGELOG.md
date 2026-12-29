@@ -1,5 +1,13 @@
 # @ai-sdk/harness-pi
 
+## 2.0.17
+
+### Patch Changes
+
+- f403178: chore(harness): update HarnessV2 adapter SDK dependencies to latest minimum-release-age-compliant versions
+- Updated dependencies [6e0b97f]
+  - @ai-sdk/harness@2.0.17
+
 ## 2.0.16
 
 ### Patch Changes

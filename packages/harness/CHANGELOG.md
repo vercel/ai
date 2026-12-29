@@ -1,5 +1,12 @@
 # @ai-sdk/harness
 
+## 2.0.17
+
+### Patch Changes
+
+- 6e0b97f: Preserve trailing newlines in canonical work directory paths when loading repository instructions and skills, so containment checks and reads use the same pathname.
+  - ai@7.1.23
+
 ## 2.0.16
 
 ### Patch Changes
