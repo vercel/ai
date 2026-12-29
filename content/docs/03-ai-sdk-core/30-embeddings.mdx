@@ -199,17 +199,29 @@ const { embedding } = await embed({
 
 ## Response Information
 
-Both `embed` and `embedMany` return response information that includes the raw provider response:
+When the provider returns raw response data, `embed` exposes it as `response`.
+For `embedMany`, use `responses`. Each entry corresponds to a model call,
+so a single batch of values can share one response. An entry can be
+`undefined` if the provider doesn't return response data for that call.
 
-```ts highlight={"3,8"}
-import { embed } from 'ai';
+```ts highlight={"3,10"}
+import { embed, embedMany } from 'ai';
 
-const { embedding, response } = await embed({
+const { response } = await embed({
   model: 'openai/text-embedding-3-small',
   value: 'sunny day at the beach',
 });
 
-console.log(response); // Raw provider response
+console.log(response?.body);
+
+const { responses } = await embedMany({
+  model: 'openai/text-embedding-3-small',
+  values: ['sunny day at the beach', 'rainy afternoon in the city'],
+});
+
+for (const result of responses ?? []) {
+  console.log(result?.body);
+}
 ```
 
 ## Embedding Middleware
