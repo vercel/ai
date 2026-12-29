@@ -1,0 +1,75 @@
+---
+title: Kitool
+description: Generate and stream text through Kitool's OpenAI-compatible Chat Completions endpoint using the AI SDK.
+---
+
+# Kitool Provider
+
+[Kitool](https://kitool.ai/products/api-gateway) is an API gateway for models from multiple providers. Use `@ai-sdk/openai-compatible` to send chat requests directly to Kitool.
+
+## Setup
+
+Install the AI SDK, the OpenAI Compatible provider, and Zod:
+
+<InstallPackages packages="ai @ai-sdk/openai-compatible zod" />
+
+Create a [Kitool API key](https://kitool.ai/keys) and store it in the `KITOOL_API_KEY` environment variable on your server. Do not expose the key in client-side code.
+
+## Select a chat model
+
+Kitool's [public model catalog](https://kitool.ai/api/v1/models) lists models across channel groups. Your key may only have access to a subset of them. To list the model IDs available to your key, run:
+
+```bash
+curl https://kitool.ai/v1/models \
+  -H "Authorization: Bearer $KITOOL_API_KEY"
+```
+
+Choose a model from the response that also lists `/v1/chat/completions` in the public catalog. Replace `deepseek-v4-flash-0731` in the examples below if your key does not have access to it.
+
+## Generate text
+
+Set `baseURL` to `https://kitool.ai/v1`. The provider appends `/chat/completions` and sends your API key as a Bearer token.
+
+```ts
+import { createOpenAICompatible } from '@ai-sdk/openai-compatible';
+import { generateText } from 'ai';
+
+const kitool = createOpenAICompatible({
+  name: 'kitool',
+  apiKey: process.env.KITOOL_API_KEY,
+  baseURL: 'https://kitool.ai/v1',
+});
+
+const { text } = await generateText({
+  model: kitool.chatModel('deepseek-v4-flash-0731'),
+  prompt: 'What is an HTTP status code? Answer in one sentence.',
+});
+
+console.log(text);
+```
+
+## Stream text
+
+To receive text as it is generated, use `streamText` with the same provider settings:
+
+```ts
+import { createOpenAICompatible } from '@ai-sdk/openai-compatible';
+import { streamText } from 'ai';
+
+const kitool = createOpenAICompatible({
+  name: 'kitool',
+  apiKey: process.env.KITOOL_API_KEY,
+  baseURL: 'https://kitool.ai/v1',
+});
+
+const result = streamText({
+  model: kitool.chatModel('deepseek-v4-flash-0731'),
+  prompt: 'List three common HTTP status codes and their meanings.',
+});
+
+for await (const part of result.textStream) {
+  process.stdout.write(part);
+}
+```
+
+Available features depend on the model and channel group. See [Kitool pricing](https://kitool.ai/pricing) for current rates.
