@@ -1066,7 +1066,7 @@ console.log(text);`,
     slug: 'onlinecompiler',
     name: 'OnlineCompiler.io',
     description:
-      'Run code in 46 languages, or judge it against test cases, in a fresh sandbox with no network. runCode returns the output, errors, exit code, time and memory; runTests returns a verdict per test and a score. Free plan with 100,000 runs a month.',
+      'Run code in 46 languages, or judge it against test cases, in a fresh sandbox with no network. runCode returns the output, errors, exit code, time and memory; runTests returns a verdict per test and a score. Free plan with 50,000 runs a month.',
     packageName: 'onlinecompiler',
     tags: ['code-execution', 'sandbox', 'testing'],
     apiKeyEnvName: 'ONLINECOMPILER_API_KEY',
