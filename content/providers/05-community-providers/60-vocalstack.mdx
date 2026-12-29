@@ -1,0 +1,116 @@
+---
+title: VocalStack
+description: Transcribe recordings and live audio, label speakers, and translate live speech with the VocalStack provider for the AI SDK.
+---
+
+# VocalStack
+
+The [VocalStack provider](https://github.com/vocalstack/ai-sdk-provider) transcribes audio files, public URLs, and live audio streams. It can also translate live speech into text and audio in another language.
+
+## Setup
+
+Use Node.js 22.12 or later with ES modules and AI SDK 7 (version 7.1.4 or later).
+
+<InstallPackages packages="ai@7 @vocalstack/ai-sdk-provider zod" />
+
+In the [VocalStack dashboard](https://app.vocalstack.com), open **Developers → API keys** and create a key with **Write** permission. Set `VOCALSTACK_API_KEY` in your server environment. Keep the key out of browser code.
+
+## Provider Instance
+
+The default `vocalstack` instance reads `VOCALSTACK_API_KEY` automatically. To use a different key, pass it to `createVocalStack`.
+
+```ts
+import { createVocalStack } from '@vocalstack/ai-sdk-provider';
+
+export const provider = createVocalStack({
+  apiKey: process.env.MY_VOCALSTACK_KEY,
+});
+```
+
+Both `vocalstack.transcription()` and `vocalstack.speechTranslation()` accept a model ID. Use `'auto'` (the default) to let VocalStack choose, `'fast'` for lower latency, or `'accuracy'` to prioritize accuracy.
+
+## Transcribe a Recording
+
+This example transcribes `meeting.mp3`, labels speakers, and requests a German translation of each sentence.
+
+```ts
+import { vocalstack } from '@vocalstack/ai-sdk-provider';
+import { transcribe } from 'ai';
+import { readFile } from 'node:fs/promises';
+
+const { text, providerMetadata } = await transcribe({
+  model: vocalstack.transcription(),
+  audio: await readFile('meeting.mp3'),
+  providerOptions: {
+    vocalstack: { speakerLabels: 'on', translate: ['de'] },
+  },
+});
+
+console.log(text);
+console.log(providerMetadata?.vocalstack?.sentences);
+```
+
+`text` contains the original transcript. Each entry in `sentences` includes speaker information and, when available, the translated text in `translations.de`.
+
+To transcribe a public recording, pass a `URL` as `audio`. VocalStack fetches the recording from its servers.
+
+## Transcribe Live Audio
+
+Pass a stream of raw mono, 16-bit little-endian PCM audio to [`streamTranscription`](/docs/reference/ai-sdk-core/stream-transcription). Set `rate` to the input sample rate in Hz. This example uses 24 kHz.
+
+```ts
+import { vocalstack } from '@vocalstack/ai-sdk-provider';
+import { streamTranscription } from 'ai';
+
+export async function transcribeLive(audio: ReadableStream<Uint8Array>) {
+  const result = streamTranscription({
+    model: vocalstack.transcription('fast'),
+    audio,
+    inputAudioFormat: { type: 'audio/pcm', rate: 24000 },
+  });
+
+  for await (const part of result.fullStream) {
+    if (part.type === 'transcript-partial') console.log('Draft', part.text);
+    if (part.type === 'transcript-final') console.log('Final', part.text);
+    if (part.type === 'error') console.error(part.error);
+  }
+
+  return result.text;
+}
+```
+
+Use the returned text for the complete transcript. It includes corrections made after a segment was first marked final.
+
+## Translate Live Speech
+
+[`streamSpeechTranslation`](/docs/reference/ai-sdk-core/stream-speech-translation) uses the AI SDK's experimental speech translation model specification. This example takes Romanian speech as 16 kHz mono PCM, logs the English translation, and passes 24 kHz PCM to your playback function.
+
+```ts
+import { vocalstack } from '@vocalstack/ai-sdk-provider';
+import { streamSpeechTranslation } from 'ai';
+
+export async function translateLive(
+  audio: ReadableStream<Uint8Array>,
+  play: (pcm: Uint8Array) => void,
+) {
+  const result = streamSpeechTranslation({
+    model: vocalstack.speechTranslation(),
+    audio,
+    inputAudioFormat: { type: 'audio/pcm', rate: 16000 },
+    sourceLanguage: 'ro',
+    targetLanguage: 'en',
+    outputAudioFormat: { type: 'audio/pcm', rate: 24000 },
+  });
+
+  for await (const part of result.fullStream) {
+    if (part.type === 'output-text-final') console.log(part.text);
+    if (part.type === 'audio') {
+      const chunk = part.audio;
+      play(typeof chunk === 'string' ? Buffer.from(chunk, 'base64') : chunk);
+    }
+    if (part.type === 'error') console.error(part.error);
+  }
+}
+```
+
+Short sessions can end before translated audio is ready. See the [provider README](https://github.com/vocalstack/ai-sdk-provider#readme) for supported audio formats, translation options, and error handling.
