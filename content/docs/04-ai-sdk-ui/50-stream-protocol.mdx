@@ -402,6 +402,8 @@ data: {"type":"tool-approval-response","approvalId":"approval_123","approved":fa
 
 For provider-executed tools, the response can also include `providerExecuted: true`.
 
+The server sends a response with `approved: false` when its approval policy denies a tool call: either automatically, or when it re-checks a tool call that the client approved. A Tool Output Denied Part follows it.
+
 ### Tool Output Available Part
 
 Contains the result of tool execution.
