@@ -971,6 +971,40 @@ console.log(text);`,
     npmUrl: 'https://www.npmjs.com/package/@redis/vercel-ai-sdk',
   },
   {
+    slug: 'clickhouse-loom',
+    name: 'ClickHouse Loom',
+    description:
+      'Long-term memory for agents on a self-hosted ClickHouse Loom server. loomTools gives the model tools to save and search memories (loom_remember, loom_recall), answer from them with citations or abstain (loom_ask), park large text outside the conversation and read it back (loom_offload, loom_fetch), and keep working notes (loom_note). Memories are shared across agents and sessions, and the ones that name code are flagged when that code changes.',
+    packageName: '@clickhouse/loom',
+    tags: ['memory', 'rag', 'semantic-search', 'self-hosted'],
+    installCommand: {
+      pnpm: 'pnpm add @clickhouse/loom',
+      npm: 'npm install @clickhouse/loom',
+      yarn: 'yarn add @clickhouse/loom',
+      bun: 'bun add @clickhouse/loom',
+    },
+    codeExample: `import { generateText, isStepCount } from 'ai';
+import { Datapack } from '@clickhouse/loom';
+import { loomTools } from '@clickhouse/loom/integrations/ai-sdk';
+
+// A single-user Loom server at http://localhost:7777 needs no token.
+// For a team server, set LOOM_BASE_URL and LOOM_API_KEY and use your org and namespace.
+const loom = new Datapack('dev', 'local', { consumer: 'ai-sdk-example' }).agent('assistant');
+
+const { text } = await generateText({
+  model: 'openai/gpt-5-mini',
+  prompt: 'Which seat do I usually book on long flights?',
+  tools: loomTools(loom, { userId: 'alice' }),
+  stopWhen: isStepCount(5),
+});
+
+console.log(text);`,
+    docsUrl:
+      'https://loom.clickhouse.com/docs/features/integrations/frameworks#ai-sdk',
+    websiteUrl: 'https://github.com/ClickHouse/loom',
+    npmUrl: 'https://www.npmjs.com/package/@clickhouse/loom',
+  },
+  {
     slug: 'keenable',
     name: 'Keenable',
     description:
