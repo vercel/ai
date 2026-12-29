@@ -236,11 +236,6 @@ export type OpenCodeLogState = {
       readonly deliveredSubmissionIds: readonly string[];
     }
   >;
-
-  /**
-   * Completed step count recorded in the current in-progress turn, if any.
-   */
-  readonly currentTurnCompletedSteps: number;
 };
 
 /**
@@ -371,30 +366,17 @@ export function readOpenCodeLogState(options: {
     turns.push(record);
   }
 
-  const openTurn = turns.find(turn => !turn.ended);
-  let currentTurnCompletedSteps = 0;
-  if (openTurn != null) {
-    const prefix = `model:${openTurn.index}:`;
-    for (const key of completedModelEffects.keys()) {
-      if (key.startsWith(prefix)) {
-        currentTurnCompletedSteps += 1;
-      }
-    }
-  }
-
   return lastSettings == null
     ? {
         turns,
         steersById,
         completedModelEffects,
-        currentTurnCompletedSteps,
       }
     : {
         turns,
         steersById,
         lastSettings,
         completedModelEffects,
-        currentTurnCompletedSteps,
       };
 }
 

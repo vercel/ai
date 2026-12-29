@@ -35,6 +35,7 @@ import {
 import { mapOpenCodePatchFilePaths } from './opencode-builtin-tools';
 import {
   createOpenCodeHost,
+  type OpenCodeHostCallbacks,
   type OpenCodeHostInstance,
   type OpenCodeToolCallbackResult,
   type OpenCodeToolContentPart,
@@ -592,7 +593,6 @@ export class OpenCodeDrive {
           prompts: openTurn.prompts,
           checkpoint: latestCheckpoint,
           alreadyStarted: true,
-          initialCompletedSteps: this.state.currentTurnCompletedSteps,
         });
         if (result == null) {
           return;
@@ -617,7 +617,6 @@ export class OpenCodeDrive {
           prompts: pendingPrompts,
           checkpoint: latestCheckpoint,
           alreadyStarted: false,
-          initialCompletedSteps: 0,
         });
         if (checkpoint == null) {
           return;
@@ -713,15 +712,8 @@ export class OpenCodeDrive {
     readonly prompts: readonly OpenCodePromptSubmission[];
     readonly checkpoint?: OpenCodeCheckpointValue;
     readonly alreadyStarted: boolean;
-    readonly initialCompletedSteps: number;
   }): Promise<OpenCodeCheckpointValue | undefined> {
-    const {
-      turnIndex,
-      prompts,
-      checkpoint,
-      alreadyStarted,
-      initialCompletedSteps,
-    } = options;
+    const { turnIndex, prompts, checkpoint, alreadyStarted } = options;
     const settings: HarnessV2TurnSettings = prompts.at(-1)?.settings ?? {
       skills: [],
       activeTools: [],
@@ -755,6 +747,11 @@ export class OpenCodeDrive {
      */
     type ActiveModelEffectEntry = {
       /**
+       * Last durable OpenCode event before this primary request.
+       */
+      afterSequence: number;
+
+      /**
        * Effect context used to emit stream parts for this step.
        */
       effectContext: HarnessV2EffectContext;
@@ -769,20 +766,19 @@ export class OpenCodeDrive {
        */
       promise: Promise<void>;
     };
-    const activeModelEffects: ActiveModelEffectEntry[] = [];
-    const pendingModelEffectPromises = new Set<Promise<void>>();
+    const pendingStepEffects: ActiveModelEffectEntry[] = [];
+    let activeStep: ActiveModelEffectEntry | undefined;
+    const commitStepEffect = async () => {
+      const entry = activeStep;
+      activeStep = undefined;
+      if (entry == null) return;
+      entry.resolveStepDone();
+      await entry.promise;
+    };
     const drainActiveModelEffects = async () => {
-      while (
-        activeModelEffects.length > 0 ||
-        pendingModelEffectPromises.size > 0
-      ) {
-        if (activeModelEffects.length > 0) {
-          const entry = activeModelEffects.shift()!;
-          entry.resolveStepDone();
-          await entry.promise;
-        } else {
-          await Promise.all([...pendingModelEffectPromises]);
-        }
+      while (activeStep != null || pendingStepEffects.length > 0) {
+        activeStep ??= pendingStepEffects.shift();
+        await commitStepEffect();
       }
     };
     let modelEffectFailed = false;
@@ -936,15 +932,13 @@ export class OpenCodeDrive {
       });
       const workspaceDir = checkpoint?.directory ?? '/workspace';
 
-      const modelFetch: typeof fetch = async (
-        // oxlint-disable-next-line ai-sdk/require-object-parameter -- `fetch` signature.
-        input,
-        init,
-      ) => {
+      const modelFetch: OpenCodeHostCallbacks['fetch'] = async ({
+        request,
+        afterSequence,
+      }) => {
         if (cancelled || suspended || this.halted) {
           throw new HarnessCancellationError();
         }
-        const request = new Request(input, init);
         const rawBody = await request.clone().text();
         const digest = createHash('sha256').update(rawBody).digest('hex');
         const ordinal = modelOrdinal;
@@ -1036,17 +1030,18 @@ export class OpenCodeDrive {
               body,
             };
 
+            if (afterSequence == null) return value;
+
             let resolveStepDone!: () => void;
             const stepDone = new Promise<void>(resolve => {
               resolveStepDone = resolve;
             });
-            const currentEntry: ActiveModelEffectEntry = {
+            pendingStepEffects.push({
+              afterSequence,
               effectContext,
               resolveStepDone,
               promise: effectSettled,
-            };
-            activeModelEffects.push(currentEntry);
-            pendingModelEffectPromises.add(effectSettled);
+            });
             const onAbort = () => resolveStepDone();
             liveAbort.addEventListener('abort', onAbort, { once: true });
             try {
@@ -1060,10 +1055,6 @@ export class OpenCodeDrive {
               await stepDone;
             } finally {
               liveAbort.removeEventListener('abort', onAbort);
-              const index = activeModelEffects.indexOf(currentEntry);
-              if (index !== -1) {
-                activeModelEffects.splice(index, 1);
-              }
             }
             return value;
           },
@@ -1110,10 +1101,7 @@ export class OpenCodeDrive {
           .catch(error => {
             rejectResponse(error);
           })
-          .finally(() => {
-            pendingModelEffectPromises.delete(effectSettled);
-            resolveEffectSettled();
-          });
+          .finally(resolveEffectSettled);
 
         return responsePromise;
       };
@@ -1325,21 +1313,16 @@ export class OpenCodeDrive {
       let eventStepIndex = 0;
       let emittedWarningCount = 0;
       const emitStreamPart = (part: HarnessV2StreamPart) => {
-        if (eventStepIndex < initialCompletedSteps) {
-          return;
-        }
-        if (
-          host.warnings.length > emittedWarningCount &&
-          activeModelEffects[0] != null
-        ) {
+        if (activeStep == null) return;
+        if (host.warnings.length > emittedWarningCount) {
           const nextWarnings = host.warnings.slice(emittedWarningCount);
           emittedWarningCount = host.warnings.length;
-          activeModelEffects[0].effectContext.emit({
+          activeStep.effectContext.emit({
             type: 'stream-start',
             warnings: nextWarnings,
           });
         }
-        activeModelEffects[0]?.effectContext.emit(part);
+        activeStep.effectContext.emit(part);
       };
 
       const hostToolNameSet = new Set(settings.activeTools.map(t => t.name));
@@ -1378,6 +1361,16 @@ export class OpenCodeDrive {
             const partId = `${assistantId}:${ordinal}`;
 
             switch (event.type) {
+              case 'session.step.started':
+                await commitStepEffect();
+                while (
+                  pendingStepEffects.length > 0 &&
+                  pendingStepEffects[0].afterSequence < event.durable.seq
+                ) {
+                  await commitStepEffect();
+                  activeStep = pendingStepEffects.shift();
+                }
+                break;
               case 'session.text.started':
                 emitStreamPart({ type: 'text-start', id: partId });
                 break;
@@ -1518,11 +1511,7 @@ export class OpenCodeDrive {
                 });
                 turnUsage = mergeHarnessV2Usage([turnUsage, stepUsage]);
                 turnFinishReason = stepFinishReason;
-                if (eventStepIndex >= initialCompletedSteps) {
-                  const finishedEffect = activeModelEffects.shift();
-                  finishedEffect?.resolveStepDone();
-                  await finishedEffect?.promise;
-                }
+                await commitStepEffect();
                 await this.context.finishStep({
                   stepNumber: eventStepIndex,
                   finishReason: stepFinishReason,

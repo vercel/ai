@@ -199,6 +199,7 @@ function createOpenAIResponsesSseResponse(
  */
 function createOpenAIResponsesCustomToolCallSseResponse(options: {
   id: string;
+  inputTokens?: number;
   callId: string;
   name: string;
   input: string;
@@ -227,9 +228,9 @@ function createOpenAIResponsesCustomToolCallSseResponse(options: {
         status: 'completed',
         output: [item],
         usage: {
-          input_tokens: 20,
+          input_tokens: options.inputTokens ?? 20,
           output_tokens: 10,
-          total_tokens: 30,
+          total_tokens: (options.inputTokens ?? 20) + 10,
           input_tokens_details: { cached_tokens: 0 },
           output_tokens_details: { reasoning_tokens: 0 },
         },
@@ -1128,8 +1129,107 @@ describe('HarnessAgent with createOpenCode (in-process OpenCode 2.4.2)', () => {
     expect(requests[0].headers.get('x-client-app')).toMatch(
       /^ai-sdk-harness-opencode\//,
     );
+    expect(requests[0].headers.has('x-ai-sdk-opencode-step-sequence')).toBe(
+      false,
+    );
     expect(requests[0].body).toContain('Be concise.');
   });
+
+  test.each(['compaction', 'retry', 'overflow'])(
+    'preserves new tool calls and text when resuming after %s',
+    async scenario => {
+      const sandboxSession = await createJustBashNetworkSandboxSession({});
+      let lookups = 0;
+      const agent = new HarnessAgent({
+        harness: createOpenCode(),
+        model: 'openai/gpt-6.1-sol',
+        getSandboxSession: async () => sandboxSession,
+        tools: {
+          lookup: tool({
+            inputSchema: z.object({}),
+            execute: async (): Promise<string> => {
+              lookups += 1;
+              if (lookups >= 3) {
+                await agent.pause({ session });
+              }
+              return 'found';
+            },
+          }),
+        },
+      });
+      const session = await agent.createSession({ sandboxSession });
+
+      let calls = 0;
+      globalThis.fetch = vi.fn(async () => {
+        calls += 1;
+        const id = `resp_${calls}`;
+        if (calls === 3 && scenario === 'overflow') {
+          return createOpenAIResponsesSseResponse([
+            { type: 'response.created', response: { id, output: [] } },
+            {
+              type: 'response.failed',
+              response: {
+                id,
+                status: 'failed',
+                output: [],
+                error: {
+                  code: 'context_length_exceeded',
+                  message:
+                    'Your input exceeds the context window of this model.',
+                },
+              },
+            },
+          ]);
+        }
+        const step = scenario === 'overflow' && calls > 3 ? calls - 1 : calls;
+        if (step === 3) {
+          if (scenario === 'retry') {
+            return new Response('', {
+              headers: { 'content-type': 'text/event-stream' },
+            });
+          }
+          return createOpenAIResponsesTextSseResponse({
+            id,
+            text: '## Objective\n- Finish the lookup.',
+          });
+        }
+        if (step <= 5) {
+          return createOpenAIResponsesCustomToolCallSseResponse({
+            id,
+            callId: `call_${step}`,
+            name: 'lookup',
+            input: '{}',
+            inputTokens:
+              step === 2 && scenario === 'compaction' ? 1_100_000 : 20,
+          });
+        }
+        return createOpenAIResponsesTextSseResponse({ id, text: 'All done.' });
+      });
+
+      const paused = await agent.generate({
+        session,
+        prompt: 'Look up records.',
+      });
+      expect(paused.stoppedBy).toBe('stop-condition');
+      const next = await agent.generate({ session, messages: [] });
+      expect(next.stoppedBy).toBe('stop-condition');
+      const resumed = await agent.generate({ session, messages: [] });
+      expect(resumed.finishReason).toBe('stop');
+      expect(lookups).toBe(4);
+      expect(calls).toBe(scenario === 'overflow' ? 7 : 6);
+      expect(resumed.text).toBe('All done.');
+
+      const replayed = await agent.readStream({ session });
+      expect(await replayed.text).toBe('All done.');
+
+      const lookupStep = {
+        toolCalls: [{ toolCallId: 'call_5' }],
+        toolResults: [{ toolCallId: 'call_5' }],
+      };
+      expect(next.steps).toMatchObject([lookupStep]);
+      expect((await replayed.steps).at(-2)).toMatchObject(lookupStep);
+    },
+  );
 
   test('executes host tools with approval suspension and resume', async () => {
     let callCount = 0;
