@@ -1,5 +1,11 @@
 # @ai-sdk/google
 
+## 3.0.157
+
+### Patch Changes
+
+- 7784dd4: feat(google): support the `store` provider option for transcription models
+
 ## 3.0.156
 
 ### Patch Changes

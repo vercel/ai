@@ -1,5 +1,12 @@
 # @ai-sdk/google-vertex
 
+## 4.0.250
+
+### Patch Changes
+
+- Updated dependencies [7784dd4]
+  - @ai-sdk/google@3.0.157
+
 ## 4.0.249
 
 ### Patch Changes
