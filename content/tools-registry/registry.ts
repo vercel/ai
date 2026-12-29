@@ -1171,4 +1171,36 @@ console.log(text);`,
     websiteUrl: 'https://clawfetch.ai',
     npmUrl: 'https://www.npmjs.com/package/@clawfetch/ai-sdk',
   },
+  {
+    slug: 'trading-agent-data',
+    name: 'Trading Agent Data',
+    description:
+      "Read the accounts companies file with official registers and regulators in 14 markets, private companies included. Three tools find a company by name or registration number, read its latest filed revenue, profit, assets and equity, and read several years or what was on file on a past day. Each figure comes with its currency, period, date and source notice. The key 'demo' reads sample companies, so the example runs without sign-up.",
+    packageName: 'trading-agent-data',
+    tags: ['finance', 'company-data', 'financial-statements', 'due-diligence'],
+    apiKeyEnvName: 'TRADING_AGENT_API_KEY',
+    installCommand: {
+      pnpm: 'pnpm add trading-agent-data',
+      npm: 'npm install trading-agent-data',
+      yarn: 'yarn add trading-agent-data',
+      bun: 'bun add trading-agent-data',
+    },
+    codeExample: `import { generateText, isStepCount } from 'ai';
+import { companyAccounts } from 'trading-agent-data/ai-sdk';
+
+const { text } = await generateText({
+  model: 'anthropic/claude-sonnet-5.6',
+  prompt:
+    'How much revenue did Kia Sales Slovakia file for its latest year? Give the period and the source.',
+  tools: companyAccounts(),
+  stopWhen: isStepCount(5),
+});
+
+console.log(text);`,
+    docsUrl:
+      'https://www.tradingagentapp.com/developers/integrations#vercel-ai-sdk',
+    apiKeyUrl: 'https://www.tradingagentapp.com/account/api-keys',
+    websiteUrl: 'https://www.tradingagentapp.com',
+    npmUrl: 'https://www.npmjs.com/package/trading-agent-data',
+  },
 ];
