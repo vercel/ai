@@ -51,6 +51,12 @@ export const googleTranscriptionModelOptions = lazySchema(() =>
        *   (lists, numbers, dates, paragraph breaks), and grammar/casing polish.
        */
       mode: z.enum(['SMART', 'VERBATIM']).optional(),
+
+      /**
+       * Whether the server should persist the interaction. Defaults to `true`
+       * on the server.
+       */
+      store: z.boolean().optional(),
     }),
   ),
 );
