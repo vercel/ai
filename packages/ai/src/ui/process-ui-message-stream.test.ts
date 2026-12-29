@@ -10515,7 +10515,11 @@ describe('processUIMessageStream', () => {
             await job({
               state: state!,
               write: () => {
-                if (!reversed) {
+                if (
+                  !reversed &&
+                  state!.message.parts[0]?.type === 'tool-weather' &&
+                  state!.message.parts[0].state === 'approval-requested'
+                ) {
                   reversed = true;
                   state!.message.parts.reverse();
                 }
@@ -10588,7 +10592,11 @@ describe('processUIMessageStream', () => {
               await job({
                 state: state!,
                 write: () => {
-                  if (!replaced) {
+                  if (
+                    !replaced &&
+                    state!.message.parts[0]?.type === 'tool-weather' &&
+                    state!.message.parts[0].state === 'approval-requested'
+                  ) {
                     replaced = true;
                     state!.message.parts[0] = { type: 'text', text: 'hello' };
                   }
