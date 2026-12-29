@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { validateModelMessages } from '../messages/validate-model-messages';
 import { pruneMessages } from './prune-messages';
 import { convertToModelMessages } from '../ui/convert-to-model-messages';
 import type { ModelMessage } from '@ai-sdk/provider-utils';
@@ -1040,6 +1041,232 @@ describe('pruneMessages', () => {
             ],
           }),
         ).toEqual(pendingApprovalMessagesFixture);
+      });
+
+      it('should retain an unresolved pending parallel tool call', () => {
+        const messages: ModelMessage[] = [
+          { role: 'user', content: 'run two tools in parallel' },
+          {
+            role: 'assistant',
+            content: [
+              {
+                type: 'tool-call',
+                toolCallId: 'c1',
+                toolName: 'read_file',
+                input: { path: 'a.ts' },
+              },
+              {
+                type: 'tool-call',
+                toolCallId: 'c2',
+                toolName: 'write_file',
+                input: { path: 'b.ts' },
+              },
+            ],
+          },
+          {
+            role: 'tool',
+            content: [
+              {
+                type: 'tool-result',
+                toolCallId: 'c1',
+                toolName: 'read_file',
+                output: { type: 'text', value: 'ok' },
+              },
+            ],
+          },
+        ];
+
+        const result = pruneMessages({
+          messages,
+          toolCalls: 'before-last-message',
+          emptyMessages: 'remove',
+        });
+
+        expect(result).toEqual(messages);
+        expect(
+          validateModelMessages({
+            messages: result,
+            previousMessages: messages,
+            allowTrailingPendingToolCalls: true,
+          }).valid,
+        ).toBe(true);
+
+        // A per-tool windowed cutoff must not drop the pending call either,
+        // mirroring the pending-approval behaviour above:
+        expect(
+          pruneMessages({
+            messages,
+            toolCalls: [{ type: 'before-last-message', tools: ['write_file'] }],
+          }),
+        ).toEqual(messages);
+      });
+
+      it('should prune older completed calls while retaining a pending call', () => {
+        const messages: ModelMessage[] = [
+          { role: 'user', content: 'run tools' },
+          {
+            role: 'assistant',
+            content: [
+              {
+                type: 'tool-call',
+                toolCallId: 'call-old',
+                toolName: 'read_file',
+                input: { path: 'old.ts' },
+              },
+              {
+                type: 'tool-call',
+                toolCallId: 'call-provider',
+                toolName: 'web_search',
+                input: { query: 'docs' },
+                providerExecuted: true,
+              },
+            ],
+          },
+          {
+            role: 'tool',
+            content: [
+              {
+                type: 'tool-result',
+                toolCallId: 'call-old',
+                toolName: 'read_file',
+                output: { type: 'text', value: 'old' },
+              },
+            ],
+          },
+          {
+            role: 'assistant',
+            content: [
+              {
+                type: 'tool-call',
+                toolCallId: 'call-pending',
+                toolName: 'write_file',
+                input: { path: 'b.ts' },
+              },
+              {
+                type: 'tool-call',
+                toolCallId: 'call-recent',
+                toolName: 'read_file',
+                input: { path: 'a.ts' },
+              },
+            ],
+          },
+          {
+            role: 'tool',
+            content: [
+              {
+                type: 'tool-result',
+                toolCallId: 'call-recent',
+                toolName: 'read_file',
+                output: { type: 'text', value: 'ok' },
+              },
+            ],
+          },
+        ];
+
+        // The completed older exchange and the provider-executed call are
+        // pruned; the pending client call survives with the recent pair:
+        expect(
+          pruneMessages({ messages, toolCalls: 'before-last-message' }),
+        ).toEqual([messages[0], messages[3], messages[4]]);
+      });
+
+      it('should retain approval history for a pending tool call', () => {
+        const messages: ModelMessage[] = [
+          { role: 'user', content: 'run tools' },
+          {
+            role: 'assistant',
+            content: [
+              {
+                type: 'tool-call',
+                toolCallId: 'call-pending',
+                toolName: 'write_file',
+                input: { path: 'b.ts' },
+              },
+              {
+                type: 'tool-approval-request',
+                toolCallId: 'call-pending',
+                approvalId: 'approval-1',
+              },
+            ],
+          },
+          {
+            role: 'tool',
+            content: [
+              {
+                type: 'tool-approval-response',
+                approvalId: 'approval-1',
+                approved: true,
+              },
+            ],
+          },
+          {
+            role: 'assistant',
+            content: [
+              {
+                type: 'tool-call',
+                toolCallId: 'call-recent',
+                toolName: 'read_file',
+                input: { path: 'a.ts' },
+              },
+            ],
+          },
+          {
+            role: 'tool',
+            content: [
+              {
+                type: 'tool-result',
+                toolCallId: 'call-recent',
+                toolName: 'read_file',
+                output: { type: 'text', value: 'ok' },
+              },
+            ],
+          },
+        ];
+
+        expect(
+          pruneMessages({ messages, toolCalls: 'before-last-message' }),
+        ).toEqual(messages);
+      });
+
+      it('should still prune pending calls on explicit removal', () => {
+        const messages: ModelMessage[] = [
+          { role: 'user', content: 'run two tools in parallel' },
+          {
+            role: 'assistant',
+            content: [
+              {
+                type: 'tool-call',
+                toolCallId: 'c1',
+                toolName: 'read_file',
+                input: { path: 'a.ts' },
+              },
+              {
+                type: 'tool-call',
+                toolCallId: 'c2',
+                toolName: 'write_file',
+                input: { path: 'b.ts' },
+              },
+            ],
+          },
+          {
+            role: 'tool',
+            content: [
+              {
+                type: 'tool-result',
+                toolCallId: 'c1',
+                toolName: 'read_file',
+                output: { type: 'text', value: 'ok' },
+              },
+            ],
+          },
+        ];
+
+        expect(pruneMessages({ messages, toolCalls: 'all' })).toEqual([
+          messages[0],
+        ]);
+        expect(
+          pruneMessages({ messages, toolCalls: 'before-last-0-messages' }),
+        ).toEqual([messages[0]]);
       });
     });
 
