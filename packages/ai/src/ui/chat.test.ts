@@ -5789,6 +5789,898 @@ describe('Chat', () => {
         `);
       });
     });
+
+    describe('pendingApprovalMessageId lifecycle', () => {
+      it('should clear pendingApprovalMessageId on mid-stream approval auto-send and not overwrite Turn 1 on later no-args sendMessage', async () => {
+        const stream1Hold = createResolvablePromise<void>();
+        const sentMessageIds: Array<string | undefined> = [];
+        let requestNum = 0;
+
+        const chat = new TestChatWithState({
+          id: '123',
+          state: new SnapshottingTestChatState(),
+          generateId: mockId({ prefix: 'gen' }),
+          sendAutomaticallyWhen:
+            lastAssistantMessageIsCompleteWithApprovalResponses,
+          transport: {
+            sendMessages: async ({ messageId }) => {
+              sentMessageIds.push(messageId);
+              requestNum += 1;
+
+              if (requestNum === 1) {
+                return new ReadableStream<UIMessageChunk>({
+                  async start(controller) {
+                    controller.enqueue({ type: 'start', messageId: 'msg-a1' });
+                    controller.enqueue({ type: 'start-step' });
+                    controller.enqueue({
+                      type: 'tool-input-available',
+                      toolCallId: 'tc-1',
+                      toolName: 'transferFunds',
+                      input: { amount: 10 },
+                    });
+                    controller.enqueue({
+                      type: 'tool-approval-request',
+                      approvalId: 'app-1',
+                      toolCallId: 'tc-1',
+                    });
+                    await stream1Hold.promise;
+                    controller.enqueue({ type: 'finish-step' });
+                    controller.enqueue({ type: 'finish' });
+                    controller.close();
+                  },
+                });
+              }
+
+              if (requestNum === 2) {
+                return convertArrayToReadableStream<UIMessageChunk>([
+                  {
+                    type: 'tool-output-available',
+                    toolCallId: 'tc-1',
+                    output: { ok: true },
+                  },
+                  { type: 'start-step' },
+                  { type: 'text-start', id: 't1' },
+                  { type: 'text-delta', id: 't1', delta: 'Turn 1 complete.' },
+                  { type: 'text-end', id: 't1' },
+                  { type: 'finish-step' },
+                  { type: 'finish' },
+                ]);
+              }
+
+              if (requestNum === 3) {
+                return convertArrayToReadableStream<UIMessageChunk>([
+                  { type: 'start', messageId: 'msg-a2' },
+                  { type: 'start-step' },
+                  { type: 'text-start', id: 't2' },
+                  { type: 'text-delta', id: 't2', delta: 'Turn 2 answer.' },
+                  { type: 'text-end', id: 't2' },
+                  { type: 'finish-step' },
+                  { type: 'finish' },
+                ]);
+              }
+
+              return convertArrayToReadableStream<UIMessageChunk>([
+                { type: 'start', messageId: 'msg-a3' },
+                { type: 'start-step' },
+                { type: 'text-start', id: 't3' },
+                { type: 'text-delta', id: 't3', delta: 'Turn 3 continuation.' },
+                { type: 'text-end', id: 't3' },
+                { type: 'finish-step' },
+                { type: 'finish' },
+              ]);
+            },
+            reconnectToStream: async () => null,
+          },
+        });
+
+        const turn1Done = chat.sendMessage({ text: 'Turn 1 user' });
+        await vi.waitFor(() => {
+          expect(chat.status).toBe('streaming');
+          expect(chat.messages[1]?.parts).toEqual(
+            expect.arrayContaining([
+              expect.objectContaining({
+                toolCallId: 'tc-1',
+                state: 'approval-requested',
+              }),
+            ]),
+          );
+        });
+
+        await chat.addToolApprovalResponse({ id: 'app-1', approved: true });
+        stream1Hold.resolve();
+        await turn1Done;
+
+        await chat.sendMessage({ text: 'Turn 2 user' });
+        await chat.sendMessage();
+
+        expect(sentMessageIds).toEqual([
+          undefined,
+          'msg-a1',
+          undefined,
+          'msg-a2',
+        ]);
+        expect(chat.messages.map(m => m.id)).toEqual([
+          'gen-0',
+          'msg-a1',
+          'gen-3',
+          'msg-a2',
+          'msg-a3',
+        ]);
+        expect(getMessageText(chat.messages[1])).toBe('Turn 1 complete.');
+        expect(getMessageText(chat.messages[3])).toBe('Turn 2 answer.');
+        expect(getMessageText(chat.messages[4])).toBe(
+          'Turn 2 answer.Turn 3 continuation.',
+        );
+      });
+
+      it('should target an earlier message approved mid-stream during auto-send and clear pendingApprovalMessageId afterwards', async () => {
+        const streamHold = createResolvablePromise<void>();
+        const sentMessageIds: Array<string | undefined> = [];
+        let requestNum = 0;
+        let autoSendCount = 0;
+
+        const chat = new TestChat({
+          id: '123',
+          generateId: mockId({ prefix: 'gen' }),
+          messages: [
+            {
+              id: 'u1',
+              role: 'user',
+              parts: [{ type: 'text', text: 'Run tool' }],
+            },
+            {
+              id: 'msg-a1',
+              role: 'assistant',
+              parts: [
+                {
+                  type: 'tool-weather',
+                  toolCallId: 'tc-1',
+                  state: 'approval-requested',
+                  input: { city: 'Tokyo' },
+                  approval: { id: 'app-1' },
+                },
+              ],
+            },
+          ],
+          sendAutomaticallyWhen: () => autoSendCount++ === 0,
+          transport: {
+            sendMessages: async ({ messageId }) => {
+              sentMessageIds.push(messageId);
+              requestNum += 1;
+
+              if (requestNum === 1) {
+                return new ReadableStream<UIMessageChunk>({
+                  async start(controller) {
+                    controller.enqueue({ type: 'start', messageId: 'msg-a2' });
+                    controller.enqueue({ type: 'start-step' });
+                    controller.enqueue({ type: 'text-start', id: 't2' });
+                    controller.enqueue({
+                      type: 'text-delta',
+                      id: 't2',
+                      delta: 'Turn 2 answer.',
+                    });
+                    await streamHold.promise;
+                    controller.enqueue({ type: 'text-end', id: 't2' });
+                    controller.enqueue({ type: 'finish-step' });
+                    controller.enqueue({ type: 'finish' });
+                    controller.close();
+                  },
+                });
+              }
+
+              if (requestNum === 2) {
+                return convertArrayToReadableStream<UIMessageChunk>([
+                  {
+                    type: 'tool-output-available',
+                    toolCallId: 'tc-1',
+                    output: { temperature: 72 },
+                  },
+                  { type: 'finish' },
+                ]);
+              }
+
+              return convertArrayToReadableStream<UIMessageChunk>([
+                { type: 'start', messageId: 'msg-a3' },
+                { type: 'text-start', id: 't3' },
+                { type: 'text-delta', id: 't3', delta: 'Turn 3.' },
+                { type: 'text-end', id: 't3' },
+                { type: 'finish' },
+              ]);
+            },
+            reconnectToStream: async () => null,
+          },
+        });
+
+        const turn2Done = chat.sendMessage({ text: 'Turn 2 user' });
+        await vi.waitFor(() => expect(chat.status).toBe('streaming'));
+
+        await chat.addToolApprovalResponse({ id: 'app-1', approved: true });
+        streamHold.resolve();
+        await turn2Done;
+
+        // Auto-send targeted msg-a1 and resolved its tool output
+        expect(chat.messages[1]).toMatchObject({
+          id: 'msg-a1',
+          parts: [
+            {
+              type: 'tool-weather',
+              toolCallId: 'tc-1',
+              state: 'output-available',
+              output: { temperature: 72 },
+            },
+          ],
+        });
+
+        // Subsequent no-args sendMessage targets msg-a2, not msg-a1
+        await chat.sendMessage();
+
+        expect(sentMessageIds).toEqual([undefined, 'msg-a1', 'msg-a2']);
+        expect(chat.messages[1].id).toBe('msg-a1');
+        expect(chat.messages.at(-1)?.id).toBe('msg-a3');
+      });
+
+      it('should clear stale pendingApprovalMessageId when sending a new user message or editing a message', async () => {
+        const sentMessageIds: Array<string | undefined> = [];
+        let requestNum = 0;
+
+        const createMessages = (): UIMessage[] => [
+          {
+            id: 'u1',
+            role: 'user',
+            parts: [{ type: 'text', text: 'First' }],
+          },
+          {
+            id: 'msg-a1',
+            role: 'assistant',
+            parts: [
+              {
+                type: 'tool-weather',
+                toolCallId: 'tc-1',
+                state: 'approval-requested',
+                input: { city: 'Tokyo' },
+                approval: { id: 'app-1' },
+              },
+            ],
+          },
+          {
+            id: 'u2',
+            role: 'user',
+            parts: [{ type: 'text', text: 'Second' }],
+          },
+          {
+            id: 'msg-a2',
+            role: 'assistant',
+            parts: [
+              {
+                type: 'tool-clock',
+                toolCallId: 'tc-2',
+                state: 'approval-responded',
+                input: { timezone: 'UTC' },
+                approval: { id: 'app-2', approved: true },
+              },
+            ],
+          },
+          {
+            id: 'u3',
+            role: 'user',
+            parts: [{ type: 'text', text: 'Third' }],
+          },
+        ];
+
+        const makeTransport = (): ChatTransport<UIMessage> => ({
+          sendMessages: async ({ messageId }) => {
+            sentMessageIds.push(messageId);
+            requestNum += 1;
+            return convertArrayToReadableStream<UIMessageChunk>([
+              { type: 'start', messageId: `reply-${requestNum}` },
+              { type: 'text-start', id: `t-${requestNum}` },
+              { type: 'text-delta', id: `t-${requestNum}`, delta: 'ok' },
+              { type: 'text-end', id: `t-${requestNum}` },
+              { type: 'finish' },
+            ]);
+          },
+          reconnectToStream: async () => null,
+        });
+
+        // Case 1: new user message clears pendingApprovalMessageId
+        const chat1 = new TestChat({
+          id: 'c1',
+          messages: createMessages(),
+          transport: makeTransport(),
+        });
+        await chat1.addToolApprovalResponse({ id: 'app-1', approved: true });
+        await chat1.sendMessage({ text: 'Fourth' });
+        await chat1.sendMessage();
+
+        // After clearing pendingApprovalMessageId, no-args sendMessage falls back
+        // to the most recent approval-responded message (msg-a2), not stale msg-a1.
+        expect(sentMessageIds).toEqual([undefined, 'msg-a2']);
+
+        // Case 2: editing a user message clears pendingApprovalMessageId
+        sentMessageIds.length = 0;
+        const chat2 = new TestChat({
+          id: 'c2',
+          messages: createMessages(),
+          transport: makeTransport(),
+        });
+        await chat2.addToolApprovalResponse({ id: 'app-1', approved: true });
+        await chat2.sendMessage({ messageId: 'u3', text: 'Third edited' });
+        await chat2.sendMessage();
+
+        expect(sentMessageIds).toEqual(['u3', 'msg-a2']);
+      });
+
+      it('should clear stale pendingApprovalMessageId on regenerate', async () => {
+        const sentMessageIds: Array<string | undefined> = [];
+        let requestNum = 0;
+
+        const chat = new TestChat({
+          id: '123',
+          messages: [
+            {
+              id: 'u1',
+              role: 'user',
+              parts: [{ type: 'text', text: 'First' }],
+            },
+            {
+              id: 'msg-a1',
+              role: 'assistant',
+              parts: [
+                {
+                  type: 'tool-weather',
+                  toolCallId: 'tc-1',
+                  state: 'approval-requested',
+                  input: { city: 'Tokyo' },
+                  approval: { id: 'app-1' },
+                },
+              ],
+            },
+            {
+              id: 'u2',
+              role: 'user',
+              parts: [{ type: 'text', text: 'Second' }],
+            },
+            {
+              id: 'msg-a2',
+              role: 'assistant',
+              parts: [
+                {
+                  type: 'tool-clock',
+                  toolCallId: 'tc-2',
+                  state: 'approval-responded',
+                  input: { timezone: 'UTC' },
+                  approval: { id: 'app-2', approved: true },
+                },
+              ],
+            },
+            {
+              id: 'u3',
+              role: 'user',
+              parts: [{ type: 'text', text: 'Third' }],
+            },
+            {
+              id: 'msg-a3',
+              role: 'assistant',
+              parts: [{ type: 'text', text: 'Answer 3' }],
+            },
+          ],
+          transport: {
+            sendMessages: async ({ messageId }) => {
+              sentMessageIds.push(messageId);
+              requestNum += 1;
+              return convertArrayToReadableStream<UIMessageChunk>([
+                { type: 'start', messageId: `reply-${requestNum}` },
+                { type: 'text-start', id: `t-${requestNum}` },
+                { type: 'text-delta', id: `t-${requestNum}`, delta: 'ok' },
+                { type: 'text-end', id: `t-${requestNum}` },
+                { type: 'finish' },
+              ]);
+            },
+            reconnectToStream: async () => null,
+          },
+        });
+
+        await chat.addToolApprovalResponse({ id: 'app-1', approved: true });
+        await chat.regenerate();
+        await chat.sendMessage();
+
+        expect(sentMessageIds).toEqual([undefined, 'msg-a2']);
+      });
+
+      it('should clear stale pendingApprovalMessageId on stop', async () => {
+        const sentMessageIds: Array<string | undefined> = [];
+
+        const chat = new TestChat({
+          id: '123',
+          messages: [
+            {
+              id: 'u1',
+              role: 'user',
+              parts: [{ type: 'text', text: 'First' }],
+            },
+            {
+              id: 'msg-a1',
+              role: 'assistant',
+              parts: [
+                {
+                  type: 'tool-weather',
+                  toolCallId: 'tc-1',
+                  state: 'approval-requested',
+                  input: { city: 'Tokyo' },
+                  approval: { id: 'app-1' },
+                },
+              ],
+            },
+            {
+              id: 'u2',
+              role: 'user',
+              parts: [{ type: 'text', text: 'Second' }],
+            },
+            {
+              id: 'msg-a2',
+              role: 'assistant',
+              parts: [
+                {
+                  type: 'tool-clock',
+                  toolCallId: 'tc-2',
+                  state: 'approval-responded',
+                  input: { timezone: 'UTC' },
+                  approval: { id: 'app-2', approved: true },
+                },
+              ],
+            },
+            {
+              id: 'u3',
+              role: 'user',
+              parts: [{ type: 'text', text: 'Third' }],
+            },
+          ],
+          transport: {
+            sendMessages: async ({ messageId }) => {
+              sentMessageIds.push(messageId);
+              return convertArrayToReadableStream<UIMessageChunk>([
+                { type: 'start', messageId: 'resumed-a2' },
+                {
+                  type: 'tool-output-available',
+                  toolCallId: 'tc-2',
+                  output: { time: '12:00' },
+                },
+                { type: 'finish' },
+              ]);
+            },
+            reconnectToStream: async () => null,
+          },
+        });
+
+        await chat.addToolApprovalResponse({ id: 'app-1', approved: true });
+        await chat.stop();
+        await chat.sendMessage();
+
+        expect(sentMessageIds).toEqual(['msg-a2']);
+      });
+
+      it('should still route manual no-args sendMessage to the approved earlier assistant message when sendAutomaticallyWhen returns false', async () => {
+        const sentMessageIds: Array<string | undefined> = [];
+        let requestNum = 0;
+
+        const chat = new TestChat({
+          id: '123',
+          sendAutomaticallyWhen: () => false,
+          messages: [
+            {
+              id: 'u1',
+              role: 'user',
+              parts: [{ type: 'text', text: 'First' }],
+            },
+            {
+              id: 'msg-a1',
+              role: 'assistant',
+              parts: [
+                {
+                  type: 'tool-weather',
+                  toolCallId: 'tc-1',
+                  state: 'approval-requested',
+                  input: { city: 'Tokyo' },
+                  approval: { id: 'app-1' },
+                },
+              ],
+            },
+            {
+              id: 'u2',
+              role: 'user',
+              parts: [{ type: 'text', text: 'Second' }],
+            },
+            {
+              id: 'msg-a2',
+              role: 'assistant',
+              parts: [{ type: 'text', text: 'Answer 2' }],
+            },
+          ],
+          transport: {
+            sendMessages: async ({ messageId }) => {
+              sentMessageIds.push(messageId);
+              requestNum += 1;
+
+              if (requestNum === 1) {
+                return convertArrayToReadableStream<UIMessageChunk>([
+                  { type: 'start', messageId: 'msg-a1-resolved' },
+                  {
+                    type: 'tool-output-available',
+                    toolCallId: 'tc-1',
+                    output: { temperature: 72 },
+                  },
+                  { type: 'finish' },
+                ]);
+              }
+
+              return convertArrayToReadableStream<UIMessageChunk>([
+                { type: 'start', messageId: 'msg-a3' },
+                { type: 'text-start', id: 't3' },
+                { type: 'text-delta', id: 't3', delta: 'Follow up' },
+                { type: 'text-end', id: 't3' },
+                { type: 'finish' },
+              ]);
+            },
+            reconnectToStream: async () => null,
+          },
+        });
+
+        await chat.addToolApprovalResponse({ id: 'app-1', approved: true });
+        expect(sentMessageIds).toEqual([]);
+
+        await chat.sendMessage();
+        expect(chat.messages[1]).toMatchObject({
+          id: 'msg-a1-resolved',
+          parts: [
+            {
+              type: 'tool-weather',
+              toolCallId: 'tc-1',
+              state: 'output-available',
+              output: { temperature: 72 },
+            },
+          ],
+        });
+
+        // A second no-args sendMessage targets msg-a2, not msg-a1-resolved
+        await chat.sendMessage();
+        expect(sentMessageIds).toEqual(['msg-a1', 'msg-a2']);
+        expect(chat.messages[1].id).toBe('msg-a1-resolved');
+        expect(chat.messages.at(-1)?.id).toBe('msg-a3');
+      });
+
+      it('should clear pendingApprovalMessageId cleanly when the referenced message is removed before auto-send', async () => {
+        const stream1Hold = createResolvablePromise<void>();
+        const sentMessageIds: Array<string | undefined> = [];
+        const state = new TestChatState<UIMessage>([]);
+        let requestNum = 0;
+        let autoSendCount = 0;
+
+        const chat = new TestChatWithState({
+          id: '123',
+          state,
+          generateId: mockId({ prefix: 'gen' }),
+          sendAutomaticallyWhen: () => {
+            if (autoSendCount++ === 0) {
+              // Remove msg-a1 directly from state before auto-send runs
+              state.messages = [
+                {
+                  id: 'u-replacement',
+                  role: 'user',
+                  parts: [{ type: 'text', text: 'Replacement' }],
+                },
+                {
+                  id: 'msg-other',
+                  role: 'assistant',
+                  parts: [{ type: 'text', text: 'Other' }],
+                },
+              ];
+              return true;
+            }
+            return false;
+          },
+          transport: {
+            sendMessages: async ({ messageId }) => {
+              sentMessageIds.push(messageId);
+              requestNum += 1;
+
+              if (requestNum === 1) {
+                return new ReadableStream<UIMessageChunk>({
+                  async start(controller) {
+                    controller.enqueue({ type: 'start', messageId: 'msg-a1' });
+                    controller.enqueue({ type: 'start-step' });
+                    controller.enqueue({
+                      type: 'tool-input-available',
+                      toolCallId: 'tc-1',
+                      toolName: 'transferFunds',
+                      input: { amount: 10 },
+                    });
+                    controller.enqueue({
+                      type: 'tool-approval-request',
+                      approvalId: 'app-1',
+                      toolCallId: 'tc-1',
+                    });
+                    await stream1Hold.promise;
+                    controller.enqueue({ type: 'finish-step' });
+                    controller.enqueue({ type: 'finish' });
+                    controller.close();
+                  },
+                });
+              }
+
+              return convertArrayToReadableStream<UIMessageChunk>([
+                { type: 'start', messageId: `reply-${requestNum}` },
+                { type: 'text-start', id: `t-${requestNum}` },
+                { type: 'text-delta', id: `t-${requestNum}`, delta: 'Done' },
+                { type: 'text-end', id: `t-${requestNum}` },
+                { type: 'finish' },
+              ]);
+            },
+            reconnectToStream: async () => null,
+          },
+        });
+
+        const turn1Done = chat.sendMessage({ text: 'Turn 1' });
+        await vi.waitFor(() => {
+          expect(chat.status).toBe('streaming');
+          expect(chat.messages[1]?.parts).toEqual(
+            expect.arrayContaining([
+              expect.objectContaining({
+                toolCallId: 'tc-1',
+                state: 'approval-requested',
+              }),
+            ]),
+          );
+        });
+
+        await chat.addToolApprovalResponse({ id: 'app-1', approved: true });
+        stream1Hold.resolve();
+        await turn1Done;
+
+        // Subsequent manual continuation also should not reuse removed msg-a1
+        await chat.sendMessage();
+
+        expect(chat.status).toBe('ready');
+        expect(chat.error).toBeUndefined();
+        expect(sentMessageIds).toEqual([undefined, 'msg-other', 'reply-2']);
+      });
+
+      it('should clear pendingApprovalMessageId when addToolOutput resolves the approved tool', async () => {
+        const sentMessageIds: Array<string | undefined> = [];
+
+        const chat = new TestChat({
+          id: '123',
+          messages: [
+            {
+              id: 'u1',
+              role: 'user',
+              parts: [{ type: 'text', text: 'First' }],
+            },
+            {
+              id: 'msg-a1',
+              role: 'assistant',
+              parts: [
+                {
+                  type: 'tool-weather',
+                  toolCallId: 'tc-1',
+                  state: 'approval-requested',
+                  input: { city: 'Tokyo' },
+                  approval: { id: 'app-1' },
+                },
+              ],
+            },
+            {
+              id: 'u2',
+              role: 'user',
+              parts: [{ type: 'text', text: 'Second' }],
+            },
+            {
+              id: 'msg-a2',
+              role: 'assistant',
+              parts: [{ type: 'text', text: 'Answer 2' }],
+            },
+          ],
+          transport: {
+            sendMessages: async ({ messageId }) => {
+              sentMessageIds.push(messageId);
+              return convertArrayToReadableStream<UIMessageChunk>([
+                { type: 'start', messageId: 'msg-a3' },
+                { type: 'text-start', id: 't3' },
+                { type: 'text-delta', id: 't3', delta: 'Continuation' },
+                { type: 'text-end', id: 't3' },
+                { type: 'finish' },
+              ]);
+            },
+            reconnectToStream: async () => null,
+          },
+        });
+
+        await chat.addToolApprovalResponse({ id: 'app-1', approved: true });
+        await chat.addToolOutput({
+          tool: 'weather',
+          toolCallId: 'tc-1',
+          output: { temperature: 72 },
+        });
+        await chat.sendMessage();
+
+        expect(sentMessageIds).toEqual(['msg-a2']);
+        expect(chat.messages[1].id).toBe('msg-a1');
+        expect(chat.messages.at(-1)?.id).toBe('msg-a3');
+      });
+
+      it('should not resurrect pendingApprovalMessageId when an approval succeeds and a queued follow-up message fails', async () => {
+        const sentMessageIds: Array<string | undefined> = [];
+        let requestNum = 0;
+
+        const chat = new TestChat({
+          id: '123',
+          experimental_queue: true,
+          generateId: mockId({ prefix: 'gen' }),
+          transport: {
+            sendMessages: async ({ messageId }) => {
+              sentMessageIds.push(messageId);
+              requestNum += 1;
+
+              if (requestNum === 1) {
+                return convertArrayToReadableStream<UIMessageChunk>([
+                  { type: 'start', messageId: 'msg-a1' },
+                  { type: 'start-step' },
+                  {
+                    type: 'tool-input-available',
+                    toolCallId: 'tc-1',
+                    toolName: 'deleteFile',
+                    input: {},
+                  },
+                  {
+                    type: 'tool-approval-request',
+                    approvalId: 'app-1',
+                    toolCallId: 'tc-1',
+                  },
+                  { type: 'finish-step' },
+                  { type: 'finish' },
+                ]);
+              }
+
+              if (requestNum === 2) {
+                // Approval request succeeds
+                return convertArrayToReadableStream<UIMessageChunk>([
+                  {
+                    type: 'tool-output-available',
+                    toolCallId: 'tc-1',
+                    output: { ok: true },
+                  },
+                  { type: 'start-step' },
+                  { type: 'text-start', id: 't1' },
+                  { type: 'text-delta', id: 't1', delta: 'Deleted.' },
+                  { type: 'text-end', id: 't1' },
+                  { type: 'finish-step' },
+                  { type: 'finish' },
+                ]);
+              }
+
+              if (requestNum === 3) {
+                // Queued follow-up Turn 2 fails
+                return convertArrayToReadableStream<UIMessageChunk>([
+                  { type: 'error', errorText: 'temporary failure' },
+                ]);
+              }
+
+              // Manual retry of Turn 2 succeeds
+              return convertArrayToReadableStream<UIMessageChunk>([
+                { type: 'start', messageId: 'msg-a2' },
+                { type: 'text-start', id: 't2' },
+                { type: 'text-delta', id: 't2', delta: 'Turn 2 answer.' },
+                { type: 'text-end', id: 't2' },
+                { type: 'finish' },
+              ]);
+            },
+            reconnectToStream: async () => null,
+          },
+        });
+
+        await chat.sendMessage({ text: 'Turn 1' });
+        await chat.addToolApprovalResponse({ id: 'app-1', approved: true });
+        await chat.sendMessage({ text: 'Turn 2' });
+
+        expect(chat.status).toBe('error');
+
+        // Retry Turn 2 with no-args sendMessage
+        await chat.sendMessage();
+
+        expect(chat.status).toBe('ready');
+        expect(sentMessageIds[1]).toBe('msg-a1');
+        expect(sentMessageIds[3]).not.toBe('msg-a1');
+        expect(chat.messages[1].id).toBe('msg-a1');
+        expect(getMessageText(chat.messages[1])).toBe('Deleted.');
+        expect(chat.messages.at(-1)?.id).toBe('msg-a2');
+      });
+
+      it('should not resurrect pendingApprovalMessageId when stop is called during an approval request error', async () => {
+        const sentMessageIds: Array<string | undefined> = [];
+        let requestNum = 0;
+
+        const chat = new TestChat({
+          id: '123',
+          messages: [
+            {
+              id: 'u1',
+              role: 'user',
+              parts: [{ type: 'text', text: 'First' }],
+            },
+            {
+              id: 'msg-a1',
+              role: 'assistant',
+              parts: [
+                {
+                  type: 'tool-weather',
+                  toolCallId: 'tc-1',
+                  state: 'approval-requested',
+                  input: { city: 'Tokyo' },
+                  approval: { id: 'app-1' },
+                },
+              ],
+            },
+            {
+              id: 'u2',
+              role: 'user',
+              parts: [{ type: 'text', text: 'Second' }],
+            },
+            {
+              id: 'msg-a2',
+              role: 'assistant',
+              parts: [
+                {
+                  type: 'tool-clock',
+                  toolCallId: 'tc-2',
+                  state: 'approval-responded',
+                  input: { timezone: 'UTC' },
+                  approval: { id: 'app-2', approved: true },
+                },
+              ],
+            },
+            {
+              id: 'u3',
+              role: 'user',
+              parts: [{ type: 'text', text: 'Third' }],
+            },
+          ],
+          onError: () => {
+            void chat.stop();
+          },
+          transport: {
+            sendMessages: async ({ messageId }) => {
+              sentMessageIds.push(messageId);
+              requestNum += 1;
+
+              if (requestNum === 1) {
+                return convertArrayToReadableStream<UIMessageChunk>([
+                  { type: 'error', errorText: 'approval failed' },
+                ]);
+              }
+
+              return convertArrayToReadableStream<UIMessageChunk>([
+                { type: 'start', messageId: 'resumed-a2' },
+                {
+                  type: 'tool-output-available',
+                  toolCallId: 'tc-2',
+                  output: { time: '12:00' },
+                },
+                { type: 'finish' },
+              ]);
+            },
+            reconnectToStream: async () => null,
+          },
+        });
+
+        await chat.addToolApprovalResponse({ id: 'app-1', approved: true });
+        await chat.sendMessage();
+
+        // stop() during onError prevented msg-a1 from being resurrected, so the
+        // next no-args sendMessage falls back to msg-a2 instead of msg-a1.
+        await chat.sendMessage();
+
+        expect(sentMessageIds).toEqual(['msg-a1', 'msg-a2']);
+      });
+    });
   });
 
   describe('addToolResult', () => {
