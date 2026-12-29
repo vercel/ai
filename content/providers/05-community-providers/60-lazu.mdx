@@ -1,0 +1,103 @@
+---
+title: Lazu
+description: Use Lazu with the AI SDK for text, embeddings, and images.
+---
+
+# Lazu
+
+The [Lazu provider](https://github.com/lazu-ai/ai-sdk-provider) sends requests
+from your Node.js server to the Lazu API. It supports Chat Completions,
+Responses, embeddings, image generation, and image editing.
+
+## Setup
+
+Install the provider in a Node.js 22 or later application using AI SDK 7.
+
+<InstallPackages packages="lazu-ai" />
+
+Set `LAZU_API_KEY` in your server environment. Check the
+[model catalog](https://api.lazu.ai/v1/models) for model IDs and supported
+endpoints. Availability depends on your project.
+
+## Language models
+
+Pass a model ID to `lazu` to use Chat Completions.
+
+```ts
+import { lazu } from 'lazu-ai';
+import { generateText } from 'ai';
+
+const { text } = await generateText({
+  model: lazu('deepseek-flash'),
+  prompt: 'Describe the water cycle in two sentences.',
+});
+
+console.log(text);
+```
+
+Use `lazu.responses` to explicitly select the Responses API. The provider sends
+`store: false` by default.
+
+```ts
+import { lazu } from 'lazu-ai';
+import { streamText } from 'ai';
+
+const result = streamText({
+  model: lazu.responses('gpt-6.3-astra'),
+  prompt: 'Explain how a solar eclipse happens.',
+});
+
+for await (const part of result.textStream) {
+  process.stdout.write(part);
+}
+```
+
+## Embeddings
+
+```ts
+import { lazu } from 'lazu-ai';
+import { embedMany } from 'ai';
+
+const { embeddings } = await embedMany({
+  model: lazu.embeddingModel('BAAI/bge-m3'),
+  values: ['morning', 'evening'],
+});
+
+console.log(embeddings.length);
+```
+
+## Image generation
+
+```ts
+import { lazu } from 'lazu-ai';
+import { generateImage } from 'ai';
+
+const { image } = await generateImage({
+  model: lazu.imageModel('seedream-5.0-flash'),
+  prompt: 'A blue cup on a white table',
+  size: '1024x1024',
+});
+
+console.log(image.mediaType);
+```
+
+For compatible editing models, pass a prompt object with `text` and an
+`images` array of image bytes.
+
+## Custom provider instance
+
+Use `createLazu` with an explicit server-side key for a self-hosted endpoint.
+
+```ts
+import { createLazu } from 'lazu-ai';
+
+const local = createLazu({
+  baseURL: 'http://127.0.0.1:3000/v1',
+  apiKey: process.env.LOCAL_LAZU_KEY,
+});
+```
+
+The provider marks failed API calls as non-retryable. Check the original
+request ID and outcome before resubmitting. See the
+[provider documentation](https://github.com/lazu-ai/ai-sdk-provider#readme)
+for supported options and error handling.
