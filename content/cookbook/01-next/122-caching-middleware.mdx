@@ -175,6 +175,7 @@ Finally, you will create an API route for `api/chat` to handle the assistant's m
 ```tsx filename='app/api/chat/route.ts'
 import { cacheMiddleware } from '@/ai/middleware';
 import {
+  convertToModelMessages,
   wrapLanguageModel,
   streamText,
   tool,
@@ -193,7 +194,7 @@ export async function POST(req: Request) {
 
   const result = streamText({
     model: wrappedModel,
-    messages,
+    messages: await convertToModelMessages(messages),
     tools: {
       weather: tool({
         description: 'Get the weather in a location',

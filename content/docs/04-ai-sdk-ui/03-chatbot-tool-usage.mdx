@@ -412,6 +412,7 @@ Enable approval with `toolApproval` on `streamText`. The older
 
 ```tsx filename='app/api/chat/route.ts'
 import {
+  convertToModelMessages,
   createUIMessageStreamResponse,
   streamText,
   tool,
@@ -425,7 +426,7 @@ export async function POST(req: Request) {
 
   const result = streamText({
     model: __MODEL__,
-    messages,
+    messages: await convertToModelMessages(messages),
     tools: {
       getWeather: tool({
         description: 'Get the weather in a location',
