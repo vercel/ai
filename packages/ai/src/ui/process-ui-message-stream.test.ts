@@ -10398,6 +10398,78 @@ describe('processUIMessageStream', () => {
       ]);
     });
 
+    it('reflects in-place replacement of an individual part in state.message.parts', async () => {
+      state = createStreamingUIMessageState({
+        messageId: 'msg-in-place',
+        lastMessage: undefined,
+      });
+
+      let replaced = false;
+      const stream = createUIMessageStream([
+        { type: 'start', messageId: 'msg-in-place' },
+        {
+          type: 'tool-input-available',
+          toolCallId: 'call-1',
+          toolName: 'weather',
+          input: { city: 'NYC' },
+        },
+        {
+          type: 'tool-approval-request',
+          approvalId: 'approval-1',
+          toolCallId: 'call-1',
+        },
+        {
+          type: 'tool-approval-response',
+          approvalId: 'approval-1',
+          approved: false,
+        },
+        {
+          type: 'tool-output-denied',
+          toolCallId: 'call-1',
+        },
+        { type: 'finish' },
+      ]);
+
+      await consumeStream({
+        stream: processUIMessageStream({
+          stream,
+          runUpdateMessageJob: async job => {
+            await job({
+              state: state!,
+              write: () => {
+                if (
+                  !replaced &&
+                  state!.message.parts[0]?.type === 'tool-weather' &&
+                  state!.message.parts[0].state === 'approval-requested'
+                ) {
+                  replaced = true;
+                  // Mutate element in place without changing array identity or length.
+                  state!.message.parts[0] = { ...state!.message.parts[0] };
+                }
+              },
+            });
+          },
+          onError: error => {
+            throw error;
+          },
+        }),
+      });
+
+      expect(replaced).toBe(true);
+      expect(state.message.parts).toEqual([
+        {
+          type: 'tool-weather',
+          toolCallId: 'call-1',
+          state: 'output-denied',
+          input: { city: 'NYC' },
+          approval: {
+            id: 'approval-1',
+            approved: false,
+          },
+        },
+      ]);
+    });
+
     it('restores earlier step lookup after reset-step removes a reused toolCallId', async () => {
       state = createStreamingUIMessageState({
         messageId: 'msg-reset-step',
@@ -10534,12 +10606,22 @@ describe('processUIMessageStream', () => {
       }
       chunks.push({ type: 'finish' });
 
+      let elementReads = 0;
+      const trackedParts = new Proxy(parts, {
+        get(target, prop, receiver) {
+          if (typeof prop === 'string' && /^\d+$/.test(prop)) {
+            elementReads++;
+          }
+          return Reflect.get(target, prop, receiver);
+        },
+      });
+
       state = createStreamingUIMessageState({
         messageId: 'msg-many',
         lastMessage: {
           id: 'msg-many',
           role: 'assistant',
-          parts,
+          parts: trackedParts,
         },
       });
 
@@ -10555,9 +10637,12 @@ describe('processUIMessageStream', () => {
         }),
       });
 
-      expect(state.message.parts).toHaveLength(count);
+      // Linear in `count` (initial state scan + one index build + two lookups
+      // per call), rather than O(count^2) rescans.
+      expect(elementReads).toBeLessThanOrEqual(count * 6);
+      expect(parts).toHaveLength(count);
       expect(
-        state.message.parts.every(
+        parts.every(
           part =>
             part.type === 'dynamic-tool' &&
             part.state === 'output-denied' &&
