@@ -1,5 +1,13 @@
 # ai
 
+## 7.1.22
+
+### Patch Changes
+
+- fec9dbf: fix(ai): index tool parts in `processUIMessageStream` to avoid quadratic lookup cost during tool approval replay
+- Updated dependencies [9a541c6]
+  - @ai-sdk/gateway@4.0.182
+
 ## 7.1.21
 
 ### Patch Changes

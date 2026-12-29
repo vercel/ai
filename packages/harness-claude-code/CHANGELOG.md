@@ -1,5 +1,14 @@
 # @ai-sdk/harness-claude-code
 
+## 2.0.16
+
+### Patch Changes
+
+- 1dff004: fix(harness-claude-code): forward `rate_limit_event` as raw stream part
+- Updated dependencies [7309a12]
+- Updated dependencies [8dad01b]
+  - @ai-sdk/harness@2.0.16
+
 ## 2.0.15
 
 ### Patch Changes

@@ -1,5 +1,14 @@
 # @ai-sdk/harness
 
+## 2.0.16
+
+### Patch Changes
+
+- 7309a12: fix(harness): adopt fresher external login credentials over stale session-store tokens
+- 8dad01b: fix(harness): preserve prompt context across steering-only turns
+- Updated dependencies [fec9dbf]
+  - ai@7.1.22
+
 ## 2.0.15
 
 ### Patch Changes

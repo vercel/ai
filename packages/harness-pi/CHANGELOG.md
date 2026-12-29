@@ -1,5 +1,13 @@
 # @ai-sdk/harness-pi
 
+## 2.0.16
+
+### Patch Changes
+
+- Updated dependencies [7309a12]
+- Updated dependencies [8dad01b]
+  - @ai-sdk/harness@2.0.16
+
 ## 2.0.15
 
 ### Patch Changes
