@@ -6,11 +6,24 @@ type JsonSchema = Record<string, unknown>;
 
 interface SchemaContext {
   root: JsonSchema;
-  seenRefs: Set<string>;
+  activeRefs: Set<string>;
   depth: number;
+  canVisit: () => boolean;
+  expansions: number;
+  charge: (length: number) => void;
+  aliases?: {
+    offset: number;
+    types: Map<string, { name: string; type: string }>;
+  };
 }
 
+// Measured in JavaScript string units, including instructions, declarations,
+// comments and examples. Leave room for wide, unshared schemas.
+const MAX_CATALOG_LENGTH = 96 * 1024;
+const catalogLimitExceeded = new Error('Code mode catalog size limit exceeded');
 const MAX_SCHEMA_DEPTH = 8;
+const MAX_SCHEMA_VISITS = 16_384;
+const MAX_SCHEMA_EXPANSIONS = 1024;
 const MAX_COMPACT_OBJECT_TYPE_LENGTH = 120;
 
 export function buildCodeModeToolDescription(
@@ -37,99 +50,129 @@ export function buildCodeModeToolDescription(
     return sections.join('\n');
   }
 
-  const { typeBlock, exampleBlock } = renderToolCatalog(tools);
-  sections.push('', 'Tools:', typeBlock);
-
-  if (exampleBlock.length > 0) {
-    sections.push(exampleBlock);
-  }
-
-  return sections.join('\n');
+  sections.push('', 'Tools:');
+  return renderToolCatalog(tools, sections.join('\n'));
 }
 
 export function buildCodeModeToolCatalogMessage(
   tools: CodeModeToolSet,
 ): string {
-  const { typeBlock, exampleBlock } = renderToolCatalog(tools);
   const sections = [
     'Code mode capability update.',
     '',
     'This catalog replaces all previous code mode capability catalogs. Only the tools listed below are currently available through `tools`.',
     '',
     'Tools:',
-    typeBlock,
   ];
-
-  if (exampleBlock.length > 0) {
-    sections.push(exampleBlock);
-  }
-
-  return sections.join('\n');
+  return renderToolCatalog(tools, sections.join('\n'));
 }
 
-function renderToolCatalog(tools: CodeModeToolSet): {
-  typeBlock: string;
-  exampleBlock: string;
-} {
-  const toolEntries = Object.entries(tools);
-  const typeBlock =
-    toolEntries.length === 0
-      ? 'No host tools. Do not call `tools.*`.'
-      : [
-          '```ts',
-          'declare const tools: {',
-          ...toolEntries.flatMap(renderToolType),
-          '};',
-          '```',
-        ].join('\n');
-
-  const exampleBlock =
-    toolEntries.length === 0
-      ? ''
-      : [
-          '',
-          'Tool call examples:',
-          '```ts',
-          ...renderToolExamples(toolEntries),
-          '```',
-        ].join('\n');
-
-  return { typeBlock, exampleBlock };
+// Stop expanding large intermediate values early. The final length check
+// also accounts for escaping, indentation, separators and Markdown.
+function sizeGuard(remaining: number) {
+  return (length: number) => {
+    remaining -= length;
+    if (remaining < 0) throw catalogLimitExceeded;
+  };
 }
 
-function renderToolType([toolName, tool]: [
-  string,
-  CodeModeToolSet[string],
-]): string[] {
-  const schema = resolveInputSchema(tool);
-  const inputType =
-    schema === undefined ? 'unknown' : schemaToType(schema, schema);
-  const outputSchema = resolveOutputSchema(tool);
-  const outputType =
-    outputSchema === undefined
-      ? 'unknown'
-      : schemaToType(outputSchema, outputSchema);
-  const description = firstString(tool.description, tool.title);
-  const lines: string[] = [];
-
-  if (description !== undefined) {
-    lines.push(`  /** ${toComment(description)} */`);
+function renderToolCatalog(tools: CodeModeToolSet, prefix: string): string {
+  const entries = Object.entries(tools);
+  if (entries.length === 0) {
+    return prefix + '\nNo host tools. Do not call `tools.*`.';
   }
 
-  lines.push(
-    `  ${formatObjectKey(toolName)}: (input: ${indentType(inputType, 2)}) => Promise<${indentType(outputType, 2)}>;`,
-  );
-  return lines;
+  const start = prefix + '\n```ts\n';
+  const declaration = 'declare const tools: {\n';
+  const end = '};\n```';
+  const omitted = '  // Additional tools omitted.\n';
+  let remaining =
+    MAX_CATALOG_LENGTH -
+    start.length -
+    declaration.length -
+    end.length -
+    omitted.length;
+
+  // Reserve a complete signature for each tool before expanding any schemas.
+  const signatures = new Map<string, string>();
+  for (const [name] of entries) {
+    if (name.length > remaining) continue;
+    const signature = toolSignature(name, 'unknown', 'unknown');
+    if (signature.length > remaining) continue;
+    signatures.set(name, signature);
+    remaining -= signature.length;
+  }
+  const incomplete = signatures.size !== entries.length;
+  if (!incomplete) remaining += omitted.length;
+
+  const aliases: string[] = [];
+  function renderType(schema: JsonSchema | undefined): string {
+    if (!schema) return 'unknown';
+    const limit = remaining + 'unknown'.length;
+    const rendered = schemaToType(schema, limit, aliases.length);
+    if (!rendered) return 'unknown';
+    aliases.push(...rendered.aliases);
+    remaining = limit - rendered.length;
+    return rendered.type;
+  }
+
+  for (const name of signatures.keys()) {
+    const tool = tools[name]!;
+    const input = renderType(resolveInputSchema(tool));
+    const output = renderType(resolveOutputSchema(tool));
+    signatures.set(name, toolSignature(name, input, output));
+  }
+
+  const lines = [start, ...aliases, declaration];
+  for (const [name, signature] of signatures) {
+    const tool = tools[name]!;
+    const description = firstString(tool.description, tool.title);
+    if (description !== undefined && description.length <= remaining) {
+      const comment = `  /** ${toComment(description)} */\n`;
+      if (comment.length <= remaining) {
+        lines.push(comment);
+        remaining -= comment.length;
+      }
+    }
+    lines.push(signature);
+  }
+  if (incomplete) lines.push(omitted);
+  lines.push(end);
+
+  const catalog = lines.join('');
+  if (incomplete) return catalog;
+  // Examples are optional. Never cut a call or its JSON argument in half.
+  try {
+    const examples = [
+      '',
+      '',
+      'Tool call examples:',
+      '```ts',
+      ...renderToolExamples(entries, sizeGuard(remaining)),
+      '```',
+    ].join('\n');
+    return catalog.length + examples.length <= MAX_CATALOG_LENGTH
+      ? catalog + examples
+      : catalog;
+  } catch (error) {
+    if (error !== catalogLimitExceeded) throw error;
+    return catalog;
+  }
+}
+
+function toolSignature(name: string, input: string, output: string): string {
+  return `  ${formatObjectKey(name)}: (input: ${input}) => Promise<${output}>;\n`;
 }
 
 function renderToolExamples(
   toolEntries: Array<[string, CodeModeToolSet[string]]>,
+  charge: (length: number) => void,
 ): string[] {
   if (toolEntries.length === 1) {
     const toolEntry = toolEntries[0]!;
-    const projection = renderToolProjection('result', toolEntry[1]);
+    const projection = renderToolProjection('result', toolEntry[1], charge);
     return [
-      `const result = await ${renderToolExampleCall(toolEntry)};`,
+      `const result = await ${renderToolExampleCall(toolEntry, charge)};`,
       `return ${projection};`,
     ];
   }
@@ -138,7 +181,7 @@ function renderToolExamples(
     toolEntries.map(([toolName]) => toolName),
   );
   const calls = toolEntries.map(
-    toolEntry => `  ${renderToolExampleCall(toolEntry)},`,
+    toolEntry => `  ${renderToolExampleCall(toolEntry, charge)},`,
   );
   return [
     `const [${variableNames.join(', ')}] = await Promise.all([`,
@@ -146,32 +189,42 @@ function renderToolExamples(
     ']);',
     'return {',
     ...toolEntries.map(([toolName, tool], index) => {
-      const projection = renderToolProjection(variableNames[index]!, tool);
+      const projection = renderToolProjection(
+        variableNames[index]!,
+        tool,
+        charge,
+      );
       return `  ${formatObjectKey(toolName)}: ${projection},`;
     }),
     '};',
   ];
 }
 
-function renderToolExampleCall([toolName, tool]: [
-  string,
-  CodeModeToolSet[string],
-]): string {
+function renderToolExampleCall(
+  [toolName, tool]: [string, CodeModeToolSet[string]],
+  charge: (length: number) => void,
+): string {
   const schema = resolveInputSchema(tool);
   const input =
     firstInputExample(tool) ??
-    (schema === undefined ? {} : sampleFromSchema(schema, schema));
-  return `tools${formatPropertyAccess(toolName)}(${JSON.stringify(input)})`;
+    (schema === undefined ? {} : sampleFromSchema(schema));
+  const json = JSON.stringify(input, (key, value) => {
+    charge(key.length + (typeof value === 'string' ? value.length : 1));
+    return value;
+  });
+  return `tools${formatPropertyAccess(toolName)}(${json})`;
 }
 
 function renderToolProjection(
   variableName: string,
   tool: CodeModeToolSet[string],
+  charge: (length: number) => void,
 ): string {
   const field = firstObjectProperty(resolveOutputSchema(tool));
   if (field === undefined) {
     return variableName;
   }
+  charge(field.length * 2);
   return `{ ${formatObjectKey(field)}: ${variableName}${formatPropertyAccess(field)} }`;
 }
 
@@ -218,63 +271,90 @@ function resolveOutputSchema(
   }
 }
 
-function schemaToType(schema: JsonSchema, root: JsonSchema): string {
-  return schemaToTypeInner(schema, {
+function createSchemaContext(root: JsonSchema, limit: number): SchemaContext {
+  // All branches share the visit limit, including repeated wide references.
+  let visits = 0;
+  return {
     root,
-    seenRefs: new Set(),
+    activeRefs: new Set(),
     depth: 0,
-  });
+    canVisit: () => ++visits <= MAX_SCHEMA_VISITS,
+    charge: sizeGuard(limit),
+    expansions: 0,
+  };
+}
+
+function schemaToType(schema: JsonSchema, limit: number, offset: number) {
+  // Keep small signatures inline. Retry large ones with shared definitions
+  // before falling back to unknown for just this input or output.
+  for (const useAliases of [false, true]) {
+    const context = createSchemaContext(schema, limit);
+    if (useAliases) context.aliases = { offset, types: new Map() };
+    try {
+      const type = indentType(schemaToTypeInner(schema, context), 2);
+      const aliases = Array.from(
+        context.aliases?.types.values() ?? [],
+        entry => `type ${entry.name} = ${entry.type};\n`,
+      );
+      const length = aliases.reduce(
+        (sum, line) => sum + line.length,
+        type.length,
+      );
+      if (length <= limit) return { type, aliases, length };
+    } catch (error) {
+      if (error !== catalogLimitExceeded) throw error;
+    }
+  }
 }
 
 function schemaToTypeInner(schema: JsonSchema, context: SchemaContext): string {
-  if (context.depth > MAX_SCHEMA_DEPTH) {
+  if (!context.canVisit() || context.depth > MAX_SCHEMA_DEPTH) {
     return 'unknown';
   }
 
+  const expand = (part: JsonSchema) => {
+    context.charge(1);
+    return canExpand(context) ? schemaToTypeInner(part, context) : 'unknown';
+  };
+
   const ref = firstString(schema.$ref);
   if (ref !== undefined) {
-    const resolved = resolveRef(ref, context.root, context.seenRefs);
-    return resolved === undefined
-      ? 'unknown'
-      : schemaToTypeInner(resolved, nextContext(context));
+    const aliases = context.aliases;
+    if (!aliases) return withResolvedRef(ref, context, expand, 'unknown');
+    // A reference can have a different shape at the nesting limit.
+    const key = `${context.depth}:${ref}`;
+    const existing = aliases.types.get(key);
+    if (existing) return existing.name;
+    const type = withResolvedRef(ref, context, expand, 'unknown');
+    if (type === 'unknown') return type;
+    const name = `T${aliases.offset + aliases.types.size + 1}`;
+    aliases.types.set(key, { name, type });
+    return name;
   }
 
   const constValue = schema.const;
   if (constValue !== undefined) {
-    return literalType(constValue);
+    return literalType(constValue, context);
   }
 
   const enumValues = asArray(schema.enum);
   if (enumValues !== undefined) {
-    return union(enumValues.map(literalType));
+    return union(enumValues.map(value => literalType(value, context)));
   }
 
-  const oneOf = schemaArray(schema.oneOf);
-  if (oneOf !== undefined) {
-    return union(
-      oneOf.map(part => schemaToTypeInner(part, nextContext(context))),
-    );
-  }
-
-  const anyOf = schemaArray(schema.anyOf);
-  if (anyOf !== undefined) {
-    return union(
-      anyOf.map(part => schemaToTypeInner(part, nextContext(context))),
-    );
+  const alternatives = schemaArray(schema.oneOf) ?? schemaArray(schema.anyOf);
+  if (alternatives && !canUseParentProperties(schema, alternatives)) {
+    return union(alternatives.map(expand));
   }
 
   const allOf = schemaArray(schema.allOf);
-  if (allOf !== undefined) {
-    return allOf
-      .map(part => schemaToTypeInner(part, nextContext(context)))
-      .join(' & ');
+  if (allOf && !canUseParentProperties(schema, allOf)) {
+    return allOf.map(expand).join(' & ');
   }
 
   const type = schema.type;
   if (Array.isArray(type)) {
-    return union(
-      type.map(part => schemaToTypeInner({ ...schema, type: part }, context)),
-    );
+    return union(type.map(part => expand({ ...schema, type: part })));
   }
 
   if (type === 'object' || isRecord(schema.properties)) {
@@ -304,9 +384,50 @@ function schemaToTypeInner(schema: JsonSchema, context: SchemaContext): string {
   return 'unknown';
 }
 
+// A branch such as { required: ['orderId'] } constrains the parent object's
+// fields without defining a standalone type.
+function isObjectConstraint(branch: JsonSchema): boolean {
+  return (
+    (branch.type === undefined || branch.type === 'object') &&
+    branch.$ref === undefined &&
+    branch.properties === undefined &&
+    !isRecord(branch.additionalProperties) &&
+    branch.items === undefined &&
+    branch.const === undefined &&
+    branch.enum === undefined &&
+    branch.oneOf === undefined &&
+    branch.anyOf === undefined &&
+    branch.allOf === undefined
+  );
+}
+
+function canUseParentProperties(
+  schema: JsonSchema,
+  branches: JsonSchema[],
+): boolean {
+  return (
+    isRecord(schema.properties) &&
+    branches.every(
+      branch =>
+        isObjectConstraint(branch) &&
+        branch.additionalProperties !== false &&
+        (branch.propertyNames === undefined || branch.propertyNames === true),
+    )
+  );
+}
+
+function requiredProperties(parts: JsonSchema[]): Set<string> {
+  return new Set(
+    parts.flatMap(part => asArray(part.required)?.filter(isString) ?? []),
+  );
+}
+
 function objectType(schema: JsonSchema, context: SchemaContext): string {
   const properties = isRecord(schema.properties) ? schema.properties : {};
-  const required = new Set(asArray(schema.required)?.filter(isString));
+  const required = requiredProperties([
+    schema,
+    ...(schemaArray(schema.allOf) ?? []),
+  ]);
   const entries = Object.entries(properties).filter(
     (entry): entry is [string, JsonSchema] => isRecord(entry[1]),
   );
@@ -323,9 +444,11 @@ function objectType(schema: JsonSchema, context: SchemaContext): string {
   }
 
   const lines = entries.flatMap(([name, value]) => {
+    context.charge(name.length + 2);
     const propertyLines: string[] = [];
     const description = firstString(value.description);
-    if (description !== undefined) {
+    if (description !== undefined && !context.aliases) {
+      context.charge(description.length);
       propertyLines.push(`  /** ${toComment(description)} */`);
     }
     propertyLines.push(
@@ -357,6 +480,7 @@ function objectType(schema: JsonSchema, context: SchemaContext): string {
 function arrayType(schema: JsonSchema, context: SchemaContext): string {
   const items = schema.items;
   if (Array.isArray(items)) {
+    context.charge(items.length);
     return `[${items
       .map(item =>
         isRecord(item)
@@ -374,21 +498,26 @@ function arrayType(schema: JsonSchema, context: SchemaContext): string {
   return 'unknown[]';
 }
 
-function sampleFromSchema(schema: JsonSchema, root: JsonSchema): unknown {
-  return sampleFromSchemaInner(schema, {
-    root,
-    seenRefs: new Set(),
-    depth: 0,
-  });
+function sampleFromSchema(schema: JsonSchema): unknown {
+  return sampleFromSchemaInner(
+    schema,
+    createSchemaContext(schema, MAX_CATALOG_LENGTH),
+  );
 }
 
 function sampleFromSchemaInner(
   schema: JsonSchema,
   context: SchemaContext,
 ): unknown {
+  if (!context.canVisit()) throw catalogLimitExceeded;
   if (context.depth > MAX_SCHEMA_DEPTH) {
     return null;
   }
+
+  const expand = (part: JsonSchema) => {
+    if (!canExpand(context)) throw catalogLimitExceeded;
+    return sampleFromSchemaInner(part, context);
+  };
 
   if (schema.default !== undefined) {
     return schema.default;
@@ -396,10 +525,7 @@ function sampleFromSchemaInner(
 
   const ref = firstString(schema.$ref);
   if (ref !== undefined) {
-    const resolved = resolveRef(ref, context.root, context.seenRefs);
-    return resolved === undefined
-      ? null
-      : sampleFromSchemaInner(resolved, nextContext(context));
+    return withResolvedRef(ref, context, expand, null);
   }
 
   if (schema.const !== undefined) {
@@ -411,33 +537,35 @@ function sampleFromSchemaInner(
     return enumValues[0] ?? null;
   }
 
-  const oneOf = schemaArray(schema.oneOf);
-  if (oneOf !== undefined) {
-    return sampleFromSchemaInner(oneOf[0] ?? {}, nextContext(context));
-  }
-
-  const anyOf = schemaArray(schema.anyOf);
-  if (anyOf !== undefined) {
-    return sampleFromSchemaInner(anyOf[0] ?? {}, nextContext(context));
+  const alternatives = schemaArray(schema.oneOf) ?? schemaArray(schema.anyOf);
+  if (
+    alternatives &&
+    !(isRecord(schema.properties) && alternatives.every(isObjectConstraint))
+  ) {
+    return expand(alternatives[0] ?? {});
   }
 
   const type = schema.type;
   if (Array.isArray(type)) {
-    return sampleFromSchemaInner(
-      { ...schema, type: type.find(part => part !== 'null') ?? type[0] },
-      context,
-    );
+    return expand({
+      ...schema,
+      type: type.find(part => part !== 'null') ?? type[0],
+    });
   }
 
   if (type === 'object' || isRecord(schema.properties)) {
     const properties = isRecord(schema.properties) ? schema.properties : {};
+    const sampleKeys = objectSampleKeys(schema, properties, alternatives?.[0]);
     return Object.fromEntries(
       Object.entries(properties)
-        .filter((entry): entry is [string, JsonSchema] => isRecord(entry[1]))
-        .map(([name, value]) => [
-          name,
-          sampleFromSchemaInner(value, nextContext(context)),
-        ]),
+        .filter(
+          (entry): entry is [string, JsonSchema] =>
+            (!sampleKeys || sampleKeys.has(entry[0])) && isRecord(entry[1]),
+        )
+        .map(([name, value]) => {
+          context.charge(name.length + 3);
+          return [name, sampleFromSchemaInner(value, nextContext(context))];
+        }),
     );
   }
 
@@ -483,22 +611,70 @@ function sampleFromSchemaInner(
   return null;
 }
 
+function objectSampleKeys(
+  schema: JsonSchema,
+  properties: JsonSchema,
+  alternative: JsonSchema | undefined,
+): Set<string> | undefined {
+  const allOf = schemaArray(schema.allOf) ?? [];
+  if (
+    !alternative &&
+    (allOf.length === 0 || !allOf.every(isObjectConstraint))
+  ) {
+    return undefined;
+  }
+
+  // Optional parent fields can violate a branch's constraints. Start with
+  // required fields and only add optional fields to meet minProperties.
+  const parts = [schema, ...allOf];
+  if (alternative) {
+    parts.push(alternative);
+  }
+  const keys = requiredProperties(parts);
+  let minimum = 0;
+  for (const part of parts) {
+    if (typeof part.minProperties === 'number') {
+      minimum = Math.max(minimum, part.minProperties);
+    }
+  }
+  if (keys.size >= minimum) return keys;
+
+  let candidates = Object.keys(properties);
+  for (const { propertyNames } of parts) {
+    if (!isRecord(propertyNames)) continue;
+    const names =
+      propertyNames.const !== undefined
+        ? [propertyNames.const]
+        : asArray(propertyNames.enum);
+    if (names) {
+      const allowed = new Set(names);
+      candidates = candidates.filter(name => allowed.has(name));
+    }
+  }
+  for (const name of candidates) {
+    if (isRecord(properties[name])) keys.add(name);
+    if (keys.size >= minimum) break;
+  }
+  return keys;
+}
+
 function firstInputExample(tool: CodeModeToolSet[string]): unknown {
   const examples = asArray(tool.inputExamples);
   const first = examples?.[0];
   return isRecord(first) && 'input' in first ? first.input : undefined;
 }
 
-function resolveRef(
+function withResolvedRef<T>(
   ref: string,
-  root: JsonSchema,
-  seenRefs: Set<string>,
-): JsonSchema | undefined {
-  if (!ref.startsWith('#/') || seenRefs.has(ref)) {
-    return undefined;
+  context: SchemaContext,
+  render: (schema: JsonSchema) => T,
+  fallback: T,
+): T {
+  if (!ref.startsWith('#/') || context.activeRefs.has(ref)) {
+    return fallback;
   }
 
-  seenRefs.add(ref);
+  context.charge(ref.length);
   const value = ref
     .slice(2)
     .split('/')
@@ -508,12 +684,27 @@ function resolveRef(
         return;
       }
       return current[part];
-    }, root);
+    }, context.root);
 
-  return isRecord(value) ? value : undefined;
+  if (!isRecord(value)) {
+    return fallback;
+  }
+
+  context.activeRefs.add(ref);
+  try {
+    return render(value);
+  } finally {
+    context.activeRefs.delete(ref);
+  }
+}
+
+function canExpand(context: SchemaContext): boolean {
+  return ++context.expansions <= MAX_SCHEMA_EXPANSIONS;
 }
 
 function nextContext(context: SchemaContext): SchemaContext {
+  // Copy the expansion count so references and composition stay bounded on
+  // descent, but expanding one field doesn't consume its siblings' budget.
   return {
     ...context,
     depth: context.depth + 1,
@@ -525,7 +716,8 @@ function union(types: string[]): string {
   return unique.length === 0 ? 'unknown' : unique.join(' | ');
 }
 
-function literalType(value: unknown): string {
+function literalType(value: unknown, context: SchemaContext): string {
+  context.charge(typeof value === 'string' ? value.length + 2 : 1);
   if (typeof value === 'string') {
     return JSON.stringify(value);
   }

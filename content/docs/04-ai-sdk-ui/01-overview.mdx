@@ -15,6 +15,24 @@ AI SDK UI provides robust abstractions that simplify the complex tasks of managi
 
 These hooks are designed to reduce the complexity and time required to implement AI interactions, letting you focus on creating exceptional user experiences.
 
+## Importing Client UI Utilities (`ai/ui`)
+
+When writing browser or client-component code, you may import client-side UI transports, message guards, stream readers, and types from `ai/ui` instead of the root `ai` entrypoint:
+
+```tsx
+'use client';
+
+import { useChat } from '@ai-sdk/react';
+import {
+  DefaultChatTransport,
+  getToolName,
+  isToolUIPart,
+  type UIMessage,
+} from 'ai/ui';
+```
+
+This keeps browser bundles smaller and helps bundlers avoid pulling server-only generation code, `@ai-sdk/gateway`, or `@vercel/oidc` into client chunks. Server-only APIs such as `streamText`, `generateText`, `convertToModelMessages`, and `DirectChatTransport` remain on `ai`, and all shared types between `ai` and `ai/ui` are identical.
+
 ## UI Framework Support
 
 AI SDK UI supports the following frameworks: [React](https://react.dev/), [Svelte](https://svelte.dev/), [Vue.js](https://vuejs.org/),

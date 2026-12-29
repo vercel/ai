@@ -515,7 +515,7 @@ describe('resolveImageModel', () => {
 
   describe('when a string is provided and the global default provider is not set', () => {
     it('should return a gateway image model', () => {
-      const resolvedModel = resolveImageModel(
+      const mockModel = resolveImageModel(
         new MockImageModelV2({
           provider: 'gateway',
           modelId: 'test-model-id',
@@ -525,12 +525,13 @@ describe('resolveImageModel', () => {
       // gateway.imageModel returns V3 types; cast needed until gateway is updated to V4
       const imageModelSpy = vi
         .spyOn(gateway, 'imageModel')
-        .mockReturnValue(resolvedModel);
+        .mockReturnValue(mockModel);
 
       try {
         const resolvedModel = resolveImageModel('test-model-id');
 
-        expect(resolvedModel).toBe(resolvedModel);
+        expect(imageModelSpy).toHaveBeenCalledWith('test-model-id');
+        expect(resolvedModel).toBe(mockModel);
       } finally {
         imageModelSpy.mockRestore();
       }

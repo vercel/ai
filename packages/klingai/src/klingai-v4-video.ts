@@ -19,7 +19,8 @@ import type { KlingAIVideoModelOptions } from './klingai-video-model-options';
 export type KlingAIV4VideoEndpoint =
   | 'text-to-video'
   | 'image-to-video'
-  | 'omni-video';
+  | 'omni-video'
+  | 'draft-to-video';
 
 const KLING_V4_RESOLUTION_TIERS: Record<number, string> = {
   720: '720p',
@@ -29,6 +30,15 @@ const KLING_V4_RESOLUTION_TIERS: Record<number, string> = {
 
 const KLING_V4_FLASH_RESOLUTION_TIERS: Record<number, string> = {
   720: '720p',
+};
+
+const KLING_V4_5_PREVIEW_RESOLUTION_TIERS: Record<number, string> = {
+  480: '480p',
+  1080: '1080p',
+};
+
+const KLING_DRAFT_TO_VIDEO_RESOLUTION_TIERS: Record<number, string> = {
+  1080: '1080p',
 };
 
 const SUPPORTED_VIDEO_ASPECT_RATIOS = new Set([
@@ -87,16 +97,42 @@ function resolveV4Resolution(
   klingaiOptions: KlingAIVideoModelOptions | undefined,
   warnings: SharedV4Warning[],
 ): string | undefined {
+  const isKling45Preview = modelId === 'kling-4.5-preview';
   if (klingaiOptions?.resolution != null) {
-    return klingaiOptions.resolution;
+    if (isKling45Preview) {
+      if (
+        klingaiOptions.resolution !== '480p' &&
+        klingaiOptions.resolution !== '1080p'
+      ) {
+        throw new AISDKError({
+          name: 'KLINGAI_VIDEO_GENERATION_ERROR',
+          message:
+            'Kling 4.5 Preview supports only 480p and 1080p resolutions.',
+        });
+      }
+      return klingaiOptions.resolution;
+    }
+
+    if (klingaiOptions.resolution === '480p') {
+      warnings.push({
+        type: 'unsupported',
+        feature: 'providerOptions.klingai.resolution',
+        details:
+          'providerOptions.klingai.resolution "480p" is only supported by kling-4.5-preview; it was ignored.',
+      });
+    } else {
+      return klingaiOptions.resolution;
+    }
   }
   if (options.resolution == null) {
     return undefined;
   }
 
-  const tiers = modelId.endsWith('-flash')
-    ? KLING_V4_FLASH_RESOLUTION_TIERS
-    : KLING_V4_RESOLUTION_TIERS;
+  const tiers = isKling45Preview
+    ? KLING_V4_5_PREVIEW_RESOLUTION_TIERS
+    : modelId.endsWith('-flash')
+      ? KLING_V4_FLASH_RESOLUTION_TIERS
+      : KLING_V4_RESOLUTION_TIERS;
   const tier = mapResolutionToTier(options.resolution, tiers);
   if (tier == null) {
     warnings.push({
@@ -106,6 +142,63 @@ function resolveV4Resolution(
     });
   }
   return tier;
+}
+
+function resolveDraftToVideoResolution(
+  options: VideoModelV4CallOptions,
+  klingaiOptions: KlingAIVideoModelOptions | undefined,
+  warnings: SharedV4Warning[],
+): '1080p' | undefined {
+  if (klingaiOptions?.resolution != null) {
+    if (klingaiOptions.resolution === '1080p') {
+      return '1080p';
+    }
+    warnings.push({
+      type: 'unsupported',
+      feature: 'resolution',
+      details: `KlingAI draft-to-video only supports "1080p" resolution; "${klingaiOptions.resolution}" was ignored.`,
+    });
+    return undefined;
+  }
+
+  if (options.resolution == null) {
+    return undefined;
+  }
+
+  const tier = mapResolutionToTier(
+    options.resolution,
+    KLING_DRAFT_TO_VIDEO_RESOLUTION_TIERS,
+  );
+  if (tier === '1080p') {
+    return '1080p';
+  }
+
+  warnings.push({
+    type: 'unsupported',
+    feature: 'resolution',
+    details: `Resolution ${options.resolution} is not supported by KlingAI draft-to-video (only 1080p is supported); it was ignored.`,
+  });
+  return undefined;
+}
+
+function buildKlingV4RequestOptions(
+  options: VideoModelV4CallOptions & { webhookUrl?: string },
+  klingaiOptions: KlingAIVideoModelOptions | undefined,
+): Record<string, unknown> {
+  const requestOptions: Record<string, unknown> = {};
+  const callbackUrl = klingaiOptions?.callbackUrl ?? options.webhookUrl;
+  if (callbackUrl != null) {
+    requestOptions.callback_url = callbackUrl;
+  }
+  if (klingaiOptions?.externalTaskId != null) {
+    requestOptions.external_task_id = klingaiOptions.externalTaskId;
+  }
+  if (klingaiOptions?.watermarkEnabled != null) {
+    requestOptions.watermark_info = {
+      enabled: klingaiOptions.watermarkEnabled,
+    };
+  }
+  return requestOptions;
 }
 
 export function buildKlingV4VideoRequest({
@@ -151,7 +244,7 @@ export function buildKlingV4VideoRequest({
       type: 'unsupported',
       feature: 'generateAudio',
       details:
-        'KlingAI 4.0 video models always generate audio and do not support disabling audio.',
+        'KlingAI 4.0+ video models always generate audio and do not support disabling audio.',
     });
   }
 
@@ -168,6 +261,172 @@ export function buildKlingV4VideoRequest({
   }
 
   const isFlash = modelId.endsWith('-flash');
+  const isKling45Preview = modelId === 'kling-4.5-preview';
+  const explicitEndpoint = klingaiOptions?.endpoint ?? undefined;
+
+  if (isKling45Preview && explicitEndpoint === 'omni-video') {
+    throw new AISDKError({
+      name: 'KLINGAI_VIDEO_GENERATION_ERROR',
+      message: 'Kling 4.5 Preview does not support the omni-video endpoint.',
+    });
+  }
+
+  if (
+    explicitEndpoint === 'draft-to-video' ||
+    (isKling45Preview && klingaiOptions?.draftId != null)
+  ) {
+    if (!isKling45Preview) {
+      throw new AISDKError({
+        name: 'KLINGAI_VIDEO_GENERATION_ERROR',
+        message:
+          'The draft-to-video endpoint is only supported by kling-4.5-preview.',
+      });
+    }
+
+    const draftId = klingaiOptions?.draftId?.trim();
+    if (!draftId) {
+      throw new AISDKError({
+        name: 'KLINGAI_VIDEO_GENERATION_ERROR',
+        message:
+          'Kling 4.5 Preview draft-to-video requires a non-empty draftId.',
+      });
+    }
+
+    if (options.prompt != null && options.prompt.trim().length > 0) {
+      warnings.push({
+        type: 'unsupported',
+        feature: 'prompt',
+        details:
+          'KlingAI draft-to-video reuses the original draft parameters and does not accept prompt; it was ignored.',
+      });
+    }
+    if (options.image != null) {
+      warnings.push({
+        type: 'unsupported',
+        feature: 'image',
+        details:
+          'KlingAI draft-to-video reuses the original draft parameters and does not accept image; it was ignored.',
+      });
+    }
+    if (options.frameImages != null && options.frameImages.length > 0) {
+      warnings.push({
+        type: 'unsupported',
+        feature: 'frameImages',
+        details:
+          'KlingAI draft-to-video reuses the original draft parameters and does not accept frameImages; they were ignored.',
+      });
+    }
+    if (options.inputReferences != null && options.inputReferences.length > 0) {
+      warnings.push({
+        type: 'unsupported',
+        feature: 'inputReferences',
+        details:
+          'KlingAI draft-to-video reuses the original draft parameters and does not accept inputReferences; they were ignored.',
+      });
+    }
+    if (klingaiOptions?.contents != null) {
+      warnings.push({
+        type: 'unsupported',
+        feature: 'providerOptions.klingai.contents',
+        details:
+          'KlingAI draft-to-video reuses the original draft parameters and does not accept contents; it was ignored.',
+      });
+    }
+    if (
+      klingaiOptions?.elements != null &&
+      klingaiOptions.elements.length > 0
+    ) {
+      warnings.push({
+        type: 'unsupported',
+        feature: 'providerOptions.klingai.elements',
+        details:
+          'KlingAI draft-to-video reuses the original draft parameters and does not accept elements; they were ignored.',
+      });
+    }
+    if (klingaiOptions?.imageTail != null) {
+      warnings.push({
+        type: 'unsupported',
+        feature: 'providerOptions.klingai.imageTail',
+        details:
+          'KlingAI draft-to-video reuses the original draft parameters and does not accept imageTail; it was ignored.',
+      });
+    }
+    if (options.duration != null) {
+      warnings.push({
+        type: 'unsupported',
+        feature: 'duration',
+        details:
+          'KlingAI draft-to-video reuses the original draft duration and does not accept duration; it was ignored.',
+      });
+    }
+    if (options.aspectRatio != null || klingaiOptions?.aspectRatio != null) {
+      warnings.push({
+        type: 'unsupported',
+        feature: 'aspectRatio',
+        details:
+          'KlingAI draft-to-video reuses the original draft aspect ratio and does not accept aspectRatio; it was ignored.',
+      });
+    }
+    if (klingaiOptions?.promptMode != null) {
+      warnings.push({
+        type: 'unsupported',
+        feature: 'providerOptions.klingai.promptMode',
+        details:
+          'KlingAI draft-to-video reuses the original draft parameters and does not accept promptMode; it was ignored.',
+      });
+    }
+    if (klingaiOptions?.audio != null) {
+      warnings.push({
+        type: 'unsupported',
+        feature: 'providerOptions.klingai.audio',
+        details:
+          'KlingAI draft-to-video reuses the original draft parameters and does not accept audio; it was ignored.',
+      });
+    }
+    if (klingaiOptions?.referenceVideoType != null) {
+      warnings.push({
+        type: 'unsupported',
+        feature: 'providerOptions.klingai.referenceVideoType',
+        details:
+          'KlingAI draft-to-video reuses the original draft parameters and does not accept referenceVideoType; it was ignored.',
+      });
+    }
+
+    const resolution = resolveDraftToVideoResolution(
+      options,
+      klingaiOptions,
+      warnings,
+    );
+    const settings: Record<string, unknown> = {};
+    if (resolution != null) {
+      settings.resolution = resolution;
+    }
+
+    const requestOptions = buildKlingV4RequestOptions(options, klingaiOptions);
+    const body: Record<string, unknown> = {
+      draft_id: draftId,
+      ...(Object.keys(settings).length > 0 ? { settings } : {}),
+      ...(Object.keys(requestOptions).length > 0
+        ? { options: requestOptions }
+        : {}),
+    };
+
+    return {
+      endpointPath: `/draft-to-video/${encodePathSegment(modelId)}`,
+      body,
+    };
+  }
+
+  if (!isKling45Preview && klingaiOptions?.draftId != null) {
+    warnings.push({
+      type: 'unsupported',
+      feature: 'providerOptions.klingai.draftId',
+      details:
+        'providerOptions.klingai.draftId is only supported by kling-4.5-preview; it was ignored.',
+    });
+  }
+
+  const dropOmniInputs = isKling45Preview;
   const contentItems: Array<Record<string, unknown>> = [];
 
   if (klingaiOptions?.contents != null) {
@@ -191,8 +450,11 @@ export function buildKlingV4VideoRequest({
         hasPrompt = true;
         contentItems.push({ type: 'prompt', text: item.text });
       } else if (
-        isFlash &&
-        (item.type === 'middle_frame' || item.type === 'last_frame')
+        (isFlash &&
+          (item.type === 'middle_frame' || item.type === 'last_frame')) ||
+        (dropOmniInputs &&
+          (item.type === 'middle_frame' ||
+            OMNI_ONLY_CONTENT_TYPES.has(item.type)))
       ) {
         warnings.push({
           type: 'unsupported',
@@ -242,66 +504,92 @@ export function buildKlingV4VideoRequest({
       }
     }
 
-    let imageIndex = 1;
-    let videoIndex = 1;
-    let usedBaseVideo = false;
-    for (const reference of options.inputReferences ?? []) {
-      if (isAudioFile(reference)) {
+    if (dropOmniInputs) {
+      if (
+        options.inputReferences != null &&
+        options.inputReferences.length > 0
+      ) {
         warnings.push({
           type: 'unsupported',
           feature: 'inputReferences',
-          details:
-            'KlingAI 4.0 does not accept audio files in inputReferences.',
+          details: `${modelId} does not support inputReferences; they were ignored.`,
         });
-        continue;
       }
-
-      if (isVideoFile(reference)) {
-        if (reference.type !== 'url') {
+    } else {
+      let imageIndex = 1;
+      let videoIndex = 1;
+      let usedBaseVideo = false;
+      for (const reference of options.inputReferences ?? []) {
+        if (isAudioFile(reference)) {
           warnings.push({
             type: 'unsupported',
             feature: 'inputReferences',
             details:
-              'KlingAI 4.0 video references require a URL; binary/base64 video input was ignored.',
+              'KlingAI 4.0 does not accept audio files in inputReferences.',
           });
           continue;
         }
 
-        let videoType: 'feature_video' | 'base_video' = 'feature_video';
-        if (klingaiOptions?.referenceVideoType === 'base') {
-          if (!usedBaseVideo) {
-            videoType = 'base_video';
-            usedBaseVideo = true;
-          } else {
+        if (isVideoFile(reference)) {
+          if (reference.type !== 'url') {
             warnings.push({
-              type: 'compatibility',
-              feature: 'providerOptions.klingai.referenceVideoType',
+              type: 'unsupported',
+              feature: 'inputReferences',
               details:
-                'KlingAI 4.0 supports at most one base_video; additional reference videos were sent as feature_video.',
+                'KlingAI 4.0 video references require a URL; binary/base64 video input was ignored.',
             });
+            continue;
           }
-        }
 
-        contentItems.push({
-          type: videoType,
-          url: reference.url,
-          id: `video_${videoIndex++}`,
-        });
-      } else {
-        contentItems.push({
-          type: 'refer_image',
-          url: fileToKlingBase64OrUrl(reference),
-          id: `image_${imageIndex++}`,
-        });
+          let videoType: 'feature_video' | 'base_video' = 'feature_video';
+          if (klingaiOptions?.referenceVideoType === 'base') {
+            if (!usedBaseVideo) {
+              videoType = 'base_video';
+              usedBaseVideo = true;
+            } else {
+              warnings.push({
+                type: 'compatibility',
+                feature: 'providerOptions.klingai.referenceVideoType',
+                details:
+                  'KlingAI 4.0 supports at most one base_video; additional reference videos were sent as feature_video.',
+              });
+            }
+          }
+
+          contentItems.push({
+            type: videoType,
+            url: reference.url,
+            id: `video_${videoIndex++}`,
+          });
+        } else {
+          contentItems.push({
+            type: 'refer_image',
+            url: fileToKlingBase64OrUrl(reference),
+            id: `image_${imageIndex++}`,
+          });
+        }
       }
     }
 
-    for (const element of klingaiOptions?.elements ?? []) {
-      contentItems.push({
-        type: 'element',
-        element_id: element.elementId,
-        id: element.id,
-      });
+    if (dropOmniInputs) {
+      if (
+        klingaiOptions?.elements != null &&
+        klingaiOptions.elements.length > 0
+      ) {
+        warnings.push({
+          type: 'unsupported',
+          feature: 'providerOptions.klingai.elements',
+          details: `${modelId} does not support elements; they were ignored.`,
+        });
+      }
+    } else {
+      for (const element of klingaiOptions?.elements ?? []) {
+        contentItems.push({
+          type: 'element',
+          element_id: element.elementId,
+          id: element.id,
+        });
+      }
     }
 
     const lastFrame = options.frameImages?.find(
@@ -377,11 +665,22 @@ export function buildKlingV4VideoRequest({
       });
     }
   }
-  const audio = klingaiOptions?.audio ?? undefined;
+  if (dropOmniInputs && klingaiOptions?.referenceVideoType != null) {
+    warnings.push({
+      type: 'unsupported',
+      feature: 'providerOptions.klingai.referenceVideoType',
+      details: `${modelId} does not support providerOptions.klingai.referenceVideoType; it was ignored.`,
+    });
+  }
 
-  let endpoint: KlingAIV4VideoEndpoint;
-  if (klingaiOptions?.endpoint != null) {
-    endpoint = klingaiOptions.endpoint;
+  const audio = klingaiOptions?.audio ?? undefined;
+  const promptMode = klingaiOptions?.promptMode ?? undefined;
+
+  let endpoint: Exclude<KlingAIV4VideoEndpoint, 'draft-to-video'>;
+  if (explicitEndpoint != null) {
+    endpoint = explicitEndpoint;
+  } else if (isKling45Preview) {
+    endpoint = hasKeyframes ? 'image-to-video' : 'text-to-video';
   } else if (
     hasOmniOnlyContent ||
     audio != null ||
@@ -394,6 +693,47 @@ export function buildKlingV4VideoRequest({
     endpoint = aspectRatio != null ? 'omni-video' : 'image-to-video';
   } else {
     endpoint = 'text-to-video';
+  }
+
+  if (isKling45Preview && endpoint === 'image-to-video') {
+    let firstFrameCount = 0;
+    let lastFrameCount = 0;
+    let firstFrameIndex = -1;
+    let lastFrameIndex = -1;
+    for (let index = 0; index < contentItems.length; index++) {
+      const type = contentItems[index]?.type;
+      if (type === 'first_frame') {
+        firstFrameCount++;
+        if (firstFrameIndex === -1) {
+          firstFrameIndex = index;
+        }
+      } else if (type === 'last_frame') {
+        lastFrameCount++;
+        if (lastFrameIndex === -1) {
+          lastFrameIndex = index;
+        }
+      }
+    }
+    if (firstFrameCount === 0) {
+      throw new AISDKError({
+        name: 'KLINGAI_VIDEO_GENERATION_ERROR',
+        message:
+          lastFrameCount > 0
+            ? 'Kling 4.5 Preview image-to-video requires a first frame; a last frame alone is not supported.'
+            : 'Kling 4.5 Preview image-to-video requires exactly one first frame.',
+      });
+    }
+    if (
+      firstFrameCount > 1 ||
+      lastFrameCount > 1 ||
+      (lastFrameIndex !== -1 && lastFrameIndex < firstFrameIndex)
+    ) {
+      throw new AISDKError({
+        name: 'KLINGAI_VIDEO_GENERATION_ERROR',
+        message:
+          'Kling 4.5 Preview image-to-video accepts one first_frame followed by at most one last_frame.',
+      });
+    }
   }
 
   // Kling 4.0 Flash image-to-video defines first_frame as { type, url } only.
@@ -413,6 +753,19 @@ export function buildKlingV4VideoRequest({
     settings.duration = options.duration;
   }
 
+  if (promptMode != null) {
+    if (isKling45Preview) {
+      settings.prompt_mode = promptMode;
+    } else {
+      warnings.push({
+        type: 'unsupported',
+        feature: 'providerOptions.klingai.promptMode',
+        details:
+          'providerOptions.klingai.promptMode is only supported by kling-4.5-preview; it was ignored.',
+      });
+    }
+  }
+
   if (endpoint === 'omni-video') {
     if (audio != null) {
       settings.audio = audio;
@@ -425,11 +778,12 @@ export function buildKlingV4VideoRequest({
       warnings.push({
         type: 'unsupported',
         feature: 'providerOptions.klingai.audio',
-        details:
-          'providerOptions.klingai.audio is only supported on the omni-video endpoint.',
+        details: isKling45Preview
+          ? `${modelId} does not support providerOptions.klingai.audio; it was ignored.`
+          : 'providerOptions.klingai.audio is only supported on the omni-video endpoint.',
       });
     }
-    if (aspectRatio === 'adaptive') {
+    if (aspectRatio === 'adaptive' && !isKling45Preview) {
       warnings.push({
         type: 'unsupported',
         feature: 'aspectRatio',
@@ -453,8 +807,9 @@ export function buildKlingV4VideoRequest({
       warnings.push({
         type: 'unsupported',
         feature: 'providerOptions.klingai.audio',
-        details:
-          'providerOptions.klingai.audio is only supported on the omni-video endpoint.',
+        details: isKling45Preview
+          ? `${modelId} does not support providerOptions.klingai.audio; it was ignored.`
+          : 'providerOptions.klingai.audio is only supported on the omni-video endpoint.',
       });
     }
     if (aspectRatio != null) {
@@ -467,19 +822,7 @@ export function buildKlingV4VideoRequest({
     }
   }
 
-  const requestOptions: Record<string, unknown> = {};
-  const callbackUrl = klingaiOptions?.callbackUrl ?? options.webhookUrl;
-  if (callbackUrl != null) {
-    requestOptions.callback_url = callbackUrl;
-  }
-  if (klingaiOptions?.externalTaskId != null) {
-    requestOptions.external_task_id = klingaiOptions.externalTaskId;
-  }
-  if (klingaiOptions?.watermarkEnabled != null) {
-    requestOptions.watermark_info = {
-      enabled: klingaiOptions.watermarkEnabled,
-    };
-  }
+  const requestOptions = buildKlingV4RequestOptions(options, klingaiOptions);
 
   const body: Record<string, unknown> = {};
   if (endpoint === 'text-to-video') {
@@ -548,6 +891,7 @@ export function buildKlingV4VideoCompletedResult({
     url: output.url,
     ...(output.watermark_url ? { watermarkUrl: output.watermark_url } : {}),
     ...(output.duration ? { duration: output.duration } : {}),
+    ...(output.expires_at != null ? { expiresAt: output.expires_at } : {}),
   }));
 
   const usage = formatKlingV4UsageMetadata(task.usage);

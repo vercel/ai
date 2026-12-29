@@ -826,6 +826,175 @@ describe('user messages', () => {
     );
   });
 
+  describe('mediaProcessing', () => {
+    const fileUri =
+      'https://generativelanguage.googleapis.com/v1beta/files/video';
+
+    it.each<{
+      name: string;
+      data: LanguageModelV4FilePart['data'];
+      mediaProcessing: 'AGENTIC' | 'STATIC';
+      expected: object;
+    }>([
+      {
+        name: 'YouTube URL with AGENTIC',
+        data: {
+          type: 'url',
+          url: new URL('https://www.youtube.com/watch?v=example'),
+        },
+        mediaProcessing: 'AGENTIC',
+        expected: {
+          fileData: {
+            mimeType: 'video/mp4',
+            fileUri: 'https://www.youtube.com/watch?v=example',
+          },
+        },
+      },
+      {
+        name: 'uploaded file reference with AGENTIC',
+        data: { type: 'reference', reference: { google: fileUri } },
+        mediaProcessing: 'AGENTIC',
+        expected: { fileData: { mimeType: 'video/mp4', fileUri } },
+      },
+      {
+        name: 'binary data with STATIC',
+        data: { type: 'data', data: new Uint8Array([0, 1, 2, 3]) },
+        mediaProcessing: 'STATIC',
+        expected: { inlineData: { mimeType: 'video/mp4', data: 'AAECAw==' } },
+      },
+    ])(
+      'should include mediaProcessing for $name',
+      ({ data, mediaProcessing, expected }) => {
+        const result = convertToGoogleMessages([
+          {
+            role: 'user',
+            content: [
+              {
+                type: 'file',
+                data,
+                mediaType: 'video/mp4',
+                providerOptions: { google: { mediaProcessing } },
+              },
+            ],
+          },
+        ]);
+
+        expect(result.contents[0].parts[0]).toEqual({
+          ...expected,
+          mediaProcessing,
+        });
+      },
+    );
+
+    it.each([
+      { providerOptionsNames: ['google'], namespace: 'google' },
+      {
+        providerOptionsNames: ['googleVertex', 'vertex'],
+        namespace: 'googleVertex',
+      },
+      { providerOptionsNames: ['googleVertex', 'vertex'], namespace: 'vertex' },
+      { providerOptionsNames: ['googleVertex', 'vertex'], namespace: 'google' },
+    ])(
+      'should resolve $namespace mediaProcessing with $providerOptionsNames',
+      ({ providerOptionsNames, namespace }) => {
+        const result = convertToGoogleMessages(
+          [
+            {
+              role: 'user',
+              content: [
+                {
+                  type: 'file',
+                  data: {
+                    type: 'url',
+                    url: new URL(
+                      'https://storage.googleapis.com/bucket/video.mp4',
+                    ),
+                  },
+                  mediaType: 'video/mp4',
+                  providerOptions: {
+                    [namespace]: { mediaProcessing: 'AGENTIC' },
+                  },
+                },
+              ],
+            },
+          ],
+          { providerOptionsNames },
+        );
+
+        expect(result.contents[0].parts[0]).toEqual({
+          fileData: {
+            mimeType: 'video/mp4',
+            fileUri: 'https://storage.googleapis.com/bucket/video.mp4',
+          },
+          mediaProcessing: 'AGENTIC',
+        });
+      },
+    );
+
+    it('should include mediaProcessing on tool-result file parts', () => {
+      const result = convertToGoogleMessages([
+        {
+          role: 'tool',
+          content: [
+            {
+              type: 'tool-result',
+              toolCallId: 'call-1',
+              toolName: 'load_video',
+              output: {
+                type: 'content',
+                value: [
+                  {
+                    type: 'file',
+                    data: { type: 'data', data: 'AAECAw==' },
+                    mediaType: 'video/mp4',
+                    providerOptions: {
+                      google: { mediaProcessing: 'AGENTIC' },
+                    },
+                  },
+                ],
+              },
+            },
+          ],
+        },
+      ]);
+
+      expect(result.contents[0].parts[0]).toEqual({
+        functionResponse: {
+          id: 'call-1',
+          name: 'load_video',
+          response: {
+            name: 'load_video',
+            content: 'Tool executed successfully.',
+          },
+          parts: [
+            {
+              inlineData: { mimeType: 'video/mp4', data: 'AAECAw==' },
+              mediaProcessing: 'AGENTIC',
+            },
+          ],
+        },
+      });
+    });
+
+    it('should reject invalid mediaProcessing values', () => {
+      expect(() =>
+        convertToGoogleMessages([
+          {
+            role: 'user',
+            content: [
+              {
+                type: 'file',
+                data: { type: 'data', data: 'AAECAw==' },
+                mediaType: 'video/mp4',
+                providerOptions: { google: { mediaProcessing: 'INVALID' } },
+              },
+            ],
+          },
+        ]),
+      ).toThrow();
+    });
+  });
+
   it('should convert file parts with provider reference to fileData', async () => {
     const result = convertToGoogleMessages([
       {

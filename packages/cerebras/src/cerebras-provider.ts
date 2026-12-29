@@ -3,6 +3,7 @@ import {
   NoSuchModelError,
   type LanguageModelV4,
   type ProviderV4,
+  type WithProviderOptions,
 } from '@ai-sdk/provider';
 import {
   type Resolvable,
@@ -13,7 +14,9 @@ import {
   type FetchFunction,
 } from '@ai-sdk/provider-utils';
 import { CerebrasChatLanguageModel } from './cerebras-chat-language-model';
+import type { CerebrasLanguageModelChatOptions } from './cerebras-chat-language-model-options';
 import type { CerebrasChatModelId } from './cerebras-chat-options';
+import type { CerebrasModelProviderOptions } from './cerebras-provider-options';
 import { z } from 'zod/v4';
 import { VERSION } from './version';
 import { cerebrasMetadataExtractor } from './cerebras-metadata-extractor';
@@ -115,21 +118,38 @@ export interface CerebrasProviderSettings {
   fetch?: FetchFunction;
 }
 
+type CerebrasTypedLanguageModel<MODEL_ID extends string = string> =
+  WithProviderOptions<
+    LanguageModelV4,
+    {
+      cerebras?: CerebrasModelProviderOptions<
+        CerebrasLanguageModelChatOptions,
+        MODEL_ID
+      >;
+    }
+  >;
+
 export interface CerebrasProvider extends ProviderV4 {
   /**
    * Creates a Cerebras model for text generation.
    */
-  (modelId: CerebrasChatModelId): LanguageModelV4;
+  <MODEL_ID extends CerebrasChatModelId>(
+    modelId: MODEL_ID,
+  ): CerebrasTypedLanguageModel<MODEL_ID>;
 
   /**
    * Creates a Cerebras model for text generation.
    */
-  languageModel(modelId: CerebrasChatModelId): LanguageModelV4;
+  languageModel<MODEL_ID extends CerebrasChatModelId>(
+    modelId: MODEL_ID,
+  ): CerebrasTypedLanguageModel<MODEL_ID>;
 
   /**
    * Creates a Cerebras chat model for text generation.
    */
-  chat(modelId: CerebrasChatModelId): LanguageModelV4;
+  chat<MODEL_ID extends CerebrasChatModelId>(
+    modelId: MODEL_ID,
+  ): CerebrasTypedLanguageModel<MODEL_ID>;
 
   /**
    * @deprecated Use `embeddingModel` instead.

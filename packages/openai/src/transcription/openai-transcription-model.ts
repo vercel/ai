@@ -26,7 +26,10 @@ import {
 } from '@ai-sdk/provider-utils';
 import type { OpenAIConfig } from '../openai-config';
 import { openaiFailedResponseHandler } from '../openai-error';
-import { getOpenAITranscriptionModelEntry } from '../openai-model-catalog';
+import {
+  getOpenAITranscriptionModelEntry,
+  type OpenAITranscriptionModelEntry,
+} from '../openai-model-catalog';
 import { openaiTranscriptionResponseSchema } from './openai-transcription-api';
 import {
   openAITranscriptionModelOptions,
@@ -416,30 +419,28 @@ export class OpenAITranscriptionModel implements TranscriptionModelV4 {
     });
     const warnings: SharedV4Warning[] = [];
 
-    // options that only apply to the REST transcription endpoint
-    // (checked on the raw options because some have schema defaults):
+    // Check raw options because some have schema defaults.
     const rawOpenAIOptions = options.providerOptions?.openai ?? {};
-    for (const option of [
-      'include',
-      'languages',
-      'keywords',
-      'prompt',
-      'temperature',
-      'timestampGranularities',
-    ]) {
-      if (rawOpenAIOptions[option as keyof typeof rawOpenAIOptions] != null) {
+    const { streamingKeywords, streamingPrompt, streamingDelay } =
+      entry.capabilities.transcription;
+    for (const [option, supported] of [
+      ['include', false],
+      ['languages', false],
+      ['keywords', streamingKeywords],
+      ['prompt', streamingPrompt],
+      ['temperature', false],
+      ['timestampGranularities', false],
+    ] as const) {
+      if (supported !== true && rawOpenAIOptions[option] != null) {
         warnings.push({
           type: 'unsupported',
           feature: `providerOptions.openai.${option}`,
-          details: `OpenAI streaming transcription does not support ${option}.`,
+          details: `OpenAI streaming transcription with ${this.modelId} does not support ${option}.`,
         });
       }
     }
 
-    // gpt-transcribe transcribes each committed turn, so it has no delay setting:
-    const supportsDelay =
-      entry.capabilities.transcription.streamingDelay === true;
-    if (!supportsDelay && openAIOptions?.streaming?.delay != null) {
+    if (streamingDelay !== true && openAIOptions?.streaming?.delay != null) {
       warnings.push({
         type: 'unsupported',
         feature: 'providerOptions.openai.streaming.delay',
@@ -455,7 +456,7 @@ export class OpenAITranscriptionModel implements TranscriptionModelV4 {
       modelId: this.modelId,
       inputAudioFormat: options.inputAudioFormat,
       providerOptions: openAIOptions,
-      supportsDelay,
+      entry,
     });
 
     return {
@@ -644,13 +645,15 @@ function buildOpenAIRealtimeTranscriptionSession({
   modelId,
   inputAudioFormat,
   providerOptions,
-  supportsDelay,
+  entry,
 }: {
   modelId: string;
   inputAudioFormat: TranscriptionModelV4StreamOptions['inputAudioFormat'];
   providerOptions: OpenAITranscriptionModelOptions | undefined;
-  supportsDelay: boolean;
+  entry: OpenAITranscriptionModelEntry;
 }) {
+  const { streamingKeywords, streamingPrompt, streamingDelay } =
+    entry.capabilities.transcription;
   return {
     type: 'session.update',
     session: {
@@ -666,12 +669,18 @@ function buildOpenAIRealtimeTranscriptionSession({
           transcription: {
             model: modelId,
             ...(providerOptions?.language != null
-              ? getOpenAITranscriptionModelEntry(modelId).requestConfig
-                  .transcription.languageField === 'languages'
+              ? entry.requestConfig.transcription.languageField === 'languages'
                 ? { languages: [providerOptions.language] }
                 : { language: providerOptions.language }
               : {}),
-            ...(supportsDelay && providerOptions?.streaming?.delay != null
+            ...(streamingKeywords === true && providerOptions?.keywords != null
+              ? { keywords: providerOptions.keywords }
+              : {}),
+            ...(streamingPrompt === true && providerOptions?.prompt != null
+              ? { prompt: providerOptions.prompt }
+              : {}),
+            ...(streamingDelay === true &&
+            providerOptions?.streaming?.delay != null
               ? { delay: providerOptions.streaming.delay }
               : {}),
           },

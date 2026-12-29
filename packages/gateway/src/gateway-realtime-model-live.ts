@@ -272,6 +272,7 @@ function createLiveSchemas() {
     openaiOptions: {
       delegation: z.nullable(closedObject({ type: z.literal('client') })),
       input: z.array(inputMessageSchema).check(z.maxLength(128)),
+      speechEagerness: z.enum(['low', 'medium', 'high']),
       store: z.boolean(),
       voice: closedObject({ id: z.string().check(z.minLength(1)) }),
     },
@@ -293,6 +294,7 @@ const openaiLiveOptionMessages: Record<
 > = {
   input:
     'input must be at most 128 messages, each { type: "message", role, content: [{ type, text }] }.',
+  speechEagerness: 'speechEagerness must be "low", "medium", or "high".',
   store: 'store must be a boolean.',
   voice: 'voice must be { id: string } with a nonempty id.',
 };

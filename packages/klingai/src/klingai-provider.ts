@@ -1,8 +1,10 @@
 import {
   NoSuchModelError,
   type Experimental_VideoModelV4 as VideoModelV4,
+  type ExtensibleProviderOptions,
   type ImageModelV4,
   type ProviderV4,
+  type WithProviderOptions,
 } from '@ai-sdk/provider';
 import {
   resolve,
@@ -13,9 +15,11 @@ import {
 } from '@ai-sdk/provider-utils';
 import { resolveKlingAIAuthToken } from './klingai-auth';
 import { KlingAIImageModel } from './klingai-image-model';
+import type { KlingAIImageModelOptions } from './klingai-image-model-options';
 import type { KlingAIImageModelId } from './klingai-image-settings';
 import { isKlingV4VideoModel } from './klingai-model-catalog';
 import { KlingAIVideoModel } from './klingai-video-model';
+import type { KlingAIVideoModelOptions } from './klingai-video-model-options';
 import type { KlingAIVideoModelId } from './klingai-video-settings';
 import { VERSION } from './version';
 
@@ -59,26 +63,39 @@ export interface KlingAIProviderSettings {
   fetch?: FetchFunction;
 }
 
+type KlingAITypedModel<MODEL, OPTIONS> = WithProviderOptions<
+  MODEL,
+  { klingai?: ExtensibleProviderOptions<OPTIONS> }
+>;
+
 export interface KlingAIProvider extends ProviderV4 {
   /**
    * Creates a model for image generation.
    */
-  image(modelId: KlingAIImageModelId): ImageModelV4;
+  image(
+    modelId: KlingAIImageModelId,
+  ): KlingAITypedModel<ImageModelV4, KlingAIImageModelOptions>;
 
   /**
    * Creates a model for image generation.
    */
-  imageModel(modelId: KlingAIImageModelId): ImageModelV4;
+  imageModel(
+    modelId: KlingAIImageModelId,
+  ): KlingAITypedModel<ImageModelV4, KlingAIImageModelOptions>;
 
   /**
    * Creates a model for video generation.
    */
-  video(modelId: KlingAIVideoModelId): VideoModelV4;
+  video(
+    modelId: KlingAIVideoModelId,
+  ): KlingAITypedModel<VideoModelV4, KlingAIVideoModelOptions>;
 
   /**
    * Creates a model for video generation.
    */
-  videoModel(modelId: KlingAIVideoModelId): VideoModelV4;
+  videoModel(
+    modelId: KlingAIVideoModelId,
+  ): KlingAITypedModel<VideoModelV4, KlingAIVideoModelOptions>;
 }
 
 const defaultBaseURL = 'https://api-singapore.klingai.com';

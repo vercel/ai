@@ -20,6 +20,7 @@ import {
 import { AttachmentPreviews } from './attachments';
 import { ModelColumn } from './model-column';
 import { PromptInput } from './prompt-input';
+import { SignInButton } from './sign-in-button';
 
 /** A column has its own conversation, which it sends to /api/chat. */
 interface Column {
@@ -250,16 +251,27 @@ export function Playground({
       }}
     >
       <div className="flex items-center gap-4 border-b border-neutral-200 bg-neutral-50 px-4 py-2 text-sm text-neutral-600">
-        <span className="mr-auto">
-          {balance != null && balance >= 0 && (
-            <>${balance.toFixed(2)} in AI Gateway credits</>
-          )}
-        </span>
+        <div className="mr-auto">
+          {balance != null && balance >= 0
+            ? `$${balance.toFixed(2)} in AI Gateway credits for team`
+            : 'Team'}{' '}
+          <span className="font-medium text-neutral-900">{teamName}</span>{' '}
+          <span className="whitespace-nowrap">
+            (
+            <SignInButton
+              chooseTeam
+              className="underline hover:text-neutral-900"
+            >
+              Switch Team
+            </SignInButton>
+            )
+          </span>
+        </div>
         <button
           type="button"
           onClick={addColumn}
           disabled={columns.length >= MAX_COLUMNS}
-          className="underline disabled:no-underline disabled:opacity-40"
+          className="shrink-0 underline disabled:no-underline disabled:opacity-40"
         >
           Add model
         </button>

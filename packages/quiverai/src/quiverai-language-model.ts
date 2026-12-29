@@ -108,14 +108,14 @@ function prepareQuiverAICall(
   options: LanguageModelV4CallOptions;
   warnings: SharedV4Warning[];
 } {
+  const { capabilities, requestConfig } =
+    getQuiverAILanguageModelEntry(modelId);
   const { reasoningEffort, reasoningSummary } =
     options.providerOptions?.quiverai ?? {};
   if (
     reasoningEffort != null &&
     (typeof reasoningEffort !== 'string' ||
-      !getQuiverAILanguageModelEntry(
-        modelId,
-      ).capabilities.language.reasoning.efforts.some(
+      !capabilities.language.reasoning.efforts.some(
         effort => effort === reasoningEffort,
       ))
   ) {
@@ -132,6 +132,15 @@ function prepareQuiverAICall(
   }
 
   const warnings: SharedV4Warning[] = [];
+  const { omitSampling } = requestConfig.language;
+  if (omitSampling) {
+    for (const feature of ['temperature', 'topP', 'presencePenalty'] as const) {
+      if (options[feature] != null) {
+        warnings.push({ type: 'unsupported', feature });
+      }
+    }
+  }
+
   const reasoning =
     reasoningEffort == null && isCustomReasoning(options.reasoning)
       ? mapReasoningToProviderEffort({
@@ -150,6 +159,11 @@ function prepareQuiverAICall(
     warnings,
     options: {
       ...options,
+      ...(omitSampling && {
+        temperature: undefined,
+        topP: undefined,
+        presencePenalty: undefined,
+      }),
       reasoning,
       prompt: options.prompt.map(message =>
         message.role !== 'assistant'

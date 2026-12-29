@@ -1,5 +1,71 @@
 # @ai-sdk/tencent
 
+## 3.0.23
+
+### Patch Changes
+
+- Updated dependencies [b6942d3]
+  - @ai-sdk/provider-utils@5.0.99
+  - @ai-sdk/openai-compatible@3.0.112
+
+## 3.0.22
+
+### Patch Changes
+
+- Updated dependencies [9bd9af3]
+- Updated dependencies [07cec96]
+  - @ai-sdk/provider-utils@5.0.98
+  - @ai-sdk/openai-compatible@3.0.111
+
+## 3.0.21
+
+### Patch Changes
+
+- Updated dependencies [645ac88]
+- Updated dependencies [e281018]
+  - @ai-sdk/provider-utils@5.0.97
+  - @ai-sdk/openai-compatible@3.0.110
+
+## 3.0.20
+
+### Patch Changes
+
+- Updated dependencies [d4d07c1]
+- Updated dependencies [38a108e]
+  - @ai-sdk/provider-utils@5.0.96
+  - @ai-sdk/openai-compatible@3.0.109
+
+## 3.0.19
+
+### Patch Changes
+
+- Updated dependencies [afb8e01]
+  - @ai-sdk/provider@4.0.43
+  - @ai-sdk/openai-compatible@3.0.108
+  - @ai-sdk/provider-utils@5.0.95
+
+## 3.0.18
+
+### Patch Changes
+
+- Updated dependencies [759022f]
+- Updated dependencies [ea7d695]
+- Updated dependencies [759022f]
+  - @ai-sdk/provider-utils@5.0.94
+  - @ai-sdk/provider@4.0.42
+  - @ai-sdk/openai-compatible@3.0.107
+
+## 3.0.17
+
+### Patch Changes
+
+- 3b51e8b: Add model-aware typed `providerOptions` across all model types for Tier 4 providers.
+- Updated dependencies [0aa9b3f]
+- Updated dependencies [caf9e56]
+  - @ai-sdk/provider@4.0.41
+  - @ai-sdk/openai-compatible@3.0.106
+  - @ai-sdk/provider-utils@5.0.93
+
 ## 3.0.16
 
 ### Patch Changes

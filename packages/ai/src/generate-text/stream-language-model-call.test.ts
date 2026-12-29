@@ -356,6 +356,60 @@ describe('streamLanguageModelCall', () => {
       `);
     });
 
+    it('should preserve text-end citations in onLanguageModelCallEnd content', async () => {
+      const citations = [
+        {
+          source: {
+            type: 'source' as const,
+            sourceType: 'url' as const,
+            id: 'cited',
+            url: 'https://example.com/cited',
+            title: 'Cited reference',
+          },
+          startIndex: 0,
+          endIndex: 5,
+        },
+      ];
+      let endEvent!: LanguageModelCallEndEvent;
+
+      const { stream } = await streamLanguageModelCall({
+        model: new MockLanguageModelV4({
+          doStream: async () => ({
+            stream: convertArrayToReadableStream([
+              { type: 'text-start', id: 'text-1' },
+              { type: 'text-delta', id: 'text-1', delta: 'Hello' },
+              {
+                type: 'text-end',
+                id: 'text-1',
+                citations,
+                providerMetadata: { testProvider: { key: 'value' } },
+              },
+              {
+                type: 'finish',
+                finishReason: { unified: 'stop', raw: 'stop' },
+                usage: testUsage,
+              },
+            ]),
+          }),
+        }),
+        prompt: 'test prompt',
+        onLanguageModelCallEnd: event => {
+          endEvent = event;
+        },
+      });
+
+      await convertReadableStreamToArray(stream);
+
+      expect(endEvent.content).toEqual([
+        {
+          type: 'text',
+          text: 'Hello',
+          citations,
+          providerMetadata: { testProvider: { key: 'value' } },
+        },
+      ]);
+    });
+
     it('should generate a responseId when the provider does not send one', async () => {
       let endEvent!: LanguageModelCallEndEvent;
       const generateId = vi.fn(() => 'aitxt-generated-response-id');

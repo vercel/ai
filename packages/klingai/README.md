@@ -25,13 +25,16 @@ import { klingai } from '@ai-sdk/klingai';
 import { experimental_generateVideo } from 'ai';
 
 const { videos } = await experimental_generateVideo({
-  model: klingai.video('kling-v3.0-t2v'),
+  model: klingai.video('kling-4.5-preview'),
   prompt: 'A chicken flying into the sunset in the style of 90s anime.',
   aspectRatio: '16:9',
+  // Optional (3-45s); if omitted, an explicit duration in the prompt is used, else 30s.
   duration: 5,
   providerOptions: {
     klingai: {
-      mode: 'std',
+      resolution: '1080p',
+      // 'director' or 'precision' ('precision' requires Kling enterprise allowlisting)
+      promptMode: 'director',
     },
   },
 });

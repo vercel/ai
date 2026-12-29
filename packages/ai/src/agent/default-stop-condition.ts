@@ -1,6 +1,9 @@
 import { createLogWarnings } from '../logger/create-log-warnings';
 import type { LogWarningsFunction } from '../logger/log-warnings';
-import type { StopCondition } from '../generate-text/stop-condition';
+import {
+  withStepLimit,
+  type StopCondition,
+} from '../generate-text/stop-condition';
 
 /**
  * Logs the warning for the default stopWhen condition.
@@ -39,7 +42,7 @@ export function createDefaultStopCondition(
   stepCount: number,
   onWarning?: LogWarningsFunction,
 ): StopCondition<any, any> {
-  return ({ steps }) => {
+  return withStepLimit(stepCount, ({ steps }) => {
     if (steps.length !== stepCount) {
       return false;
     }
@@ -53,5 +56,5 @@ export function createDefaultStopCondition(
     });
 
     return true;
-  };
+  });
 }

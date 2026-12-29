@@ -328,6 +328,40 @@ Other file types, such as PDFs, are not supported. Video input requires a
 model that accepts video; see Alibaba's
 [visual understanding documentation](https://www.alibabacloud.com/help/en/model-studio/vision).
 
+### Audio Input
+
+Omni models such as `qwen3.8-omni-flash` accept audio file parts, which are sent
+as Alibaba `input_audio` content. The audio format (for example `wav` or `mp3`)
+comes from the file part's media type. A public URL is passed through, and
+inline data is sent as a base64 data URL:
+
+```ts
+import { alibaba } from '@ai-sdk/alibaba';
+import { generateText } from 'ai';
+import { readFile } from 'node:fs/promises';
+
+const { text } = await generateText({
+  model: alibaba('qwen3.8-omni-flash'),
+  messages: [
+    {
+      role: 'user',
+      content: [
+        { type: 'text', text: 'Transcribe this recording.' },
+        {
+          type: 'file',
+          mediaType: 'audio/wav',
+          data: await readFile('./speech.wav'),
+        },
+      ],
+    },
+  ],
+});
+```
+
+Audio input requires a model that accepts audio; see Alibaba's
+[Qwen-Omni documentation](https://www.alibabacloud.com/help/en/model-studio/qwen-omni)
+for supported formats and limits.
+
 ### Tool Calling
 
 Alibaba models support tool calling with parallel execution:

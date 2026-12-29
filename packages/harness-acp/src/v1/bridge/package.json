@@ -5,7 +5,7 @@
   "type": "module",
   "dependencies": {
     "@agentclientprotocol/sdk": "1.9.0",
-    "@modelcontextprotocol/sdk": "1.32.2",
+    "@modelcontextprotocol/sdk": "1.32.3",
     "ws": "8.21.0",
     "zod": "4.6.7"
   }

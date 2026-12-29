@@ -128,5 +128,10 @@ Discovered tools remain loaded for the rest of the generation, subject to
 state is isolated between generation calls, including calls that reuse the same
 agent or tool instances.
 
+When you pass conversation history to `generateText` or `streamText`, the
+next turn restores deferred tools listed in direct search results or used
+in successful direct calls with matching results. Searches and calls nested
+inside a `code` tool call are not restored from its result.
+
 Set a multi-step `stopWhen` condition with `generateText` and `streamText` so the
 model can search, use the discovered tools, and answer.

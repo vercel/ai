@@ -412,6 +412,47 @@ describe.each<Mode>(['generate', 'stream'])(
       });
     }
 
+    it.each([
+      { approved: true, providerExecuted: 'invalid' },
+      { approved: false, providerExecuted: null },
+    ])(
+      'rejects a non-boolean providerExecuted before resuming (approved: $approved)',
+      async ({ approved, providerExecuted }) => {
+        const execute = vi.fn(async () => 'executed');
+        const toolApproval = vi.fn(() => 'user-approval' as const);
+        const agent = new WorkflowAgent<ToolSet>({
+          model: model([approvalCall]),
+          toolApproval,
+          tools: {
+            action: tool({
+              inputSchema: z.object({ value: z.string() }),
+              execute,
+            }),
+          },
+        });
+        const issued = await run(mode, agent, prompt);
+        toolApproval.mockClear();
+        const messages = approve(issued.messages, approved);
+        for (const message of messages) {
+          if (message.role === 'assistant' && Array.isArray(message.content)) {
+            for (const part of message.content) {
+              if (part.type === 'tool-call') {
+                Object.assign(part, { providerExecuted });
+              }
+            }
+          }
+        }
+
+        await expect(run(mode, agent, messages)).rejects.toMatchObject({
+          name: 'AI_InvalidArgumentError',
+          parameter: 'messages',
+          message: expect.stringContaining('providerExecuted'),
+        });
+        expect(toolApproval).not.toHaveBeenCalled();
+        expect(execute).not.toHaveBeenCalled();
+      },
+    );
+
     it('rejects tampered approval input before executing the tool', async () => {
       vi.stubEnv('WORKFLOW_TOOL_APPROVAL_SECRET', secret);
       const execute = vi.fn(async () => 'executed');

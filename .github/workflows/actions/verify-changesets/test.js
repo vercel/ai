@@ -266,6 +266,39 @@ test('invalid changeset - still rejected in pre-release mode', async () => {
   );
 });
 
+test('invalid version bump - rejected with pre-release allowed bumps message', async () => {
+  const event = {
+    pull_request: {
+      labels: [],
+    },
+  };
+  const env = {
+    CHANGED_FILES: '.changeset/invalid-bump.md',
+  };
+
+  const readFile = mock.fn(async path => {
+    if (path.endsWith('pre.json')) {
+      return '{"mode":"pre","tag":"beta"}';
+    }
+
+    return `---\n@ai-sdk/provider: invalid-bump\n---\n## Test changeset`;
+  });
+  const lstat = mockLstat();
+
+  await assert.rejects(
+    () => verifyChangesets(event, env, readFile, lstat),
+    Object.assign(
+      new Error(
+        `Invalid .changeset file - invalid version bump (only "patch", "minor", "major" are allowed)`,
+      ),
+      {
+        path: '.changeset/invalid-bump.md',
+        frontmatter: '---\n@ai-sdk/provider: invalid-bump\n---',
+      },
+    ),
+  );
+});
+
 test('major update - rejected when not in pre-release mode', async () => {
   const event = {
     pull_request: {

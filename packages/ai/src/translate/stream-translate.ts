@@ -2,6 +2,7 @@ import type {
   Experimental_SpeechTranslationModelV4StreamPart,
   Experimental_SpeechTranslationModelV4Usage,
   JSONObject,
+  ModelProviderOptionsInput,
   SharedV4AudioFormat,
 } from '@ai-sdk/provider';
 import {
@@ -39,14 +40,18 @@ import type {
  *
  * @returns A result object that contains the streaming translation and final translation metadata.
  */
-export function streamSpeechTranslation({
+export function streamSpeechTranslation<
+  MODEL extends SpeechTranslationModel = SpeechTranslationModel,
+  const OPTIONS extends ModelProviderOptionsInput<MODEL, OPTIONS> =
+    ModelProviderOptionsInput<MODEL, never>,
+>({
   model,
   audio,
   inputAudioFormat,
   targetLanguage,
   sourceLanguage,
   outputAudioFormat,
-  providerOptions = {},
+  providerOptions: providerOptionsInput,
   abortSignal,
   headers,
   includeRawChunks,
@@ -55,7 +60,7 @@ export function streamSpeechTranslation({
   /**
    * The speech translation model to use.
    */
-  model: SpeechTranslationModel;
+  model: MODEL;
 
   /**
    * Raw audio chunks to translate.
@@ -89,7 +94,7 @@ export function streamSpeechTranslation({
   /**
    * Additional provider-specific options.
    */
-  providerOptions?: ProviderOptions;
+  providerOptions?: OPTIONS;
 
   /**
    * Abort signal.
@@ -113,6 +118,7 @@ export function streamSpeechTranslation({
     currentDate?: () => Date;
   };
 }): StreamSpeechTranslationResult {
+  const providerOptions = (providerOptionsInput ?? {}) as ProviderOptions;
   const resolvedModel = resolveSpeechTranslationModel(model);
 
   const doStream = resolvedModel.doStream.bind(resolvedModel);
@@ -165,11 +171,14 @@ export function streamSpeechTranslation({
     });
   };
 
-  // When the consumer cancels `fullStream` early, we abort the model pipe below
-  // with a defined reason via this controller. Relying on the default cancel
-  // cascade aborts the pipe with an `undefined` reason, which surfaces as a
-  // spurious unhandled rejection on Node.js 26 when the transform drops chunks.
-  const pipeAbortController = new AbortController();
+  // Aborted when the consumer cancels `fullStream` so a pending or active
+  // doStream() call receives cancellation via its abortSignal. Do not pass this
+  // signal to pipeTo(): aborting pipeTo() synchronously inside
+  // transformer.cancel() re-entrantly aborts transform.writable while readable
+  // cancellation is in progress, which rejects reader.cancel() or stalls
+  // model-stream cancellation on Node.js 26.15.1+. TransformStream already
+  // propagates readable cancellation to transform.writable and through pipeTo().
+  const cancelAbortController = new AbortController();
 
   // A stream is successful when at least one `audio` part was emitted or the
   // final `outputText` is non-empty (audio-only providers may report an empty
@@ -261,7 +270,7 @@ export function streamSpeechTranslation({
     },
 
     cancel(reason) {
-      pipeAbortController.abort(
+      cancelAbortController.abort(
         reason ?? new Error('Translation stream was cancelled.'),
       );
     },
@@ -283,10 +292,17 @@ export function streamSpeechTranslation({
       outputAudioFormat,
       providerOptions,
       // merged so cancelling fullStream also aborts a still-pending doStream
-      abortSignal: mergeAbortSignals(abortSignal, pipeAbortController.signal),
+      abortSignal: mergeAbortSignals(abortSignal, cancelAbortController.signal),
       headers: headersWithUserAgent,
       includeRawChunks,
     });
+
+    if (cancelAbortController.signal.aborted) {
+      await result.stream
+        .cancel(cancelAbortController.signal.reason)
+        .catch(() => {});
+      throw cancelAbortController.signal.reason;
+    }
 
     response = {
       timestamp: result.response?.timestamp ?? startedAt,
@@ -294,9 +310,7 @@ export function streamSpeechTranslation({
       headers: result.response?.headers,
     };
 
-    await result.stream.pipeTo(transform.writable, {
-      signal: pipeAbortController.signal,
-    });
+    await result.stream.pipeTo(transform.writable);
   })().catch(error => {
     const reason =
       error ?? new Error('Translation stream was cancelled or errored.');

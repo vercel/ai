@@ -8,6 +8,7 @@ import {
 } from '@ai-sdk/provider-utils/test';
 import { createTestServer } from '@ai-sdk/test-server/with-vitest';
 import { UnsupportedFunctionalityError } from '@ai-sdk/provider';
+import { openaiModelCapabilities } from '../openai-model-catalog';
 import { createOpenAI } from '../openai-provider';
 import { OpenAITranscriptionModel } from './openai-transcription-model';
 import { describe, it, expect, vi } from 'vitest';
@@ -1251,6 +1252,22 @@ describe('doGenerate', () => {
 });
 
 describe('doStream', () => {
+  it.each([
+    ['gpt-live-transcribe', true, true],
+    ['gpt-transcribe', true, true],
+    ['whisper-1', false, true],
+    ['gpt-4o-transcribe', false, true],
+    ['gpt-4o-mini-transcribe', false, true],
+    ['gpt-realtime-whisper', false, false],
+  ])(
+    'should report realtime hint support for %s',
+    (modelId, streamingKeywords, streamingPrompt) => {
+      expect(
+        openaiModelCapabilities(modelId)?.endpoints.transcription?.capabilities,
+      ).toMatchObject({ streamingKeywords, streamingPrompt });
+    },
+  );
+
   it('should stream gpt-realtime-whisper using OpenAI realtime transcription', async () => {
     MockWebSocket.instances = [];
     const testDate = new Date(0);
@@ -1356,7 +1373,7 @@ describe('doStream', () => {
     ['gpt-transcribe', false],
     ['gpt-transcribe-2026-01-01', false],
   ])(
-    'should stream %s and send the language hint as a languages list',
+    'should stream %s with languages, keywords and prompt',
     async (modelId, supportsDelay) => {
       MockWebSocket.instances = [];
       const model = new OpenAITranscriptionModel(modelId, {
@@ -1370,7 +1387,12 @@ describe('doStream', () => {
         audio: convertArrayToReadableStream([new Uint8Array([1, 2, 3])]),
         inputAudioFormat: { type: 'audio/pcm', rate: 24000 },
         providerOptions: {
-          openai: { language: 'en', streaming: { delay: 'low' } },
+          openai: {
+            language: 'en',
+            keywords: ['premium plan', 'AC-42'],
+            prompt: 'A customer support call.',
+            streaming: { delay: 'low' },
+          },
         },
       });
 
@@ -1392,6 +1414,8 @@ describe('doStream', () => {
               transcription: {
                 model: modelId,
                 languages: ['en'],
+                keywords: ['premium plan', 'AC-42'],
+                prompt: 'A customer support call.',
                 ...(supportsDelay && { delay: 'low' }),
               },
               turn_detection: null,
@@ -1427,7 +1451,7 @@ describe('doStream', () => {
   );
 
   it.each(['whisper-1', 'gpt-4o-transcribe', 'gpt-4o-mini-transcribe'])(
-    'should stream %s using OpenAI realtime transcription',
+    'should stream %s with a prompt and warn about unsupported keywords',
     async modelId => {
       MockWebSocket.instances = [];
       const model = new OpenAITranscriptionModel(modelId, {
@@ -1440,6 +1464,9 @@ describe('doStream', () => {
       const result = await model.doStream({
         audio: convertArrayToReadableStream([new Uint8Array([1, 2, 3])]),
         inputAudioFormat: { type: 'audio/pcm', rate: 24000 },
+        providerOptions: {
+          openai: { keywords: ['AC-42'], prompt: 'A customer support call.' },
+        },
       });
 
       const partsPromise = convertReadableStreamToArray(result.stream);
@@ -1457,7 +1484,10 @@ describe('doStream', () => {
           audio: {
             input: {
               format: { type: 'audio/pcm', rate: 24000 },
-              transcription: { model: modelId },
+              transcription: {
+                model: modelId,
+                prompt: 'A customer support call.',
+              },
               turn_detection: null,
             },
           },
@@ -1469,7 +1499,17 @@ describe('doStream', () => {
         item_id: 'item-1',
         transcript: 'Hello',
       });
-      expect(await partsPromise).toContainEqual({
+      const parts = await partsPromise;
+      expect(parts[0]).toEqual({
+        type: 'stream-start',
+        warnings: [
+          expect.objectContaining({
+            type: 'unsupported',
+            feature: 'providerOptions.openai.keywords',
+          }),
+        ],
+      });
+      expect(parts).toContainEqual({
         type: 'transcript-final',
         id: 'item-1',
         text: 'Hello',
@@ -1754,7 +1794,7 @@ describe('doStream', () => {
     ).not.toContain('authorization');
   });
 
-  it('should warn about unsupported non-streaming provider options', async () => {
+  it('should omit unsupported hints and warn for gpt-realtime-whisper', async () => {
     MockWebSocket.instances = [];
     const model = new OpenAITranscriptionModel('gpt-realtime-whisper', {
       provider: 'test-provider',
@@ -1780,6 +1820,11 @@ describe('doStream', () => {
     const ws = MockWebSocket.instances[0];
     ws.open();
     await flush();
+    expect(
+      JSON.parse(ws.send.mock.calls[0][0]).session.audio.input.transcription,
+    ).toEqual({
+      model: 'gpt-realtime-whisper',
+    });
     ws.message({
       type: 'conversation.item.input_audio_transcription.completed',
       item_id: 'item-1',
@@ -1793,23 +1838,26 @@ describe('doStream', () => {
         {
           type: 'unsupported',
           feature: 'providerOptions.openai.languages',
-          details: 'OpenAI streaming transcription does not support languages.',
+          details:
+            'OpenAI streaming transcription with gpt-realtime-whisper does not support languages.',
         },
         {
           type: 'unsupported',
           feature: 'providerOptions.openai.keywords',
-          details: 'OpenAI streaming transcription does not support keywords.',
+          details:
+            'OpenAI streaming transcription with gpt-realtime-whisper does not support keywords.',
         },
         {
           type: 'unsupported',
           feature: 'providerOptions.openai.prompt',
-          details: 'OpenAI streaming transcription does not support prompt.',
+          details:
+            'OpenAI streaming transcription with gpt-realtime-whisper does not support prompt.',
         },
         {
           type: 'unsupported',
           feature: 'providerOptions.openai.temperature',
           details:
-            'OpenAI streaming transcription does not support temperature.',
+            'OpenAI streaming transcription with gpt-realtime-whisper does not support temperature.',
         },
       ],
     });

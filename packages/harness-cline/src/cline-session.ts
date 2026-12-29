@@ -215,7 +215,9 @@ function createClineAgentModel({
 }): { model: AgentModel; providerId: string; modelId: string | undefined } {
   const gatewayBaseUrl = settings.authEnv.AI_GATEWAY_BASE_URL;
   const isAiGateway = gatewayBaseUrl != null;
-  const providerId = isAiGateway ? 'cline' : (settings.providerId ?? 'cline');
+  const providerId = isAiGateway
+    ? 'vercel-ai-gateway'
+    : (settings.providerId ?? 'cline');
   const apiKey = isAiGateway
     ? settings.authEnv.AI_GATEWAY_API_KEY
     : (settings.apiKey ??

@@ -1,5 +1,6 @@
 import type {
   Context,
+  IdGenerator,
   InferToolInput,
   InferToolSetContext,
   ModelMessage,
@@ -10,6 +11,9 @@ import type {
   ToolApprovalStatus,
 } from './tool-approval-configuration';
 import { getOwn } from '../util/get-own';
+import type { ToolApprovalRequestOutput } from './tool-approval-request-output';
+import type { ToolApprovalResponseOutput } from './tool-approval-response-output';
+import { maybeSignApproval } from './tool-approval-signature';
 import type { TypedToolCall } from './tool-call';
 import { validateToolContext } from './validate-tool-context';
 
@@ -134,4 +138,80 @@ function normalizeToolApprovalStatus(
     : typeof status === 'string'
       ? { type: status }
       : status;
+}
+
+export async function evaluateToolApproval<
+  TOOLS extends ToolSet,
+  RUNTIME_CONTEXT extends Context | unknown | never,
+>(
+  options: Parameters<typeof resolveToolApproval<TOOLS, RUNTIME_CONTEXT>>[0],
+  generateId: IdGenerator,
+  toolApprovalSecret?: string | Uint8Array,
+): Promise<
+  | { type: 'not-applicable' }
+  | {
+      type: 'user-approval';
+      request: ToolApprovalRequestOutput<TOOLS>;
+    }
+  | {
+      type: 'approved' | 'denied';
+      request: ToolApprovalRequestOutput<TOOLS>;
+      response: ToolApprovalResponseOutput<TOOLS>;
+    }
+> {
+  const status = await resolveToolApproval(options);
+
+  // Tools that don't require approval ('not-applicable') must not
+  // consume an approval id, so that id generation stays stable for
+  // callers that rely on deterministic id sequences.
+  if (status.type === 'not-applicable') {
+    return status;
+  }
+
+  const { toolCall } = options;
+  const approvalId = generateId();
+
+  // A signature lets a later request execute this tool call by
+  // replaying the approval from client-supplied history, so a
+  // denied tool call must not get one.
+  const signature =
+    status.type === 'denied'
+      ? undefined
+      : await maybeSignApproval({
+          secret: toolApprovalSecret,
+          approvalId,
+          toolCallId: toolCall.toolCallId,
+          toolName: toolCall.toolName,
+          input: toolCall.input,
+        });
+
+  const isUserApproval = status.type === 'user-approval';
+  const request: ToolApprovalRequestOutput<TOOLS> = {
+    type: 'tool-approval-request',
+    approvalId,
+    toolCall,
+    ...(isUserApproval
+      ? status.reason != null
+        ? { reason: status.reason }
+        : {}
+      : { isAutomatic: true }),
+    ...(signature != null ? { signature } : {}),
+  };
+
+  if (isUserApproval) {
+    return { type: 'user-approval', request };
+  }
+
+  return {
+    type: status.type,
+    request,
+    response: {
+      type: 'tool-approval-response',
+      approvalId,
+      toolCall,
+      approved: status.type === 'approved',
+      reason: status.reason,
+      providerExecuted: toolCall.providerExecuted,
+    },
+  };
 }

@@ -35,13 +35,14 @@ export const openAITranscriptionModelOptionsShape = () => ({
   languages: z.array(z.string()).optional(),
 
   /**
-   * Vocabulary hints for REST transcription, e.g. names or technical terms.
-   * The API validates model support.
+   * Vocabulary hints such as names or technical terms. For streaming, supported
+   * by gpt-live-transcribe and gpt-transcribe.
    */
   keywords: z.array(z.string()).optional(),
 
   /**
-   * An optional text to guide the model's style or continue a previous audio segment.
+   * Context about the audio, the desired style, or a previous segment.
+   * Not supported by gpt-realtime-whisper.
    */
   prompt: z.string().optional(),
 

@@ -222,12 +222,13 @@ export type KlingAIVideoModelOptions = {
   // --- Kling 4.0+ options ---
 
   /**
-   * Output video resolution tier for Kling 4.0+ models (`'720p'`, `'1080p'`, or `'4k'`).
+   * Output video resolution tier for Kling 4.0+ models (`'480p'`, `'720p'`, `'1080p'`, or `'4k'`).
    * Overrides the top-level `resolution` option.
    * `kling-4.0` supports `'720p'`, `'1080p'` (default), and `'4k'`;
-   * `kling-4.0-flash` supports `'720p'` only.
+   * `kling-4.0-flash` supports `'720p'` only;
+   * `kling-4.5-preview` supports `'480p'` (draft) and `'1080p'` (only `'1080p'` on `/draft-to-video`).
    */
-  resolution?: '720p' | '1080p' | '4k' | null;
+  resolution?: '480p' | '720p' | '1080p' | '4k' | null;
 
   /**
    * Aspect ratio of the generated video for Kling 4.0+ models.
@@ -254,7 +255,29 @@ export type KlingAIVideoModelOptions = {
    * Explicit endpoint selection for Kling 4.0+ video models.
    * When omitted, the endpoint is selected automatically from the provided inputs.
    */
-  endpoint?: 'text-to-video' | 'image-to-video' | 'omni-video' | null;
+  endpoint?:
+    | 'text-to-video'
+    | 'image-to-video'
+    | 'omni-video'
+    | 'draft-to-video'
+    | null;
+
+  /**
+   * Prompt interpretation mode for `kling-4.5-preview` text-to-video and image-to-video.
+   * - `'director'`: Creative cinematic interpretation.
+   * - `'precision'`: Strict adherence to the prompt. Requires Kling enterprise
+   *   allowlisting and returns an error if not enabled on the account.
+   */
+  promptMode?: 'director' | 'precision' | null;
+
+  /**
+   * Draft video output ID (`outputs[].id`) from a succeeded 480p draft task on
+   * `kling-4.5-preview`, used to render the final 1080p video via `/draft-to-video`.
+   * Must be used within the draft's conversion window (`outputs[].expires_at`).
+   * Only `'1080p'` resolution is accepted on `/draft-to-video`; any other
+   * resolution emits an unsupported warning and omits `settings.resolution`.
+   */
+  draftId?: string | null;
 
   /**
    * Role for video files passed via top-level `inputReferences` on Kling 4.0+ models.
@@ -378,14 +401,21 @@ export const klingaiVideoModelOptionsSchema = lazySchema(() =>
     z.looseObject({
       ...legacyVideoModelOptionsShape,
       // Kling 4.0+
-      resolution: z.enum(['720p', '1080p', '4k']).nullish(),
+      resolution: z.enum(['480p', '720p', '1080p', '4k']).nullish(),
       aspectRatio: z
         .enum(['21:9', '16:9', '9:16', '1:1', '4:3', '3:4', 'adaptive'])
         .nullish(),
       audio: z.enum(['native', 'original']).nullish(),
       endpoint: z
-        .enum(['text-to-video', 'image-to-video', 'omni-video'])
+        .enum([
+          'text-to-video',
+          'image-to-video',
+          'omni-video',
+          'draft-to-video',
+        ])
         .nullish(),
+      promptMode: z.enum(['director', 'precision']).nullish(),
+      draftId: z.string().nullish(),
       referenceVideoType: z.enum(['feature', 'base']).nullish(),
       contents: z
         .array(

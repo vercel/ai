@@ -2,7 +2,7 @@ import ChatIdProvider from '@/components/chat-id-provider';
 import OpenCodeHarnessChat from '@/components/opencode-harness-chat';
 
 export const metadata = {
-  title: 'OpenCode — AI SDK Checkout',
+  title: 'OpenCode — AI SDK Coding',
 };
 
 const STORAGE_KEY = 'harness-opencode-ai-sdk-coding-chat-id';
@@ -12,7 +12,7 @@ export default function HarnessOpenCodeAiSdkCodingPage() {
     <ChatIdProvider storageKey={STORAGE_KEY}>
       <OpenCodeHarnessChat
         apiRoute="/api/harness/opencode/ai-sdk-coding"
-        exampleLabel="AI SDK Checkout"
+        exampleLabel="AI SDK Coding"
       />
     </ChatIdProvider>
   );

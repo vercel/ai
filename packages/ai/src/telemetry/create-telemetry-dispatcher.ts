@@ -329,7 +329,7 @@ export function createTelemetryDispatcher({
      * delegating to the underlying tool.
      */
     executeTool: async ({ execute, ...event }) => {
-      const augmentedEvent = augmentEvent(event, telemetryMetadata);
+      const augmentedEvent = augmentEvent(event, telemetryMetadata, true);
 
       let wrappedExecute = execute;
       for (const executeWrapper of executeToolWrappers) {

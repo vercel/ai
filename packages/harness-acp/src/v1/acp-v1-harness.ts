@@ -244,7 +244,6 @@ export function createACPV1<TBuiltinTools extends ToolSet = {}>({
         validateACPLifecycleCompatibility({
           harnessId: settings.harnessId,
           lifecycleHarnessId: lifecycleState.harnessId,
-          agentIdentity,
           authenticationProfile,
           lifecycleData,
           sandboxId,

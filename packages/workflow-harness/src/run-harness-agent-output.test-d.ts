@@ -10,6 +10,7 @@ import {
   finalizeHarnessWorkflow,
 } from './harness-workflow-state';
 import { runHarnessAgentStep } from './run-harness-agent-step';
+import { runHarnessAgentTimeSlice } from './run-harness-agent-time-slice';
 
 const harness = null as unknown as HarnessV1;
 const agent = new HarnessAgent({
@@ -44,4 +45,29 @@ test('infers structured output from the HarnessAgent', async () => {
 
   const result = finalizeHarnessWorkflow(state);
   expectTypeOf(result.output).toEqualTypeOf<{ score: number } | undefined>();
+});
+
+test('accepts abortSignal on runHarnessAgentStep and runHarnessAgentTimeSlice', async () => {
+  const sandboxSession = null as unknown as HarnessV1NetworkSandboxSession;
+  const abortSignal = new AbortController().signal;
+  const state = createHarnessWorkflowState({
+    prompt: 'Score this.',
+    sessionId: 'session-1',
+  });
+
+  await runHarnessAgentStep({
+    agent,
+    sandboxSession,
+    state,
+    abortSignal,
+    writable: null as unknown as WritableStream,
+  });
+
+  await runHarnessAgentTimeSlice({
+    agent,
+    sandboxSession,
+    state,
+    abortSignal,
+    writable: null as unknown as WritableStream,
+  });
 });

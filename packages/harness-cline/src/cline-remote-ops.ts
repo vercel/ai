@@ -1,5 +1,5 @@
 import path from 'node:path';
-import { shellQuote } from '@ai-sdk/harness/utils';
+import { createGlobMatcherV2, shellQuote } from '@ai-sdk/harness/utils';
 import type { Experimental_SandboxSession } from '@ai-sdk/provider-utils';
 
 /**
@@ -317,6 +317,10 @@ export function createClineRemoteOps(
     },
 
     async glob(pattern, inputPath = '.', limit = 1_000) {
+      const matcher = createGlobMatcherV2({
+        pattern,
+        braceExpansion: true,
+      });
       const remotePath = resolvePath(inputPath);
       const target = await resolveReadableSandboxPath({
         remotePath,
@@ -329,7 +333,9 @@ export function createClineRemoteOps(
           )} ]; then echo "__CLINE_FIND_NOT_FOUND__"; exit 2; fi`,
           `if [ -d ${shellQuote(target)} ]; then find ${shellQuote(
             target,
-          )} -type f -print; else printf '%s\\n' ${shellQuote(target)}; fi`,
+          )} ! -path ${shellQuote(
+            target,
+          )} \\( -name .git -o -name node_modules \\) -prune -o -type f -print; else printf '%s\\n' ${shellQuote(target)}; fi`,
         ].join('; '),
       });
 
@@ -338,19 +344,25 @@ export function createClineRemoteOps(
         throw new Error(`Path not found: ${inputPath}`);
       }
 
-      return output
-        .split('\n')
-        .filter(Boolean)
-        .map(absolutePath => {
-          if (absolutePath === target) {
-            return path.posix.basename(absolutePath);
-          }
-          return path.posix.relative(target, absolutePath);
-        })
-        .filter(
-          candidate =>
-            candidate.length > 0 && path.matchesGlob(candidate, pattern),
-        )
+      const matched: string[] = [];
+      for (const absolutePath of output.split('\n')) {
+        if (absolutePath.length === 0) continue;
+        const candidate =
+          absolutePath === target
+            ? path.posix.basename(absolutePath)
+            : path.posix.relative(target, absolutePath);
+        if (candidate.length === 0) continue;
+        if (matcher.match({ path: candidate })) {
+          matched.push(candidate);
+        }
+        if (matcher.isBudgetExceeded()) {
+          throw new Error(
+            'The glob search exceeded its matching budget. Search a subdirectory or simplify the pattern.',
+          );
+        }
+      }
+
+      return matched
         .sort((left, right) =>
           left.toLowerCase().localeCompare(right.toLowerCase()),
         )

@@ -2,11 +2,11 @@ import { HarnessAgent } from '@ai-sdk/harness/agent';
 import { deepAgents } from '@ai-sdk/harness-deepagents';
 import type { InferUITools, UIMessage } from 'ai';
 import {
-  aiSdkCodingSandboxBootstrapHash,
-  aiSdkCodingSandboxWorkDir,
-  bootstrapAiSdkCodingRepo,
-  refreshAiSdkCodingRepo,
-} from '../ai-sdk-coding-repo';
+  aiSdkSandboxBootstrapHash,
+  aiSdkSandboxWorkDir,
+  bootstrapAiSdkRepo,
+  refreshAiSdkRepo,
+} from '../ai-sdk-repo';
 
 // Default sandbox resources won't allow a full parallel build of all packages;
 // guide the harness to use a lower turbo concurrency instead.
@@ -20,10 +20,10 @@ export const aiSdkCodingDeepAgentsHarnessAgent = new HarnessAgent({
   harness: deepAgents,
   instructions,
   sandboxConfig: {
-    workDir: aiSdkCodingSandboxWorkDir,
-    bootstrapHash: aiSdkCodingSandboxBootstrapHash,
-    onBootstrap: bootstrapAiSdkCodingRepo,
-    onSession: refreshAiSdkCodingRepo,
+    workDir: aiSdkSandboxWorkDir,
+    bootstrapHash: aiSdkSandboxBootstrapHash,
+    onBootstrap: bootstrapAiSdkRepo,
+    onSession: refreshAiSdkRepo,
   },
 });
 

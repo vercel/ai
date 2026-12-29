@@ -56,7 +56,6 @@ End the document with the version tag on a line by itself, prefixed with \`v\`.`
   });
 
   const sandboxSession = await createVercelNetworkSandboxSession({
-    runtime: 'node24',
     ports: [4000],
     timeout: 10 * 60 * 1000,
     template: await agent.getSandboxTemplate(),
@@ -71,7 +70,9 @@ End the document with the version tag on a line by itself, prefixed with \`v\`.`
     });
     await printFullStream({ result });
   } finally {
-    await session?.destroy();
+    if (session && 'destroy' in session) {
+      await session.destroy();
+    }
     await sandboxSession.destroy();
   }
 });

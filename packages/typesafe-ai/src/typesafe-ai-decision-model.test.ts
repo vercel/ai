@@ -7,6 +7,7 @@ import {
 } from '@ai-sdk/provider-utils';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createTypeSafeAi } from './typesafe-ai-provider';
+import { typeSafeAiModelCapabilities } from './typesafe-ai-model-capabilities';
 import { DecisionTypeSafeAiModel } from './typesafe-ai-decision-model';
 import { VERSION } from './version';
 
@@ -138,16 +139,31 @@ it('reports unsupported provider options without passing them through', async ()
   expect(await server.calls[0].requestBodyJson).toEqual(expectedRequest);
 });
 
-it.each(['jev-1.13.0', 'jev-1.14.0', 'jev-latest', 'jev-preview'])(
-  'sends the model ID or alias unchanged: %s',
-  async modelId => {
-    await provider.decisionModel(modelId).doDecide(options);
-    expect(await server.calls[0].requestBodyJson).toEqual({
-      ...expectedRequest,
-      model: modelId,
-    });
-  },
-);
+it('exposes Jev 1.16 decision capabilities and long context support', () => {
+  expect(
+    typeSafeAiModelCapabilities('jev-1.16.0')?.endpoints.decision,
+  ).toMatchObject({
+    capabilities: {
+      questionTypes: { boolean: true, choice: true, score: true, box: true },
+      inputs: { image: true },
+    },
+    providerOptions: { longContext: { support: true } },
+  });
+});
+
+it.each([
+  'jev-1.13.0',
+  'jev-1.14.0',
+  'jev-1.16.0',
+  'jev-latest',
+  'jev-preview',
+])('sends the model ID or alias unchanged: %s', async modelId => {
+  await provider.decisionModel(modelId).doDecide(options);
+  expect(await server.calls[0].requestBodyJson).toEqual({
+    ...expectedRequest,
+    model: modelId,
+  });
+});
 
 describe('long context', () => {
   it.each([true, false, undefined])(

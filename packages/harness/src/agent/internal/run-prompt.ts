@@ -53,7 +53,7 @@ import type {
   TypedToolError,
   TypedToolResult,
 } from 'ai';
-import type { HarnessAgentToolApprovalConfiguration } from '../harness-agent-settings';
+import type { HarnessAgentToolApprovalStatuses } from '../harness-agent-settings';
 import { HarnessStreamTextResult } from './harness-stream-text-result';
 import { getOwn } from './get-own';
 import { translateStreamPart } from './translate-stream-part';
@@ -143,7 +143,7 @@ export function runPrompt<
   telemetry?: TelemetryOptions | undefined;
   callbacks?: HarnessAgentLifecycleCallbacks<TOOLS, RUNTIME_CONTEXT, OUTPUT>;
   stopConditions?: ReadonlyArray<StopCondition<TOOLS, RUNTIME_CONTEXT>>;
-  toolApproval?: HarnessAgentToolApprovalConfiguration | undefined;
+  toolApproval?: HarnessAgentToolApprovalStatuses | undefined;
   pendingToolApprovals?: readonly HarnessV1PendingToolApproval[];
   pendingToolResults?: readonly HarnessV1PendingToolResult[];
   toolApprovalContinuations?: readonly ToolApprovalResponse[] | undefined;
@@ -450,6 +450,14 @@ export function runPrompt<
      */
     let ignoredFinishStep: FinishStepPart | undefined;
     const hostToolCallIdsAwaitingEcho = new Set<string>();
+    /*
+     * Tool calls the runtime has reported a final result for. A host tool can
+     * still be executing when the runtime settles its call on its own, for
+     * example by rejecting the input. The runtime does not echo a result for
+     * that call again, so a host result submitted afterwards must not be
+     * awaited or kept as pending.
+     */
+    const runtimeSettledToolCallIds = new Set<string>();
     const submittedHostToolResults = new Map<
       string,
       Parameters<HarnessV1PromptControl['submitToolResult']>[0]
@@ -716,10 +724,12 @@ export function runPrompt<
           });
         }
         if (!input.isTurnSuspending?.()) {
-          if (!settledHostToolCallIds.has(submission.toolCallId)) {
-            hostToolCallIdsAwaitingEcho.add(submission.toolCallId);
+          if (!runtimeSettledToolCallIds.has(submission.toolCallId)) {
+            if (!settledHostToolCallIds.has(submission.toolCallId)) {
+              hostToolCallIdsAwaitingEcho.add(submission.toolCallId);
+            }
+            submittedHostToolResults.set(submission.toolCallId, submission);
           }
-          submittedHostToolResults.set(submission.toolCallId, submission);
           return control.submitToolResult(submission);
         }
         const toolCall =
@@ -999,6 +1009,9 @@ export function runPrompt<
             ? submittedHostToolResults.get(value.toolCallId)
             : undefined;
         if (value.type === 'tool-result') {
+          if (value.preliminary !== true) {
+            runtimeSettledToolCallIds.add(value.toolCallId);
+          }
           hostToolCallIdsAwaitingEcho.delete(value.toolCallId);
           submittedHostToolResults.delete(value.toolCallId);
           pendingResultsByToolCallId.delete(value.toolCallId);

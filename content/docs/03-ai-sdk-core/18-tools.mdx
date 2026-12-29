@@ -246,7 +246,7 @@ const result = await generateText({
       type: 'number',
       isOptional: true,
       description:
-        'Maximum characters returned per call. Longer content can be read with `offset`. Defaults to `50000`.',
+        'Maximum UTF-16 code units per call. A limit of one still returns a whole two-unit character when it comes first. Defaults to `50000`.',
     },
     {
       name: 'maxBytes',
@@ -315,7 +315,11 @@ const webFetch = createWebFetchTool({
 ```
 
 Content longer than `maxLength` is truncated. The model is told to call the tool
-again with `offset` to continue reading. Converted documents are cached for a
+again with `offset` to continue reading. Offsets count UTF-16 code units.
+If an offset falls inside a surrogate pair, the tool starts at the beginning
+of that character and reports the adjusted `offset` in the result.
+
+Converted documents are cached for a
 few minutes per tool instance, so reading at an offset does not fetch the page
 again.
 

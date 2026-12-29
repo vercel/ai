@@ -69,6 +69,16 @@ describe('FishAudioTranscriptionModel', () => {
     );
   });
 
+  it('should send the model id as the `model` header', async () => {
+    prepareJsonResponse();
+
+    await provider
+      .transcription('transcribe-2-pro')
+      .doGenerate({ audio: audioData, mediaType: 'audio/mpeg' });
+
+    expect(server.calls[0].requestHeaders.model).toBe('transcribe-2-pro');
+  });
+
   it('should pass the api key as a bearer token', async () => {
     prepareJsonResponse();
 

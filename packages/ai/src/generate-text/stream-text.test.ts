@@ -57,8 +57,10 @@ import {
   ToolChoiceViolationError,
 } from '../error';
 import * as logWarningsModule from '../logger/log-warnings';
+import * as notifyModule from '../util/notify';
 import { RetryError } from '../util/retry-error';
 import type { Instructions, LanguageModelCallOptions } from '../prompt';
+import { mockAsyncWaitTool as wait } from '../test/mock-async-wait-tool';
 import { MockLanguageModelV4 } from '../test/mock-language-model-v4';
 import { createMockServerResponse } from '../test/mock-server-response';
 import { mockValues } from '../test/mock-values';
@@ -71,7 +73,7 @@ import { convertToModelMessages } from '../ui/convert-to-model-messages';
 import type { UIMessage } from '../ui/ui-messages';
 import { validateUIMessages } from '../ui/validate-ui-messages';
 import type { StepResult } from './step-result';
-import { isLoopFinished, isStepCount } from './stop-condition';
+import { hasToolCall, isLoopFinished, isStepCount } from './stop-condition';
 import { streamText } from './stream-text';
 import { signToolApproval } from './tool-approval-signature';
 import type {
@@ -138,6 +140,211 @@ const testUsage2: LanguageModelV4Usage = {
     reasoning: 10,
   },
 };
+
+describe('async tools', () => {
+  const call = (toolName: string, toolCallId = toolName) => ({
+    type: 'tool-call' as const,
+    toolName,
+    toolCallId,
+    input: '{}',
+  });
+
+  const toolStep = (...calls: ReturnType<typeof call>[]) => ({
+    stream: convertArrayToReadableStream<LanguageModelV4StreamPart>([
+      ...calls,
+      {
+        type: 'finish',
+        usage: testUsage,
+        finishReason: { unified: 'tool-calls', raw: 'tool_use' },
+      },
+    ]),
+  });
+  const textStep = (text: string) => ({
+    stream: convertArrayToReadableStream<LanguageModelV4StreamPart>([
+      { type: 'text-start', id: '1' },
+      { type: 'text-delta', id: '1', delta: text },
+      { type: 'text-end', id: '1' },
+      {
+        type: 'finish',
+        usage: testUsage,
+        finishReason: { unified: 'stop', raw: 'end_turn' },
+      },
+    ]),
+  });
+
+  it.each([undefined, hasToolCall('build')])(
+    'returns the build output before stopping (%s)',
+    async stopWhen => {
+      const result = streamText({
+        model: new MockLanguageModelV4({
+          doStream: toolStep(call('build')),
+        }),
+        prompt: 'Build',
+        stopWhen,
+        tools: {
+          wait,
+          build: tool({ inputSchema: z.object({}), execute: () => 'built' }),
+        },
+      });
+      expect(await result.toolResults).toMatchObject([
+        { toolName: 'build', output: 'built' },
+      ]);
+    },
+  );
+
+  it('keeps async calls and subsequent foreground work within toolCallConcurrency', async () => {
+    const events: string[] = [];
+    const release = new DelayedPromise<void>();
+    const model = new MockLanguageModelV4({
+      doStream: [
+        toolStep(call('build', 'a'), call('build', 'b')),
+        toolStep(call('list', 'c')),
+      ],
+    });
+    const result = streamText({
+      model,
+      prompt: 'Build',
+      toolCallConcurrency: 1,
+      stopWhen: isStepCount(2),
+      tools: {
+        wait,
+        build: tool({
+          inputSchema: z.object({}),
+          execute: async (_, { toolCallId }) => {
+            events.push(toolCallId + ':start');
+            await release.promise;
+            events.push(toolCallId + ':end');
+            return 'built';
+          },
+        }),
+        list: tool({
+          inputSchema: z.object({}),
+          execute: () => events.push('list'),
+        }),
+      },
+    });
+    const outputs = result.toolResults;
+    // The model can take another step while the first build holds the slot.
+    await vi.waitFor(() => expect(model.doStreamCalls).toHaveLength(2));
+    release.resolve();
+    expect((await outputs).map(part => part.toolCallId)).toEqual([
+      'c',
+      'a',
+      'b',
+    ]);
+    expect(events).toEqual(['a:start', 'a:end', 'b:start', 'b:end', 'list']);
+  });
+
+  it('reports a context error once and runs the next queued tool', async () => {
+    const errors: unknown[] = [];
+    const result = streamText({
+      model: new MockLanguageModelV4({
+        doStream: toolStep(call('invalid'), call('list')),
+      }),
+      prompt: 'Run both',
+      toolCallConcurrency: 1,
+      toolsContext: { invalid: { label: '' } },
+      tools: {
+        invalid: tool({
+          inputSchema: z.object({}),
+          contextSchema: z.object({ label: z.string().min(1) }),
+          execute: () => 'invalid',
+        }),
+        list: tool({ inputSchema: z.object({}), execute: () => 'listed' }),
+      },
+      onError: ({ error }) => {
+        errors.push(error);
+      },
+    });
+    await result.consumeStream();
+    expect(errors).toMatchObject([{ name: 'AI_TypeValidationError' }]);
+    expect(await result.toolResults).toMatchObject([
+      { toolName: 'list', output: 'listed' },
+    ]);
+  });
+
+  it.each([
+    { toolChoice: 'none' as const },
+    { activeTools: [] },
+    { activeTools: ['list'] as const },
+  ])(
+    'drains pending results when the next step disables tools: %o',
+    async disabled => {
+      const callsWait = disabled.activeTools?.length;
+      const model = new MockLanguageModelV4({
+        doStream: [
+          toolStep(call('build')),
+          callsWait ? toolStep(call('wait')) : textStep('Working'),
+          textStep('Done'),
+        ],
+      });
+      const result = streamText({
+        model,
+        prompt: 'Build',
+        tools: {
+          wait,
+          list: tool({ inputSchema: z.object({}), execute: () => 'listed' }),
+          build: tool({ inputSchema: z.object({}), execute: () => 'built' }),
+        },
+        stopWhen: isStepCount(3),
+        prepareStep: ({ stepNumber }) => (stepNumber === 1 ? disabled : {}),
+      });
+      await result.consumeStream();
+      expect(model.doStreamCalls[1]).toMatchObject({
+        toolChoice: { type: callsWait ? 'auto' : 'none' },
+        tools: expect.arrayContaining([
+          expect.objectContaining({ name: 'wait' }),
+        ]),
+      });
+      expect(model.doStreamCalls[2].prompt.at(-1)).toMatchObject({
+        role: 'tool',
+        content: [
+          ...(callsWait
+            ? [{ toolCallId: 'wait', output: { value: 'ready' } }]
+            : []),
+          { toolCallId: 'build', output: { value: 'built' } },
+        ],
+      });
+    },
+  );
+
+  it('streams a late tool failure once and resumes the agent', async () => {
+    const job = new DelayedPromise<string>();
+    const model = new MockLanguageModelV4({
+      doStream: [
+        toolStep(call('build')),
+        toolStep(call('wait')),
+        textStep('Done'),
+      ],
+    });
+    const agent = new ToolLoopAgent({
+      model,
+      tools: {
+        build: tool({ inputSchema: z.object({}), execute: () => job.promise }),
+        wait,
+      },
+    });
+    const result = await agent.stream({ prompt: 'Build' });
+    const errors = [];
+    for await (const part of result.fullStream) {
+      if (part.type === 'finish-step' && part.runningToolResults?.length) {
+        job.reject(new Error('build failed'));
+      }
+      if (part.type === 'tool-error') errors.push(part.toolCallId);
+    }
+    expect(errors).toEqual(['build']);
+    expect(model.doStreamCalls[2].prompt.at(-1)).toMatchObject({
+      role: 'tool',
+      content: [
+        { toolCallId: 'wait' },
+        {
+          toolCallId: 'build',
+          output: { type: 'error-text', value: 'Error: build failed' },
+        },
+      ],
+    });
+  });
+});
 
 function createTestModel({
   warnings = [],
@@ -8468,6 +8675,301 @@ describe('streamText', () => {
       ).resolves.not.toThrow();
       expect(onErrorCallback).toHaveBeenCalledWith(new Error('Some error'));
     });
+
+    it('should share a single internal consumption across multiple result getters', async () => {
+      const teeSpy = vi.spyOn(ReadableStream.prototype, 'tee');
+
+      try {
+        const result = streamText({
+          model: createTestModel({
+            stream: convertArrayToReadableStream([
+              { type: 'text-start', id: '1' },
+              { type: 'text-delta', id: '1', delta: 'Hello' },
+              { type: 'text-delta', id: '1', delta: ', world!' },
+              { type: 'text-end', id: '1' },
+              {
+                type: 'finish',
+                finishReason: { unified: 'stop', raw: 'stop' },
+                usage: testUsage,
+              },
+            ]),
+          }),
+          prompt: 'test-input',
+        });
+
+        const [text, usage, finishReason, rawFinishReason, stoppedBy, steps] =
+          await Promise.all([
+            result.text,
+            result.usage,
+            result.finishReason,
+            result.rawFinishReason,
+            result.stoppedBy,
+            result.steps,
+          ]);
+
+        expect(teeSpy).toHaveBeenCalledTimes(1);
+        expect(text).toBe('Hello, world!');
+        expect(usage.outputTokens).toBe(testUsage.outputTokens.total);
+        expect(finishReason).toBe('stop');
+        expect(rawFinishReason).toBe('stop');
+        expect(stoppedBy).toBe('model');
+        expect(steps).toHaveLength(1);
+      } finally {
+        teeSpy.mockRestore();
+      }
+    });
+
+    it('should not start additional consumption when accessing getters after results have settled', async () => {
+      const teeSpy = vi.spyOn(ReadableStream.prototype, 'tee');
+
+      try {
+        const result = streamText({
+          model: createTestModel({
+            stream: convertArrayToReadableStream([
+              { type: 'text-start', id: '1' },
+              { type: 'text-delta', id: '1', delta: 'Hello' },
+              { type: 'text-delta', id: '1', delta: ', world!' },
+              { type: 'text-end', id: '1' },
+              {
+                type: 'finish',
+                finishReason: { unified: 'stop', raw: 'stop' },
+                usage: testUsage,
+              },
+            ]),
+          }),
+          prompt: 'test-input',
+        });
+
+        expect(await convertAsyncIterableToArray(result.textStream)).toEqual([
+          'Hello',
+          ', world!',
+        ]);
+        expect(teeSpy).toHaveBeenCalledTimes(1);
+
+        const [text, usage, finishReason, rawFinishReason, stoppedBy, steps] =
+          await Promise.all([
+            result.text,
+            result.usage,
+            result.finishReason,
+            result.rawFinishReason,
+            result.stoppedBy,
+            result.steps,
+          ]);
+
+        expect(teeSpy).toHaveBeenCalledTimes(1);
+        expect(text).toBe('Hello, world!');
+        expect(usage.outputTokens).toBe(testUsage.outputTokens.total);
+        expect(finishReason).toBe('stop');
+        expect(rawFinishReason).toBe('stop');
+        expect(stoppedBy).toBe('model');
+        expect(steps).toHaveLength(1);
+
+        // Replay must remain intact after accessing settled getters.
+        expect(await convertAsyncIterableToArray(result.textStream)).toEqual([
+          'Hello',
+          ', world!',
+        ]);
+      } finally {
+        teeSpy.mockRestore();
+      }
+    });
+
+    it('should preserve concurrent readers and replay alongside shared getter consumption', async () => {
+      const result = streamText({
+        model: createTestModel({
+          stream: convertArrayToReadableStream([
+            { type: 'text-start', id: '1' },
+            { type: 'text-delta', id: '1', delta: 'Hello' },
+            { type: 'text-delta', id: '1', delta: '!' },
+            { type: 'text-end', id: '1' },
+            {
+              type: 'finish',
+              finishReason: { unified: 'stop', raw: 'stop' },
+              usage: testUsage,
+            },
+          ]),
+        }),
+        prompt: 'test-input',
+      });
+
+      const [text, finishReason, textChunks, fullParts] = await Promise.all([
+        result.text,
+        result.finishReason,
+        convertAsyncIterableToArray(result.textStream),
+        convertAsyncIterableToArray(result.fullStream),
+      ]);
+
+      expect(text).toBe('Hello!');
+      expect(finishReason).toBe('stop');
+      expect(textChunks).toEqual(['Hello', '!']);
+      expect(fullParts.some(part => part.type === 'finish')).toBe(true);
+    });
+
+    it('should propagate errors to all getters and preserve explicit consumeStream onError', async () => {
+      const streamError = new Error('stream failed');
+      const onConsumeError = vi.fn();
+
+      const result = streamText({
+        model: createTestModel({
+          stream: new ReadableStream({
+            start(controller) {
+              controller.enqueue({ type: 'text-start', id: '1' });
+              queueMicrotask(() => {
+                controller.error(streamError);
+              });
+            },
+          }),
+        }),
+        prompt: 'test-input',
+      });
+
+      const [
+        textOutcome,
+        usageOutcome,
+        finishReasonOutcome,
+        stepsOutcome,
+        consumeOutcome,
+      ] = await Promise.allSettled([
+        result.text,
+        result.usage,
+        result.finishReason,
+        result.steps,
+        result.consumeStream({ onError: onConsumeError }),
+      ]);
+
+      expect(textOutcome).toEqual({
+        status: 'rejected',
+        reason: streamError,
+      });
+      expect(usageOutcome).toEqual({
+        status: 'rejected',
+        reason: streamError,
+      });
+      expect(finishReasonOutcome).toEqual({
+        status: 'rejected',
+        reason: streamError,
+      });
+      expect(stepsOutcome).toEqual({
+        status: 'rejected',
+        reason: streamError,
+      });
+      expect(consumeOutcome).toEqual({
+        status: 'fulfilled',
+        value: undefined,
+      });
+      expect(onConsumeError).toHaveBeenCalledWith(streamError);
+    });
+
+    it('should still deliver onAbort and telemetry onAbort when getters are first accessed after aborting an unread backpressured stream', async () => {
+      const teeSpy = vi.spyOn(ReadableStream.prototype, 'tee');
+      const abortController = new AbortController();
+      const onAbort = vi.fn();
+      const telemetryOnAbort = vi.fn();
+
+      try {
+        const result = streamText({
+          model: new MockLanguageModelV4({
+            doStream: async () => ({
+              stream: new ReadableStream({
+                start(controller) {
+                  controller.enqueue({ type: 'stream-start', warnings: [] });
+                  controller.enqueue({ type: 'text-start', id: '1' });
+                  for (let i = 0; i < 20; i++) {
+                    controller.enqueue({
+                      type: 'text-delta',
+                      id: '1',
+                      delta: 'x',
+                    });
+                  }
+                },
+              }),
+            }),
+          }),
+          prompt: 'test-input',
+          abortSignal: abortController.signal,
+          onAbort,
+          telemetry: { integrations: { onAbort: telemetryOnAbort } },
+        });
+
+        // Allow queued chunks to backpressure the unread stream before aborting.
+        await delay(20);
+        abortController.abort('cancelled');
+
+        const outcomes = await Promise.allSettled([
+          result.text,
+          result.usage,
+          result.finishReason,
+        ]);
+
+        expect(outcomes).toEqual([
+          { status: 'rejected', reason: 'cancelled' },
+          { status: 'rejected', reason: 'cancelled' },
+          { status: 'rejected', reason: 'cancelled' },
+        ]);
+
+        await vi.waitFor(() => {
+          expect(onAbort).toHaveBeenCalledOnce();
+          expect(telemetryOnAbort).toHaveBeenCalledOnce();
+        });
+        expect(onAbort).toHaveBeenCalledWith(
+          expect.objectContaining({ reason: 'cancelled' }),
+        );
+        expect(telemetryOnAbort).toHaveBeenCalledWith(
+          expect.objectContaining({ reason: 'cancelled' }),
+        );
+        expect(teeSpy).toHaveBeenCalledTimes(1);
+      } finally {
+        teeSpy.mockRestore();
+      }
+    });
+
+    it('should reject getters accessed after catching a provider stream error without additional consumption', async () => {
+      const teeSpy = vi.spyOn(ReadableStream.prototype, 'tee');
+      const providerError = new Error('provider stream failure');
+
+      try {
+        const result = streamText({
+          model: createTestModel({
+            stream: new ReadableStream({
+              start(controller) {
+                controller.enqueue({ type: 'text-start', id: '1' });
+                controller.enqueue({
+                  type: 'text-delta',
+                  id: '1',
+                  delta: 'Hello',
+                });
+                queueMicrotask(() => {
+                  controller.error(providerError);
+                });
+              },
+            }),
+          }),
+          prompt: 'test-input',
+        });
+
+        await expect(
+          convertAsyncIterableToArray(result.textStream),
+        ).rejects.toBe(providerError);
+        expect(teeSpy).toHaveBeenCalledTimes(1);
+
+        const outcomes = await Promise.allSettled([
+          result.text,
+          result.usage,
+          result.finishReason,
+          result.steps,
+        ]);
+
+        expect(outcomes).toEqual([
+          { status: 'rejected', reason: providerError },
+          { status: 'rejected', reason: providerError },
+          { status: 'rejected', reason: providerError },
+          { status: 'rejected', reason: providerError },
+        ]);
+        expect(teeSpy).toHaveBeenCalledTimes(1);
+      } finally {
+        teeSpy.mockRestore();
+      }
+    });
   });
 
   describe('multiple stream consumption', () => {
@@ -13542,6 +14044,157 @@ describe('streamText', () => {
       expect(onStepFinish).toHaveBeenCalledOnce();
       expect(onFinish).toHaveBeenCalledOnce();
     });
+
+    it('should not invoke notify for chunk events when onChunk is not provided', async () => {
+      const notifySpy = vi.spyOn(notifyModule, 'notify');
+
+      try {
+        const resultObject = streamText({
+          model: createTestModel({
+            stream: convertArrayToReadableStream([
+              { type: 'text-start', id: '1' },
+              { type: 'text-delta', id: '1', delta: 'Hello' },
+              { type: 'text-delta', id: '1', delta: ', world!' },
+              { type: 'text-end', id: '1' },
+              {
+                type: 'finish',
+                finishReason: { unified: 'stop', raw: 'stop' },
+                usage: testUsage,
+              },
+            ]),
+          }),
+          prompt: 'test-input',
+        });
+
+        await expect(
+          convertAsyncIterableToArray(resultObject.textStream),
+        ).resolves.toStrictEqual(['Hello', ', world!']);
+        await expect(resultObject.finishReason).resolves.toBe('stop');
+
+        const chunkNotifyCalls = notifySpy.mock.calls.filter(
+          ([options]) =>
+            typeof options.event === 'object' &&
+            options.event != null &&
+            'chunk' in options.event,
+        );
+        expect(chunkNotifyCalls).toHaveLength(0);
+      } finally {
+        notifySpy.mockRestore();
+      }
+    });
+
+    it('should not invoke notify for chunk events on stream retry path when onChunk is not provided', async () => {
+      const notifySpy = vi.spyOn(notifyModule, 'notify');
+      const onError = vi.fn();
+      let callCount = 0;
+
+      try {
+        const resultObject = streamText({
+          model: new MockLanguageModelV4({
+            doStream: async () => {
+              callCount++;
+              if (callCount === 1) {
+                return {
+                  stream: convertArrayToReadableStream([
+                    { type: 'text-start', id: '1' },
+                    { type: 'text-delta', id: '1', delta: 'partial' },
+                    { type: 'error', error: new Error('stream failure') },
+                  ]),
+                };
+              }
+              return {
+                stream: convertArrayToReadableStream([
+                  { type: 'text-start', id: '1' },
+                  { type: 'text-delta', id: '1', delta: 'recovered' },
+                  { type: 'text-end', id: '1' },
+                  {
+                    type: 'finish',
+                    finishReason: { unified: 'stop', raw: 'stop' },
+                    usage: testUsage,
+                  },
+                ]),
+              };
+            },
+          }),
+          prompt: 'test-input',
+          streamRetries: 1,
+          onError,
+        });
+
+        await expect(resultObject.text).resolves.toBe('recovered');
+        expect(callCount).toBe(2);
+        expect(onError).toHaveBeenCalledTimes(1);
+
+        const chunkNotifyCalls = notifySpy.mock.calls.filter(
+          ([options]) =>
+            typeof options.event === 'object' &&
+            options.event != null &&
+            'chunk' in options.event,
+        );
+        expect(chunkNotifyCalls).toHaveLength(0);
+      } finally {
+        notifySpy.mockRestore();
+      }
+    });
+
+    it('should preserve async onChunk ordering and error swallowing on retry path', async () => {
+      const events: string[] = [];
+      let callCount = 0;
+
+      const resultObject = streamText({
+        model: new MockLanguageModelV4({
+          doStream: async () => {
+            callCount++;
+            if (callCount === 1) {
+              return {
+                stream: convertArrayToReadableStream([
+                  { type: 'text-start', id: '1' },
+                  { type: 'text-delta', id: '1', delta: 'partial' },
+                  { type: 'error', error: new Error('stream failure') },
+                ]),
+              };
+            }
+            return {
+              stream: convertArrayToReadableStream([
+                { type: 'text-start', id: '1' },
+                { type: 'text-delta', id: '1', delta: 'recovered' },
+                { type: 'text-end', id: '1' },
+                {
+                  type: 'finish',
+                  finishReason: { unified: 'stop', raw: 'stop' },
+                  usage: testUsage,
+                },
+              ]),
+            };
+          },
+        }),
+        prompt: 'test-input',
+        streamRetries: 1,
+        async onChunk({ chunk }) {
+          if (chunk.type === 'error') {
+            events.push('onChunk:error:start');
+            await Promise.resolve();
+            events.push('onChunk:error:end');
+            throw new Error('onChunk error failure');
+          }
+          if (chunk.type === 'text-delta') {
+            events.push(`onChunk:text:${chunk.text}`);
+          }
+        },
+        onError() {
+          events.push('onError');
+        },
+      });
+
+      await expect(resultObject.text).resolves.toBe('recovered');
+      expect(events.slice(0, 3)).toEqual([
+        'onChunk:error:start',
+        'onChunk:error:end',
+        'onError',
+      ]);
+      expect(events).toContain('onChunk:text:partial');
+      expect(events).toContain('onChunk:text:recovered');
+    });
   });
 
   describe('options.onError', () => {
@@ -13603,6 +14256,159 @@ describe('streamText', () => {
   });
 
   describe('options.onEnd', () => {
+    it('should skip completion event construction when neither onEnd nor telemetry onEnd is registered', async () => {
+      const notifySpy = vi.spyOn(notifyModule, 'notify');
+      const onStart = vi.fn();
+
+      try {
+        const result = streamText({
+          model: createTestModel({
+            stream: convertArrayToReadableStream([
+              { type: 'text-start', id: '1' },
+              { type: 'text-delta', id: '1', delta: 'Hello' },
+              { type: 'text-end', id: '1' },
+              {
+                type: 'finish',
+                finishReason: { unified: 'stop', raw: 'stop' },
+                usage: testUsage,
+              },
+            ]),
+          }),
+          prompt: 'test-input',
+          telemetry: { integrations: { onStart } },
+        });
+
+        await result.consumeStream();
+
+        expect(onStart).toHaveBeenCalledOnce();
+        expect(await result.text).toBe('Hello');
+        expect(await result.finishReason).toBe('stop');
+        expect((await result.usage).outputTokens).toBe(
+          testUsage.outputTokens.total,
+        );
+        expect(await result.steps).toHaveLength(1);
+
+        const endNotifyCalls = notifySpy.mock.calls.filter(
+          ([options]) =>
+            typeof options.event === 'object' &&
+            options.event != null &&
+            'finalStep' in options.event,
+        );
+        expect(endNotifyCalls).toHaveLength(0);
+      } finally {
+        notifySpy.mockRestore();
+      }
+    });
+
+    it('should skip completion event construction when telemetry is disabled', async () => {
+      const notifySpy = vi.spyOn(notifyModule, 'notify');
+      const telemetryOnEnd = vi.fn();
+
+      try {
+        const result = streamText({
+          model: createTestModel({
+            stream: convertArrayToReadableStream([
+              { type: 'text-start', id: '1' },
+              { type: 'text-delta', id: '1', delta: 'Hello' },
+              { type: 'text-end', id: '1' },
+              {
+                type: 'finish',
+                finishReason: { unified: 'stop', raw: 'stop' },
+                usage: testUsage,
+              },
+            ]),
+          }),
+          prompt: 'test-input',
+          telemetry: {
+            isEnabled: false,
+            integrations: { onEnd: telemetryOnEnd },
+          },
+        });
+
+        await result.consumeStream();
+
+        expect(telemetryOnEnd).not.toHaveBeenCalled();
+        expect(await result.text).toBe('Hello');
+
+        const endNotifyCalls = notifySpy.mock.calls.filter(
+          ([options]) =>
+            typeof options.event === 'object' &&
+            options.event != null &&
+            'finalStep' in options.event,
+        );
+        expect(endNotifyCalls).toHaveLength(0);
+      } finally {
+        notifySpy.mockRestore();
+      }
+    });
+
+    it('should still construct and deliver completion event to telemetry onEnd when user onEnd is omitted', async () => {
+      const telemetryOnEnd = vi.fn();
+
+      const result = streamText({
+        model: createTestModel({
+          stream: convertArrayToReadableStream([
+            { type: 'text-start', id: '1' },
+            { type: 'text-delta', id: '1', delta: 'Hello' },
+            { type: 'text-end', id: '1' },
+            {
+              type: 'finish',
+              finishReason: { unified: 'stop', raw: 'stop' },
+              usage: testUsage,
+            },
+          ]),
+        }),
+        prompt: 'test-input',
+        telemetry: { integrations: { onEnd: telemetryOnEnd } },
+      });
+
+      await result.consumeStream();
+
+      expect(telemetryOnEnd).toHaveBeenCalledOnce();
+      expect(telemetryOnEnd).toHaveBeenCalledWith(
+        expect.objectContaining({
+          text: 'Hello',
+          finishReason: 'stop',
+        }),
+      );
+    });
+
+    it('should still construct and deliver completion event to global telemetry onEnd when user onEnd is omitted', async () => {
+      const previous = globalThis.AI_SDK_TELEMETRY_INTEGRATIONS;
+      const telemetryOnEnd = vi.fn();
+      globalThis.AI_SDK_TELEMETRY_INTEGRATIONS = [{ onEnd: telemetryOnEnd }];
+
+      try {
+        const result = streamText({
+          model: createTestModel({
+            stream: convertArrayToReadableStream([
+              { type: 'text-start', id: '1' },
+              { type: 'text-delta', id: '1', delta: 'Hello' },
+              { type: 'text-end', id: '1' },
+              {
+                type: 'finish',
+                finishReason: { unified: 'stop', raw: 'stop' },
+                usage: testUsage,
+              },
+            ]),
+          }),
+          prompt: 'test-input',
+        });
+
+        await result.consumeStream();
+
+        expect(telemetryOnEnd).toHaveBeenCalledOnce();
+        expect(telemetryOnEnd).toHaveBeenCalledWith(
+          expect.objectContaining({
+            text: 'Hello',
+            finishReason: 'stop',
+          }),
+        );
+      } finally {
+        globalThis.AI_SDK_TELEMETRY_INTEGRATIONS = previous;
+      }
+    });
+
     it('should send correct information', async () => {
       let result!: Parameters<GenerateTextOnEndCallback<any, any>>[0];
 
@@ -28261,6 +29067,36 @@ describe('streamText', () => {
             }),
           },
         });
+      });
+
+      it('keeps concurrent and late readers intact when one iterator exits early', async () => {
+        const first = result.stream;
+        const other = convertAsyncIterableToArray(result.stream);
+        for await (const part of first) {
+          if (part.type === 'tool-result' && part.preliminary) break;
+        }
+
+        expect(first.locked).toBe(false);
+        const parts = await other;
+        expect(parts.at(-1)?.type).toBe('finish');
+        expect(await convertAsyncIterableToArray(result.stream)).toEqual(parts);
+      });
+
+      it('keeps concurrent and late readers intact when a UI message stream iterator exits early', async () => {
+        const first = result.toUIMessageStream();
+        const other = convertAsyncIterableToArray(result.toUIMessageStream());
+        for await (const chunk of first) {
+          if (chunk.type === 'tool-output-available' && chunk.preliminary) {
+            break;
+          }
+        }
+
+        expect(first.locked).toBe(false);
+        const chunks = await other;
+        expect(chunks.at(-1)?.type).toBe('finish');
+        expect(
+          await convertAsyncIterableToArray(result.toUIMessageStream()),
+        ).toEqual(chunks);
       });
 
       it('should include preliminary tool results in full stream', async () => {

@@ -1,5 +1,7 @@
 import {
   experimental_getToolCaller,
+  type ModelMessage,
+  type Tool,
   type ToolSet,
   type InferToolSetContext,
   type Experimental_SandboxSession as SandboxSession,
@@ -29,6 +31,7 @@ export function createToolSearchState({
   options?: {
     toolsContext?: InferToolSetContext<ToolSet>;
     experimental_sandbox?: SandboxSession;
+    messages?: ModelMessage[];
   },
 ) => ToolSet | undefined {
   const searchTools = Object.entries(tools ?? {}).filter(
@@ -63,9 +66,17 @@ export function createToolSearchState({
     }
   }
 
-  return (activeTools, { toolsContext = {}, experimental_sandbox } = {}) => {
+  return (
+    activeTools,
+    { toolsContext = {}, experimental_sandbox, messages = [] } = {},
+  ) => {
     if (activeTools == null) {
       return;
+    }
+
+    // Restore deferred tools from direct search results and successful direct calls.
+    for (const name of findLoadedToolNames(messages, tools)) {
+      discovered.add(name);
     }
 
     // Snapshot eligibility before binding callers. Newly discovered tools are
@@ -151,6 +162,54 @@ export function createToolSearchState({
         }),
     );
   };
+}
+
+function findLoadedToolNames(
+  messages: ModelMessage[],
+  tools: ToolSet | undefined,
+): string[] {
+  const names: string[] = [];
+  const calls = new Map<string, string>();
+  for (const message of messages) {
+    if (typeof message.content === 'string') {
+      continue;
+    }
+    for (const part of message.content) {
+      if (part.type === 'tool-call') {
+        calls.set(part.toolCallId, part.toolName);
+        continue;
+      }
+      if (part.type !== 'tool-result') {
+        continue;
+      }
+      if (
+        calls.get(part.toolCallId) === part.toolName &&
+        (part.output.type === 'text' ||
+          part.output.type === 'json' ||
+          part.output.type === 'content')
+      ) {
+        names.push(part.toolName);
+      }
+      if (
+        part.output.type === 'json' &&
+        isSearchTool(getOwn(tools, part.toolName))
+      ) {
+        const found = (part.output.value as { tools?: unknown })?.tools;
+        if (Array.isArray(found)) {
+          for (const tool of found) {
+            if (typeof tool?.name === 'string') {
+              names.push(tool.name);
+            }
+          }
+        }
+      }
+    }
+  }
+  return names.filter(name => getOwn(tools, name)?.deferLoading === true);
+}
+
+function isSearchTool(tool: Tool | undefined): boolean {
+  return tool != null && isToolSearch(tool);
 }
 
 function tokenize(text: string): string[] {

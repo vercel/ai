@@ -270,14 +270,14 @@ data: {"type":"source-document","sourceId":"https://example.com","mediaType":"fi
 
 ### File Part
 
-The file parts contain references to files with their media type.
+A file part includes a URL and media type. You can also set `filename` to preserve the original name of the file in the UI message.
 
 Format: Server-Sent Event with JSON object
 
 Example:
 
 ```
-data: {"type":"file","url":"https://example.com/file.png","mediaType":"image/png"}
+data: {"type":"file","url":"https://example.com/file.png","mediaType":"image/png","filename":"chart.png"}
 
 ```
 

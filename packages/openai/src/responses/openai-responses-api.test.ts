@@ -45,6 +45,20 @@ describe('openaiResponses schema alignment', () => {
     expectTypeOf<ChunkWebSearchAction>().toEqualTypeOf<ResponseWebSearchAction>();
   });
 
+  it('aligns web_search_call results', () => {
+    type ChunkWebSearchResults = Extract<
+      Extract<Chunk, { type: 'response.output_item.done' }>['item'],
+      { type: 'web_search_call' }
+    >['results'];
+
+    type ResponseWebSearchResults = Extract<
+      NonNullable<Response['output']>[number],
+      { type: 'web_search_call' }
+    >['results'];
+
+    expectTypeOf<ChunkWebSearchResults>().toEqualTypeOf<ResponseWebSearchResults>();
+  });
+
   it('aligns code_interpreter outputs', () => {
     type ChunkCodeInterpreterOutputs = Extract<
       Extract<Chunk, { type: 'response.output_item.done' }>['item'],

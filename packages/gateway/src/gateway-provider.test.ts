@@ -12,7 +12,11 @@ import { GatewayVideoModel } from './gateway-video-model';
 import { GatewayRerankingModel } from './gateway-reranking-model';
 import { GatewaySpeechModel } from './gateway-speech-model';
 import { GatewayTranscriptionModel } from './gateway-transcription-model';
-import { getVercelOidcToken, getVercelRequestId } from './vercel-environment';
+import {
+  getVercelOidcToken,
+  getVercelRequestId,
+  getVercelRuntimeOidcToken,
+} from './vercel-environment';
 import { resolve } from '@ai-sdk/provider-utils';
 import { GatewayBatch } from './gateway-batch';
 import { GatewayLanguageModel } from './gateway-language-model';
@@ -86,6 +90,7 @@ vi.mock('./gateway-fetch-metadata', () => ({
 vi.mock('./vercel-environment', () => ({
   getVercelOidcToken: vi.fn(),
   getVercelRequestId: vi.fn(),
+  getVercelRuntimeOidcToken: vi.fn(),
 }));
 
 vi.mock('./version', () => ({
@@ -252,6 +257,7 @@ describe('GatewayProvider', () => {
     vi.clearAllMocks();
     vi.mocked(getVercelOidcToken).mockResolvedValue('mock-oidc-token');
     vi.mocked(getVercelRequestId).mockResolvedValue('mock-request-id');
+    vi.mocked(getVercelRuntimeOidcToken).mockReturnValue(undefined);
     // Set up default mock behavior for getAvailableModels and getCredits
     mockGetAvailableModels.mockReturnValue({ models: [] });
     mockGetCredits.mockReturnValue({ balance: '100.00', total_used: '50.00' });
@@ -425,6 +431,104 @@ describe('GatewayProvider', () => {
       expect(headers['authorization']).toBe('Bearer mock-oidc-token');
       expect(headers['x-vercel-ai-gateway-team']).toBe('vercel');
       expect(headers['ai-gateway-auth-method']).toBe('oidc');
+      expect(headers['x-vercel-oidc-token']).toBe('mock-oidc-token');
+      expect(getVercelRuntimeOidcToken).not.toHaveBeenCalled();
+    });
+
+    it('should send x-vercel-oidc-token on default gateway origin for OIDC auth', async () => {
+      const provider = createGateway();
+
+      provider('test-model');
+
+      const constructorCall = vi.mocked(GatewayLanguageModel).mock.calls[0];
+      const config = constructorCall[1];
+      const headers = (await resolve(config.headers))!;
+
+      expect(headers).toEqual({
+        authorization: 'Bearer mock-oidc-token',
+        'ai-gateway-protocol-version': expect.any(String),
+        'ai-gateway-auth-method': 'oidc',
+        'x-vercel-oidc-token': 'mock-oidc-token',
+        'user-agent': 'ai-sdk-gateway/0.0.0-test',
+      });
+      expect(getVercelRuntimeOidcToken).not.toHaveBeenCalled();
+    });
+
+    it('should send x-vercel-oidc-token alongside an API key when a Vercel runtime OIDC token is available', async () => {
+      vi.mocked(getVercelRuntimeOidcToken).mockReturnValue(
+        'runtime-oidc-token',
+      );
+      const provider = createGateway({ apiKey: 'test-api-key' });
+
+      provider('test-model');
+
+      const constructorCall = vi.mocked(GatewayLanguageModel).mock.calls[0];
+      const config = constructorCall[1];
+      const headers = (await resolve(config.headers))!;
+
+      expect(headers).toEqual({
+        authorization: 'Bearer test-api-key',
+        'ai-gateway-protocol-version': expect.any(String),
+        'ai-gateway-auth-method': 'api-key',
+        'x-vercel-oidc-token': 'runtime-oidc-token',
+        'user-agent': 'ai-sdk-gateway/0.0.0-test',
+      });
+      expect(getVercelOidcToken).not.toHaveBeenCalled();
+    });
+
+    it('should omit x-vercel-oidc-token for API key auth when no runtime OIDC token is available', async () => {
+      const provider = createGateway({ apiKey: 'test-api-key' });
+
+      provider('test-model');
+
+      const constructorCall = vi.mocked(GatewayLanguageModel).mock.calls[0];
+      const config = constructorCall[1];
+      const headers = (await resolve(config.headers))!;
+
+      expect(headers).not.toHaveProperty('x-vercel-oidc-token');
+    });
+
+    it.each([
+      'https://api.example.com/v4/ai',
+      'http://ai-gateway.vercel.sh/v4/ai',
+      'https://ai-gateway.vercel.sh.example.com/v4/ai',
+    ])(
+      'should not send x-vercel-oidc-token to non-default baseURL %s',
+      async baseURL => {
+        vi.mocked(getVercelRuntimeOidcToken).mockReturnValue(
+          'runtime-oidc-token',
+        );
+
+        const apiKeyProvider = createGateway({
+          baseURL,
+          apiKey: 'test-api-key',
+        });
+        apiKeyProvider('test-model');
+        const apiKeyConfig = vi.mocked(GatewayLanguageModel).mock.calls[0][1];
+        const apiKeyHeaders = (await resolve(apiKeyConfig.headers))!;
+        expect(apiKeyHeaders).not.toHaveProperty('x-vercel-oidc-token');
+
+        const oidcProvider = createGateway({ baseURL });
+        oidcProvider('test-model');
+        const oidcConfig = vi.mocked(GatewayLanguageModel).mock.calls[1][1];
+        const oidcHeaders = (await resolve(oidcConfig.headers))!;
+        expect(oidcHeaders).not.toHaveProperty('x-vercel-oidc-token');
+        expect(getVercelRuntimeOidcToken).not.toHaveBeenCalled();
+      },
+    );
+
+    it('should allow explicit x-vercel-oidc-token header overrides', async () => {
+      const provider = createGateway({
+        headers: { 'X-Vercel-Oidc-Token': 'custom-oidc-token' },
+      });
+
+      provider('test-model');
+
+      const constructorCall = vi.mocked(GatewayLanguageModel).mock.calls[0];
+      const config = constructorCall[1];
+      const headers = (await resolve(config.headers))!;
+
+      expect(headers['x-vercel-oidc-token']).toBe('custom-oidc-token');
     });
 
     it('should throw error when instantiated with new keyword', () => {

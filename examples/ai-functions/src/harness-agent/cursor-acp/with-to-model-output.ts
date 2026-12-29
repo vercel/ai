@@ -12,7 +12,6 @@ import { createCursorACP } from './_create';
 
 run(async () => {
   const sandboxSession = await createVercelNetworkSandboxSession({
-    runtime: 'node24',
     ports: [4000],
     timeout: 10 * 60 * 1000,
     template: await new HarnessAgent({
@@ -74,7 +73,9 @@ run(async () => {
           conversionCount,
         });
       } finally {
-        await session?.destroy();
+        if (session && 'destroy' in session) {
+          await session.destroy();
+        }
       }
     }
   } finally {
