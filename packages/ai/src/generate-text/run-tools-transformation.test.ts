@@ -8,7 +8,7 @@ import {
   convertReadableStreamToArray,
   mockId,
 } from '@ai-sdk/provider-utils/test';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { z } from 'zod/v4';
 import { NoSuchToolError } from '../error/no-such-tool-error';
 import { MockTracer } from '../test/mock-tracer';
@@ -1959,5 +1959,198 @@ describe('runToolsTransformation', () => {
         type: 'finish',
       });
     });
+  });
+
+  describe('tool choice required and tool', () => {
+    it('should reject a model call without a call to the selected tool and include its content', async () => {
+      const executeOtherTool = vi.fn(async () => 'result');
+
+      const inputStream: ReadableStream<LanguageModelV3StreamPart> =
+        convertArrayToReadableStream([
+          { type: 'reasoning-start', id: '1' },
+          { type: 'text-start', id: '1' },
+          { type: 'reasoning-delta', id: '1', delta: 'thinking ' },
+          { type: 'text-delta', id: '1', delta: 'Hello, ' },
+          { type: 'reasoning-delta', id: '1', delta: 'done' },
+          {
+            type: 'reasoning-end',
+            id: '1',
+            providerMetadata: { provider: { signature: 'sig' } },
+          },
+          { type: 'text-delta', id: '1', delta: 'world!' },
+          { type: 'text-end', id: '1' },
+          {
+            type: 'source',
+            sourceType: 'url',
+            id: 'source-1',
+            url: 'https://example.com',
+          },
+          {
+            type: 'tool-call',
+            toolCallId: 'call-1',
+            toolName: 'otherTool',
+            input: `{ "value": "test" }`,
+          },
+          {
+            type: 'finish',
+            finishReason: { unified: 'tool-calls', raw: 'tool_calls' },
+            usage: testUsage,
+          },
+        ]);
+
+      const transformedStream = runToolsTransformation({
+        generateId: mockId({ prefix: 'id' }),
+        tools: {
+          selectedTool: {
+            inputSchema: z.object({ value: z.string() }),
+          },
+          otherTool: {
+            inputSchema: z.object({ value: z.string() }),
+            execute: executeOtherTool,
+          },
+        },
+        toolChoice: { type: 'tool', toolName: 'selectedTool' },
+        generatorStream: inputStream,
+        tracer: new MockTracer(),
+        telemetry: undefined,
+        messages: [],
+        system: undefined,
+        abortSignal: undefined,
+        repairToolCall: undefined,
+        experimental_context: undefined,
+        model: { provider: 'test-provider', modelId: 'test-model' },
+      });
+
+      const result = await convertReadableStreamToArray(transformedStream);
+
+      expect(result.map(part => part.type)).toEqual([
+        'reasoning-start',
+        'text-start',
+        'reasoning-delta',
+        'text-delta',
+        'reasoning-delta',
+        'reasoning-end',
+        'text-delta',
+        'text-end',
+        'source',
+        'tool-call',
+        'error',
+        'finish',
+      ]);
+      expect(result.find(part => part.type === 'error')?.error).toMatchObject({
+        name: 'AI_ToolChoiceViolationError',
+        toolChoice: { type: 'tool', toolName: 'selectedTool' },
+        finishReason: 'tool-calls',
+        provider: 'test-provider',
+        modelId: 'test-model',
+        content: [
+          {
+            type: 'reasoning',
+            text: 'thinking done',
+            providerMetadata: { provider: { signature: 'sig' } },
+          },
+          { type: 'text', text: 'Hello, world!' },
+          {
+            type: 'source',
+            sourceType: 'url',
+            id: 'source-1',
+            url: 'https://example.com',
+          },
+          {
+            type: 'tool-call',
+            toolCallId: 'call-1',
+            toolName: 'otherTool',
+            input: `{ "value": "test" }`,
+          },
+        ],
+      });
+      expect(result[result.length - 1]).toMatchObject({
+        type: 'finish',
+        finishReason: 'error',
+        rawFinishReason: 'tool_calls',
+      });
+      expect(executeOtherTool).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      {
+        toolChoice: { type: 'tool', toolName: 'selectedTool' },
+        expectedTypes: ['tool-call', 'tool-call', 'error', 'finish'],
+      },
+      {
+        toolChoice: { type: 'required' },
+        expectedTypes: [
+          'tool-call',
+          'tool-call',
+          'tool-approval-request',
+          'tool-approval-request',
+          'finish',
+        ],
+      },
+    ] as const)(
+      'should only forward tool approval requests when the model call satisfies the tool choice ($toolChoice.type)',
+      async ({ toolChoice, expectedTypes }) => {
+        const inputStream: ReadableStream<LanguageModelV3StreamPart> =
+          convertArrayToReadableStream([
+            {
+              type: 'tool-call',
+              toolCallId: 'call-1',
+              toolName: 'approvalTool',
+              input: `{ "value": "test" }`,
+            },
+            {
+              type: 'tool-call',
+              toolCallId: 'mcp-call-1',
+              toolName: 'mcp_tool',
+              input: `{ "query": "test" }`,
+              providerExecuted: true,
+            },
+            {
+              type: 'tool-approval-request',
+              approvalId: 'mcp-approval-1',
+              toolCallId: 'mcp-call-1',
+            },
+            {
+              type: 'finish',
+              finishReason: { unified: 'tool-calls', raw: 'tool_calls' },
+              usage: testUsage,
+            },
+          ]);
+
+        const transformedStream = runToolsTransformation({
+          generateId: mockId({ prefix: 'id' }),
+          tools: {
+            selectedTool: {
+              inputSchema: z.object({ value: z.string() }),
+            },
+            approvalTool: {
+              inputSchema: z.object({ value: z.string() }),
+              needsApproval: true,
+              execute: async () => 'result',
+            },
+            mcp_tool: {
+              type: 'provider',
+              id: 'mcp.mcp_tool',
+              inputSchema: z.object({ query: z.string() }),
+              args: {},
+            },
+          },
+          toolChoice,
+          generatorStream: inputStream,
+          tracer: new MockTracer(),
+          telemetry: undefined,
+          messages: [],
+          system: undefined,
+          abortSignal: undefined,
+          repairToolCall: undefined,
+          experimental_context: undefined,
+          toolApprovalSecret: 'test-secret',
+        });
+
+        const result = await convertReadableStreamToArray(transformedStream);
+
+        expect(result.map(part => part.type)).toEqual(expectedTypes);
+      },
+    );
   });
 });
