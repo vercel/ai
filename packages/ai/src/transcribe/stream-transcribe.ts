@@ -256,6 +256,7 @@ export function streamTranscription<
             timestamp: value.timestamp ?? currentResponseMetadata().timestamp,
             modelId: value.modelId ?? currentResponseMetadata().modelId,
             headers: value.headers ?? response?.headers,
+            body: value.body ?? response?.body,
           };
           break;
         }
@@ -380,6 +381,7 @@ export function streamTranscription<
         timestamp: result.response?.timestamp ?? startedAt,
         modelId: result.response?.modelId ?? resolvedModel.modelId,
         headers: result.response?.headers,
+        body: result.response?.body,
       };
 
       await result.stream.pipeTo(transform.writable);
