@@ -37,6 +37,7 @@ import {
   convertToBase64,
   type InferSchema,
   type ResponseHandler,
+  serializeJsonBody,
 } from '@ai-sdk/provider-utils';
 import { z } from 'zod/v4';
 import { getModelPath } from './get-model-path';
@@ -227,11 +228,8 @@ export class GoogleBatch implements BatchV4<GoogleBatchModelIds> {
         },
       },
     };
-    const textEncoder = new TextEncoder();
-    let inlineInputBytes = textEncoder.encode(
-      JSON.stringify(inlineBatchBody),
-    ).byteLength;
-    let fileParts: string[] | undefined;
+    let inlineInputBytes = jsonByteLength(inlineBatchBody);
+    let fileParts: Array<string | Uint8Array<ArrayBuffer>> | undefined;
 
     for (const request of options.requests) {
       const preparedRequest =
@@ -244,9 +242,7 @@ export class GoogleBatch implements BatchV4<GoogleBatchModelIds> {
       };
 
       if (fileParts == null) {
-        const requestBytes = textEncoder.encode(
-          JSON.stringify(inlinedRequest),
-        ).byteLength;
+        const requestBytes = jsonByteLength(inlinedRequest);
         const nextInlineInputBytes =
           inlineInputBytes +
           requestBytes +
@@ -259,7 +255,7 @@ export class GoogleBatch implements BatchV4<GoogleBatchModelIds> {
           fileParts = [];
           for (const previousRequest of inlinedRequests) {
             fileParts.push(
-              JSON.stringify({
+              serializeJsonBody({
                 key: previousRequest.metadata.key,
                 request: previousRequest.request,
               }),
@@ -268,7 +264,7 @@ export class GoogleBatch implements BatchV4<GoogleBatchModelIds> {
           }
           inlinedRequests.length = 0;
           fileParts.push(
-            JSON.stringify({
+            serializeJsonBody({
               key: request.id,
               request: preparedRequest.args,
             }),
@@ -277,7 +273,7 @@ export class GoogleBatch implements BatchV4<GoogleBatchModelIds> {
         }
       } else {
         fileParts.push(
-          JSON.stringify({
+          serializeJsonBody({
             key: request.id,
             request: preparedRequest.args,
           }),
@@ -976,4 +972,13 @@ function convertGoogleImageBatchResult(
         (result.usage.outputTokens.total ?? 0),
     },
   };
+}
+
+const textEncoder = new TextEncoder();
+
+function jsonByteLength(value: unknown): number {
+  const serialized = serializeJsonBody(value);
+  return typeof serialized === 'string'
+    ? textEncoder.encode(serialized).byteLength
+    : serialized.byteLength;
 }
