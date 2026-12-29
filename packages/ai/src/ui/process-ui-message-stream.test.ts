@@ -82,7 +82,7 @@ describe('processUIMessageStream', () => {
           type: 'reasoning',
           text: 'old reasoning',
         };
-        state.partialToolCalls.old = { text: '{', index: 0, toolName: 'old' };
+        state.partialToolCalls.old = { text: '{', toolName: 'old' };
         state.finishReason = 'length';
 
         await consumeStream({
