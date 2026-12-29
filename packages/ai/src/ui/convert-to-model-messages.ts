@@ -13,6 +13,7 @@ import {
 import { createToolModelOutput } from '../prompt/create-tool-model-output';
 import { MessageConversionError } from '../prompt/message-conversion-error';
 import { getOwn } from '../util/get-own';
+import { mergeObjects } from '../util/merge-objects';
 import {
   getToolName,
   isCustomContentUIPart,
@@ -243,11 +244,18 @@ export async function convertToModelMessages<UI_MESSAGE extends UIMessage>(
                 const toolName = getToolName(part);
 
                 if (part.state !== 'input-streaming') {
+                  // Input validation errors store the call's metadata as result
+                  // metadata, so a failed call can have both.
                   const callProviderMetadata =
-                    part.callProviderMetadata ??
-                    (part.state === 'output-error'
-                      ? part.resultProviderMetadata
-                      : undefined);
+                    part.state !== 'output-error'
+                      ? part.callProviderMetadata
+                      : part.providerExecuted === true
+                        ? (part.callProviderMetadata ??
+                          part.resultProviderMetadata)
+                        : mergeObjects(
+                            part.resultProviderMetadata,
+                            part.callProviderMetadata,
+                          );
 
                   content.push({
                     type: 'tool-call' as const,
