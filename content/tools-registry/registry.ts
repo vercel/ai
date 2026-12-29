@@ -1171,4 +1171,37 @@ console.log(text);`,
     websiteUrl: 'https://clawfetch.ai',
     npmUrl: 'https://www.npmjs.com/package/@clawfetch/ai-sdk',
   },
+  {
+    slug: 'humanless',
+    name: 'Humanless',
+    description:
+      "Email verification and authenticator 2FA for agents testing sign-up and login flows. Create a disposable inbox, wait for the next email and get the OTP code or magic link already parsed, import a site's 2FA from its otpauth:// URI and generate TOTP codes. For your own apps, or apps you have permission to test.",
+    packageName: '@usehumanless/ai-tools',
+    tags: ['email', 'otp', '2fa', 'totp', 'testing', 'browser-automation'],
+    apiKeyEnvName: 'HUMANLESS_API_KEY',
+    installCommand: {
+      pnpm: 'pnpm add @usehumanless/ai-tools zod',
+      npm: 'npm install @usehumanless/ai-tools zod',
+      yarn: 'yarn add @usehumanless/ai-tools zod',
+      bun: 'bun add @usehumanless/ai-tools zod',
+    },
+    codeExample: `import { generateText, isStepCount } from 'ai';
+import { humanlessTools } from '@usehumanless/ai-tools/ai-sdk';
+
+// reads HUMANLESS_API_KEY
+const { text } = await generateText({
+  model: 'openai/gpt-5-mini',
+  prompt:
+    'Create one test email identity for my staging app. Return only its email address.',
+  tools: humanlessTools(),
+  stopWhen: isStepCount(5),
+});
+
+console.log(text);`,
+    docsUrl:
+      'https://github.com/usehumanless/integrations/tree/main/ts-agent-sdks#vercel-ai-sdk',
+    apiKeyUrl: 'https://app.usehumanless.com/?via=vercel-ai-sdk',
+    websiteUrl: 'https://usehumanless.com',
+    npmUrl: 'https://www.npmjs.com/package/@usehumanless/ai-tools',
+  },
 ];
