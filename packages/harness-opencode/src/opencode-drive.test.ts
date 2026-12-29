@@ -357,7 +357,7 @@ describe('HarnessAgent with createOpenCode (in-process OpenCode 2.4.2)', () => {
           OPENAI_BASE_URL: 'https://direct-openai.example/v1',
         },
       },
-      model: 'gpt-5',
+      model: 'gpt-6.2-sol',
       sandboxConfig: { workDir: 'project' },
       builtinToolApprovalPolicy: {
         status: 'approved',
@@ -425,7 +425,7 @@ describe('HarnessAgent with createOpenCode (in-process OpenCode 2.4.2)', () => {
           OPENAI_BASE_URL: 'https://direct-openai.example/v1',
         },
       },
-      model: 'gpt-5',
+      model: 'gpt-6.2-sol',
       sandboxConfig: { workDir: 'project' },
       builtinToolApprovalPolicy: {
         status: 'approved',
@@ -522,7 +522,7 @@ describe('HarnessAgent with createOpenCode (in-process OpenCode 2.4.2)', () => {
           OPENAI_BASE_URL: 'https://direct-openai.example/v1',
         },
       },
-      model: 'gpt-5',
+      model: 'gpt-6.2-sol',
       sandboxConfig: { workDir: 'project' },
       builtinToolApprovalPolicy: {
         status: 'approved',
@@ -593,7 +593,7 @@ describe('HarnessAgent with createOpenCode (in-process OpenCode 2.4.2)', () => {
           OPENAI_BASE_URL: 'https://direct-openai.example/v1',
         },
       },
-      model: 'gpt-5',
+      model: 'gpt-6.2-sol',
       sandboxConfig: { workDir: 'workspace' },
       builtinToolApprovalPolicy: {
         status: 'approved',
@@ -802,7 +802,7 @@ describe('HarnessAgent with createOpenCode (in-process OpenCode 2.4.2)', () => {
           OPENAI_BASE_URL: 'https://direct-openai.example/v1',
         },
       },
-      model: 'gpt-5',
+      model: 'gpt-6.2-sol',
       sandboxConfig: { workDir: 'project' },
       builtinToolApprovalPolicy: {
         status: 'approved',
@@ -877,7 +877,7 @@ describe('HarnessAgent with createOpenCode (in-process OpenCode 2.4.2)', () => {
           OPENAI_BASE_URL: 'https://direct-openai.example/v1',
         },
       },
-      model: 'gpt-5',
+      model: 'gpt-6.2-sol',
       sandboxConfig: { workDir: 'workspace' },
       builtinToolApprovalPolicy: {
         status: 'approved',
@@ -1073,7 +1073,7 @@ describe('HarnessAgent with createOpenCode (in-process OpenCode 2.4.2)', () => {
           OPENAI_BASE_URL: 'https://direct-openai.example/v1',
         },
       },
-      model: 'gpt-5',
+      model: 'gpt-6.2-sol',
       sandboxConfig: { workDir: 'project' },
       builtinToolApprovalPolicy: {
         status: 'approved',
