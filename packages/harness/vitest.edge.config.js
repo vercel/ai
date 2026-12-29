@@ -9,6 +9,7 @@ export default defineConfig({
     // The Next.js and Vercel config helpers read the project's files with
     // `node:fs`, at build time.
     exclude: [
+      '**/*.node.test.ts',
       '**/src/bridge/**',
       '**/src/next/**',
       '**/src/vercel/**',
