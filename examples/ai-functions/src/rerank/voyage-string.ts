@@ -12,4 +12,5 @@ run(async () => {
   });
 
   print('Reranking:', result.ranking);
+  print('Usage:', result.providerMetadata?.voyage?.usage);
 });

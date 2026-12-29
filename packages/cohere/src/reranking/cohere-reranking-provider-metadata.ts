@@ -1,5 +1,10 @@
+import type { CohereBilledUnits } from '../cohere-billed-units';
+
+/** Metadata for reranking calls that request relevant spans. */
 export type CohereRerankingProviderMetadata = {
   cohere: {
+    /** Billed units reported in `meta.billed_units`, also available without spans. */
+    billedUnits?: CohereBilledUnits;
     /**
      * The relevant spans of the ranked documents, in the order of the ranking.
      * Returned when the `relevantSpans` provider option is set.

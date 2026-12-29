@@ -217,7 +217,7 @@ const documents = [
   'snowy night in the mountains',
 ];
 
-const { ranking } = await rerank({
+const { ranking, providerMetadata } = await rerank({
   model: voyage.reranking('rerank-2.5'),
   documents,
   query: 'talk about rain',
@@ -225,7 +225,11 @@ const { ranking } = await rerank({
 });
 
 console.log(ranking);
+console.log(providerMetadata?.voyage?.usage);
 ```
+
+When Voyage reports token usage, `providerMetadata.voyage.usage` contains
+`totalTokens`. The same count is available in the `onEnd` callback.
 
 Voyage AI reranking models support additional provider options that can be passed via `providerOptions.voyage`:
 

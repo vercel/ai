@@ -5,10 +5,8 @@ export type {
   /** @deprecated Use `CohereLanguageModelChatOptions` instead. */
   CohereLanguageModelChatOptions as CohereChatModelOptions,
 } from './cohere-chat-language-model-options';
-export type {
-  CohereBilledUnits,
-  CohereLanguageModelChatProviderMetadata,
-} from './cohere-chat-provider-metadata';
+export type { CohereBilledUnits } from './cohere-billed-units';
+export type { CohereLanguageModelChatProviderMetadata } from './cohere-chat-provider-metadata';
 export { cohere, createCohere } from './cohere-provider';
 export type { CohereProvider, CohereProviderSettings } from './cohere-provider';
 export type { CohereEmbeddingModelOptions } from './cohere-embedding-model-options';

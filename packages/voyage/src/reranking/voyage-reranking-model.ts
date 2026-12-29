@@ -97,6 +97,11 @@ export class VoyageRerankingModel implements RerankingModelV4 {
         index: result.index,
         relevanceScore: result.relevance_score,
       })),
+      ...(response.usage?.total_tokens != null && {
+        providerMetadata: {
+          voyage: { usage: { totalTokens: response.usage.total_tokens } },
+        },
+      }),
       warnings,
       response: {
         headers: responseHeaders,
@@ -109,6 +114,10 @@ export class VoyageRerankingModel implements RerankingModelV4 {
 const voyageRerankingResponseSchema = lazySchema(() =>
   zodSchema(
     z.object({
+      usage: z
+        .object({ total_tokens: z.number().nullish() })
+        .nullish()
+        .catch(undefined),
       data: z.array(
         z.object({
           index: z.number(),

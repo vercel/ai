@@ -95,8 +95,12 @@ describe('doRerank', () => {
       `);
     });
 
-    it('should not return provider metadata (use response body instead)', async () => {
-      expect(result.providerMetadata).toMatchInlineSnapshot(`undefined`);
+    it('returns the reported token counts including zero completion tokens', () => {
+      expect(result.providerMetadata).toStrictEqual({
+        togetherai: {
+          usage: { promptTokens: 2966, completionTokens: 0, totalTokens: 2966 },
+        },
+      });
     });
 
     it('should return result with the correct response', async () => {
@@ -202,8 +206,12 @@ describe('doRerank', () => {
       `);
     });
 
-    it('should not return provider metadata (use response body instead)', async () => {
-      expect(result.providerMetadata).toMatchInlineSnapshot(`undefined`);
+    it('returns the reported token counts including zero completion tokens', () => {
+      expect(result.providerMetadata).toStrictEqual({
+        togetherai: {
+          usage: { promptTokens: 2966, completionTokens: 0, totalTokens: 2966 },
+        },
+      });
     });
 
     it('should return result with the correct response', async () => {

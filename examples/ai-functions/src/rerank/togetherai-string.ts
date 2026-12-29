@@ -11,4 +11,5 @@ run(async () => {
   });
 
   print('Reranking:', result.ranking);
+  print('Usage:', result.providerMetadata?.togetherai?.usage);
 });

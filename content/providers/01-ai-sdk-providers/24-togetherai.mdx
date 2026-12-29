@@ -392,7 +392,7 @@ const documents = [
   'snowy night in the mountains',
 ];
 
-const { ranking } = await rerank({
+const { ranking, providerMetadata } = await rerank({
   model: togetherai.reranking('mixedbread-ai/Mxbai-Rerank-Large-V2'),
   documents,
   query: 'talk about rain',
@@ -404,7 +404,12 @@ console.log(ranking);
 //   { originalIndex: 1, score: 0.9, document: 'rainy afternoon in the city' },
 //   { originalIndex: 0, score: 0.3, document: 'sunny day at the beach' }
 // ]
+console.log(providerMetadata?.togetherai?.usage);
 ```
+
+Together AI returns `promptTokens`, `completionTokens` and `totalTokens` in
+`providerMetadata.togetherai.usage`. The same counts are available in the
+`onEnd` callback.
 
 Together.ai reranking models support additional provider options for object documents. You can specify which fields to use for ranking:
 
