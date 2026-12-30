@@ -1,0 +1,62 @@
+---
+title: GMI AgentBox
+description: Learn how to run AI SDK agent tools inside disposable GMI AgentBox v2 microVMs.
+---
+
+# GMI AgentBox
+
+[GMI AgentBox](https://www.gmicloud.ai/) provides disposable Linux microVMs for running untrusted code and shell commands safely. The [`ai-sdk-gmi-agentbox`](https://www.npmjs.com/package/ai-sdk-gmi-agentbox) community package provides a sandbox session manager and AI SDK tools (`bash` and `writeFile`) scoped to `/workspace`.
+
+## Features
+
+- Disposable Linux microVM sessions via `createGmiSandbox`
+- Restricted session view (`session.restricted()`) so model-facing tools cannot stop or manage the sandbox lifecycle
+- Built-in `bash` and `writeFile` AI SDK tools via `createGmiSandboxTools`
+- Works with any AI SDK model provider (including GMI MaaS via `@ai-sdk/openai-compatible`)
+
+## Setup
+
+Set your `GMI_AGENTBOX_API_KEY` environment variable (or pass `apiKey` directly to `createGmiSandbox`).
+
+## Installation
+
+<InstallPackages packages="ai-sdk-gmi-agentbox zod" />
+
+## Basic Usage
+
+Create a sandbox session, pass `session.restricted()` to `createGmiSandboxTools`, and stop the session in a `finally` block:
+
+```ts
+import { generateText } from 'ai';
+import { createOpenAICompatible } from '@ai-sdk/openai-compatible';
+import { createGmiSandbox, createGmiSandboxTools } from 'ai-sdk-gmi-agentbox';
+
+const gmi = createOpenAICompatible({
+  name: 'gmicloud',
+  baseURL: 'https://api.gmi-serving.com/v1',
+  apiKey: process.env.GMI_MAAS_API_KEY!,
+});
+
+const sandbox = createGmiSandbox({
+  apiKey: process.env.GMI_AGENTBOX_API_KEY,
+  image: 'docker.io/library/node:22-bookworm',
+});
+
+const session = await sandbox.createSession();
+try {
+  const tools = createGmiSandboxTools(session.restricted());
+  const { text } = await generateText({
+    model: gmi('deepseek-ai/DeepSeek-V4.1-Flash'),
+    tools,
+    prompt: "Write hello.js that prints 'hello from AgentBox' and run it with node.",
+  });
+  console.log(text);
+} finally {
+  await session.stop();
+}
+```
+
+## Source
+
+- [GitHub Repository](https://github.com/dhruvil-codes/ai-sdk-gmi-agentbox)
+- [npm Package](https://www.npmjs.com/package/ai-sdk-gmi-agentbox)
