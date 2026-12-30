@@ -1,0 +1,190 @@
+---
+title: SparkRay
+description: Learn how to use the SparkRay provider for the AI SDK.
+---
+
+# SparkRay
+
+[SparkRay](https://sparkray.ai) provides a unified API for chat, embeddings, and image generation models billed directly in US dollars on a pay-as-you-go basis.
+
+The SparkRay provider for the AI SDK (`@sparkray/ai-sdk-provider`) is built on `@ai-sdk/openai-compatible` and supports:
+
+- **Language models**: Claude, GPT, Gemini, DeepSeek, Grok, GLM, Kimi, Qwen, and other models from the live catalog with streaming, tool calling, and structured output
+- **Image generation**: text-to-image models such as FLUX, Z-Image Turbo, Nano Banana, and Seedream
+- **Embeddings**: any OpenAI-compatible embedding model ID available in the catalog
+- **Pre-flight USD quotes**: free cost estimates via `sparkray.quote()` before running paid media tasks
+
+Learn more in the [SparkRay OpenAI-compatible API guide](https://sparkray.ai/docs/openai-compatible) and [model catalog](https://sparkray.ai/models).
+
+## Setup
+
+The SparkRay provider is available in the `@sparkray/ai-sdk-provider` module. You can install it with:
+
+<InstallPackages packages="@sparkray/ai-sdk-provider" />
+
+Create an API key (`sk-sr-...`) in the [SparkRay console](https://sparkray.ai/console/keys) and set it as an environment variable:
+
+```bash
+SPARKRAY_API_KEY=sk-sr-...
+```
+
+## Provider Instance
+
+You can import the default provider instance `sparkray` from `@sparkray/ai-sdk-provider`:
+
+```ts
+import { sparkray } from '@sparkray/ai-sdk-provider';
+```
+
+If you need a customized setup, use `createSparkRay` to create a provider instance with your settings:
+
+```ts
+import { createSparkRay } from '@sparkray/ai-sdk-provider';
+
+const sparkray = createSparkRay({
+  apiKey: process.env.SPARKRAY_API_KEY,
+  baseURL: 'https://api.sparkray.ai/v1',
+});
+```
+
+You can use the following optional settings to customize the SparkRay provider instance:
+
+- **apiKey** _string_
+
+  API key sent in the `Authorization` header.
+  Defaults to the `SPARKRAY_API_KEY` environment variable, read lazily when a request is sent.
+
+- **baseURL** _string_
+
+  Base URL for OpenAI-compatible API calls.
+  Defaults to `https://api.sparkray.ai/v1`.
+
+- **headers** _Record&lt;string, string&gt;_
+
+  Custom headers included on every request.
+
+- **queryParams** _Record&lt;string, string&gt;_
+
+  Custom query parameters appended to request URLs.
+
+- **fetch** _(input: RequestInfo | URL, init?: RequestInit) => Promise&lt;Response&gt;_
+
+  Custom [fetch](https://developer.mozilla.org/en-US/docs/Web/API/fetch) implementation for testing or middleware.
+
+- **includeUsage** _boolean_
+
+  Include usage metadata on streaming responses. Defaults to `true`.
+
+## Language Models
+
+Create chat models by calling the provider instance directly, or via `.chatModel()` / `.languageModel()`. Pass any model ID from the [SparkRay model catalog](https://sparkray.ai/models):
+
+```ts
+import { sparkray } from '@sparkray/ai-sdk-provider';
+import { generateText } from 'ai';
+
+const { text } = await generateText({
+  model: sparkray('anthropic/claude-sonnet-5.6/chat'),
+  prompt: 'Explain prompt caching in two sentences.',
+});
+```
+
+SparkRay language models also work with `streamText`, tool calling, and structured outputs (see [AI SDK Core](/docs/ai-sdk-core)).
+
+```ts
+import { sparkray } from '@sparkray/ai-sdk-provider';
+import { streamText } from 'ai';
+
+const result = streamText({
+  model: sparkray.chatModel('openai/gpt-6.2-sol/chat'),
+  prompt: 'Write a short summary of how HTTP streaming works.',
+});
+
+for await (const textPart of result.textStream) {
+  process.stdout.write(textPart);
+}
+```
+
+### Typed Chat Model IDs
+
+`SparkRayChatModelId` provides autocomplete for common catalog IDs while accepting any live catalog model ID string:
+
+- `anthropic/claude-opus-5.6/chat`
+- `anthropic/claude-sonnet-5.6/chat`
+- `anthropic/claude-haiku-5.5/chat`
+- `openai/gpt-6.3-astra/chat`
+- `openai/gpt-6.2-sol/chat`
+- `openai/gpt-6-luna/chat`
+- `google/gemini-helium/chat`
+- `google/gemini-4-argon/chat`
+- `google/gemini-3.8-flash/chat`
+- `deepseek/v4.1-flash/chat`
+- `deepseek/v4-pro/chat`
+- `xai/grok-4.7/chat`
+- `zai/glm-5.4/chat`
+- `moonshot/kimi-k3.1-pro/chat`
+- `alibaba/qwen-4-max/chat`
+
+## Image Models
+
+Create image generation models with `.imageModel()` and call them using [`generateImage()`](/docs/reference/ai-sdk-core/generate-image):
+
+```ts
+import { sparkray } from '@sparkray/ai-sdk-provider';
+import { generateImage } from 'ai';
+
+const { image } = await generateImage({
+  model: sparkray.imageModel('alibaba/z-image-turbo/text-to-image'),
+  prompt: 'A minimalist studio lamp on brushed aluminum',
+});
+```
+
+`SparkRayImageModelId` includes autocomplete for:
+
+- `alibaba/z-image-turbo/text-to-image`
+- `black-forest-labs/flux-2-pro/text-to-image`
+- `google/nano-banana-2/text-to-image`
+- `bytedance/seedream-5.0/text-to-image`
+
+## Embedding Models
+
+Create embedding models using `.embeddingModel()` with `embed()` or `embedMany()`:
+
+```ts
+import { sparkray } from '@sparkray/ai-sdk-provider';
+import { embed } from 'ai';
+
+const { embedding } = await embed({
+  model: sparkray.embeddingModel('openai/text-embedding-3-small'),
+  value: 'Unified multimodal AI routing',
+});
+```
+
+## Pre-Flight USD Quotes
+
+Before running a paid image or media generation task, you can call `sparkray.quote()` (`POST /v1/tasks/quote`) to retrieve a free USD price estimate:
+
+```ts
+import { sparkray } from '@sparkray/ai-sdk-provider';
+
+const quote = await sparkray.quote({
+  model: 'alibaba/z-image-turbo/text-to-image',
+  input: { prompt: 'A minimalist studio lamp on brushed aluminum' },
+});
+
+console.log(quote.currency, quote.estimatedCost, quote.maxCharge);
+```
+
+`sparkray.quote()` accepts an optional `{ signal?: AbortSignal }` second argument and returns `{ quoteId, currency, amountUsd, estimatedCost, maxCharge, raw }`.
+
+<Note>
+  See the [SparkRay model catalog](https://sparkray.ai/models) for live model
+  availability and USD pricing. Any catalog model ID can be passed as a string.
+</Note>
+
+## Additional Resources
+
+- [SparkRay Provider Repository](https://github.com/sparkray-ai/sparkray-ai-sdk-provider)
+- [NPM Package](https://www.npmjs.com/package/@sparkray/ai-sdk-provider)
+- [SparkRay OpenAI-Compatible Docs](https://sparkray.ai/docs/openai-compatible)
+- [SparkRay Model Catalog](https://sparkray.ai/models)
