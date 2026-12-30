@@ -14,7 +14,12 @@ export function resolveProviderReference({
   reference: SharedV4ProviderReference;
   provider: string;
 }): string {
-  const id = reference[provider];
+  // Only own properties count: plain bracket access would resolve provider
+  // names like "toString" or "constructor" to Object.prototype members and
+  // return them instead of throwing NoSuchProviderReferenceError.
+  const id = Object.hasOwn(reference, provider)
+    ? reference[provider]
+    : undefined;
   if (id != null) {
     return id;
   }
