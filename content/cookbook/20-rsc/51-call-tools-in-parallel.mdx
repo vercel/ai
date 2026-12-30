@@ -94,7 +94,7 @@ export interface Message {
   content: string;
 }
 
-function getWeather({ city, unit }) {
+function getWeather({ city, unit }: { city: string; unit: 'C' | 'F' }) {
   // This function would normally make an
   // API request to get the weather.
 
@@ -131,7 +131,7 @@ export async function continueConversation(history: Message[]) {
       {
         role: 'assistant' as const,
         content:
-          text || toolResults.map(toolResult => toolResult.result).join('\n'),
+          text || toolResults.map(toolResult => toolResult.output).join('\n'),
       },
     ],
   };
