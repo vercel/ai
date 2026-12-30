@@ -1,0 +1,161 @@
+---
+title: LiteLLM
+description: Use the LiteLLM OpenAI compatible API with the AI SDK.
+---
+
+# LiteLLM Provider
+
+[LiteLLM](https://docs.litellm.ai/) is an open-source AI gateway that unifies 100+ LLM providers (OpenAI, Anthropic, Google Gemini, AWS Bedrock, Azure, DeepSeek, Ollama, and more) behind a single OpenAI-compatible API. You can run it locally with zero config via `litellm --local` or deploy a shared gateway with virtual keys, fallbacks, budgets, and guardrails, then connect to it with the AI SDK through `@ai-sdk/openai-compatible`.
+
+## Setup
+
+Install the OpenAI Compatible provider:
+
+<InstallPackages packages="@ai-sdk/openai-compatible" />
+
+Start a local LiteLLM proxy (no config file or database required):
+
+```bash
+export OPENAI_API_KEY=your-openai-api-key
+export LITELLM_MASTER_KEY=sk-local-dev-key
+export LITELLM_API_KEY="$LITELLM_MASTER_KEY"
+uvx 'litellm[proxy]' --local
+```
+
+Or point your app at an existing LiteLLM Gateway instance:
+
+```bash
+export LITELLM_BASE_URL=https://gateway.example.com/v1
+export LITELLM_API_KEY=your-litellm-virtual-key
+```
+
+See the [LiteLLM Vercel AI SDK guide](https://docs.litellm.ai/docs/tutorials/vercel_ai_sdk) for step-by-step instructions, including Next.js App Router streaming chat and tool calling.
+
+## Provider Instance
+
+Create a LiteLLM provider instance with `createOpenAICompatible`:
+
+```ts
+import { createOpenAICompatible } from '@ai-sdk/openai-compatible';
+
+const litellm = createOpenAICompatible({
+  name: 'litellm',
+  baseURL: (
+    process.env.LITELLM_BASE_URL || 'http://127.0.0.1:4000/v1'
+  ).replace(/\/+$/, ''),
+  apiKey: process.env.LITELLM_API_KEY,
+  includeUsage: true,
+  supportsStructuredOutputs: true,
+});
+```
+
+The `apiKey` setting sends your local master key or gateway virtual key as a Bearer token in the `Authorization` header.
+
+## Language Models
+
+Create a language model by passing any configured LiteLLM model route or alias to the provider instance:
+
+```ts
+const model = litellm.chatModel('openai/gpt-4o-mini');
+```
+
+With `litellm --local`, routes use `<provider>/<model>` (for example `openai/gpt-4o-mini`, `anthropic/claude-sonnet-4-5`, or `ollama/qwen2.5-coder:7b`). On a hosted LiteLLM Gateway, pass any `model_name` alias configured in your gateway.
+
+### Generate Text
+
+Use `generateText` to generate text with a model:
+
+```ts
+import { createOpenAICompatible } from '@ai-sdk/openai-compatible';
+import { generateText } from 'ai';
+
+const litellm = createOpenAICompatible({
+  name: 'litellm',
+  baseURL: process.env.LITELLM_BASE_URL || 'http://127.0.0.1:4000/v1',
+  apiKey: process.env.LITELLM_API_KEY,
+  includeUsage: true,
+  supportsStructuredOutputs: true,
+});
+
+const { text } = await generateText({
+  model: litellm.chatModel('openai/gpt-4o-mini'),
+  prompt: 'Explain what an AI gateway does in one sentence.',
+});
+
+console.log(text);
+```
+
+### Stream Text
+
+Use `streamText` to stream responses token by token:
+
+```ts
+import { createOpenAICompatible } from '@ai-sdk/openai-compatible';
+import { streamText } from 'ai';
+
+const litellm = createOpenAICompatible({
+  name: 'litellm',
+  baseURL: process.env.LITELLM_BASE_URL || 'http://127.0.0.1:4000/v1',
+  apiKey: process.env.LITELLM_API_KEY,
+  includeUsage: true,
+  supportsStructuredOutputs: true,
+});
+
+const result = streamText({
+  model: litellm.chatModel('openai/gpt-4o-mini'),
+  prompt: 'List three reasons to route LLM traffic through one gateway.',
+});
+
+for await (const textPart of result.textStream) {
+  process.stdout.write(textPart);
+}
+```
+
+## Embedding Models
+
+Create embedding models using `.embeddingModel()`:
+
+```ts
+import { createOpenAICompatible } from '@ai-sdk/openai-compatible';
+import { embed } from 'ai';
+
+const litellm = createOpenAICompatible({
+  name: 'litellm',
+  baseURL: process.env.LITELLM_BASE_URL || 'http://127.0.0.1:4000/v1',
+  apiKey: process.env.LITELLM_API_KEY,
+});
+
+const { embedding } = await embed({
+  model: litellm.embeddingModel('openai/text-embedding-3-small'),
+  value: 'sunny day at the beach',
+});
+```
+
+## Gateway Headers and Tags
+
+Pass LiteLLM gateway headers through `createOpenAICompatible` (or per request via `headers`) to attach spend tags, route to specific guardrails, or enable caching:
+
+```ts
+const litellm = createOpenAICompatible({
+  name: 'litellm',
+  baseURL: process.env.LITELLM_BASE_URL || 'http://127.0.0.1:4000/v1',
+  apiKey: process.env.LITELLM_API_KEY,
+  headers: {
+    'x-litellm-tags': 'team:frontend,app:ai-sdk',
+  },
+});
+```
+
+## Supported Models and Capabilities
+
+This integration uses LiteLLM's OpenAI-compatible Chat Completions and Embeddings endpoints. Support for tool calling, vision, structured outputs, reasoning, and embeddings depends on the upstream model selected behind LiteLLM.
+
+Use `GET <LITELLM_BASE_URL>/models` with your bearer key to list the model IDs currently available on your local proxy or gateway.
+
+## Resources
+
+- [LiteLLM Vercel AI SDK guide](https://docs.litellm.ai/docs/tutorials/vercel_ai_sdk)
+- [LiteLLM Next.js + Vercel AI SDK starter](https://github.com/BerriAI/litellm-vercel-ai-sdk-starter)
+- [LiteLLM documentation](https://docs.litellm.ai)
+- [LiteLLM GitHub repository](https://github.com/BerriAI/litellm)
+- [AI SDK OpenAI Compatible provider](/providers/openai-compatible-providers)
