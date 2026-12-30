@@ -147,10 +147,13 @@ errors. Whether it also records prompts and responses by default depends on your
 Sentry SDK version:
 
 - **v11 and later**: recorded by default.
-- **v10**: only recorded if you opt in.
+- **v10**: not recorded by default. Setting `sendDefaultPii: true` or any
+  `dataCollection` option turns recording on, unless you turn it off as shown
+  below.
 
-To choose explicitly, set Sentry's `dataCollection.genAI` options. For example,
-to turn off prompt and response recording for all AI SDK calls:
+To choose explicitly, set Sentry's `dataCollection.genAI` options: `inputs`
+controls prompts and `outputs` controls responses. For example, to turn off both
+globally:
 
 ```ts
 Sentry.init({
@@ -179,7 +182,8 @@ const result = await generateText({
 });
 ```
 
-Set these options to `true` to record prompts and responses instead.
+Set these options to `true` to record prompts and responses instead. The
+`telemetry` options on a call override the global setting.
 
 To opt out of Sentry AI telemetry for a sensitive call, set `telemetry.isEnabled`
 to `false`.
