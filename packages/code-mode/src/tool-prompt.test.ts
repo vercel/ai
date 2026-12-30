@@ -4,6 +4,7 @@ import { z } from 'zod/v4';
 import {
   experimental_codeModeTool as codeModeTool,
   experimental_createCodeModeTool as createCodeModeTool,
+  experimental_runCodeMode as runCodeMode,
 } from './index.js';
 
 const BASE_RULES = `Execute code-mode TypeScript in an isolated sandbox.
@@ -92,16 +93,40 @@ declare const tools: {
 
 Tool call examples:
 \`\`\`ts
-const [search, summarize] = await Promise.all([
+const results = await Promise.all([
   tools.search({"query":"incident response notes","limit":5,"mode":"files"}),
   tools.summarize({"text":"string","bullets":true}),
 ]);
 return {
-  search: { results: search.results },
-  summarize: { summary: summarize.summary },
+  search: { results: results[0].results },
+  summarize: { summary: results[1].summary },
 };
 \`\`\``);
     expect(wordCount(codeMode.description)).toBeLessThanOrEqual(140);
+  });
+
+  it.each([
+    { names: ['delete', 'list'] },
+    { names: ['tools', 'list'] },
+    { names: ['Promise', 'list'] },
+    { names: ['get-user', 'get_user', 'get_user2'] },
+  ])('generates a runnable example for $names', async ({ names }) => {
+    const tools = Object.fromEntries(
+      names.map(name => [
+        name,
+        tool({ inputSchema: z.object({}), execute: async () => name }),
+      ]),
+    );
+    const description = requireStaticDescription(
+      createCodeModeTool(tools).description,
+    );
+    const js = description.match(
+      /Tool call examples:\n```ts\n([\s\S]*?)\n```/,
+    )![1]!;
+
+    await expect(runCodeMode({ js, tools })).resolves.toEqual(
+      Object.fromEntries(names.map(name => [name, name])),
+    );
   });
 
   it('renders bracket access examples for tool names that are not valid identifiers', () => {
