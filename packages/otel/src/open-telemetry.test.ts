@@ -997,7 +997,6 @@ describe('OpenTelemetry', () => {
           },
           "name": "chat gpt-4",
           "runtimeAttributes": {
-            "gen_ai.client.operation.duration": 1,
             "gen_ai.output.messages": "[{"role":"assistant","parts":[{"type":"text","content":"Hello world"}],"finish_reason":"stop"}]",
             "gen_ai.provider.name": "openai",
             "gen_ai.response.finish_reasons": [
@@ -1068,20 +1067,14 @@ describe('OpenTelemetry', () => {
       );
 
       expect({
-        duration:
-          tracer.spans[2].attributes['gen_ai.client.operation.duration'],
         timeToFirstChunk:
-          tracer.spans[2].attributes[
-            'gen_ai.client.operation.time_to_first_chunk'
-          ],
-        timePerOutputChunk:
-          tracer.spans[2].attributes[
-            'gen_ai.client.operation.time_per_output_chunk'
-          ],
+          tracer.spans[2].attributes['gen_ai.response.time_to_first_chunk'],
+        metricNamesOnSpan: Object.keys(tracer.spans[2].attributes).filter(key =>
+          key.startsWith('gen_ai.client.'),
+        ),
       }).toMatchInlineSnapshot(`
         {
-          "duration": 1.234,
-          "timePerOutputChunk": 0.067,
+          "metricNamesOnSpan": [],
           "timeToFirstChunk": 0.345,
         }
       `);
@@ -2291,7 +2284,6 @@ describe('OpenTelemetry', () => {
               "ai.usage.inputTokenDetails.noCacheTokens": 7,
               "ai.usage.outputTokenDetails.reasoningTokens": 5,
               "ai.usage.outputTokenDetails.textTokens": 15,
-              "gen_ai.client.operation.duration": 1,
               "gen_ai.output.messages": "[{"role":"assistant","parts":[{"type":"text","content":"Hello world"}],"finish_reason":"stop"}]",
               "gen_ai.provider.name": "openai",
               "gen_ai.response.finish_reasons": [
@@ -2395,7 +2387,6 @@ describe('OpenTelemetry', () => {
             },
             "name": "chat gpt-4",
             "runtimeAttributes": {
-              "gen_ai.client.operation.duration": 1,
               "gen_ai.output.messages": "[{"role":"assistant","parts":[{"type":"text","content":"Hello world"}],"finish_reason":"stop"}]",
               "gen_ai.provider.name": "openai",
               "gen_ai.response.finish_reasons": [
@@ -3777,7 +3768,6 @@ describe('OpenTelemetry', () => {
             },
             "name": "chat gpt-4",
             "runtimeAttributes": {
-              "gen_ai.client.operation.duration": 1,
               "gen_ai.output.messages": "[{"role":"assistant","parts":[{"type":"text","content":"Hello world"}],"finish_reason":"stop"}]",
               "gen_ai.provider.name": "openai",
               "gen_ai.response.finish_reasons": [
@@ -3868,7 +3858,6 @@ describe('OpenTelemetry', () => {
             },
             "name": "chat gpt-4",
             "runtimeAttributes": {
-              "gen_ai.client.operation.duration": 1,
               "gen_ai.output.messages": "[{"role":"assistant","parts":[{"type":"text","content":"Hello world"}],"finish_reason":"tool_call"}]",
               "gen_ai.provider.name": "openai",
               "gen_ai.response.finish_reasons": [
@@ -3914,7 +3903,6 @@ describe('OpenTelemetry', () => {
             },
             "name": "chat gpt-4",
             "runtimeAttributes": {
-              "gen_ai.client.operation.duration": 1,
               "gen_ai.output.messages": "[{"role":"assistant","parts":[{"type":"text","content":"Hello world"}],"finish_reason":"stop"}]",
               "gen_ai.provider.name": "openai",
               "gen_ai.response.finish_reasons": [

@@ -72,13 +72,6 @@ run(async () => {
       ),
       { depth: null },
     );
-    const span = spanExporter
-      .getFinishedSpans()
-      .find(span => span.attributes['gen_ai.operation.name'] === 'chat');
-    console.log(
-      'duration attribute present:',
-      typeof span?.attributes['gen_ai.client.operation.duration'] === 'number',
-    );
   } finally {
     await meterProvider.shutdown();
     await tracerProvider.shutdown();

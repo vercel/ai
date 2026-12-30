@@ -156,13 +156,11 @@ function msToSeconds(durationMs: number | undefined): number | undefined {
 function getGenAIClientPerformanceAttributes(
   performance: LanguageModelCallEndEvent['performance'],
 ): Attributes {
+  // The span's start and end times already give the operation duration.
+  // gen_ai.client.* names are metric names and are not set on spans.
   return {
-    'gen_ai.client.operation.duration': msToSeconds(performance.responseTimeMs),
-    'gen_ai.client.operation.time_to_first_chunk': msToSeconds(
+    'gen_ai.response.time_to_first_chunk': msToSeconds(
       performance.timeToFirstOutputMs,
-    ),
-    'gen_ai.client.operation.time_per_output_chunk': msToSeconds(
-      performance.timeBetweenOutputChunksMs?.avg,
     ),
   };
 }
