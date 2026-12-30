@@ -1,0 +1,147 @@
+---
+title: SpicyAPI
+description: Use the SpicyAPI OpenAI compatible API with the AI SDK.
+---
+
+# SpicyAPI Provider
+
+[SpicyAPI](https://spicyapi.ai/) is a pay-as-you-go API gateway that serves chat and embedding models from Anthropic, OpenAI, Google, DeepSeek, xAI, Alibaba (Qwen), Z.ai (GLM), and MiniMax through one OpenAI-compatible API. You can use its Chat Completions and Embeddings endpoints with the AI SDK through the `@ai-sdk/openai-compatible` module.
+
+## Setup
+
+Install the OpenAI Compatible provider:
+
+<InstallPackages packages="@ai-sdk/openai-compatible" />
+
+Create an API key (`sk-spicy-...`) in the [SpicyAPI console](https://spicyapi.ai/console/keys) and set it as a server-side environment variable:
+
+```bash
+export SPICY_API_KEY=sk-spicy-your-api-key
+```
+
+See the [SpicyAPI OpenAI migration guide](https://docs.spicyapi.ai/docs/migrate-from-openai) for authentication and endpoint details.
+
+## Provider Instance
+
+Create a SpicyAPI provider instance with `createOpenAICompatible`:
+
+```ts
+import { createOpenAICompatible } from '@ai-sdk/openai-compatible';
+
+const spicyapi = createOpenAICompatible({
+  name: 'spicyapi',
+  apiKey: process.env.SPICY_API_KEY,
+  baseURL: 'https://api.spicyapi.ai/v1',
+  includeUsage: true,
+});
+```
+
+The `apiKey` setting sends your key as a Bearer token in the `Authorization` header. `includeUsage` returns token usage in streamed responses.
+
+## Language Models
+
+Create a language model by passing a SpicyAPI model ID to the provider instance:
+
+```ts
+const model = spicyapi('deepseek/v4.1-flash/chat');
+```
+
+| Model ID                             | Context window | Max output tokens |
+| ------------------------------------ | -------------: | ----------------: |
+| `anthropic/claude-opus-5.6/chat`     |      1,000,000 |           128,000 |
+| `anthropic/claude-sonnet-5.5/chat`   |      1,000,000 |           128,000 |
+| `anthropic/claude-haiku-5.5/chat`    |        100,000 |           128,000 |
+| `openai/gpt-6.2-sol/chat`            |        922,000 |           128,000 |
+| `google/gemini-3.8-flash/chat`       |      1,048,576 |            65,535 |
+| `google/gemini-3.1-pro-preview/chat` |      1,000,000 |            32,768 |
+| `deepseek/v4.1-flash/chat`           |      1,048,576 |           384,000 |
+| `deepseek/v4-pro/chat`               |      1,048,576 |           384,000 |
+| `xai/grok-4.7/chat`                  |        500,000 |           450,000 |
+| `xai/grok-4.3/chat`                  |      1,000,000 |           900,000 |
+| `alibaba/qwen-4-35b-a3b/chat`        |      1,048,576 |           131,072 |
+| `zai/glm-5.3-flash/chat`             |      1,048,576 |           131,072 |
+| `minimax/m3.1-flash/chat`            |      1,000,000 |           524,288 |
+
+Model availability changes over time. Use the authenticated `GET https://api.spicyapi.ai/v1/models` endpoint or the [SpicyAPI model catalog](https://spicyapi.ai/models) for current model IDs, and see [SpicyAPI pricing](https://spicyapi.ai/pricing) for current rates.
+
+### Generate Text
+
+Use `generateText` to generate text with the model:
+
+```ts
+import { createOpenAICompatible } from '@ai-sdk/openai-compatible';
+import { generateText } from 'ai';
+
+const spicyapi = createOpenAICompatible({
+  name: 'spicyapi',
+  apiKey: process.env.SPICY_API_KEY,
+  baseURL: 'https://api.spicyapi.ai/v1',
+  includeUsage: true,
+});
+
+const { text } = await generateText({
+  model: spicyapi('deepseek/v4.1-flash/chat'),
+  prompt: 'Explain what an API gateway does in one sentence.',
+});
+
+console.log(text);
+```
+
+### Stream Text
+
+Use `streamText` to stream text as it is generated:
+
+```ts
+import { createOpenAICompatible } from '@ai-sdk/openai-compatible';
+import { streamText } from 'ai';
+
+const spicyapi = createOpenAICompatible({
+  name: 'spicyapi',
+  apiKey: process.env.SPICY_API_KEY,
+  baseURL: 'https://api.spicyapi.ai/v1',
+  includeUsage: true,
+});
+
+const result = streamText({
+  model: spicyapi('anthropic/claude-sonnet-5.5/chat'),
+  prompt: 'Count from 1 to 5, separated by spaces.',
+});
+
+for await (const textPart of result.textStream) {
+  process.stdout.write(textPart);
+}
+```
+
+## Embedding Models
+
+SpicyAPI exposes OpenAI-compatible embedding models such as `openai/text-embedding-3-small/embedding` and `openai/text-embedding-3-large/embedding` on the same base URL:
+
+```ts
+import { createOpenAICompatible } from '@ai-sdk/openai-compatible';
+import { embed } from 'ai';
+
+const spicyapi = createOpenAICompatible({
+  name: 'spicyapi',
+  apiKey: process.env.SPICY_API_KEY,
+  baseURL: 'https://api.spicyapi.ai/v1',
+});
+
+const { embedding } = await embed({
+  model: spicyapi.embeddingModel('openai/text-embedding-3-small/embedding'),
+  value: 'Unified pay-as-you-go API gateway',
+});
+
+console.log(embedding.length);
+```
+
+## Supported Capabilities
+
+This integration uses SpicyAPI's OpenAI-compatible Chat Completions (`/v1/chat/completions`) and Embeddings (`/v1/embeddings`) endpoints. Support for tool calling, structured outputs, reasoning, and vision inputs depends on the selected model.
+
+## Resources
+
+- [SpicyAPI OpenAI migration guide](https://docs.spicyapi.ai/docs/migrate-from-openai)
+- [SpicyAPI API documentation](https://docs.spicyapi.ai/)
+- [SpicyAPI model catalog](https://spicyapi.ai/models)
+- [SpicyAPI pricing](https://spicyapi.ai/pricing)
+- [AI SDK OpenAI Compatible provider](/providers/openai-compatible-providers)
