@@ -1,0 +1,84 @@
+---
+title: Giky API
+description: Learn how to use the Giky API community provider for the AI SDK.
+---
+
+# Giky API Provider
+
+[Giky API](https://gikyapi.com/) is a unified multimodal generation API covering 55+ live AI image, video, music, audio, and 3D models behind a single pay-as-you-go API key. Failed generations are automatically refunded (`$0.00` charged).
+
+The community provider (`gikyapi-ai-sdk-provider`) exposes Giky API's image and video generation models to the Vercel AI SDK:
+
+- **Image models**: Nano Banana 3 (`nano-banana-3`), Seedream 5 Pro (`seedream-5-pro`), Seedream 5 Flash (`seedream-5-flash`), GPT Image 2.5 (`gpt-image-2-5`), Midjourney (`midjourney`), Adobe Firefly (`adobe-firefly`), and AI Vector SVG (`ai-vector-svg`).
+- **Video models**: Seedance 2.5 (`seedance-2-5`), Seedance 2.0 Fast (`seedance-2-0-fast`), Kling 4.0 (`kling-4-0`), Veo 3.1 Standard (`veo-3-1-standard`), Sora 2 (`sora-2`), Wan 3.0 (`wan-3-0`), and Happy Wan (`happy-wan`).
+
+Browse the full live catalog and per-unit pricing at [gikyapi.com/models](https://gikyapi.com/models/) and API documentation at [gikyapi.com/docs](https://gikyapi.com/docs/).
+
+## Setup
+
+Install the community provider package alongside the AI SDK:
+
+<InstallPackages packages="gikyapi-ai-sdk-provider" />
+
+Create an API key at [gikyapi.com](https://gikyapi.com/) (20 free signup credits, pay-as-you-go from $5) and expose it as an environment variable:
+
+```bash
+GIKY_API_KEY=sk_...
+```
+
+## Provider Instance
+
+Create a provider instance with `createGikyApi`:
+
+```ts
+import { createGikyApi } from 'gikyapi-ai-sdk-provider';
+
+const giky = createGikyApi({
+  apiKey: process.env.GIKY_API_KEY,
+});
+```
+
+## Image Generation
+
+Use `giky.imageModel()` with `generateImage`:
+
+```ts
+import { experimental_generateImage as generateImage } from 'ai';
+import { createGikyApi } from 'gikyapi-ai-sdk-provider';
+
+const giky = createGikyApi({
+  apiKey: process.env.GIKY_API_KEY,
+});
+
+const { image } = await generateImage({
+  model: giky.imageModel('nano-banana-3'),
+  prompt: 'Editorial studio photograph of a matte ceramic pour-over kettle on travertine stone',
+  aspectRatio: '16:9',
+});
+```
+
+## Video Generation
+
+Call any live Giky API video model through `giky.videoModel()`:
+
+```ts
+import { createGikyApi } from 'gikyapi-ai-sdk-provider';
+
+const giky = createGikyApi({
+  apiKey: process.env.GIKY_API_KEY,
+});
+
+const video = await giky.videoModel('seedance-2-5').doGenerate({
+  prompt: 'Slow studio macro push-in on an amber glass perfume bottle on wet basalt stone',
+  input: { aspect_ratio: '9:16', duration: 5 },
+});
+
+console.log(video.urls);
+```
+
+## Links
+
+- [npm package (`gikyapi-ai-sdk-provider`)](https://www.npmjs.com/package/gikyapi-ai-sdk-provider)
+- [Giky API Documentation](https://gikyapi.com/docs/)
+- [Model Catalog & Pricing](https://gikyapi.com/models/)
+- [Hosted MCP Server Guide](https://gikyapi.com/docs/mcp/)
