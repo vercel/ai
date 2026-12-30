@@ -9,6 +9,8 @@
     "client:sse": "tsx src/sse/client.ts",
     "server:http": "tsx src/http/server.ts",
     "client:http": "tsx src/http/client.ts",
+    "client:battle-training": "tsx src/battle-training/client.ts",
+    "test:battle-training": "node --test src/battle-training/read-only.test.ts",
     "server:http-2026": "tsx src/http-2026/server.ts",
     "client:http-2026": "tsx src/http-2026/client.ts",
     "server:notifications-and-cancellation": "tsx src/notifications-and-cancellation/server.ts",

@@ -36,6 +36,7 @@ Available examples/folders:
 
 - `sse` - SSE Transport (Legacy)
 - `http` - Streamable HTTP Transport (Stateful)
+- `battle-training` - Read-only tour of the hosted battle.training MCP server (remote Streamable HTTP, no sign-in for reads; write tools are filtered out before the model sees them). Run with `pnpm client:battle-training`.
 - `mcp-with-auth` - MCP with authentication
 - `mcp-prompts` - MCP prompts example
 - `mcp-resources` - MCP resources example
