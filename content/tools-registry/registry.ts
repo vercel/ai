@@ -1171,4 +1171,34 @@ console.log(text);`,
     websiteUrl: 'https://clawfetch.ai',
     npmUrl: 'https://www.npmjs.com/package/@clawfetch/ai-sdk',
   },
+  {
+    slug: 'bilinc',
+    name: 'Bilinc',
+    description:
+      'Long-term memory for agents, shared with the other AI apps on the same Bilinc workspace. The model can search and save memories, sorted by user or project. A middleware can also add relevant memories before each model call. Every memory keeps its earlier versions.',
+    packageName: 'bilinc-ai-sdk',
+    tags: ['memory'],
+    apiKeyEnvName: 'BILINC_API_KEY',
+    installCommand: {
+      pnpm: 'pnpm add bilinc-ai-sdk',
+      npm: 'npm install bilinc-ai-sdk',
+      yarn: 'yarn add bilinc-ai-sdk',
+      bun: 'bun add bilinc-ai-sdk',
+    },
+    codeExample: `import { generateText, isStepCount } from 'ai';
+import { bilincTools } from 'bilinc-ai-sdk';
+
+const { text } = await generateText({
+  model: 'anthropic/claude-sonnet-5.6',
+  prompt: 'Remember that my favorite editor is Neovim.',
+  tools: bilincTools({ namespace: 'user-123' }),
+  stopWhen: isStepCount(5),
+});
+
+console.log(text);`,
+    docsUrl: 'https://bilinc.space/docs/ai-sdk',
+    apiKeyUrl: 'https://bilinc.space/signup',
+    websiteUrl: 'https://bilinc.space',
+    npmUrl: 'https://www.npmjs.com/package/bilinc-ai-sdk',
+  },
 ];
