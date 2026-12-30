@@ -403,6 +403,96 @@ describe('abort signal handling', () => {
     expect(onEnd).not.toHaveBeenCalled();
   });
 
+  it('should reject instead of finishing when a tool aborts on the terminal step', async () => {
+    const abortController = new AbortController();
+    const abortError = new Error('USER_CANCELLED');
+    const onStepFinish = vi.fn();
+    const onFinish = vi.fn();
+
+    const result = generateText({
+      model: new MockLanguageModelV4({
+        doGenerate: {
+          ...dummyResponseValues,
+          content: [
+            {
+              type: 'tool-call',
+              toolCallId: 'call-1',
+              toolName: 'tool1',
+              input: '{ "value": "value" }',
+            },
+          ],
+        },
+      }),
+      tools: {
+        tool1: {
+          inputSchema: z.object({ value: z.string() }),
+          execute: async (_input, { abortSignal }) => {
+            abortController.abort(abortError);
+            abortSignal?.throwIfAborted();
+          },
+        },
+      },
+      prompt: 'test-input',
+      abortSignal: abortController.signal,
+      maxRetries: 0,
+      onStepFinish,
+      onFinish,
+    });
+
+    await expect(result).rejects.toBe(abortError);
+    expect(onStepFinish).not.toHaveBeenCalled();
+    expect(onFinish).not.toHaveBeenCalled();
+  });
+
+  it('should reject without starting a step aborted inside prepareStep', async () => {
+    const abortController = new AbortController();
+    const abortError = new Error('STOP_BEFORE_STEP_1');
+    const onStepStart = vi.fn();
+    const model = new MockLanguageModelV4({
+      doGenerate: [
+        {
+          ...dummyResponseValues,
+          content: [
+            {
+              type: 'tool-call',
+              toolCallId: 'call-1',
+              toolName: 'tool1',
+              input: '{ "value": "value" }',
+            },
+          ],
+        },
+        { ...dummyResponseValues, content: [{ type: 'text', text: 'unused' }] },
+      ],
+    });
+
+    const result = generateText({
+      model,
+      tools: {
+        tool1: {
+          inputSchema: z.object({ value: z.string() }),
+          execute: async () => 'tool result',
+        },
+      },
+      prompt: 'test-input',
+      abortSignal: abortController.signal,
+      stopWhen: isStepCount(5),
+      maxRetries: 0,
+      prepareStep: ({ stepNumber }) => {
+        if (stepNumber === 1) {
+          abortController.abort(abortError);
+        }
+      },
+      onStepStart,
+    });
+
+    await expect(result).rejects.toBe(abortError);
+    expect(model.doGenerateCalls).toHaveLength(1);
+    expect(onStepStart).toHaveBeenCalledTimes(1);
+    expect(onStepStart).toHaveBeenCalledWith(
+      expect.objectContaining({ stepNumber: 0 }),
+    );
+  });
+
   it('should reject before another model call when a tool completes after cancellation', async () => {
     const abortController = new AbortController();
     const abortError = new DOMException('tool execution aborted', 'AbortError');
@@ -8048,7 +8138,8 @@ describe('generateText', () => {
   describe('options.abortSignal', () => {
     it('should forward abort signal to tool execution', async () => {
       const abortController = new AbortController();
-      const toolExecuteMock = vi.fn().mockResolvedValue('tool result');
+      const toolResult = new DelayedPromise<string>();
+      const toolExecuteMock = vi.fn().mockReturnValue(toolResult.promise);
 
       const generateTextPromise = generateText({
         model: new MockLanguageModelV4({
@@ -8075,10 +8166,17 @@ describe('generateText', () => {
         abortSignal: abortController.signal,
       });
 
-      // Abort the operation
-      abortController.abort();
+      await vi.waitFor(() => {
+        expect(toolExecuteMock).toHaveBeenCalled();
+      });
 
-      await generateTextPromise;
+      // Abort the operation while the tool is still running.
+      abortController.abort();
+      toolResult.resolve('tool result');
+
+      await expect(generateTextPromise).rejects.toMatchObject({
+        name: 'AbortError',
+      });
 
       expect(toolExecuteMock).toHaveBeenCalledWith(
         { value: 'value' },
