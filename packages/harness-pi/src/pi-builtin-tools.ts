@@ -24,8 +24,10 @@ import {
   type BashToolInput,
   type EditOperations,
   type EditToolInput,
+  type FindOperations,
   type FindToolInput,
   type GrepToolInput,
+  type LsOperations,
   type LsToolInput,
   type ReadToolInput,
   type WriteOperations,
@@ -557,17 +559,134 @@ function withPinnedSandboxPath<PARAMETERS extends object, DETAILS>(options: {
 }
 
 /**
+ * Wraps `FindOperations` / `LsOperations` so directory lookup and enumeration
+ * are pinned to a single policy-approved absolute path (and its direct entries
+ * for `stat`).
+ *
+ * Pi's `find` and `ls` tools probe alternate filename spellings (such as
+ * Unicode space normalization or typographic apostrophe / NFD candidates)
+ * through `exists()` after policy evaluation. Rejecting any path other than
+ * `approvedPath` prevents redirecting directory reads to a different path.
+ */
+function createPinnedDirectoryOperations(options: {
+  /**
+   * Underlying sandbox operations.
+   */
+  operations: FindOperations & LsOperations;
+
+  /**
+   * Exact absolute POSIX directory path approved by policy.
+   */
+  approvedPath: string;
+}): FindOperations & LsOperations {
+  const { operations, approvedPath } = options;
+  const assertApprovedDir = (directory: string): void => {
+    if (directory !== approvedPath) {
+      throw new Error(
+        `Refused to access '${directory}': path differs from approved path '${approvedPath}'.`,
+      );
+    }
+  };
+  return {
+    async exists(filePath) {
+      if (filePath !== approvedPath) {
+        return false;
+      }
+      return operations.exists(filePath);
+    },
+    async stat(filePath) {
+      if (
+        filePath !== approvedPath &&
+        posix.dirname(filePath) !== approvedPath
+      ) {
+        throw new Error(
+          `Refused to access '${filePath}': outside approved path '${approvedPath}'.`,
+        );
+      }
+      return operations.stat(filePath);
+    },
+    async readdir(directory) {
+      assertApprovedDir(directory);
+      return operations.readdir(directory);
+    },
+    // oxlint-disable-next-line ai-sdk/require-object-parameter -- Pi `FindOperations` signature.
+    async glob(pattern, directory, globOptions) {
+      assertApprovedDir(directory);
+      return operations.glob(pattern, directory, globOptions);
+    },
+  };
+}
+
+/**
+ * Wraps a Pi directory-reading tool (`find` or `ls`) so each call resolves
+ * `input.path` (defaulting to `workDir`) to an absolute sandbox POSIX path and
+ * runs against operations pinned strictly to that resolved path.
+ */
+function withPinnedSandboxDirectoryPath<
+  PARAMETERS extends object,
+  DETAILS,
+>(options: {
+  /**
+   * Creates a Pi tool instance backed by the supplied operations.
+   */
+  createTool: (
+    operations: FindOperations & LsOperations,
+  ) => AgentTool<PARAMETERS, DETAILS>;
+
+  /**
+   * Shared sandbox operations.
+   */
+  operations: FindOperations & LsOperations;
+
+  /**
+   * Working directory that relative paths resolve against.
+   */
+  workDir: string;
+
+  /**
+   * Home directory of the sandbox user.
+   */
+  home: string;
+}): AgentTool<PARAMETERS, DETAILS> {
+  const { createTool, operations, workDir, home } = options;
+  const baseTool = createTool(operations);
+  return {
+    ...baseTool,
+    execute: (toolCallId, input, signal, onUpdate) => {
+      const resolvedInput = resolveInputPath({ input, workDir, home });
+      const approvedPath =
+        typeof resolvedInput === 'object' &&
+        resolvedInput !== null &&
+        'path' in resolvedInput &&
+        typeof resolvedInput.path === 'string'
+          ? resolvedInput.path
+          : posix.resolve(workDir);
+      const pinnedOperations = createPinnedDirectoryOperations({
+        operations,
+        approvedPath,
+      });
+      return createTool(pinnedOperations).execute(
+        toolCallId,
+        resolvedInput,
+        signal,
+        onUpdate,
+      );
+    },
+  };
+}
+
+/**
  * Creates Pi's built-in tools operating on a sandbox.
  *
  * The write, edit, find and ls tools are Pi's own implementations, operating
- * on the sandbox through `createPiSandboxOperations()`. Write and edit pin
- * their per-call operations to the exact resolved input path so Pi's internal
- * Unicode normalization and alternate-spelling lookups cannot redirect I/O
- * away from the policy-approved path. Pi's read tool probes the local
- * filesystem for filename variants via `resolveReadPathAsync()`, and Pi's grep
- * and bash tools run ripgrep and a shell on the local machine, so their
- * sandbox counterparts from `createPiReadTool()`, `createPiGrepTool()` and
- * `createPiBashTool()` are used instead. A leading `~` in the `path` input
+ * on the sandbox through `createPiSandboxOperations()`. Write, edit, find, and
+ * ls pin their per-call operations to the exact resolved input path so Pi's
+ * internal Unicode normalization and alternate-spelling lookups cannot
+ * redirect I/O away from the policy-approved path. Pi's read tool probes the
+ * local filesystem for filename variants via `resolveReadPathAsync()`, and
+ * Pi's grep and bash tools run ripgrep and a shell on the local machine, so
+ * their sandbox counterparts from `createPiReadTool()`, `createPiGrepTool()`
+ * and `createPiBashTool()` are used instead. A leading `~` in the `path` input
  * refers to the sandbox user's home directory, and all `path` inputs are
  * resolved to absolute sandbox POSIX paths before Pi's tools run. Failures are
  * thrown, like Pi's tools throw them.
@@ -610,13 +729,17 @@ export function createPiBuiltinToolExecutors(options: {
       workDir,
       home,
     }),
-    find: withSandboxPath({
-      tool: createFindTool(workDir, { operations }),
+    find: withPinnedSandboxDirectoryPath({
+      createTool: pinnedOperations =>
+        createFindTool(workDir, { operations: pinnedOperations }),
+      operations,
       workDir,
       home,
     }),
-    ls: withSandboxPath({
-      tool: createLsTool(workDir, { operations }),
+    ls: withPinnedSandboxDirectoryPath({
+      createTool: pinnedOperations =>
+        createLsTool(workDir, { operations: pinnedOperations }),
+      operations,
       workDir,
       home,
     }),

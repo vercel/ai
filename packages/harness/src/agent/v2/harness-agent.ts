@@ -71,10 +71,12 @@ import { createGateBuiltinToolFunction } from './internal/create-gate-builtin-to
 import {
   createLog,
   type HarnessAgentLog,
-  type HarnessAgentLogSubmissionEvent,
   type HarnessAgentPromptCallInput,
-  type HarnessAgentSubmission,
 } from './internal/create-log';
+import {
+  findLatestPromptSubmission,
+  type HarnessAgentPromptSubmissionEvent,
+} from './internal/find-latest-prompt-submission';
 import { createStore } from './internal/create-store';
 import { resolveAuthentication } from './internal/resolve-authentication';
 import {
@@ -3593,9 +3595,11 @@ async function runDrivePass(options: {
       }
       return resolvedHomeDir;
     };
-    const getActiveBuiltinToolNames = (): ReadonlyArray<string> | undefined =>
-      findLatestPromptSubmission({ log: driveLog })?.data.settings
-        .activeBuiltinToolNames;
+    const getActiveBuiltinToolNames = (): ReadonlyArray<string> | undefined => {
+      const prompt = findLatestPromptSubmission({ log: driveLog });
+      // Missing settings must not be confused with an unrestricted prompt.
+      return prompt == null ? [] : prompt.data.settings.activeBuiltinToolNames;
+    };
     /*
      * The host tools of the turn, as recorded in its `activeTools` settings.
      * They are the only host tools that may run, so the executor can deny a
@@ -3606,7 +3610,7 @@ async function runDrivePass(options: {
     const getActiveHostToolNames = (): ReadonlyArray<string> | undefined =>
       findLatestPromptSubmission({
         log: driveLog,
-      })?.data.settings.activeTools.map(spec => spec.name);
+      })?.data.settings.activeTools.map(spec => spec.name) ?? [];
     const { executeHostTool, executeBuiltinTool, executeMcpTool } =
       createExecuteToolFunctions({
         log,
@@ -4411,60 +4415,6 @@ function assertCallOptionsSerializable(options: { callOptions: object }): void {
       );
     }
   }
-}
-
-/**
- * Prompt submission event stored in the engine log.
- */
-type HarnessAgentPromptSubmissionEvent = Omit<
-  HarnessAgentLogSubmissionEvent,
-  'data'
-> & {
-  /**
-   * Prompt submission payload.
-   */
-  readonly data: Extract<
-    HarnessAgentSubmission,
-    {
-      /**
-       * Prompt submission discriminant.
-       */
-      type: 'prompt';
-    }
-  >;
-};
-
-/**
- * Finds the latest `prompt` submission among `submissionIds` (or in the
- * current turn when `submissionIds` is omitted).
- */
-function findLatestPromptSubmission(options: {
-  log: HarnessAgentLog;
-  submissionIds?: readonly string[];
-}): HarnessAgentPromptSubmissionEvent | undefined {
-  const { log, submissionIds } = options;
-  if (submissionIds != null && submissionIds.length > 0) {
-    const submissionsById = new Map(
-      log.getSubmissions().map(submission => [submission.id, submission]),
-    );
-    for (let index = submissionIds.length - 1; index >= 0; index--) {
-      const candidate = submissionsById.get(submissionIds[index]);
-      if (candidate?.data.type === 'prompt') {
-        return candidate as HarnessAgentPromptSubmissionEvent;
-      }
-    }
-    return undefined;
-  }
-
-  const latestTurn = log.getLatestTurn();
-  if (latestTurn == null) return undefined;
-  for (let index = latestTurn.submissions.length - 1; index >= 0; index--) {
-    const candidate = latestTurn.submissions[index];
-    if (candidate?.data.type === 'prompt') {
-      return candidate as HarnessAgentPromptSubmissionEvent;
-    }
-  }
-  return undefined;
 }
 
 /**

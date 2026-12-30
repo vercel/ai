@@ -1,5 +1,29 @@
 # @ai-sdk/harness-codex
 
+## 2.0.17
+
+### Patch Changes
+
+- f403178: chore(harness): update HarnessV2 adapter SDK dependencies to latest minimum-release-age-compliant versions
+- Updated dependencies [6e0b97f]
+  - @ai-sdk/harness@2.0.17
+
+## 2.0.16
+
+### Patch Changes
+
+- Updated dependencies [7309a12]
+- Updated dependencies [8dad01b]
+  - @ai-sdk/harness@2.0.16
+
+## 2.0.15
+
+### Patch Changes
+
+- 69ffb47: fix(harness-codex): fix `unified_exec` to not get re-enabled by the Codex SDK
+- Updated dependencies [b8fbc9d]
+  - @ai-sdk/harness@2.0.15
+
 ## 2.0.14
 
 ### Patch Changes

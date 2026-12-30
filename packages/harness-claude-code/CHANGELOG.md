@@ -1,5 +1,31 @@
 # @ai-sdk/harness-claude-code
 
+## 2.0.17
+
+### Patch Changes
+
+- f403178: chore(harness): update HarnessV2 adapter SDK dependencies to latest minimum-release-age-compliant versions
+- Updated dependencies [6e0b97f]
+  - @ai-sdk/harness@2.0.17
+
+## 2.0.16
+
+### Patch Changes
+
+- 1dff004: fix(harness-claude-code): forward `rate_limit_event` as raw stream part
+- Updated dependencies [7309a12]
+- Updated dependencies [8dad01b]
+  - @ai-sdk/harness@2.0.16
+
+## 2.0.15
+
+### Patch Changes
+
+- d772fe3: feat(harness-claude-code): add `backgroundTasks.waitMs` configurable ceiling and track `session_state_changed` idle
+- fd41d96: chore(harness): update to latest underlying SDKs
+- Updated dependencies [b8fbc9d]
+  - @ai-sdk/harness@2.0.15
+
 ## 2.0.14
 
 ### Patch Changes

@@ -1,5 +1,29 @@
 # @ai-sdk/harness-cline
 
+## 1.0.157
+
+### Patch Changes
+
+- ff3fb59: Preserve embedded and trailing newlines in canonical sandbox path resolution for Cline remote file operations so workspace confinement checks and file I/O always operate on the same pathname.
+- Updated dependencies [6e0b97f]
+  - @ai-sdk/harness@2.0.17
+
+## 1.0.156
+
+### Patch Changes
+
+- Updated dependencies [7309a12]
+- Updated dependencies [8dad01b]
+  - @ai-sdk/harness@2.0.16
+
+## 1.0.155
+
+### Patch Changes
+
+- cfc27f4: fix(harness-cline): use shared glob matcher instead of `path.matchesGlob`
+- Updated dependencies [b8fbc9d]
+  - @ai-sdk/harness@2.0.15
+
 ## 1.0.154
 
 ### Patch Changes

@@ -1,5 +1,30 @@
 # @ai-sdk/harness-opencode
 
+## 2.0.17
+
+### Patch Changes
+
+- f403178: chore(harness): update HarnessV2 adapter SDK dependencies to latest minimum-release-age-compliant versions
+- Updated dependencies [6e0b97f]
+  - @ai-sdk/harness@2.0.17
+
+## 2.0.16
+
+### Patch Changes
+
+- Updated dependencies [7309a12]
+- Updated dependencies [8dad01b]
+  - @ai-sdk/harness@2.0.16
+
+## 2.0.15
+
+### Patch Changes
+
+- fd41d96: chore(harness): update to latest underlying SDKs
+- b2a0714: fix(harness-opencode): normalize relative traversals, tilde paths, and pinned read paths before policy and execution
+- Updated dependencies [b8fbc9d]
+  - @ai-sdk/harness@2.0.15
+
 ## 2.0.14
 
 ### Patch Changes
