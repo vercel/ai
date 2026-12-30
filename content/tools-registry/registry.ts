@@ -1171,4 +1171,35 @@ console.log(text);`,
     websiteUrl: 'https://clawfetch.ai',
     npmUrl: 'https://www.npmjs.com/package/@clawfetch/ai-sdk',
   },
+  {
+    slug: 'oriane',
+    name: 'Oriane',
+    description:
+      'Search Instagram, TikTok and YouTube posts and videos by what is shown, said or written on screen, find creators, and fetch named accounts and posts live. Includes every tool of the Oriane MCP server.',
+    packageName: '@oriane-xyz/ai-sdk',
+    tags: ['search', 'social-media', 'video'],
+    apiKeyEnvName: 'ORIANE_APIKEY',
+    installCommand: {
+      pnpm: 'pnpm add @oriane-xyz/ai-sdk',
+      npm: 'npm install @oriane-xyz/ai-sdk',
+      yarn: 'yarn add @oriane-xyz/ai-sdk',
+      bun: 'bun add @oriane-xyz/ai-sdk',
+    },
+    codeExample: `import { generateText, isStepCount } from 'ai';
+import { oriane } from '@oriane-xyz/ai-sdk';
+
+const { text } = await generateText({
+  model: 'anthropic/claude-sonnet-5.5',
+  prompt:
+    'Find the most viewed TikToks of the last month where someone makes matcha on camera',
+  tools: oriane(),
+  stopWhen: isStepCount(5),
+});
+
+console.log(text);`,
+    docsUrl: 'https://www.oriane.xyz/integrations/vercel-ai-sdk',
+    apiKeyUrl: 'https://app.oriane.xyz/billing/subscription?tab=api',
+    websiteUrl: 'https://www.oriane.xyz',
+    npmUrl: 'https://www.npmjs.com/package/@oriane-xyz/ai-sdk',
+  },
 ];
