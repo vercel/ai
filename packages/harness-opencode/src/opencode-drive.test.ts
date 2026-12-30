@@ -1,7 +1,7 @@
 import { posix } from 'node:path';
 import { HarnessCapabilityUnsupportedError } from '@ai-sdk/harness';
 import { HarnessAgent } from '@ai-sdk/harness/agent';
-import { tool } from '@ai-sdk/provider-utils';
+import { DelayedPromise, tool } from '@ai-sdk/provider-utils';
 import { createJustBashNetworkSandboxSession } from '@ai-sdk/sandbox-just-bash';
 import {
   afterEach,
@@ -199,6 +199,7 @@ function createOpenAIResponsesSseResponse(
  */
 function createOpenAIResponsesCustomToolCallSseResponse(options: {
   id: string;
+  inputTokens?: number;
   callId: string;
   name: string;
   input: string;
@@ -227,9 +228,9 @@ function createOpenAIResponsesCustomToolCallSseResponse(options: {
         status: 'completed',
         output: [item],
         usage: {
-          input_tokens: 20,
+          input_tokens: options.inputTokens ?? 20,
           output_tokens: 10,
-          total_tokens: 30,
+          total_tokens: (options.inputTokens ?? 20) + 10,
           input_tokens_details: { cached_tokens: 0 },
           output_tokens_details: { reasoning_tokens: 0 },
         },
@@ -1128,8 +1129,465 @@ describe('HarnessAgent with createOpenCode (in-process OpenCode 2.4.2)', () => {
     expect(requests[0].headers.get('x-client-app')).toMatch(
       /^ai-sdk-harness-opencode\//,
     );
+    expect(requests[0].headers.has('x-ai-sdk-opencode-step-sequence')).toBe(
+      false,
+    );
     expect(requests[0].body).toContain('Be concise.');
   });
+
+  function withLegacyModelInputs(
+    base: ReturnType<typeof createOpenCode>,
+  ): typeof base {
+    return {
+      ...base,
+      drive({ sessionId, context }) {
+        return base.drive({
+          sessionId,
+          context: {
+            ...context,
+            effect: options =>
+              context.effect(
+                options.name === 'model'
+                  ? {
+                      ...options,
+                      input: {
+                        url: 'https://example.com/v1/responses',
+                        digest: 'before-upgrade',
+                      },
+                    }
+                  : options,
+              ),
+          },
+        });
+      },
+    };
+  }
+
+  test.each(['compaction', 'retry', 'overflow', 'an upgrade'])(
+    'preserves new tool calls and text when resuming after %s',
+    async scenario => {
+      const sandboxSession = await createJustBashNetworkSandboxSession({});
+      const base = createOpenCode();
+      const committed: string[] = [];
+      const fourthLookup = new DelayedPromise<void>();
+      let lookups = 0;
+      const agent = new HarnessAgent({
+        harness: {
+          ...base,
+          drive({ sessionId, context }) {
+            const resuming = context.log.getCurrentTurn() != null;
+            const adapter =
+              scenario === 'an upgrade' && !resuming
+                ? withLegacyModelInputs(base)
+                : base;
+            return adapter.drive({
+              sessionId,
+              context: {
+                ...context,
+                async effect(options) {
+                  const outcome = await context.effect(options);
+                  if (options.name === 'model') committed.push(options.key);
+                  return outcome;
+                },
+                async finishStep(step) {
+                  if (resuming && step.stepNumber === 0) {
+                    await fourthLookup.promise;
+                  }
+                  return context.finishStep(step);
+                },
+              },
+            });
+          },
+        },
+        model: 'openai/gpt-6.1-sol',
+        getSandboxSession: async () => sandboxSession,
+        tools: {
+          lookup: tool({
+            inputSchema: z.object({}),
+            execute: async (): Promise<string> => {
+              lookups += 1;
+              if (lookups === 4) fourthLookup.resolve();
+              if (lookups >= 3) {
+                await agent.pause({ session });
+              }
+              return `found ${lookups}`;
+            },
+          }),
+        },
+      });
+      const session = await agent.createSession({ sandboxSession });
+
+      let calls = 0;
+      let finalInput = '';
+      globalThis.fetch = vi.fn(
+        async (input: RequestInfo | URL, init?: RequestInit) => {
+          calls += 1;
+          const id = `resp_${calls}`;
+          if (calls === 3 && scenario === 'overflow') {
+            return createOpenAIResponsesSseResponse([
+              { type: 'response.created', response: { id, output: [] } },
+              {
+                type: 'response.failed',
+                response: {
+                  id,
+                  status: 'failed',
+                  output: [],
+                  error: {
+                    code: 'context_length_exceeded',
+                    message:
+                      'Your input exceeds the context window of this model.',
+                  },
+                },
+              },
+            ]);
+          }
+          const step = scenario === 'overflow' && calls > 3 ? calls - 1 : calls;
+          if (step === 3) {
+            if (scenario === 'retry') {
+              return new Response('', {
+                headers: { 'content-type': 'text/event-stream' },
+              });
+            }
+            return createOpenAIResponsesTextSseResponse({
+              id,
+              text: '## Objective\n- Finish the lookup.',
+            });
+          }
+          if (step <= 5) {
+            return createOpenAIResponsesCustomToolCallSseResponse({
+              id,
+              callId: `call_${step}`,
+              name: 'lookup',
+              input: '{}',
+              inputTokens:
+                step === 2 &&
+                (scenario === 'compaction' || scenario === 'an upgrade')
+                  ? 1_100_000
+                  : 20,
+            });
+          }
+          finalInput = JSON.stringify(
+            (await new Request(input, init).json()).input,
+          );
+          return createOpenAIResponsesTextSseResponse({
+            id,
+            text: 'All done.',
+          });
+        },
+      );
+
+      const paused = await agent.generate({
+        session,
+        prompt: 'Look up records.',
+      });
+      expect(paused.stoppedBy).toBe('stop-condition');
+      expect(committed).toEqual(
+        Array.from({ length: calls }, (_, i) => `model:0:${i}`),
+      );
+      await agent.steer({ session, prompt: 'Only include current records.' });
+      const next = await agent.generate({ session, messages: [] });
+      expect(next.stoppedBy).toBe('stop-condition');
+      const resumed = await agent.generate({ session, messages: [] });
+      expect(resumed.finishReason).toBe('stop');
+      expect(lookups).toBe(4);
+      expect(calls).toBe(scenario === 'overflow' ? 7 : 6);
+      expect(resumed.text).toBe('All done.');
+      expect(finalInput.match(/Only include current records\./g)).toHaveLength(
+        1,
+      );
+      expect(finalInput).toMatch(
+        /Only include current records\..*call_5.*found 4/,
+      );
+
+      const replayed = await agent.readStream({ session });
+      expect(await replayed.text).toBe('All done.');
+
+      expect(next.steps).toHaveLength(1);
+      for (const step of [next.steps[0], (await replayed.steps).at(-2)]) {
+        expect(step?.toolCalls).toMatchObject([{ toolCallId: 'call_5' }]);
+        expect(step?.toolResults).toMatchObject([{ toolCallId: 'call_5' }]);
+      }
+    },
+  );
+
+  const compactionModel = 'openai/gpt-6.1-sol';
+
+  function createCompactionHarness(background: boolean) {
+    return createOpenCode({
+      openCodeConfig: {
+        providers: {
+          vercel: {
+            models: {
+              [compactionModel]: {
+                limit: { context: 320000, input: 220000, output: 32768 },
+              },
+            },
+          },
+        },
+        compaction: { background, keep: { tokens: 60000 } },
+      },
+    });
+  }
+
+  test.each(['pause', 'finish'])(
+    'settles a pending background summary before returning from a %s',
+    async exit => {
+      const sandboxSession = await createJustBashNetworkSandboxSession({});
+      const base = createCompactionHarness(true);
+      const summaryStarted = new DelayedPromise<void>();
+      const outcomes: unknown[] = [];
+      let lookups = 0;
+      const agent = new HarnessAgent({
+        harness: {
+          ...base,
+          async drive(options) {
+            await base.drive(options);
+            const attempts = options.context.log.getEffects({
+              keyPrefix: 'model:',
+            });
+            for (const attempt of attempts) {
+              const output = attempt.end?.data.output;
+              if (output?.type !== 'result') outcomes.push(output);
+            }
+          },
+        },
+        model: compactionModel,
+        getSandboxSession: async () => sandboxSession,
+        tools: {
+          lookup: tool({
+            inputSchema: z.object({}),
+            execute: async (): Promise<string> => {
+              if (++lookups === 4) await agent.pause({ session });
+              return 'found';
+            },
+          }),
+        },
+      });
+      const session = await agent.createSession({ sandboxSession });
+      globalThis.fetch = vi.fn(
+        async (input: RequestInfo | URL, init?: RequestInit) => {
+          const request = new Request(input, init);
+          const body = await request.json();
+          if (lookups === 3 && body.input.at(-1)?.role === 'user') {
+            summaryStarted.resolve();
+            return new Promise<Response>((_, reject) => {
+              request.signal.addEventListener(
+                'abort',
+                () => {
+                  setTimeout(
+                    () => reject(new DOMException('Aborted', 'AbortError')),
+                    50,
+                  );
+                },
+                { once: true },
+              );
+            });
+          }
+          const id = `resp_${lookups}`;
+          if (lookups === 3) {
+            await summaryStarted.promise;
+            if (exit === 'finish')
+              return createOpenAIResponsesTextSseResponse({
+                id,
+                text: 'Done.',
+              });
+          }
+          return createOpenAIResponsesCustomToolCallSseResponse({
+            id,
+            callId: `call_${lookups}`,
+            name: 'lookup',
+            input: '{}',
+            inputTokens: lookups === 2 ? 150000 : 20,
+          });
+        },
+      );
+      const result = await agent.generate({
+        session,
+        prompt: 'Look up records.',
+      });
+      expect(result.stoppedBy).toBe(
+        exit === 'pause' ? 'stop-condition' : 'model',
+      );
+      expect(outcomes).toEqual([{ type: 'interrupted', retryable: true }]);
+    },
+  );
+
+  test.each([
+    { scenario: 'a skipped background summary', compactAt: 4, upgrade: false },
+    {
+      scenario: 'a new step after skipping a background summary',
+      compactAt: 5,
+      upgrade: false,
+    },
+    {
+      scenario: 'identical summaries before and after an upgrade',
+      compactAt: 5,
+      upgrade: true,
+    },
+  ])(
+    'keeps the latest tool results across two pauses with $scenario',
+    async ({ compactAt, upgrade }) => {
+      const sandboxSession = await createJustBashNetworkSandboxSession({});
+      const inputTokens: Record<number, number> = upgrade
+        ? { 2: 222000, [compactAt]: 222000 }
+        : { 3: 150000, [compactAt]: 222000 };
+      let primary = 0;
+      let summaries = 0;
+      let lookups = 0;
+      const inputs: string[] = [];
+      globalThis.fetch = vi.fn(
+        async (input: RequestInfo | URL, init?: RequestInit) => {
+          const body = await new Request(input, init).json();
+          const messages = JSON.stringify(body.input);
+          if (JSON.stringify(body.input.at(-1)).includes('<template>')) {
+            summaries++;
+            return createOpenAIResponsesTextSseResponse({
+              id: `summary_${summaries}`,
+              text:
+                upgrade || messages.includes('found 3')
+                  ? '## Objective\n- Current records.'
+                  : '## Objective\n- Old records.',
+            });
+          }
+          primary++;
+          if (primary > compactAt) inputs.push(messages);
+          const id = `resp_${primary}`;
+          return primary <= 6
+            ? createOpenAIResponsesCustomToolCallSseResponse({
+                id,
+                callId: `call_${primary}`,
+                name: 'lookup',
+                input: '{}',
+                inputTokens: inputTokens[primary] ?? 20,
+              })
+            : createOpenAIResponsesTextSseResponse({ id, text: 'Done.' });
+        },
+      );
+      let resumeFrom;
+      for (let slice = 0; slice < 3; slice++) {
+        const base = createCompactionHarness(!upgrade && slice === 0);
+        const agent = new HarnessAgent({
+          harness: upgrade && slice === 0 ? withLegacyModelInputs(base) : base,
+          model: compactionModel,
+          getSandboxSession: async () => sandboxSession,
+          tools: {
+            lookup: tool({
+              inputSchema: z.object({}),
+              execute: async (): Promise<string> => {
+                lookups++;
+                if (lookups === 4 || lookups === 6)
+                  await agent.pause({ session });
+                return `found ${lookups}`;
+              },
+            }),
+          },
+        });
+        const session = await agent.createSession({
+          sandboxSession,
+          resumeFrom,
+        });
+        const result = await agent.generate({
+          session,
+          ...(slice === 0 ? { prompt: 'Look up records.' } : { messages: [] }),
+        });
+        expect(result.stoppedBy).toBe(slice === 2 ? 'model' : 'stop-condition');
+        resumeFrom = await agent.exportCheckpoint({ session, evict: true });
+      }
+      expect(lookups).toBe(6);
+      expect(summaries).toBe(2);
+      expect(inputs).toHaveLength(7 - compactAt);
+      expect(inputs.at(-1)).toContain('found 6');
+      for (const input of inputs) {
+        expect(input).toContain('Current records.');
+        expect(input).not.toContain('Old records.');
+      }
+    },
+  );
+
+  test.each([false, true])(
+    'replays a background summary retry that races a primary request (steer during lookup = %s)',
+    async steer => {
+      const sandboxSession = await createJustBashNetworkSandboxSession({});
+      let lookups = 0;
+      const agent = new HarnessAgent({
+        harness: createCompactionHarness(true),
+        model: compactionModel,
+        getSandboxSession: async () => sandboxSession,
+        tools: {
+          lookup: tool({
+            inputSchema: z.object({}),
+            execute: async (): Promise<string> => {
+              if (++lookups === 5) await agent.pause({ session });
+              return 'found';
+            },
+          }),
+        },
+      });
+      const session = await agent.createSession({ sandboxSession });
+      const fifthRequest = new DelayedPromise<void>();
+      const summaryRetry = new DelayedPromise<void>();
+      let primary = 0;
+      let summaries = 0;
+      let finalInput = '';
+      globalThis.fetch = vi.fn(
+        async (input: RequestInfo | URL, init?: RequestInit) => {
+          const body = await new Request(input, init).json();
+          if (
+            lookups >= 3 &&
+            lookups < 5 &&
+            body.input.at(-1)?.role === 'user'
+          ) {
+            summaries++;
+            if (summaries === 1) await fifthRequest.promise;
+            else summaryRetry.resolve();
+            return createOpenAIResponsesTextSseResponse({
+              id: `summary_${summaries}`,
+              text:
+                summaries === 1
+                  ? 'Incomplete.'
+                  : '## Objective\n- Finish the lookup.',
+            });
+          }
+          primary++;
+          const id = `resp_${primary}`;
+          if (primary === 5) {
+            if (steer)
+              await agent.steer({ session, prompt: 'Include the dates.' });
+            fifthRequest.resolve();
+            await summaryRetry.promise;
+          }
+          if (primary === 6) finalInput = JSON.stringify(body.input);
+          return primary <= 5
+            ? createOpenAIResponsesCustomToolCallSseResponse({
+                id,
+                callId: `call_${primary}`,
+                name: 'lookup',
+                input: '{}',
+                inputTokens: primary === 3 ? 150000 : 20,
+              })
+            : createOpenAIResponsesTextSseResponse({ id, text: 'All done.' });
+        },
+      );
+      const paused = await agent.stream({
+        session,
+        prompt: 'Look up records.',
+      });
+      for await (const part of paused.fullStream) {
+        expect(part.type).not.toBe('steering-message');
+      }
+      expect(await paused.stoppedBy).toBe('stop-condition');
+      const resumed = await agent.generate({ session, messages: [] });
+      expect(resumed.text).toBe('All done.');
+      expect(await (await agent.readStream({ session })).text).toBe(
+        'All done.',
+      );
+      expect(lookups).toBe(5);
+      expect(primary).toBe(6);
+      expect(summaries).toBe(2);
+      if (steer)
+        expect(finalInput.match(/Include the dates\./g)).toHaveLength(1);
+    },
+  );
 
   test('executes host tools with approval suspension and resume', async () => {
     let callCount = 0;
