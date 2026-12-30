@@ -1,0 +1,108 @@
+---
+title: BlazeInfer
+description: Use the BlazeInfer OpenAI compatible API with the AI SDK.
+---
+
+# BlazeInfer Provider
+
+[BlazeInfer](https://blazeinfer.ai) serves open-weight models, including GLM-5.4, DeepSeek V4.1 Flash, Gemma 4 and Qwen4, through an OpenAI-compatible API on GPUs in India. You can use it with the AI SDK through the `@ai-sdk/openai-compatible` module.
+
+## Setup
+
+The BlazeInfer provider is available via the `@ai-sdk/openai-compatible` module as it is compatible with the OpenAI API. You can install it with:
+
+<InstallPackages packages="@ai-sdk/openai-compatible" />
+
+Create an API key in the [BlazeInfer console](https://console.blazeinfer.ai), then set it as a server-side environment variable:
+
+```bash
+export BLAZEINFER_API_KEY=your-api-key
+```
+
+## Provider Instance
+
+To use BlazeInfer, create a custom provider instance with the `createOpenAICompatible` function from `@ai-sdk/openai-compatible`:
+
+```ts
+import { createOpenAICompatible } from '@ai-sdk/openai-compatible';
+
+const blazeinfer = createOpenAICompatible({
+  name: 'blazeinfer',
+  apiKey: process.env.BLAZEINFER_API_KEY,
+  baseURL: 'https://fast.blazeinfer.ai/v1',
+  includeUsage: true,
+});
+```
+
+`includeUsage` returns token usage for streamed responses.
+
+## Language Models
+
+You can create BlazeInfer models using the provider instance. The first argument is a model ID:
+
+```ts
+const model = blazeinfer('deepseek-ai/deepseek-v4.1-flash-1214');
+```
+
+| Model ID                               | Model                    | Context window |
+| -------------------------------------- | ------------------------ | -------------- |
+| `deepseek-ai/deepseek-v4.1-flash-1214` | DeepSeek V4.1 Flash 1214 | 1,048,576      |
+| `zai-org/GLM-5.4`                      | GLM-5.4                  | 1,048,576      |
+| `zai-org/glm-5.3-flash`                | GLM-5.3 Flash            | 1,048,576      |
+| `google/gemma-4-31b-it`                | Gemma 4 31B              | 262,144        |
+| `qwen/qwen4-35b-a3b`                   | Qwen4-35B-A3B            | 1,048,576      |
+
+All models take text and image input and support tool calling, structured outputs and reasoning. See [blazeinfer.ai/models](https://blazeinfer.ai/models) for the full model list and current prices.
+
+### Example
+
+You can use BlazeInfer language models to generate text with the `generateText` function:
+
+```ts
+import { createOpenAICompatible } from '@ai-sdk/openai-compatible';
+import { generateText } from 'ai';
+
+const blazeinfer = createOpenAICompatible({
+  name: 'blazeinfer',
+  apiKey: process.env.BLAZEINFER_API_KEY,
+  baseURL: 'https://fast.blazeinfer.ai/v1',
+  includeUsage: true,
+});
+
+const { text } = await generateText({
+  model: blazeinfer('deepseek-ai/deepseek-v4.1-flash-1214'),
+  prompt: 'Which git command undoes the last commit but keeps the changes?',
+});
+
+console.log(text);
+```
+
+BlazeInfer language models can also generate text in a streaming fashion with the `streamText` function:
+
+```ts
+import { createOpenAICompatible } from '@ai-sdk/openai-compatible';
+import { streamText } from 'ai';
+
+const blazeinfer = createOpenAICompatible({
+  name: 'blazeinfer',
+  apiKey: process.env.BLAZEINFER_API_KEY,
+  baseURL: 'https://fast.blazeinfer.ai/v1',
+  includeUsage: true,
+});
+
+const result = streamText({
+  model: blazeinfer('zai-org/glm-5.3-flash'),
+  prompt:
+    'Write a bash one-liner that lists the five largest files in a directory.',
+});
+
+for await (const textPart of result.textStream) {
+  process.stdout.write(textPart);
+}
+```
+
+## Resources
+
+- [BlazeInfer documentation](https://blazeinfer.ai/docs)
+- [BlazeInfer models and pricing](https://blazeinfer.ai/models)
+- [AI SDK OpenAI Compatible provider](/providers/openai-compatible-providers)
