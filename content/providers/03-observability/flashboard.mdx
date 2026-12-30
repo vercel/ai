@@ -1,0 +1,75 @@
+---
+title: FlashBoard
+description: Track AI SDK token usage per workspace and model step in PostgreSQL with FlashBoard.
+---
+
+# FlashBoard
+
+[FlashBoard](https://github.com/NexusFox88/FlashBoard/tree/main/integrations/ai-sdk)
+records token counts from AI SDK 7 telemetry in your PostgreSQL database.
+Use it to answer questions such as how many tokens a workspace spent on a
+tool call and its follow-up answer. The adapter does not store prompts,
+responses, or tool arguments.
+
+## Setup
+
+Use Node.js 22 or later and set `DATABASE_URL` on your server.
+
+```bash
+npm install @flash_board/ai-sdk ai@^7.1.23 pg
+```
+
+## Record usage for a workspace
+
+Call `tracker.init()` once during database setup. For each generation, derive
+the workspace from the authenticated session and assign a fresh request ID.
+
+```ts
+import { createUsageTracker, usageTelemetry } from '@flash_board/ai-sdk';
+import { generateText, type LanguageModel } from 'ai';
+import { randomUUID } from 'node:crypto';
+import pg from 'pg';
+
+const pool = new pg.Pool({ connectionString: process.env.DATABASE_URL });
+const tracker = createUsageTracker({ storage: pool });
+await tracker.init();
+
+export async function answer(
+  model: LanguageModel,
+  workspaceId: string,
+  prompt: string,
+) {
+  const result = await generateText({
+    model,
+    prompt,
+    telemetry: usageTelemetry({
+      tracker,
+      workspaceId,
+      requestId: randomUUID(),
+      onUnrecorded: ({ requestId, reason }) => {
+        // In production, enqueue this step for reconciliation.
+        console.warn('Check usage for step', requestId, reason);
+      },
+    }),
+  });
+
+  return result.text;
+}
+```
+
+You can use the same `telemetry` option with `streamText`. Consume the
+stream so the SDK receives the final usage frame. Per-call integrations
+replace globally registered integrations for that call.
+
+## Check the totals
+
+Read `await tracker.rows(workspaceId)` on the server for an authorized
+workspace. Each step has a key such as `request-id:0`. If a tool step uses
+4 input tokens and the answer uses 10, sum the two rows to get 14.
+Adding the generation's `totalUsage` again would double-count the tokens.
+
+Repeated delivery of the same step does not add another row.
+If the provider omits a count or a step fails, the adapter reports
+`incomplete`. For `write-unconfirmed`, check the existing row before
+retrying. An interrupted stream can end before any callback runs.
+Keep a separate request record if you need to reconcile these cases.
