@@ -1171,4 +1171,63 @@ console.log(text);`,
     websiteUrl: 'https://clawfetch.ai',
     npmUrl: 'https://www.npmjs.com/package/@clawfetch/ai-sdk',
   },
+  {
+    slug: 'biu-x402-payment-evidence',
+    name: 'BIU Payment Evidence',
+    description:
+      'Read-only x402 tools for checking an advertised USDC payment challenge and verifying an existing finalized Circle USDC transfer on Base or Base Sepolia. The verifier distinguishes authorization-bound evidence from amount-only matching and never signs or moves funds.',
+    packageName: 'x402-settlement-verifier',
+    tags: ['payments', 'x402', 'verification'],
+    installCommand: {
+      pnpm: 'pnpm add ai@7.1.23 x402-settlement-verifier@0.5.1',
+      npm: 'npm install ai@7.1.23 x402-settlement-verifier@0.5.1',
+      yarn: 'yarn add ai@7.1.23 x402-settlement-verifier@0.5.1',
+      bun: 'bun add ai@7.1.23 x402-settlement-verifier@0.5.1',
+    },
+    codeExample: `import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { generateText, tool, jsonSchema } from 'ai';
+import { MockLanguageModelV4 } from 'ai/test';
+import { toVercelAiTools } from 'x402-settlement-verifier/agent-tools';
+
+// The pinned npm package includes both inputs and a historic Base Sepolia RPC snapshot.
+const pack = JSON.parse(readFileSync(new URL('../fixtures/conformance-v0.1.0.json',
+  import.meta.resolve('x402-settlement-verifier')), 'utf8'));
+const snap = pack.rpcSnapshot;
+let externalFetches = 0, snapshotReads = 0;
+globalThis.fetch = async () => { externalFetches++; throw Error('Offline replay only'); };
+const fetcher = async (_url, init) => {
+  const { method, params, id } = JSON.parse(init.body);
+  const key = method !== 'eth_getBlockByNumber' ? method :
+    method + (params[0] === 'finalized' ? '_finalized' : '_tx');
+  assert.ok(Object.hasOwn(snap, key), 'Unrecorded RPC method: ' + key);
+  snapshotReads++;
+  return { ok: true, status: 200, json: async () => ({ jsonrpc: '2.0', id, result: snap[key] }) };
+};
+const tools = toVercelAiTools({ tool, jsonSchema },
+  { fetcher, providers: snap.providers, log: () => {} });
+
+for (const { input, expectedOutcome } of pack.fixtures) {
+  const toolName = 'verify_x402_settlement';
+  const model = new MockLanguageModelV4({ doGenerate: async () => ({
+    content: [{ type: 'tool-call', toolCallId: 'check', toolName,
+      input: JSON.stringify({ ...input.expected, transaction: input.transaction }) }],
+    finishReason: { unified: 'tool-calls', raw: undefined }, warnings: [],
+    usage: { inputTokens: { total: 0 }, outputTokens: { total: 0 } }
+  }) });
+  const run = await generateText({ model, tools, maxRetries: 0,
+    prompt: 'Check the supplied historical fixture; never make a payment.' });
+  assert.equal(run.toolResults.length, 1);
+  const result = run.toolResults[0].output;
+  assert.equal(result.verdict, 'settled');
+  assert.equal(result.boundBy, expectedOutcome.boundBy);
+  console.log(result.verdict, result.boundBy);
+}
+assert.ok(snapshotReads > 0);
+assert.equal(externalFetches, 0);
+console.log({ snapshotReads, externalFetches });`,
+    docsUrl: 'https://usebiu.com/vercel-ai-sdk.html',
+    websiteUrl: 'https://usebiu.com/',
+    npmUrl: 'https://www.npmjs.com/package/x402-settlement-verifier',
+  },
 ];
