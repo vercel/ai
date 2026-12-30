@@ -19,7 +19,8 @@ MAX_TOTAL_BYTES=${options.maxTotalBytes}
 TOTAL_BYTES=0
 for rel in "$@"; do
   [ -f "$rel" ] || continue
-  canon=$(resolve_canon "$rel") || continue
+  resolve_canon "$rel" || continue
+  canon=$resolved_canon
   is_confined "$canon" || continue
   remaining=$((MAX_TOTAL_BYTES - TOTAL_BYTES))
   if [ "$remaining" -le 0 ]; then

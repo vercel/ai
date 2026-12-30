@@ -3414,6 +3414,11 @@ The following provider options are available under `providerOptions.google`:
   and false starts. `SMART` removes disfluencies, applies inline
   self-corrections, and formats lists, numbers, and dates.
 
+- **store** _boolean_
+
+  Whether the server should persist the interaction. Defaults to `true`. Not
+  used by live transcription models.
+
 - **streaming** _object_
 
   Options for live transcription with `gemini-3.5-transcribe-live`.

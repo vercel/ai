@@ -68,6 +68,11 @@ export type OpenCodeModelEffectInput = {
   readonly digest: string;
 
   /**
+   * Whether the request drives an assistant step. Older logs omit this field.
+   */
+  readonly primary?: boolean;
+
+  /**
    * Requested model ID, if available.
    */
   readonly model?: string;
@@ -218,29 +223,6 @@ export type OpenCodeLogState = {
    * Last known turn settings (from the latest prompt submission in the log).
    */
   readonly lastSettings?: HarnessV2TurnSettings;
-
-  /**
-   * Completed model effects keyed by `model:<turnIndex>:<ordinal>`.
-   */
-  readonly completedModelEffects: ReadonlyMap<
-    string,
-    {
-      /**
-       * Recorded model HTTP response value.
-       */
-      readonly value: OpenCodeModelEffectValue;
-
-      /**
-       * Submission IDs delivered by this model effect.
-       */
-      readonly deliveredSubmissionIds: readonly string[];
-    }
-  >;
-
-  /**
-   * Completed step count recorded in the current in-progress turn, if any.
-   */
-  readonly currentTurnCompletedSteps: number;
 };
 
 /**
@@ -275,13 +257,6 @@ export function readOpenCodeLogState(options: {
   }
 
   const effects = log.getEffects();
-  const completedModelEffects = new Map<
-    string,
-    {
-      readonly value: OpenCodeModelEffectValue;
-      readonly deliveredSubmissionIds: readonly string[];
-    }
-  >();
   const checkpointsByTurn = new Map<number, OpenCodeCheckpointValue>();
   const turnDeliveryByIndex = new Map<number, readonly string[]>();
 
@@ -307,13 +282,6 @@ export function readOpenCodeLogState(options: {
           turnIndex,
           endOutput.value as OpenCodeCheckpointValue,
         );
-      }
-    } else if (key.startsWith('model:')) {
-      if (endOutput?.type === 'result') {
-        completedModelEffects.set(key, {
-          value: endOutput.value as OpenCodeModelEffectValue,
-          deliveredSubmissionIds: attempt.start.data.deliveredSubmissionIds,
-        });
       }
     }
   }
@@ -371,31 +339,7 @@ export function readOpenCodeLogState(options: {
     turns.push(record);
   }
 
-  const openTurn = turns.find(turn => !turn.ended);
-  let currentTurnCompletedSteps = 0;
-  if (openTurn != null) {
-    const prefix = `model:${openTurn.index}:`;
-    for (const key of completedModelEffects.keys()) {
-      if (key.startsWith(prefix)) {
-        currentTurnCompletedSteps += 1;
-      }
-    }
-  }
-
-  return lastSettings == null
-    ? {
-        turns,
-        steersById,
-        completedModelEffects,
-        currentTurnCompletedSteps,
-      }
-    : {
-        turns,
-        steersById,
-        lastSettings,
-        completedModelEffects,
-        currentTurnCompletedSteps,
-      };
+  return { turns, steersById, ...(lastSettings != null && { lastSettings }) };
 }
 
 /**

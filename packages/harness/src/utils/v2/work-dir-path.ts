@@ -3,27 +3,42 @@ import { posix } from 'node:path';
 /**
  * Shared POSIX shell prelude providing:
  * - `resolve_canon <path>`: resolves an existing path (following symlinks) to
- *   its canonical absolute path using `realpath` or `readlink -f`.
+ *   its canonical absolute path using `realpath` or `readlink -f`, setting
+ *   `resolved_canon`. Call directly, not through command substitution, which
+ *   would strip filename-owned trailing newlines.
  * - `is_confined <canonical_path>`: returns 0 iff `<canonical_path>` equals or
  *   is nested inside `$CANONICAL_ROOT`.
  * - `encode_b64_str <string>` / `encode_b64_file <path>`: single-line base64.
  */
 export const WORK_DIR_SHELL_PRELUDE = `
+CANON_FRAME=__AI_SDK_WORK_DIR_PATH_FRAME__
+CANON_NL='
+'
 resolve_canon() {
+  resolved_canon=
   [ -e "$1" ] || return 1
   if command -v realpath >/dev/null 2>&1; then
-    canon=$(realpath "$1" 2>/dev/null) || return 1
+    canon_framed=$(realpath "$1" 2>/dev/null; canon_status=$?; printf '%s' "$CANON_FRAME"; exit "$canon_status") || return 1
   else
-    canon=$(readlink -f "$1" 2>/dev/null) || return 1
+    canon_framed=$(readlink -f "$1" 2>/dev/null; canon_status=$?; printf '%s' "$CANON_FRAME"; exit "$canon_status") || return 1
   fi
-  case "$canon" in
+  # Require and remove the tool-owned newline plus frame suffix together so
+  # filename-owned trailing newlines are never stripped on malformed output.
+  case "$canon_framed" in
+    *"$CANON_NL$CANON_FRAME")
+      resolved_canon=\${canon_framed%"$CANON_NL$CANON_FRAME"}
+      ;;
+    *)
+      return 1
+      ;;
+  esac
+  case "$resolved_canon" in
     /*) ;;
     *) return 1 ;;
   esac
-  if [ "$canon" != "/" ]; then
-    canon=\${canon%/}
+  if [ "$resolved_canon" != "/" ]; then
+    resolved_canon=\${resolved_canon%/}
   fi
-  printf '%s' "$canon"
 }
 
 is_confined() {
@@ -58,7 +73,8 @@ file_byte_size_bounded() {
   head -c "$_probe_limit" < "$_path" 2>/dev/null | wc -c | tr -d '[:space:]'
 }
 
-CANONICAL_ROOT=$(resolve_canon .) || exit 0
+resolve_canon . || exit 0
+CANONICAL_ROOT=$resolved_canon
 if [ "$CANONICAL_ROOT" = "/" ]; then
   CANONICAL_PREFIX="/"
 else

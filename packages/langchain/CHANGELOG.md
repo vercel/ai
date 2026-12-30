@@ -1,5 +1,11 @@
 # @ai-sdk/langchain
 
+## 3.0.214
+
+### Patch Changes
+
+- ai@7.1.23
+
 ## 3.0.213
 
 ### Patch Changes

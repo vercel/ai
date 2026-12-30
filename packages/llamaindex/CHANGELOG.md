@@ -1,5 +1,11 @@
 # @ai-sdk/llamaindex
 
+## 3.0.213
+
+### Patch Changes
+
+- ai@7.1.23
+
 ## 3.0.212
 
 ### Patch Changes
