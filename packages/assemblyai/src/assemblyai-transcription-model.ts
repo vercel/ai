@@ -15,6 +15,7 @@ import {
   createJsonResponseHandler,
   getFromApi,
   parseProviderOptions,
+  postFormDataToApi,
   postJsonToApi,
   postToApi,
   serializeModelOptions,
@@ -26,6 +27,12 @@ import type { AssemblyAIConfig } from './assemblyai-config';
 import { assemblyaiFailedResponseHandler } from './assemblyai-error';
 import { assemblyaiTranscriptionModelOptionsSchema } from './assemblyai-transcription-model-options';
 import {
+  assemblyaiDictationResponseSchema,
+  buildDictationConfig,
+  buildDictationFormData,
+  buildDictationProviderMetadata,
+} from './assemblyai-transcription-dictation';
+import {
   buildAssemblyAIStreamingUrl,
   createAssemblyAIStreamingTranscriptionStream,
   getAssemblyAIStreamingAudioFormat,
@@ -36,6 +43,11 @@ import type { AssemblyAITranscriptionAPITypes } from './assemblyai-api-types';
 function isStreamingTranscriptionModelId(modelId: string): boolean {
   return getAssemblyAITranscriptionModelEntry(modelId).capabilities
     .transcription.streaming;
+}
+
+function isDictationTranscriptionModelId(modelId: string): boolean {
+  return getAssemblyAITranscriptionModelEntry(modelId).requestConfig
+    .transcription.dictation;
 }
 
 interface AssemblyAITranscriptionModelConfig extends AssemblyAIConfig {
@@ -118,6 +130,15 @@ export class AssemblyAITranscriptionModel implements TranscriptionModelV4 {
         feature: 'providerOptions.assemblyai.streaming',
         details:
           'AssemblyAI pre-recorded transcription does not support streaming options.',
+      });
+    }
+
+    if (assemblyaiOptions?.dictation != null) {
+      warnings.push({
+        type: 'unsupported',
+        feature: 'providerOptions.assemblyai.dictation',
+        details:
+          'AssemblyAI pre-recorded transcription does not support dictation options.',
       });
     }
 
@@ -333,6 +354,82 @@ export class AssemblyAITranscriptionModel implements TranscriptionModelV4 {
     }
   }
 
+  private async doDictationGenerate(
+    options: Parameters<TranscriptionModelV4['doGenerate']>[0],
+  ): Promise<Awaited<ReturnType<TranscriptionModelV4['doGenerate']>>> {
+    const currentDate = this.config._internal?.currentDate?.() ?? new Date();
+    const assemblyaiOptions = await parseProviderOptions({
+      provider: 'assemblyai',
+      providerOptions: options.providerOptions,
+      schema: assemblyaiTranscriptionModelOptionsSchema,
+    });
+    const warnings: SharedV4Warning[] = [];
+
+    // Iterate the parsed options instead of the raw input so caller-invented
+    // option names never reach warning text that the AI SDK logs verbatim.
+    for (const [option, value] of Object.entries(assemblyaiOptions ?? {})) {
+      if (option !== 'dictation' && value != null) {
+        warnings.push({
+          type: 'unsupported',
+          feature: `providerOptions.assemblyai.${option}`,
+          details: `AssemblyAI dictation transcription does not support ${option}; use providerOptions.assemblyai.dictation.`,
+        });
+      }
+    }
+
+    const config = buildDictationConfig(
+      assemblyaiOptions?.dictation ?? undefined,
+    );
+    const formData = buildDictationFormData({
+      audio: options.audio,
+      mediaType: options.mediaType,
+      config,
+    });
+
+    const {
+      value: dictationResponse,
+      rawValue: rawResponse,
+      responseHeaders,
+    } = await postFormDataToApi({
+      url: this.config.url({
+        path: '/v1/transcribe/live',
+        modelId: this.modelId,
+      }),
+      headers: combineHeaders(
+        await resolve(this.config.headers),
+        options.headers,
+      ),
+      formData,
+      failedResponseHandler: assemblyaiFailedResponseHandler,
+      successfulResponseHandler: createJsonResponseHandler(
+        assemblyaiDictationResponseSchema,
+      ),
+      abortSignal: options.abortSignal,
+      fetch: this.config.fetch,
+    });
+
+    return {
+      text: dictationResponse.llm_response ?? dictationResponse.text,
+      segments: [],
+      language: undefined,
+      durationInSeconds:
+        dictationResponse.audio_duration_ms != null
+          ? dictationResponse.audio_duration_ms / 1000
+          : undefined,
+      warnings,
+      providerMetadata: buildDictationProviderMetadata(
+        dictationResponse,
+        rawResponse,
+      ),
+      response: {
+        timestamp: currentDate,
+        modelId: this.modelId,
+        headers: responseHeaders,
+        body: rawResponse,
+      },
+    };
+  }
+
   async doGenerate(
     options: Parameters<TranscriptionModelV4['doGenerate']>[0],
   ): Promise<Awaited<ReturnType<TranscriptionModelV4['doGenerate']>>> {
@@ -340,6 +437,10 @@ export class AssemblyAITranscriptionModel implements TranscriptionModelV4 {
       throw new UnsupportedFunctionalityError({
         functionality: `non-streaming transcription with ${this.modelId}`,
       });
+    }
+
+    if (isDictationTranscriptionModelId(this.modelId)) {
+      return this.doDictationGenerate(options);
     }
 
     const currentDate = this.config._internal?.currentDate?.() ?? new Date();

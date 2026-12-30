@@ -10,6 +10,9 @@ import {
  * AssemblyAI documents a flat error shape for 4xx/5xx responses:
  * `{ "error": "Invalid API key", "status": "error" }`.
  *
+ * Dictation API validation and HTTP errors also use RFC 7807 Problem Details:
+ * `{ "status": 400, "title": "Bad Request", "detail": "..." }`.
+ *
  * Previously supported nested shape, kept for backward compatibility:
  * `{ "error": { "message": "...", "code": 429 } }`.
  */
@@ -25,6 +28,11 @@ export const assemblyaiErrorDataSchema = lazySchema(() =>
           code: z.number(),
         }),
       }),
+      z.object({
+        detail: z.string().min(1),
+        title: z.string().optional(),
+        status: z.number().optional(),
+      }),
     ]),
   ),
 );
@@ -32,6 +40,9 @@ export const assemblyaiErrorDataSchema = lazySchema(() =>
 export type AssemblyAIErrorData = InferSchema<typeof assemblyaiErrorDataSchema>;
 
 function assemblyaiErrorToMessage(data: AssemblyAIErrorData): string {
+  if ('detail' in data) {
+    return data.detail;
+  }
   return typeof data.error === 'string' ? data.error : data.error.message;
 }
 

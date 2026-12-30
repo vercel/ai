@@ -347,6 +347,55 @@ export const assemblyaiTranscriptionModelOptionsSchema = lazySchema(() =>
           voiceFocusThreshold: z.number().min(0).max(1).nullish(),
         })
         .nullish(),
+      /**
+       * Dictation API settings for the `'dictation'` model. Only used by
+       * `'dictation'`; the top-level options above apply to pre-recorded
+       * transcription only.
+       *
+       * @see https://www.assemblyai.com/docs/dictation
+       */
+      dictation: z
+        .object({
+          /**
+           * Channel count (e.g. `1` for mono, `2` for stereo). Required together
+           * with `sampleRate` when sending raw 16-bit PCM (`audio/pcm`); ignored
+           * for WAV.
+           */
+          channels: z.number().int().positive().nullish(),
+          /**
+           * Words and phrases to bias the decoder toward (max 100 terms, 8000
+           * characters total).
+           */
+          keytermsPrompt: z.array(z.string()).max(100).nullish(),
+          /**
+           * ISO 639-1 language codes for the audio, e.g. `['en']` or
+           * `['en', 'es']`. Defaults to `['en']`.
+           */
+          languageCodes: z.array(z.string()).nullish(),
+          /**
+           * Plain-English instruction for the follow-up LLM rewrite pass (max
+           * 2048 characters). Replaces the default cleanup rewrite; omit or pass
+           * `null` to keep the default cleanup.
+           */
+          llmInstruction: z.string().max(2048).nullish(),
+          /**
+           * Model tier that runs the rewrite: `'fast'` (server default) or
+           * `'smart'`.
+           */
+          rewriteMode: z.enum(['fast', 'smart']).nullish(),
+          /**
+           * Source sample rate in Hz (e.g. `16000`). Required together with
+           * `channels` when sending raw 16-bit PCM (`audio/pcm`); ignored for
+           * WAV.
+           */
+          sampleRate: z.number().int().positive().nullish(),
+          /**
+           * Contextual description of the audio (max 6000 characters) prepended
+           * to the base transcription prompt.
+           */
+          sttPrompt: z.string().max(6000).nullish(),
+        })
+        .nullish(),
     }),
   ),
 );

@@ -112,11 +112,13 @@ export function createAssemblyAI(
   const createTranscriptionModel = (modelId: AssemblyAITranscriptionModelId) =>
     new AssemblyAITranscriptionModel(modelId, {
       provider: `assemblyai.transcription`,
-      // Streaming transcription runs on its own host.
+      // Streaming and dictation run on their own hosts.
       url: ({ path }) =>
         path === '/v3/ws'
           ? `wss://streaming.assemblyai.com${path}`
-          : `https://api.assemblyai.com${path}`,
+          : path === '/v1/transcribe/live'
+            ? `https://dictation.assemblyai.com${path}`
+            : `https://api.assemblyai.com${path}`,
       headers: getHeaders,
       fetch: options.fetch,
       webSocket: options.webSocket,
