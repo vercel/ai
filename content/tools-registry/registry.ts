@@ -1171,4 +1171,38 @@ console.log(text);`,
     websiteUrl: 'https://clawfetch.ai',
     npmUrl: 'https://www.npmjs.com/package/@clawfetch/ai-sdk',
   },
+  {
+    slug: 'brightdata',
+    name: 'Bright Data',
+    description:
+      'Bright Data gives agents access to live web data. Search Google or Bing, read public web pages as clean markdown with built-in unblocking, and get structured data from Amazon, LinkedIn, Instagram, Facebook, and ChatGPT.',
+    packageName: '@brightdata/ai-sdk',
+    tags: ['search', 'web', 'scraping', 'extraction'],
+    apiKeyEnvName: 'BRIGHTDATA_API_KEY',
+    installCommand: {
+      pnpm: 'pnpm add @brightdata/ai-sdk',
+      npm: 'npm install @brightdata/ai-sdk',
+      yarn: 'yarn add @brightdata/ai-sdk',
+      bun: 'bun add @brightdata/ai-sdk',
+    },
+    codeExample: `import { generateText, isStepCount } from 'ai';
+import { scrape, search } from '@brightdata/ai-sdk';
+
+const { text } = await generateText({
+  model: 'anthropic/claude-sonnet-5.6',
+  prompt:
+    'Search for the latest TypeScript release announcement, read it, and summarize what is new.',
+  tools: {
+    search: search(),
+    scrape: scrape(),
+  },
+  stopWhen: isStepCount(5),
+});
+
+console.log(text);`,
+    docsUrl: 'https://docs.brightdata.com/integrations/vercel-ai-sdk',
+    apiKeyUrl: 'https://brightdata.com/cp/setting/users',
+    websiteUrl: 'https://brightdata.com',
+    npmUrl: 'https://www.npmjs.com/package/@brightdata/ai-sdk',
+  },
 ];
