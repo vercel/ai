@@ -1243,7 +1243,7 @@ export abstract class AbstractChat<UI_MESSAGE extends UIMessage> {
 
         if (abortController.signal.aborted || !isCurrentRequest()) {
           await reconnect?.cancel().catch(() => {});
-          if (isCurrentRequest()) {
+          if (isCurrentRequest() && this.activeResponse == null) {
             this.setStatus({ status: 'ready' });
             this.resumableStreamState = undefined;
           }
@@ -1252,8 +1252,10 @@ export abstract class AbstractChat<UI_MESSAGE extends UIMessage> {
         }
 
         if (reconnect == null) {
-          this.setStatus({ status: 'ready' });
-          this.resumableStreamState = undefined;
+          if (this.activeResponse == null) {
+            this.setStatus({ status: 'ready' });
+            this.resumableStreamState = undefined;
+          }
           clearActiveResumeRequest();
           return; // no active stream found, so we do not resume
         }
@@ -1264,7 +1266,7 @@ export abstract class AbstractChat<UI_MESSAGE extends UIMessage> {
           abortController.signal.aborted ||
           (err as { name?: string }).name === 'AbortError'
         ) {
-          if (isCurrentRequest()) {
+          if (isCurrentRequest() && this.activeResponse == null) {
             this.setStatus({ status: 'ready' });
             this.resumableStreamState = undefined;
           }
@@ -1272,7 +1274,8 @@ export abstract class AbstractChat<UI_MESSAGE extends UIMessage> {
           return;
         }
 
-        if (!isCurrentRequest()) {
+        if (!isCurrentRequest() || this.activeResponse != null) {
+          clearActiveResumeRequest();
           return;
         }
 
