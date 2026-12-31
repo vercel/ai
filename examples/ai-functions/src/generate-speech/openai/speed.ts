@@ -1,12 +1,13 @@
-import { openai } from '@ai-sdk/openai';
+import { elevenLabs } from '@ai-sdk/elevenlabs';
 import { generateSpeech } from 'ai';
 import { saveAudioFile } from '../../lib/save-audio';
 import { run } from '../../lib/run';
 
 run(async () => {
   const result = await generateSpeech({
-    model: openai.speech('gpt-4o-mini-tts'),
+    model: elevenLabs.speech('eleven_multilingual_v2'),
     text: 'Hello from the AI SDK!',
+    voice: process.env.ELEVENLABS_VOICE_ID || 'your-voice-id-here',
     speed: 1.5,
   });
 

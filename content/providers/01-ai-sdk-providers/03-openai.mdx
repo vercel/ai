@@ -4590,6 +4590,15 @@ Unsupported source and output settings surface as call warnings.
 You can create models that call the [OpenAI speech API](https://platform.openai.com/docs/api-reference/audio/speech)
 using the `.speech()` factory method.
 
+<Note type="warning">
+  OpenAI will shut down `tts-1`, `tts-1-hd`, and `gpt-4o-mini-tts` on January 6,
+  2027. Its recommended replacement, `gpt-realtime-2.1-mini`, requires the
+  Realtime API and cannot be used with the `/v1/audio/speech` endpoint called by
+  `generateSpeech`. See the [OpenAI deprecation
+  schedule](https://developers.openai.com/api/docs/deprecations#2026-10-01-text-to-speech-models).
+  To continue using `generateSpeech`, choose another provider's speech model.
+</Note>
+
 The first argument is the model id e.g. `gpt-4o-mini-tts`.
 
 ```ts
