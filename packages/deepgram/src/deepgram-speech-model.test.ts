@@ -117,18 +117,6 @@ describe('doGenerate', () => {
     expect(url.searchParams.get('model')).toBe('aura-asteria-en');
   });
 
-  it('should throw when no voice is provided', async () => {
-    prepareAudioResponse();
-
-    await expect(
-      model.doGenerate({
-        text: 'Hello, welcome to Deepgram!',
-      }),
-    ).rejects.toThrow(
-      'Deepgram speech model "aura-2" requires a `voice` to be set',
-    );
-  });
-
   it('should trim whitespace from the voice when composing', async () => {
     prepareAudioResponse();
 
@@ -707,12 +695,6 @@ describe('doGenerate with Flux TTS', () => {
     const url = new URL(server.calls[0].requestUrl);
     expect(url.pathname).toBe('/v2/speak');
     expect(url.searchParams.get('model')).toBe('flux-kit-en');
-  });
-
-  it('should throw when no voice is provided', async () => {
-    await expect(
-      fluxModel.doGenerate({ text: 'Hello there.' }),
-    ).rejects.toThrow('requires a `voice` to be set');
   });
 
   it('should pass speed, expressivity, and the Flux-only output settings', async () => {

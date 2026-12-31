@@ -129,6 +129,15 @@ const result = await generateSpeech({
 });
 ```
 
+`voice` accepts a name (`thalia`) or Deepgram's full name for a voice of the
+same family (`aura-2-thalia-en`). A full name includes the language, so
+`language` is not needed; a different `language` is ignored with a warning. A
+full name of another family throws an error, because it would change the model.
+
+When `voice` is omitted, a default English voice is used: `thalia` for
+`aura-2`, `asteria` for `aura`, and `alexis` for `flux`. For any other
+`language`, set `voice` to a voice that speaks it.
+
 <Note>
   Full voice model IDs (e.g. `deepgram.speech('aura-2-helena-en')`) still pass
   through, but the family ID + `voice`/`language` form above is the recommended

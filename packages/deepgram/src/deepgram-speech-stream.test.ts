@@ -979,14 +979,12 @@ describe('Deepgram Aura speech streaming', () => {
     },
   );
 
-  it('rejects a missing voice for a voice family as on batch, before connecting', async () => {
+  it('rejects a missing voice for a non-English language as on batch, before connecting', async () => {
     const cancel = vi.fn();
     const error = await model('aura-2')
-      .doStream({ text: new ReadableStream({ cancel }) })
+      .doStream({ text: new ReadableStream({ cancel }), language: 'es' })
       .catch(error => error);
-    expect(error.message).toBe(
-      `Deepgram speech model "aura-2" requires a \`voice\` to be set (e.g. voice: 'thalia').`,
-    );
+    expect(error.message).toContain('requires a `voice` to be set');
     expect(cancel).toHaveBeenCalled();
     expect(MockWebSocket.instances).toHaveLength(0);
   });
@@ -1265,6 +1263,28 @@ describe('Deepgram Aura speech streaming', () => {
     await expect(parts).rejects.toThrow('single voice per stream ("thalia")');
     expect(socket.close).toHaveBeenCalled();
   });
+
+  it.each([
+    ['aura-2', 'aura-2-thalia-en', 'thalia'],
+    ['aura-2', 'thalia', 'aura-2-thalia-en'],
+    ['aura-2', undefined, 'aura-2-thalia'],
+  ])(
+    'accepts %s voice %j in a text part of voice %j',
+    async (modelId, voice, partVoice) => {
+      const result = await model(modelId).doStream({
+        text: text('Hello', { type: 'text', text: ' again', voice: partVoice }),
+        voice,
+      });
+      const socket = MockWebSocket.instances[0];
+      socket.open();
+      await flush();
+      expect(socket.sentMessages()).toContainEqual({
+        type: 'Speak',
+        text: ' again',
+      });
+      await result.stream.cancel();
+    },
+  );
 
   it.each(['nova-3', 'aura-3', 'Aura-2', '', 'aura-2-thalia', 'aura-2-en'])(
     'rejects %j, which is neither Flux nor an Aura voice, before connecting',
