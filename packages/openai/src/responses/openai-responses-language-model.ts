@@ -1908,7 +1908,7 @@ export class OpenAIResponsesLanguageModel implements LanguageModelV4 {
         raw: response.incomplete_details?.reason ?? undefined,
       },
       usage: convertOpenAIResponsesUsage(usage),
-      request: { body },
+      request: { body, url },
       response: {
         id: response.id,
         timestamp: new Date(response.created_at! * 1000),
@@ -3514,7 +3514,7 @@ export class OpenAIResponsesLanguageModel implements LanguageModelV4 {
           },
         }),
       ),
-      request: { body },
+      request: { body, url },
       response: { headers: responseHeaders },
     };
 
