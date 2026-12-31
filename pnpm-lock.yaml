@@ -329,8 +329,8 @@ importers:
         specifier: 19.2.3
         version: 19.2.3(@types/react@19.2.18)
       js-yaml:
-        specifier: 4.3.2
-        version: 4.3.2
+        specifier: 4.3.3
+        version: 4.3.3
       postcss:
         specifier: ^8.5.26
         version: 8.5.33
@@ -22821,8 +22821,8 @@ packages:
     resolution: {integrity: sha512-QsPdBRWuIiRWy9ig+QjZEKaDTc89F1q8fvfiT2ZKPEm0iZbIxsL3zeivFQY0qyGNIartbFz2UEm8RGgMU5mVBQ==}
     hasBin: true
 
-  js-yaml@4.3.2:
-    resolution: {integrity: sha512-SFNOvSJ+Dgf/9An904Yx+CgSlIPCkIpao4qo51lpee25TIRejdH3rhR4EZMGoNx3/TP3O+wzWuiTFl4sqbltzA==}
+  js-yaml@4.3.3:
+    resolution: {integrity: sha512-Ba8qCsNXxvfnGJyExbqwstn5IFwq8XC2HkzWmJasttDy0B+wDPhZ6CfwcSpSUcgjChic8VBPQG0yumFhofT0rQ==}
     hasBin: true
 
   jscodeshift@17.3.0:
@@ -46447,7 +46447,7 @@ snapshots:
   cosmiconfig@8.3.6(typescript@5.7.2):
     dependencies:
       import-fresh: 3.3.1
-      js-yaml: 4.3.2
+      js-yaml: 4.3.3
       parse-json: 5.2.0
       path-type: 4.0.0
     optionalDependencies:
@@ -46457,7 +46457,7 @@ snapshots:
     dependencies:
       env-paths: 2.2.1
       import-fresh: 3.3.1
-      js-yaml: 4.3.2
+      js-yaml: 4.3.3
       parse-json: 5.2.0
     optionalDependencies:
       typescript: 6.0.3
@@ -48364,7 +48364,7 @@ snapshots:
       esbuild: 0.27.7
       estree-util-value-to-estree: 3.5.0
       fumadocs-core: 16.2.2(@types/react-dom@19.2.3(@types/react@19.2.18))(@types/react@19.2.18)(algoliasearch@5.48.1)(lucide-react@0.555.0(@types/react@19.2.18)(react@19.2.6))(next@16.5.3(@babel/core@7.29.7(@types/babel__core@7.20.5)(supports-color@10.2.2))(@opentelemetry/api@1.9.1)(@playwright/test@1.61.1)(@types/node@22.19.19)(@types/react-dom@19.2.3(@types/react@19.2.18))(@types/react@19.2.18)(react-dom@19.2.6(@types/react@19.2.18)(react@19.2.6))(react@19.2.6)(sass@1.97.3))(react-dom@19.2.6(@types/react@19.2.18)(react@19.2.6))(react@19.2.6)(supports-color@10.2.2)
-      js-yaml: 4.3.2
+      js-yaml: 4.3.3
       lru-cache: 11.5.3
       mdast-util-to-markdown: 2.1.2
       picocolors: 1.1.1
@@ -50252,7 +50252,7 @@ snapshots:
       argparse: 1.0.10
       esprima: 4.0.1
 
-  js-yaml@4.3.2:
+  js-yaml@4.3.3:
     dependencies:
       argparse: 2.0.1
 
