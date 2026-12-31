@@ -130,7 +130,7 @@ describe('doGenerate', () => {
     });
 
     it.each([undefined, '', '  '])(
-      'should throw before any request when the voice is %j',
+      'should throw before any request when the voice is %j and the language is not English',
       async voice => {
         prepareAudioResponse();
 
@@ -138,9 +138,10 @@ describe('doGenerate', () => {
           familyModel.doGenerate({
             text: 'Hello, welcome to Deepgram!',
             voice,
+            language: 'es',
           }),
         ).rejects.toThrow(
-          'Deepgram speech model "aura-2" requires a `voice` to be set (e.g. voice: \'thalia\').',
+          'Deepgram speech model "aura-2" requires a `voice` to be set for language "es"',
         );
         expect(server.calls).toHaveLength(0);
       },
@@ -784,15 +785,6 @@ describe('doGenerate with Flux TTS', () => {
 
     const url = new URL(server.calls[0].requestUrl);
     expect(url.searchParams.get('expressivity')).toBe('0');
-  });
-
-  it('should throw before any request when no voice is provided', async () => {
-    await expect(
-      fluxModel.doGenerate({ text: 'Hello there.' }),
-    ).rejects.toThrow(
-      'Deepgram speech model "flux" requires a `voice` to be set (e.g. voice: \'haley\').',
-    );
-    expect(server.calls).toHaveLength(0);
   });
 
   it('should pass speed, expressivity, and the Flux-only output settings', async () => {

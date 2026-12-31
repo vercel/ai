@@ -79,8 +79,7 @@ You can also pass a voice family ID, `aura-2`, `aura` (Aura-1) or `flux`
 ([Flux TTS](#flux-tts)), and select the voice and language with the
 `generateSpeech` `voice` and `language` options. The provider composes the
 Deepgram model ID as `<family>-<voice>-<language>`, with the language
-defaulting to `en`. A family ID without a `voice` throws before any request is
-sent.
+defaulting to `en`.
 
 ```ts
 import { experimental_generateSpeech as generateSpeech } from 'ai';
@@ -93,6 +92,19 @@ const result = await generateSpeech({
   text: 'Hello, world!',
 });
 ```
+
+`voice` accepts a name (`thalia`) or Deepgram's full name for a voice of the
+same family (`aura-2-thalia-en`). A full name includes the language, so
+`language` is not needed; a different `language` is ignored with a warning. A
+full name without its language (`aura-2-thalia`) works like the name alone. A
+full name of another family throws an error, because it would change the model.
+
+With a family ID, when `voice` is omitted or blank and `language` is `en`,
+`auto`, empty, or not set, a default English voice is used: `thalia` for
+`aura-2`, `asteria` for `aura`, and `alexis` for `flux`. With any other
+`language`, a request without a `voice` throws an error. Deepgram does not
+detect the language: `auto` adds a warning and uses the voice's language, or
+`en`.
 
 You can use the model with the `generateSpeech` function:
 
