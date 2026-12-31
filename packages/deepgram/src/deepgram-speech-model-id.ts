@@ -13,26 +13,13 @@ export function isDeepgramFluxSpeechModelId(modelId: string): boolean {
   return getDeepgramSpeechModelEntry(modelId).requestConfig.speech.flux;
 }
 
-type DeepgramSpeechVoiceFamily = (typeof deepgramSpeechModelIds)[number];
-
 /**
- * English voices used when no voice is set. Aura-2: the first featured voice,
- * https://developers.deepgram.com/docs/tts-models. Aura-1: the default of
- * Deepgram's API. Flux: the default of Deepgram's CLI.
- */
-const defaultVoices: Record<DeepgramSpeechVoiceFamily, string> = {
-  aura: 'asteria',
-  'aura-2': 'thalia',
-  flux: 'alexis',
-};
-
-/**
- * The voice family that a voice or model ID starts with. `aura-2-` IDs also
+ * The voice family that a voice name starts with. `aura-2-` IDs also
  * start with `aura-`, so the longest family wins.
  */
-function getVoiceFamily(id: string): DeepgramSpeechVoiceFamily | undefined {
+function getVoiceNameFamily(voice: string) {
   return deepgramSpeechModelIds
-    .filter(family => id === family || id.startsWith(`${family}-`))
+    .filter(family => voice === family || voice.startsWith(`${family}-`))
     .sort((a, b) => b.length - a.length)[0];
 }
 
@@ -56,15 +43,17 @@ export function composeDeepgramSpeechModelId({
   language: string | undefined;
   warnings: SharedV4Warning[];
 }): string {
-  const family = deepgramSpeechModelIds.find(id => id === modelId);
-  if (family == null) {
+  const { voiceFamily } =
+    getDeepgramSpeechModelEntry(modelId).requestConfig.speech;
+  if (voiceFamily == null) {
     return modelId;
   }
+  const { name: family, defaultVoice } = voiceFamily;
 
   const requestedLanguage = language === 'auto' ? undefined : language;
   let voiceName = voice?.trim();
   if (!voiceName) {
-    voiceName = defaultVoices[family];
+    voiceName = defaultVoice;
     if (requestedLanguage && requestedLanguage !== 'en') {
       throw new Error(
         `Deepgram speech model "${modelId}" requires a \`voice\` to be set for language "${sanitizeWarningText(requestedLanguage)}": the default voice "${voiceName}" is English. Set \`voice\` to a voice that speaks this language.`,
@@ -82,11 +71,11 @@ export function composeDeepgramSpeechModelId({
 
   // A full voice name must not change the model, such as `aura` with
   // `aura-2-thalia-en`.
-  const voiceFamily = getVoiceFamily(voiceName);
-  if (voiceFamily != null && voiceFamily !== family) {
+  const otherFamily = getVoiceNameFamily(voiceName);
+  if (otherFamily != null && otherFamily !== family) {
     throw new InvalidArgumentError({
       argument: 'voice',
-      message: `Deepgram voice "${sanitizeWarningText(voiceName)}" belongs to "${voiceFamily}" and cannot be used with speech model "${modelId}". Use a "${modelId}" voice, or the speech model "${voiceFamily}".`,
+      message: `Deepgram voice "${sanitizeWarningText(voiceName)}" belongs to "${otherFamily}" and cannot be used with speech model "${modelId}". Use a "${modelId}" voice, or the speech model "${otherFamily}".`,
     });
   }
 
