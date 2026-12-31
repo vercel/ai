@@ -15,7 +15,7 @@ class VueChatState<
   private queuedMessagesRef = ref([]) as Ref<UI_MESSAGE[]>;
 
   constructor(messages?: UI_MESSAGE[]) {
-    this.messagesRef = ref(messages ?? []) as Ref<UI_MESSAGE[]>;
+    this.messagesRef = ref([...(messages ?? [])]) as Ref<UI_MESSAGE[]>;
   }
 
   get messages(): UI_MESSAGE[] {
@@ -23,7 +23,7 @@ class VueChatState<
   }
 
   set messages(messages: UI_MESSAGE[]) {
-    this.messagesRef.value = messages;
+    this.messagesRef.value = [...messages];
   }
 
   get status(): ChatStatus {
@@ -60,7 +60,9 @@ class VueChatState<
 
   replaceMessage = (index: number, message: UI_MESSAGE) => {
     // message is cloned here because vue's deep reactivity shows unexpected behavior, particularly when updating tool invocation parts
-    this.messagesRef.value[index] = { ...message };
+    const nextMessages = [...this.messagesRef.value];
+    nextMessages[index] = { ...message };
+    this.messagesRef.value = nextMessages;
   };
 
   snapshot = <T>(value: T): T => value;

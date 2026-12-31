@@ -1,4 +1,3 @@
-import { openai } from '@ai-sdk/openai';
 import { tool, type ToolSet } from '@ai-sdk/provider-utils';
 import { describe, it } from 'vitest';
 import { z } from 'zod/v4';
@@ -23,7 +22,14 @@ describe('validateUIMessages types', () => {
 
   it('accepts an inferred provider-executed tool set', () => {
     const tools = {
-      code_interpreter: openai.tools.codeInterpreter(),
+      lookup: tool({
+        type: 'provider',
+        id: 'test.lookup',
+        isProviderExecuted: true,
+        args: {},
+        inputSchema: z.object({ query: z.string() }),
+        outputSchema: z.string(),
+      }),
     } satisfies ToolSet;
 
     validateUIMessages({ messages: [], tools });

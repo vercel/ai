@@ -17,6 +17,15 @@ export const openaiImageResponseSchema = lazySchema(() =>
       output_format: z.string().nullish(),
       size: z.string().nullish(),
       quality: z.string().nullish(),
+      svg_usage: z
+        .object({
+          model: z.string().nullish(),
+          input_tokens: z.number().nullish(),
+          output_tokens: z.number().nullish(),
+          reasoning_tokens: z.number().nullish(),
+          total_tokens: z.number().nullish(),
+        })
+        .nullish(),
       usage: z
         .object({
           input_tokens: z.number().nullish(),

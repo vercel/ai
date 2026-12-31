@@ -154,6 +154,13 @@ console.log(images);
               description: 'Image as a Uint8Array.',
             },
             {
+              name: 'text',
+              type: 'string | undefined',
+              isOptional: true,
+              description:
+                'Image decoded as a UTF-8 string (useful for SVGs). Always populated on files returned by the SDK.',
+            },
+            {
               name: 'mediaType',
               type: 'string',
               description: 'The IANA media type of the image.',
@@ -179,6 +186,13 @@ console.log(images);
               name: 'uint8Array',
               type: 'Uint8Array',
               description: 'Image as a Uint8Array.',
+            },
+            {
+              name: 'text',
+              type: 'string | undefined',
+              isOptional: true,
+              description:
+                'Image decoded as a UTF-8 string (useful for SVGs). Always populated on files returned by the SDK.',
             },
             {
               name: 'mediaType',

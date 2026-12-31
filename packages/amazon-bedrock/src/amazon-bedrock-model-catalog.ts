@@ -224,6 +224,16 @@ const languageModelDefinitions = {
     nativeStructuredOutput: true,
     thinkingField: true,
   },
+  'anthropic.claude-sonnet-5-6': {
+    image: 'unknown',
+    objectGeneration: 'unknown',
+    functionTools: 'unknown',
+    claude: true,
+    anthropicModelId: 'claude-sonnet-5-6',
+    strictTools: true,
+    nativeStructuredOutput: true,
+    thinkingField: true,
+  },
   'anthropic.claude-haiku-5-5': {
     image: 'unknown',
     objectGeneration: 'unknown',
@@ -280,6 +290,16 @@ const languageModelDefinitions = {
     functionTools: 'unknown',
     claude: true,
     anthropicModelId: 'claude-opus-5-5',
+    strictTools: true,
+    nativeStructuredOutput: true,
+    thinkingField: true,
+  },
+  'anthropic.claude-opus-5-6': {
+    image: 'unknown',
+    objectGeneration: 'unknown',
+    functionTools: 'unknown',
+    claude: true,
+    anthropicModelId: 'claude-opus-5-6',
     strictTools: true,
     nativeStructuredOutput: true,
     thinkingField: true,
@@ -760,6 +780,16 @@ const languageModelDefinitions = {
     nativeStructuredOutput: true,
     thinkingField: true,
   },
+  'us.anthropic.claude-sonnet-5-6': {
+    image: 'unknown',
+    objectGeneration: 'unknown',
+    functionTools: 'unknown',
+    claude: true,
+    anthropicModelId: 'claude-sonnet-5-6',
+    strictTools: true,
+    nativeStructuredOutput: true,
+    thinkingField: true,
+  },
   'us.anthropic.claude-haiku-5-5': {
     image: 'unknown',
     objectGeneration: 'unknown',
@@ -816,6 +846,16 @@ const languageModelDefinitions = {
     functionTools: 'unknown',
     claude: true,
     anthropicModelId: 'claude-opus-5-5',
+    strictTools: true,
+    nativeStructuredOutput: true,
+    thinkingField: true,
+  },
+  'us.anthropic.claude-opus-5-6': {
+    image: 'unknown',
+    objectGeneration: 'unknown',
+    functionTools: 'unknown',
+    claude: true,
+    anthropicModelId: 'claude-opus-5-6',
     strictTools: true,
     nativeStructuredOutput: true,
     thinkingField: true,
@@ -1280,7 +1320,9 @@ const unlistedClaudeStructuredOutput: Readonly<
   'claude-opus-5': strictToolsAndNativeOutput,
   'claude-sonnet-5': strictToolsAndNativeOutput,
   'claude-opus-5-5': strictToolsAndNativeOutput,
+  'claude-opus-5-6': strictToolsAndNativeOutput,
   'claude-sonnet-5-5': strictToolsAndNativeOutput,
+  'claude-sonnet-5-6': strictToolsAndNativeOutput,
   'claude-haiku-5-5': strictToolsAndNativeOutput,
   'claude-fable-5': noStrictToolsOrNativeOutput,
   'claude-fable-5-1': noStrictToolsOrNativeOutput,
@@ -1385,7 +1427,10 @@ const embeddingModelDefinitions = {
     defaultDimensions: 1536,
     customDimensions: true,
   },
-} satisfies Record<string, AmazonBedrockEmbeddingModelRow>;
+} as const satisfies Record<string, AmazonBedrockEmbeddingModelRow>;
+
+export type AmazonBedrockEmbeddingModelDefinitions =
+  typeof embeddingModelDefinitions;
 
 function createEmbeddingModelEntry(
   row: AmazonBedrockEmbeddingModelRow,
@@ -1538,6 +1583,11 @@ const anthropicModelDefinitions = {
     reasoning: true,
   },
   'us.anthropic.claude-sonnet-5-5': {
+    documented: true,
+    computerUse: true,
+    reasoning: true,
+  },
+  'us.anthropic.claude-sonnet-5-6': {
     documented: true,
     computerUse: true,
     reasoning: true,
@@ -1707,6 +1757,11 @@ const anthropicModelDefinitions = {
     computerUse: 'unknown',
     reasoning: 'unknown',
   },
+  'anthropic.claude-opus-5-6': {
+    documented: false,
+    computerUse: 'unknown',
+    reasoning: 'unknown',
+  },
   'anthropic.claude-sonnet-4-20250514-v1:0': {
     documented: false,
     computerUse: 'unknown',
@@ -1728,6 +1783,11 @@ const anthropicModelDefinitions = {
     reasoning: 'unknown',
   },
   'anthropic.claude-sonnet-5-5': {
+    documented: false,
+    computerUse: 'unknown',
+    reasoning: 'unknown',
+  },
+  'anthropic.claude-sonnet-5-6': {
     documented: false,
     computerUse: 'unknown',
     reasoning: 'unknown',
@@ -1778,6 +1838,11 @@ const anthropicModelDefinitions = {
     reasoning: 'unknown',
   },
   'us.anthropic.claude-opus-5-5': {
+    documented: false,
+    computerUse: 'unknown',
+    reasoning: 'unknown',
+  },
+  'us.anthropic.claude-opus-5-6': {
     documented: false,
     computerUse: 'unknown',
     reasoning: 'unknown',

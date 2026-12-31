@@ -965,9 +965,51 @@ describe('getBatchResults', () => {
       throw new Error('Expected a successful image result.');
     }
     expect(item.images[0].base64).toBe('aGVsbG8=');
+    expect(item.images[0].mediaType).toBe('image/png');
     expect(item.images[0].providerMetadata).toEqual({
       mock: { revisedPrompt: 'A vivid red panda' },
     });
+  });
+
+  it('uses explicit mediaTypes on successful image batch results', async () => {
+    const svgBase64 = Buffer.from(
+      '<svg xmlns="http://www.w3.org/2000/svg"/>',
+    ).toString('base64');
+    const batchApi = createMockBatchApi({
+      doGetBatchResults: async () =>
+        convertArrayToReadableStream([
+          {
+            type: 'image',
+            id: 'image-svg',
+            status: 'succeeded',
+            result: {
+              images: [svgBase64],
+              mediaTypes: ['image/svg+xml'],
+              warnings: [],
+              response: {
+                timestamp: new Date('2026-09-09T12:00:00.000Z'),
+                modelId: 'image-model',
+                headers: {},
+              },
+            },
+          },
+        ]),
+    });
+
+    const items = [];
+    for await (const item of getBatchResults({
+      provider: batchApi,
+      batch: batchReference,
+      maxRetries: 0,
+    })) {
+      items.push(item);
+    }
+
+    const item = items[0];
+    if (item?.type !== 'image' || item.status !== 'succeeded') {
+      throw new Error('Expected a successful image result.');
+    }
+    expect(item.images[0].mediaType).toBe('image/svg+xml');
   });
 
   it('normalizes client tool calls with their definitions without executing them', async () => {

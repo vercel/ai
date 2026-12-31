@@ -1,10 +1,7 @@
-import { citationSchema, type Citation } from '../types/citation';
+import { asyncToolStepFields } from '../ui/async-tool-step';
+import { createCitationSchema, type Citation } from '../types/citation';
 import type { JSONObject } from '@ai-sdk/provider';
-import {
-  providerMetadataSchema,
-  type ProviderMetadata,
-} from '../types/provider-metadata';
-import { jsonValueSchema } from '../types/json-value';
+import type { ProviderMetadata } from '../types/provider-metadata';
 import type { FinishReason } from '../types/language-model';
 import type {
   FileUIPart,
@@ -14,17 +11,20 @@ import type {
   UIDataTypes,
   UIMessage,
 } from '../ui/ui-messages';
+import {
+  createMiniJsonValueSchemas,
+  createMiniValidatorSchema,
+} from '../util/mini-json-value-schemas';
 import type { ValueOf } from '../util/value-of';
-import { z, type ZodType } from '../util/zod';
-import { lazySchema, zodSchema } from '@ai-sdk/provider-utils';
+import { z } from '../util/zod';
+import { lazySchema, type ToolResultPart } from '@ai-sdk/provider-utils';
 
-const toolMetadataSchema: ZodType<JSONObject> = z.record(
-  z.string(),
-  z.optional(jsonValueSchema),
-);
+export const uiMessageChunkSchema = lazySchema(() => {
+  const { toolMetadataSchema, providerMetadataSchema } =
+    createMiniJsonValueSchemas();
+  const citationSchema = createCitationSchema(providerMetadataSchema);
 
-export const uiMessageChunkSchema = lazySchema(() =>
-  zodSchema<UIMessageChunk>(
+  return createMiniValidatorSchema<UIMessageChunk>(
     z.union([
       z.looseObject({
         type: z.literal('text-start'),
@@ -168,6 +168,7 @@ export const uiMessageChunkSchema = lazySchema(() =>
       }),
       z.looseObject({
         type: z.literal('file'),
+        filename: z.optional(z.string()),
         url: z.string(),
         mediaType: z.string(),
         providerMetadata: z.optional(providerMetadataSchema),
@@ -214,6 +215,7 @@ export const uiMessageChunkSchema = lazySchema(() =>
       }),
       z.looseObject({
         type: z.literal('finish-step'),
+        ...asyncToolStepFields(providerMetadataSchema),
       }),
       z.looseObject({
         type: z.literal('reset-step'),
@@ -247,8 +249,8 @@ export const uiMessageChunkSchema = lazySchema(() =>
         messageMetadata: z.unknown(),
       }),
     ]),
-  ),
-);
+  );
+});
 
 export type DataUIMessageChunk<DATA_TYPES extends UIDataTypes> = ValueOf<{
   [NAME in keyof DATA_TYPES & string]: {
@@ -403,6 +405,7 @@ export type UIMessageChunk<
     }
   | {
       type: 'file';
+      filename?: string;
       url: string;
       mediaType: string;
       providerMetadata?: ProviderMetadata;
@@ -427,6 +430,8 @@ export type UIMessageChunk<
     }
   | {
       type: 'finish-step';
+      runningToolResults?: ToolResultPart[];
+      lateToolCallIds?: string[];
     }
   | {
       /**

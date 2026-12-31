@@ -9,6 +9,12 @@ import {
 describe('getOpenAILanguageModelCapabilities', () => {
   describe('isReasoningModel', () => {
     it.each([
+      ['global.openai.gpt-5.6-sol', true],
+      ['us.openai.gpt-6.1-sol', true],
+      ['openai.gpt-5.6-sol', true],
+      ['global.openai.gpt-4o', false],
+      ['eu.openai.gpt-5-chat-latest', false],
+      ['custom.openai.gpt-5.6-sol', false],
       ['gpt-4.1', false],
       ['gpt-4.1-2025-04-14', false],
       ['gpt-4.1-mini', false],
@@ -433,6 +439,42 @@ describe('getOpenAILanguageModelCapabilities', () => {
           entry.capabilities.language.endpoints.responses.audioUnderstanding,
         ).toBe(false);
       }
+    });
+  });
+
+  describe('prompt cache breakpoint capability', () => {
+    it.each([
+      ['gpt-6.3-astra', true],
+      ['gpt-6-sol', true],
+      ['gpt-6-sol-2026-09-01', true],
+      ['gpt-5.6', true],
+      ['gpt-5.6-luna', true],
+      ['gpt-5.5', false],
+      ['gpt-5.5-2026-04-23', false],
+      ['gpt-5', false],
+      ['gpt-4.1-mini', false],
+      ['gpt-4o', false],
+      ['o4-mini', false],
+      // unlisted model IDs
+      ['gpt-99', true],
+      ['custom-model', 'unknown'],
+      ['ft:gpt-4o-mini-2024-07-18:my-org::abc123', 'unknown'],
+    ])('%s: %s', (modelId, expected) => {
+      expect(
+        getOpenAILanguageModelEntry(modelId).capabilities.language.promptCache
+          .breakpoints,
+      ).toBe(expected);
+    });
+
+    it('exposes breakpoint support in the public capabilities', () => {
+      expect(
+        openaiModelCapabilities('gpt-5.6')?.endpoints.responses?.capabilities
+          .promptCache.breakpoints,
+      ).toBe(true);
+      expect(
+        openaiModelCapabilities('gpt-5.5')?.endpoints.chat?.capabilities
+          .promptCache.breakpoints,
+      ).toBe(false);
     });
   });
 });

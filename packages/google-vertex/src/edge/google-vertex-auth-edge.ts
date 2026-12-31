@@ -1,10 +1,18 @@
 import {
+  createJsonResponseHandler,
+  lazySchema,
   loadOptionalSetting,
   loadSetting,
   withUserAgentSuffix,
   getRuntimeEnvironmentUserAgent,
+  zodSchema,
 } from '@ai-sdk/provider-utils';
+import { z } from 'zod/v4';
 import { VERSION } from '../version';
+
+const googleTokenResponseSchema = lazySchema(() =>
+  zodSchema(z.object({ access_token: z.string() })),
+);
 
 export interface GoogleCredentials {
   /**
@@ -134,8 +142,9 @@ const buildJwt = async (credentials: GoogleCredentials) => {
 export async function generateAuthToken(credentials?: GoogleCredentials) {
   const creds = credentials || (await loadCredentials());
   const jwt = await buildJwt(creds);
+  const tokenUrl = 'https://oauth2.googleapis.com/token';
 
-  const response = await fetch('https://oauth2.googleapis.com/token', {
+  const response = await fetch(tokenUrl, {
     method: 'POST',
     headers: withUserAgentSuffix(
       { 'Content-Type': 'application/x-www-form-urlencoded' },
@@ -152,6 +161,13 @@ export async function generateAuthToken(credentials?: GoogleCredentials) {
     throw new Error(`Token request failed: ${response.statusText}`);
   }
 
-  const data = await response.json();
+  const { value: data } = await createJsonResponseHandler(
+    googleTokenResponseSchema,
+  )({
+    response,
+    url: tokenUrl,
+    // The request body contains the signed JWT, which must not end up in errors.
+    requestBodyValues: {},
+  });
   return data.access_token;
 }

@@ -7,11 +7,15 @@ export type GatewayRealtimeModelId =
 /**
  * Realtime model IDs that use the continuous Live API by default. Other IDs use
  * the realtime API unless `{ api: 'live' }` is passed.
+ *
+ * Not typed against the generated catalog IDs, so a retired model does not
+ * break type-checking.
  */
 export const gatewayLiveModelIds = [
   'openai/gpt-live-1',
   'openai/gpt-live-1.1',
-] as const satisfies readonly GatewayModelIds['realtime'][];
+  'openai/gpt-live-1.2',
+] as const;
 
 export type GatewayKnownLiveModelId = (typeof gatewayLiveModelIds)[number];
 

@@ -2,11 +2,10 @@ import { codexHarnessAgent } from '@/agent/harness/codex/basic-agent';
 import { getHarnessE2EErrorMessage } from '@/util/harness-ui-stream';
 import {
   detachAndPersist,
-  resumeOrCreateSession,
+  resumeOrCreateV2Session,
 } from '@/util/harness-resume-store';
 import {
   convertToModelMessages,
-  createUIMessageStream,
   createUIMessageStreamResponse,
   toUIMessageStream,
   type UIMessage,
@@ -24,27 +23,20 @@ export async function POST(request: Request) {
   const chatId = body.id;
   const messages = await convertToModelMessages(body.messages);
 
+  const { session } = await resumeOrCreateV2Session({
+    agent: codexHarnessAgent,
+    chatId,
+  });
+
+  const result = await codexHarnessAgent.stream({ session, messages });
+
   return createUIMessageStreamResponse({
-    stream: createUIMessageStream({
-      execute: async ({ writer }) => {
-        const { session } = await resumeOrCreateSession({
-          agent: codexHarnessAgent,
-          chatId,
-          ports: [4000],
-        });
-
-        const result = await codexHarnessAgent.stream({ session, messages });
-
-        writer.merge(
-          toUIMessageStream({
-            stream: result.stream,
-            onError: getHarnessE2EErrorMessage,
-            originalMessages: body.messages,
-            onFinish: () => detachAndPersist({ chatId, session }),
-          }),
-        );
-      },
+    stream: toUIMessageStream({
+      stream: result.stream,
       onError: getHarnessE2EErrorMessage,
+      originalMessages: body.messages,
+      onEnd: () =>
+        detachAndPersist({ agent: codexHarnessAgent, chatId, session }),
     }),
   });
 }

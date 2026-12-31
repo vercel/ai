@@ -5,9 +5,16 @@ import './global';
 export {
   createGateway,
   gateway,
+  GatewayWebhookVerificationError,
+  verifyGatewayWebhook,
   type GatewayAsyncJobMetadata,
+  type GatewayBatchWebhookEvent,
   type GatewayModelId,
   type GatewayProviderMetadata,
+  type GatewayVideoWebhookEvent,
+  type GatewayWebhookError,
+  type GatewayWebhookEvent,
+  type VerifyGatewayWebhookOptions,
 } from '@ai-sdk/gateway';
 export {
   asSchema,
@@ -64,6 +71,11 @@ export * from './transcribe';
 export * from './translate';
 export * from './types';
 export * from './ui';
+export { convertToModelMessages } from './ui/convert-to-model-messages';
+export {
+  DirectChatTransport,
+  type DirectChatTransportOptions,
+} from './ui/direct-chat-transport';
 export * from './ui-message-stream';
 export * from './upload-file';
 export * from './upload-skill';

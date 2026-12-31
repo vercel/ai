@@ -1,5 +1,6 @@
 import type {
   JSONObject,
+  ModelProviderOptionsInput,
   TranscriptionModelV4TimestampGranularity,
 } from '@ai-sdk/provider';
 import {
@@ -50,10 +51,14 @@ const originalGenerateCallId = createIdGenerator({
  */
 const defaultDownload = createDownload();
 
-export async function transcribe({
+export async function transcribe<
+  MODEL extends TranscriptionModel = TranscriptionModel,
+  const OPTIONS extends ModelProviderOptionsInput<MODEL, OPTIONS> =
+    ModelProviderOptionsInput<MODEL, never>,
+>({
   model,
   audio,
-  providerOptions = {},
+  providerOptions: providerOptionsInput,
   timestampGranularities,
   maxRetries: maxRetriesArg,
   abortSignal,
@@ -65,7 +70,7 @@ export async function transcribe({
   /**
    * The transcription model to use.
    */
-  model: TranscriptionModel;
+  model: MODEL;
 
   /**
    * The audio data to transcribe.
@@ -86,7 +91,7 @@ export async function transcribe({
    * }
    * ```
    */
-  providerOptions?: ProviderOptions;
+  providerOptions?: OPTIONS;
 
   /**
    * Word and segment timings to request.
@@ -141,6 +146,7 @@ export async function transcribe({
     generateCallId?: () => string;
   };
 }): Promise<TranscriptionResult> {
+  const providerOptions = (providerOptionsInput ?? {}) as ProviderOptions;
   const resolvedModel = resolveTranscriptionModel(model);
   if (!resolvedModel) {
     throw new Error('Model could not be resolved');

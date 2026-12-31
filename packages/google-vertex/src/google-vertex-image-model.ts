@@ -207,6 +207,7 @@ export class GoogleVertexImageModel implements ImageModelV4 {
     }
 
     const geminiPayload = {
+      ...(result.usage.raw != null && { usageMetadata: result.usage.raw }),
       images: images.map(() => ({})),
     };
     return {

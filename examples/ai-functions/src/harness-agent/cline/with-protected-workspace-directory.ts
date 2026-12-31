@@ -47,7 +47,6 @@ When this skill is used, respond with exactly "${files[0].originalText}"
     },
   });
   const sandboxSession = await createVercelNetworkSandboxSession({
-    runtime: 'node24',
     timeout: 10 * 60 * 1000,
     template: await agent.getSandboxTemplate(),
   });
@@ -116,7 +115,9 @@ When this skill is used, respond with exactly "${files[0].originalText}"
     throw error;
   } finally {
     try {
-      await session?.destroy();
+      if (session && 'destroy' in session) {
+        await session.destroy();
+      }
     } finally {
       await sandboxSession.destroy();
     }

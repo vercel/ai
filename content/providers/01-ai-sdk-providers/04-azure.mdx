@@ -281,6 +281,8 @@ When using OpenAI language models on Azure, you can configure provider-specific 
 
 The same options are also accepted under `providerOptions.azure`. Responses models use `providerOptions.azure` when it is present and `providerOptions.openai` otherwise. Chat and completion models merge both, and `providerOptions.azure` wins when both set the same option.
 
+[Prompt cache breakpoints](/providers/ai-sdk-providers/openai#prompt-caching) on messages and content parts (`promptCacheBreakpoint`) are read from both keys as well. `providerOptions.azure` wins when both set one.
+
 ```ts highlight="12-14,24-26"
 import { azure, type OpenAILanguageModelResponsesOptions } from '@ai-sdk/azure';
 
@@ -1671,6 +1673,7 @@ and sent to Azure under their Azure model names:
 
 | Model ID             | Azure model          | Notes                                |
 | -------------------- | -------------------- | ------------------------------------ |
+| `mai-transcribe-2.5` | `MAI-Transcribe-2.5` | Supports every option below.         |
 | `mai-transcribe-2`   | `MAI-Transcribe-2`   | Supports every option below.         |
 | `mai-transcribe-1.5` | `MAI-Transcribe-1.5` | Supports `locales` and `phraseList`. |
 
@@ -1914,6 +1917,7 @@ The following provider options are available:
 | `whisper-1`                  | <Check />     | <Check /> | <Check />                                                     | <Check /> | <Check />                                          |
 | `gpt-4o-mini-transcribe`     | <Check />     | <Check /> | <Cross />                                                     | <Cross /> | <Cross />                                          |
 | `gpt-4o-transcribe`          | <Check />     | <Check /> | <Cross />                                                     | <Cross /> | <Cross />                                          |
+| `mai-transcribe-2.5`         | <Check />     | <Cross /> | <Check />                                                     | <Check /> | <Check />                                          |
 | `mai-transcribe-2`           | <Check />     | <Cross /> | <Check />                                                     | <Check /> | <Check />                                          |
 | `mai-transcribe-1.5`         | <Check />     | <Cross /> | <Check />                                                     | <Cross /> | <Check />                                          |
 | `mai-transcribe-2-streaming` | <Cross />     | <Check /> | Conditional: Requires an audio format with a known byte rate. | <Cross /> | Conditional: Reports the configured language hint. |

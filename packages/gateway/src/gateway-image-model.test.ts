@@ -68,11 +68,13 @@ describe('GatewayImageModel', () => {
   describe('doGenerate', () => {
     function prepareJsonResponse({
       images = ['base64-image-1'],
+      mediaTypes,
       isRetryable,
       warnings,
       providerMetadata,
     }: {
       images?: string[];
+      mediaTypes?: Array<string | null>;
       isRetryable?: boolean;
       warnings?: Array<
         | { type: 'unsupported'; feature: string; details?: string }
@@ -86,6 +88,7 @@ describe('GatewayImageModel', () => {
         type: 'json-value',
         body: {
           images,
+          ...(mediaTypes != null && { mediaTypes }),
           ...(isRetryable != null && { isRetryable }),
           ...(warnings && { warnings }),
           ...(providerMetadata && { providerMetadata }),
@@ -1271,6 +1274,26 @@ describe('GatewayImageModel', () => {
         // The error does not carry the image.
         expect(String((error as Error).message).length).toBeLessThan(2000);
       });
+    });
+
+    it('should forward mediaTypes when present and normalize nulls to undefined', async () => {
+      prepareJsonResponse({
+        images: ['base64-1', 'base64-2'],
+        mediaTypes: ['image/svg+xml', null],
+      });
+
+      const result = await createTestModel().doGenerate({
+        prompt: 'A vector logo',
+        files: undefined,
+        mask: undefined,
+        n: 2,
+        size: undefined,
+        aspectRatio: undefined,
+        seed: undefined,
+        providerOptions: {},
+      });
+
+      expect(result.mediaTypes).toEqual(['image/svg+xml', undefined]);
     });
   });
 });

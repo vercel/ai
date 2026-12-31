@@ -1,9 +1,11 @@
 import {
   NoSuchModelError,
   type Experimental_DecisionModelV4 as DecisionModelV4,
+  type ExtensibleProviderOptions,
   type LanguageModelV4,
   type EmbeddingModelV4,
   type ProviderV4,
+  type WithProviderOptions,
 } from '@ai-sdk/provider';
 import {
   type Resolvable,
@@ -16,40 +18,64 @@ import {
 } from '@ai-sdk/provider-utils';
 import { PerplexityEmbeddingModel } from './perplexity-embedding-model';
 import { DecisionPerplexityModel } from './perplexity-decision-model';
-import type { PerplexityDecisionModelId } from './perplexity-decision-model-options';
-import type { PerplexityEmbeddingModelId } from './perplexity-embedding-model-options';
+import type {
+  PerplexityDecisionModelId,
+  PerplexityDecisionModelOptions,
+} from './perplexity-decision-model-options';
+import type {
+  PerplexityEmbeddingModelId,
+  PerplexityEmbeddingModelOptions,
+} from './perplexity-embedding-model-options';
 import { PerplexityLanguageModel } from './perplexity-language-model';
+import type { PerplexityLanguageModelOptions } from './perplexity-language-model-options';
 import type { PerplexityLanguageModelId } from './perplexity-options';
 import { VERSION } from './version';
 
+type PerplexityTypedModel<MODEL, OPTIONS> = WithProviderOptions<
+  MODEL,
+  { perplexity?: ExtensibleProviderOptions<OPTIONS> }
+>;
+
 export interface PerplexityProvider extends ProviderV4 {
   /** Creates an experimental decision model using the Perplexity Decisions API. */
-  decisionModel(modelId: PerplexityDecisionModelId): DecisionModelV4;
+  decisionModel(
+    modelId: PerplexityDecisionModelId,
+  ): PerplexityTypedModel<DecisionModelV4, PerplexityDecisionModelOptions>;
 
   /**
    * Creates a Perplexity Agent API model or preset for text generation.
    */
-  (modelId: PerplexityLanguageModelId): LanguageModelV4;
+  (
+    modelId: PerplexityLanguageModelId,
+  ): PerplexityTypedModel<LanguageModelV4, PerplexityLanguageModelOptions>;
 
   /**
    * Creates a Perplexity Agent API model or preset for text generation.
    */
-  languageModel(modelId: PerplexityLanguageModelId): LanguageModelV4;
+  languageModel(
+    modelId: PerplexityLanguageModelId,
+  ): PerplexityTypedModel<LanguageModelV4, PerplexityLanguageModelOptions>;
 
   /**
    * Creates a Perplexity model for text embeddings.
    */
-  embedding(modelId: PerplexityEmbeddingModelId): EmbeddingModelV4;
+  embedding(
+    modelId: PerplexityEmbeddingModelId,
+  ): PerplexityTypedModel<EmbeddingModelV4, PerplexityEmbeddingModelOptions>;
 
   /**
    * Creates a Perplexity model for text embeddings.
    */
-  embeddingModel(modelId: PerplexityEmbeddingModelId): EmbeddingModelV4;
+  embeddingModel(
+    modelId: PerplexityEmbeddingModelId,
+  ): PerplexityTypedModel<EmbeddingModelV4, PerplexityEmbeddingModelOptions>;
 
   /**
    * @deprecated Use `embeddingModel` instead.
    */
-  textEmbeddingModel(modelId: PerplexityEmbeddingModelId): EmbeddingModelV4;
+  textEmbeddingModel(
+    modelId: PerplexityEmbeddingModelId,
+  ): PerplexityTypedModel<EmbeddingModelV4, PerplexityEmbeddingModelOptions>;
 }
 
 export interface PerplexityProviderSettings {

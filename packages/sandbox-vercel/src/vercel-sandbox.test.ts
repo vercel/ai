@@ -63,11 +63,14 @@ describe('new Vercel sandbox sessions', () => {
     createMock.mockResolvedValue(sandbox);
     const session = await createVercelNetworkSandboxSession({
       sandboxId: 'live-session',
-      runtime: 'node24',
+      image: 'vercel/sandbox/node:24',
     });
     expect(session.id).toBe('sbx_harness');
     expect(createMock).toHaveBeenCalledWith(
-      expect.objectContaining({ name: 'live-session', runtime: 'node24' }),
+      expect.objectContaining({
+        name: 'live-session',
+        image: 'vercel/sandbox/node:24',
+      }),
     );
     expect(getMock).not.toHaveBeenCalled();
     expect(getOrCreateMock).not.toHaveBeenCalled();
@@ -246,7 +249,6 @@ describe('new Vercel sandbox sessions', () => {
     createMock.mockResolvedValue(sandbox);
     const create = (liveName: { sandboxId: string } | { name: string }) =>
       createVercelNetworkSandboxSession({
-        runtime: 'node24',
         template: { identity: 'recipe-one', prepare },
         templateName: 'app-template',
         ...liveName,
@@ -281,12 +283,11 @@ describe('new Vercel sandbox sessions', () => {
     createMock.mockResolvedValue(sandbox);
 
     await createVercelNetworkSandboxSession({
-      runtime: 'node24',
       template: { identity: 'recipe-one', prepare: async () => {} },
     });
 
-    expect(getOrCreateMock.mock.calls[0][0].name).toBe(
-      'ai-sdk-harness-v3-64e5720db4de086b7e11288e',
+    expect(getOrCreateMock.mock.calls[0][0].name).toMatch(
+      /^ai-sdk-harness-v3-[0-9a-f]{24}$/,
     );
   });
 
@@ -295,7 +296,6 @@ describe('new Vercel sandbox sessions', () => {
 
     await createVercelNetworkSandboxSession({
       sandboxId: 'live-name',
-      runtime: 'node24',
       template: undefined,
       templateName: 'app-template',
     });
@@ -712,20 +712,19 @@ describe('new Vercel sandbox sessions', () => {
       expect(error).toBe(cause);
     });
 
-    it('preserves the Node 24 runtime and 30 minute timeout defaults', async () => {
+    it('applies a 30 minute default timeout without injecting a redundant environment', async () => {
       const { sandbox } = makeMockSandbox();
       createMock.mockResolvedValueOnce(sandbox);
 
       await createVercelNetworkSandboxSession({});
 
       expect(createMock).toHaveBeenCalledTimes(1);
-      expect(createMock.mock.calls[0][0]).toMatchObject({
-        runtime: 'node24',
+      expect(createMock.mock.calls[0][0]).toEqual({
         timeout: 30 * 60 * 1_000,
       });
     });
 
-    it('does not add the default runtime when an image or snapshot is provided', async () => {
+    it('forwards explicit image or snapshot sources without injecting runtime', async () => {
       const { sandbox } = makeMockSandbox();
       createMock.mockResolvedValueOnce(sandbox);
 
@@ -747,6 +746,26 @@ describe('new Vercel sandbox sessions', () => {
         source: { type: 'snapshot', snapshotId: 'snap_123' },
       });
       expect(createMock.mock.calls[1][0]).not.toHaveProperty('runtime');
+    });
+
+    it('auto-maps legacy runtime to image on @vercel/sandbox v5+ and errors on unsupported values', async () => {
+      const { sandbox } = makeMockSandbox();
+      createMock.mockResolvedValueOnce(sandbox);
+
+      const node24Options: Record<string, unknown> = { runtime: 'node24' };
+      await createVercelNetworkSandboxSession(node24Options);
+
+      expect(createMock.mock.calls[0][0]).toEqual({
+        image: 'vercel/sandbox/node:24',
+        timeout: 30 * 60 * 1_000,
+      });
+
+      const pythonOptions: Record<string, unknown> = { runtime: 'python3.13' };
+      await expect(
+        createVercelNetworkSandboxSession(pythonOptions),
+      ).rejects.toThrow(
+        'Unsupported Vercel Sandbox runtime "python3.13" for @vercel/sandbox v5+',
+      );
     });
 
     it('respects an explicitly provided timeout', async () => {

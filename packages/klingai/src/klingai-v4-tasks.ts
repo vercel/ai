@@ -54,6 +54,7 @@ export const klingaiV4TaskQuerySchema = lazySchema(() =>
                   watermark_url: z.string().nullish(),
                   duration: z.string().nullish(),
                   group_id: z.string().nullish(),
+                  expires_at: z.number().nullish(),
                 }),
               )
               .nullish(),
@@ -72,6 +73,7 @@ export const klingaiV4TaskQuerySchema = lazySchema(() =>
                   currency: z.string().nullish(),
                   package_type: z.string().nullish(),
                   list_price: z.string().nullish(),
+                  list_price_original: z.string().nullish(),
                 }),
               )
               .nullish(),
@@ -146,6 +148,9 @@ export function formatKlingV4BillingMetadata(
     ...(item.currency != null ? { currency: item.currency } : {}),
     ...(item.package_type != null ? { packageType: item.package_type } : {}),
     ...(item.list_price != null ? { listPrice: item.list_price } : {}),
+    ...(item.list_price_original != null
+      ? { listPriceOriginal: item.list_price_original }
+      : {}),
   }));
 }
 

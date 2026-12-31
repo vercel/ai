@@ -19,7 +19,6 @@ import {
   type ActiveTools,
   type Experimental_SandboxSession as SandboxSession,
   type Instructions,
-  type LanguageModel,
   type ModelMessage,
   type StepResult,
   type Telemetry,
@@ -40,6 +39,11 @@ import { buildModelStepResult } from './build-model-step-result.js';
 import { doGenerateStep } from './do-generate-step.js';
 import { doStreamStep } from './do-stream-step.js';
 import { shouldDispatchModelCallTelemetryInStep } from './model-call-telemetry.js';
+import {
+  assertModelCanCrossStepBoundary,
+  getWorkflowAgentModelInfo,
+  type WorkflowAgentModel,
+} from './workflow-agent-model.js';
 import type {
   ModelCallStreamPart,
   ModelCallOptions,
@@ -251,7 +255,7 @@ export async function* modelCallIterator({
    * for `writable` when the caller does not share one.
    */
   streamOutbox?: StreamOutbox;
-  model: LanguageModel;
+  model: WorkflowAgentModel;
   stopConditions?: ModelStopCondition[] | ModelStopCondition;
   onStepEnd?: WorkflowAgentOnStepEndCallback<any>;
   /** @deprecated Use `onStepEnd` instead. */
@@ -300,7 +304,7 @@ export async function* modelCallIterator({
   let conversationPrompt = [...prompt]; // Create a mutable copy
   let instructionMessageCount = countInstructionMessages(initialInstructions);
   let currentInstructions = initialInstructions;
-  let currentModel: LanguageModel = model;
+  let currentModel: WorkflowAgentModel = model;
   let currentGenerationSettings = generationSettings ?? {};
   let currentToolChoice = toolChoice;
   let currentToolOrder = toolOrder;
@@ -424,6 +428,11 @@ export async function* modelCallIterator({
       }
     }
 
+    assertModelCanCrossStepBoundary(
+      currentModel,
+      mode === 'generate' ? doGenerateStep : doStreamStep,
+    );
+
     if (onStepStart) {
       await onStepStart({
         stepNumber,
@@ -435,7 +444,7 @@ export async function* modelCallIterator({
       });
     }
 
-    const stepStartModelInfo = getModelInfo(currentModel);
+    const stepStartModelInfo = getWorkflowAgentModelInfo(currentModel);
     await telemetryDispatcher.onStepStart?.({
       callId: 'workflow-agent',
       provider: stepStartModelInfo.provider,
@@ -471,7 +480,7 @@ export async function* modelCallIterator({
         toolsContext: currentToolsContext,
         experimental_sandbox: stepSandbox,
       });
-      const modelCallInfo = getModelInfo(currentModel);
+      const modelCallInfo = getWorkflowAgentModelInfo(currentModel);
 
       const languageModelCallStartEvent = {
         callId: 'workflow-agent',
@@ -1184,15 +1193,6 @@ async function invokeToolInputLifecycleCallbacks({
       }
     }
   }
-}
-
-function getModelInfo(model: LanguageModel): {
-  provider: string;
-  modelId: string;
-} {
-  return typeof model === 'string'
-    ? { provider: model.split('/')[0] ?? 'gateway', modelId: model }
-    : { provider: model.provider, modelId: model.modelId };
 }
 
 function normalizeStepForTelemetry(step: StepResult<any, any>) {

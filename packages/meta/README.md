@@ -1,7 +1,7 @@
 # AI SDK - Meta Provider
 
 The **[Meta provider](https://ai-sdk.dev/providers/ai-sdk-providers/meta)** for the [AI SDK](https://ai-sdk.dev/docs)
-contains language model support for the Meta Model API Responses API and image model support for the Meta Model API images API.
+contains language model support for the Meta Model API Responses API, image model support for the Meta Model API images API, and video model support for the Meta Model API videos API.
 
 > **Deploying to Vercel?** With Vercel's AI Gateway you can access Meta (and hundreds of models from other providers) — no additional packages, API keys, or extra cost. [Get started with AI Gateway](https://vercel.com/ai-gateway).
 

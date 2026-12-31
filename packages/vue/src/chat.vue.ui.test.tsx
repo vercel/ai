@@ -4,7 +4,8 @@ import {
 } from '@ai-sdk/test-server/with-vitest';
 import userEvent from '@testing-library/user-event';
 import { screen, waitFor } from '@testing-library/vue';
-import type { UIMessageChunk } from 'ai';
+import type { UIMessage, UIMessageChunk } from 'ai';
+import { Chat } from './chat.vue';
 import { setupTestComponent } from './setup-test-component';
 import TestChatAppendAttachmentsComponent from './TestChatAppendAttachmentsComponent.vue';
 import TestChatAttachmentsComponent from './TestChatAttachmentsComponent.vue';
@@ -951,5 +952,32 @@ describe('init messages', () => {
     expect(screen.getByTestId('message-3')).toHaveTextContent(
       'AI: Hello, world.',
     );
+  });
+
+  it('does not mutate caller-owned messages array on replaceMessage', async () => {
+    const initialMessage: UIMessage = {
+      id: 'a-0',
+      role: 'assistant',
+      parts: [
+        {
+          type: 'tool-weather',
+          toolCallId: 'tc-1',
+          state: 'input-available',
+          input: { city: 'NYC' },
+        },
+      ],
+    };
+    const initialMessages: UIMessage[] = [initialMessage];
+    const chat = new Chat({ messages: initialMessages });
+
+    await chat.addToolOutput({
+      tool: 'weather',
+      toolCallId: 'tc-1',
+      output: 'sunny',
+    });
+
+    expect(initialMessages).toHaveLength(1);
+    expect(initialMessages[0]).toBe(initialMessage);
+    expect(chat.messages[0]).not.toBe(initialMessage);
   });
 });

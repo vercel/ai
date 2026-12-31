@@ -181,6 +181,84 @@ describe('OpenAI Live server events', () => {
     }
   });
 
+  it.each([
+    {
+      type: 'session.usage.updated',
+      usage: { seconds: 20, active_seconds: 14, paused_seconds: 6 },
+      context_window: { usage_ratio: 0.1 },
+    },
+    {
+      type: 'session.closed',
+      reason: 'close_requested',
+      usage: { seconds: 20, active_seconds: 14, paused_seconds: 6 },
+    },
+  ])('keeps the active and paused usage split on raw only: $type', raw => {
+    const [event] = model.parseServerEvent(raw);
+    expect(event).toMatchObject({ usage: { seconds: 20 }, raw });
+    expect('usage' in event && event.usage).toEqual({ seconds: 20 });
+  });
+
+  it('maps gpt-live-1.2 WebSocket session frames as captured from OpenAI', () => {
+    const session = {
+      id: 'live_1',
+      expires_at: 1797885224,
+      model: 'gpt-live-1.2',
+      instructions: 'Be concise.',
+      audio: {
+        output: { voice: 'marin' },
+        format: { type: 'audio/pcm', rate: 24000 },
+      },
+      delegation: { type: 'client' },
+      status: 'active',
+      speech_eagerness: 'high',
+      input: [],
+    };
+    expect(
+      model.parseServerEvent({
+        event_id: 'event_1',
+        type: 'session.started',
+        client_event_id: 'evt_start',
+        session,
+      }),
+    ).toMatchObject([
+      {
+        type: 'session-started',
+        sessionId: 'live_1',
+        delegationMode: 'client',
+      },
+    ]);
+    expect(
+      model.parseServerEvent({
+        event_id: 'event_2',
+        type: 'session.closed',
+        reason: 'close_requested',
+        session,
+        usage: { seconds: 18 },
+        client_event_id: 'evt_close',
+      }),
+    ).toMatchObject([
+      {
+        type: 'session-closed',
+        sessionId: 'live_1',
+        usage: { seconds: 18 },
+        reason: 'close_requested',
+      },
+    ]);
+    expect(
+      model.parseServerEvent({
+        type: 'error',
+        event_id: 'event_3',
+        error: {
+          type: 'invalid_request_error',
+          code: 'invalid_value',
+          message:
+            "Invalid value: 'extreme'. Supported values are: 'low', 'medium', and 'high'.",
+          param: 'session.speech_eagerness',
+        },
+      }),
+    ).toMatchObject([{ type: 'error', code: 'invalid_value' }]);
+  });
+
   it.each([null, undefined, 'rejected'])(
     'handles an error code of %s and keeps the raw value',
     code => {

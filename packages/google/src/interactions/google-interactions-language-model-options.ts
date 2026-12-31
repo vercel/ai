@@ -32,6 +32,7 @@ export type GoogleInteractionsVideoOptions = {
    * and custom frame rates.
    */
   processing?:
+    | 'auto'
     | 'agentic'
     | 'static'
     | {

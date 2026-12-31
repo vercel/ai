@@ -19,3 +19,4 @@ export { GatewayNotFoundError } from './gateway-not-found-error';
 export { GatewayRateLimitError } from './gateway-rate-limit-error';
 export { GatewayResponseError } from './gateway-response-error';
 export { GatewayTimeoutError } from './gateway-timeout-error';
+export { GatewayWebhookVerificationError } from './gateway-webhook-verification-error';

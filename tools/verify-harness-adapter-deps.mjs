@@ -1,5 +1,17 @@
 #!/usr/bin/env node
 
+/*
+ * LEGACY HARNESS V1 ONLY
+ *
+ * This verification script only covers legacy HarnessV1 adapter packages
+ * (packages/harness-acp, harness-cline, harness-cursor, harness-deepagents,
+ * harness-github-copilot, harness-grok-build) and their bridge manifests.
+ * HarnessV2 adapters are verified by `.agents/verifiers/harness-dependencies.ts`
+ * (governed by `.agents/guidelines/harness-dependencies.md`).
+ *
+ * TODO: Remove this script once no HarnessV1 adapters remain in the repository.
+ */
+
 import { existsSync, globSync, readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { basename, dirname, join, relative, resolve } from 'node:path';
@@ -34,31 +46,13 @@ const adapterConfigs = [
     packageDir: 'packages/harness-acp',
     bridgePath: 'src/v1/bridge',
     primarySdk: '@agentclientprotocol/sdk',
-    sdkPackages: [
-      '@modelcontextprotocol/sdk',
-    ],
-  },
-  {
-    name: 'Claude Code',
-    packageDir: 'packages/harness-claude-code',
-    primarySdk: '@anthropic-ai/claude-agent-sdk',
-    sdkPackages: [
-      '@anthropic-ai/claude-agent-sdk',
-      '@anthropic-ai/claude-code',
-      '@modelcontextprotocol/sdk',
-    ],
+    sdkPackages: ['@modelcontextprotocol/sdk'],
   },
   {
     name: 'Cline',
     packageDir: 'packages/harness-cline',
     primarySdk: '@cline/agents',
     sdkPackages: ['@cline/agents'],
-  },
-  {
-    name: 'Codex',
-    packageDir: 'packages/harness-codex',
-    primarySdk: '@openai/codex',
-    sdkPackages: ['@openai/codex'],
   },
   {
     name: 'Cursor',
@@ -78,12 +72,6 @@ const adapterConfigs = [
     ],
   },
   {
-    name: 'fx',
-    packageDir: 'packages/harness-fx',
-    primarySdk: 'libfx',
-    sdkPackages: ['libfx'],
-  },
-  {
     name: 'GitHub Copilot',
     packageDir: 'packages/harness-github-copilot',
     primarySdk: '@github/copilot',
@@ -98,18 +86,6 @@ const adapterConfigs = [
       '@modelcontextprotocol/sdk',
       '@xai-official/grok',
     ],
-  },
-  {
-    name: 'OpenCode',
-    packageDir: 'packages/harness-opencode',
-    primarySdk: '@opencode-ai/sdk',
-    sdkPackages: ['@opencode-ai/sdk', 'opencode-ai'],
-  },
-  {
-    name: 'Pi',
-    packageDir: 'packages/harness-pi',
-    primarySdk: '@earendil-works/pi-coding-agent',
-    sdkPackages: ['@earendil-works/pi-coding-agent'],
   },
 ];
 
@@ -341,11 +317,26 @@ export function validateSkillUpdateCommands({ manifests, skillContent }) {
   return errors;
 }
 
+function isHarnessV2AdapterDir(packageDir) {
+  const sourceFiles = globSync(`${packageDir}/src/**/*.ts`, {
+    cwd: repoRoot,
+  });
+  return sourceFiles.some(
+    filePath =>
+      !filePath.endsWith('.test.ts') &&
+      !filePath.endsWith('.test-d.ts') &&
+      readFileSync(resolve(repoRoot, filePath), 'utf8').includes(
+        "specificationVersion: 'harness-v2'",
+      ),
+  );
+}
+
 function discoverAdapterPackageDirs() {
   return globSync('packages/harness-*/package.json', {
     cwd: repoRoot,
   })
     .map(packageJsonPath => dirname(packageJsonPath))
+    .filter(packageDir => !isHarnessV2AdapterDir(packageDir))
     .sort();
 }
 

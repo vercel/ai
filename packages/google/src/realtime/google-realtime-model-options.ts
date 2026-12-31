@@ -1,5 +1,22 @@
 export type GoogleRealtimeModelId = string;
 
+/**
+ * Second argument of `google.experimental_realtime(modelId, options)`.
+ */
+export type GoogleRealtimeOptions = {
+  /**
+   * Selects the realtime API. Defaults to `live` (the Gemini Live API).
+   * `interactions` uses the Gemini Live Interactions API.
+   */
+  api?: 'live' | 'interactions';
+
+  /**
+   * Conversation semantics for the Gemini Live Interactions API.
+   * Defaults to `turn-based`. Requires `api: 'interactions'`.
+   */
+  conversation?: 'continuous' | 'turn-based';
+};
+
 export type GoogleRealtimeModelOptions = {
   /**
    * Gemini Live Translation configuration.

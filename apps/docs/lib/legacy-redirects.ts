@@ -16,6 +16,16 @@ type LegacyRedirectTuple = readonly [
 
 const legacyRedirectData = [
   [
+    '/docs/agents/azure-durable-task',
+    '/providers/adapters/azure-durable-task',
+    true,
+  ],
+  [
+    '/docs/agents/azure-durable-task.md',
+    '/providers/adapters/azure-durable-task.md',
+    true,
+  ],
+  [
     '/docs/reference/ai-sdk-core/stream-transcribe',
     '/docs/reference/ai-sdk-core/stream-transcription',
     true,

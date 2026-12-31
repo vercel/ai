@@ -6,6 +6,18 @@ import {
 import { z } from 'zod/v4';
 import type { AnthropicModelIds } from './anthropic-model-catalog';
 
+export const anthropicToolResultProviderOptions = lazySchema(() =>
+  zodSchema(
+    z.object({
+      status: z.enum(['running', 'completed', 'failed']).optional(),
+    }),
+  ),
+);
+
+export type AnthropicToolResultProviderOptions = InferSchema<
+  typeof anthropicToolResultProviderOptions
+>;
+
 // https://docs.claude.com/en/docs/about-claude/models/overview
 export type AnthropicModelId = AnthropicModelIds['language'] | (string & {});
 
@@ -212,13 +224,17 @@ export const anthropicLanguageModelOptions = lazySchema(() =>
               /**
                * Controls whether thinking content is included in the response.
                * - `"omitted"`: Thinking blocks are present but text is empty (default for Opus 4.7+).
-               * - `"summarized"`: Thinking content is returned.
+               * - `"summarized"`: Opus and Sonnet 5.6 return each summary at the end of its block.
+               * - `"titles"`: Stream short titles and estimated token counts on Opus and Sonnet 5.6.
                * - `"updates"`: Thinking updates are returned between tool calls.
                */
-              display: z.enum(['omitted', 'summarized', 'updates']).optional(),
+              display: z
+                .enum(['omitted', 'summarized', 'updates', 'titles'])
+                .optional(),
               /**
                * Controls how thinking blocks are bound to an existing thinking
-               * prefix. Requires the `thinking-binding-controls-2026-08-01` beta.
+               * prefix. Defaults to `drop_block` on Opus and Sonnet 5.6.
+               * The provider adds the required beta automatically.
                */
               blockBinding: z
                 .object({
@@ -349,7 +365,8 @@ export const anthropicLanguageModelOptions = lazySchema(() =>
        * and tool calls. On models that always use adaptive thinking
        * (e.g. `claude-opus-5-5`), effort is the main lever for latency and cost.
        *
-       * The API default is `high` for most models and `medium` for `claude-opus-5-5`.
+       * The API default is `high` for most models and `medium` for
+       * `claude-opus-5-5` and `claude-sonnet-5-6`.
        */
       effort: z.enum(['low', 'medium', 'high', 'xhigh', 'max']).optional(),
 
@@ -371,7 +388,7 @@ export const anthropicLanguageModelOptions = lazySchema(() =>
       /**
        * Enable fast mode for faster inference.
        * Supported with claude-opus-4-6, claude-opus-4-8, claude-opus-5, claude-opus-5-5,
-       * and claude-fable-5-2.
+       * claude-opus-5-6, and claude-fable-5-2.
        */
       speed: z.enum(['fast', 'standard']).optional(),
 

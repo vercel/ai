@@ -212,83 +212,113 @@ function asError(error: unknown): Error {
   return error instanceof Error ? error : new Error(String(error));
 }
 
-const sequenceSchema = z.number().check(z.int()).check(z.nonnegative());
-const stringRecordSchema = z.record(z.string(), z.string());
-const bodyRecordSchema = z.record(z.string(), z.unknown());
+function createSequenceSchema() {
+  return z.number().check(z.int()).check(z.nonnegative());
+}
 
-const abortRequestSchema = z.object({
-  type: z.literal('abort'),
-  requestId: z.string(),
-});
+function createRequestFrameSchema() {
+  const sequenceSchema = createSequenceSchema();
+  const stringRecordSchema = z.record(z.string(), z.string());
+  const bodyRecordSchema = z.record(z.string(), z.unknown());
 
-const resumeRequestSchema = z.object({
-  type: z.literal('resume'),
-  requestId: z.string(),
-  id: z.string(),
-  lastSequence: z.optional(sequenceSchema),
-  headers: stringRecordSchema,
-  body: bodyRecordSchema,
-  metadata: z.optional(z.unknown()),
-});
+  const abortRequestSchema = z.object({
+    type: z.literal('abort'),
+    requestId: z.string(),
+  });
 
-const sendRequestEnvelopeSchema = z.object({
-  type: z.literal('send'),
-  requestId: z.string(),
-  id: z.string(),
-  trigger: z.enum(['submit-message', 'regenerate-message']),
-  messageId: z.optional(z.string()),
-  messages: z.unknown(),
-  headers: stringRecordSchema,
-  body: bodyRecordSchema,
-  metadata: z.optional(z.unknown()),
-});
+  const resumeRequestSchema = z.object({
+    type: z.literal('resume'),
+    requestId: z.string(),
+    id: z.string(),
+    lastSequence: z.optional(sequenceSchema),
+    headers: stringRecordSchema,
+    body: bodyRecordSchema,
+    metadata: z.optional(z.unknown()),
+  });
 
-const requestFrameSchema = z.discriminatedUnion('type', [
-  abortRequestSchema,
-  resumeRequestSchema,
-  sendRequestEnvelopeSchema,
-]);
+  const sendRequestEnvelopeSchema = z.object({
+    type: z.literal('send'),
+    requestId: z.string(),
+    id: z.string(),
+    trigger: z.enum(['submit-message', 'regenerate-message']),
+    messageId: z.optional(z.string()),
+    messages: z.unknown(),
+    headers: stringRecordSchema,
+    body: bodyRecordSchema,
+    metadata: z.optional(z.unknown()),
+  });
 
-const responseEnvelopeSchema = z.looseObject({
-  type: z.string(),
-  requestId: z.string(),
-});
+  return z.discriminatedUnion('type', [
+    abortRequestSchema,
+    resumeRequestSchema,
+    sendRequestEnvelopeSchema,
+  ]);
+}
 
-const startResponseSchema = z.object({
-  type: z.literal('start'),
-  requestId: z.string(),
-});
+let cachedRequestFrameSchema:
+  | ReturnType<typeof createRequestFrameSchema>
+  | undefined;
 
-const chunkResponseSchema = z.object({
-  type: z.literal('chunk'),
-  requestId: z.string(),
-  sequence: sequenceSchema,
-  chunk: z.unknown(),
-});
+function getRequestFrameSchema() {
+  cachedRequestFrameSchema ??= createRequestFrameSchema();
+  return cachedRequestFrameSchema;
+}
 
-const endResponseSchema = z.object({
-  type: z.literal('end'),
-  requestId: z.string(),
-});
+function createResponseFrameSchemas() {
+  const sequenceSchema = createSequenceSchema();
 
-const errorResponseSchema = z.object({
-  type: z.literal('error'),
-  requestId: z.string(),
-  errorText: z.optional(z.string()),
-});
+  const responseEnvelopeSchema = z.looseObject({
+    type: z.string(),
+    requestId: z.string(),
+  });
 
-const noActiveResponseSchema = z.object({
-  type: z.literal('no-active'),
-  requestId: z.string(),
-});
+  const startResponseSchema = z.object({
+    type: z.literal('start'),
+    requestId: z.string(),
+  });
 
-const responseFrameSchema = z.discriminatedUnion('type', [
-  startResponseSchema,
-  chunkResponseSchema,
-  endResponseSchema,
-  errorResponseSchema,
-  noActiveResponseSchema,
-]);
+  const chunkResponseSchema = z.object({
+    type: z.literal('chunk'),
+    requestId: z.string(),
+    sequence: sequenceSchema,
+    chunk: z.unknown(),
+  });
+
+  const endResponseSchema = z.object({
+    type: z.literal('end'),
+    requestId: z.string(),
+  });
+
+  const errorResponseSchema = z.object({
+    type: z.literal('error'),
+    requestId: z.string(),
+    errorText: z.optional(z.string()),
+  });
+
+  const noActiveResponseSchema = z.object({
+    type: z.literal('no-active'),
+    requestId: z.string(),
+  });
+
+  const responseFrameSchema = z.discriminatedUnion('type', [
+    startResponseSchema,
+    chunkResponseSchema,
+    endResponseSchema,
+    errorResponseSchema,
+    noActiveResponseSchema,
+  ]);
+
+  return { responseEnvelopeSchema, responseFrameSchema };
+}
+
+let cachedResponseFrameSchemas:
+  | ReturnType<typeof createResponseFrameSchemas>
+  | undefined;
+
+function getResponseFrameSchemas() {
+  cachedResponseFrameSchemas ??= createResponseFrameSchemas();
+  return cachedResponseFrameSchemas;
+}
 
 /**
  * Validates an untrusted client-to-server WebSocket chat frame.
@@ -301,7 +331,7 @@ export async function safeValidateWebSocketChatTransportRequest<
   value: unknown;
 }): Promise<SafeValidateWebSocketChatTransportRequestResult<UI_MESSAGE>> {
   try {
-    const parsed = z.safeParse(requestFrameSchema, value);
+    const parsed = z.safeParse(getRequestFrameSchema(), value);
     if (!parsed.success) {
       throw new Error('Invalid WebSocket chat request frame.', {
         cause: parsed.error,
@@ -920,6 +950,8 @@ export class WebSocketChatTransport<
       throw new Error('Invalid WebSocket chat response frame.');
     }
 
+    const { responseEnvelopeSchema, responseFrameSchema } =
+      getResponseFrameSchemas();
     const envelope = z.safeParse(responseEnvelopeSchema, parsed.value);
     if (!envelope.success) {
       throw new Error('Invalid WebSocket chat response frame.');

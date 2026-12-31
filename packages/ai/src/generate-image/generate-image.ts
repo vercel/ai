@@ -6,6 +6,7 @@ import {
   type ImageModelV4ProviderMetadata,
   type ImageModelV4Result,
   type JSONObject,
+  type ModelProviderOptionsInput,
 } from '@ai-sdk/provider';
 import {
   convertBase64ToUint8Array,
@@ -84,7 +85,11 @@ export type GenerateImagePrompt =
  *
  * @returns A result object that contains the generated images.
  */
-export async function generateImage({
+export async function generateImage<
+  MODEL extends ImageModel = ImageModel,
+  const OPTIONS extends ModelProviderOptionsInput<MODEL, OPTIONS> =
+    ModelProviderOptionsInput<MODEL, never>,
+>({
   model: modelArg,
   prompt: promptArg,
   n = 1,
@@ -92,7 +97,7 @@ export async function generateImage({
   size,
   aspectRatio,
   seed,
-  providerOptions,
+  providerOptions: providerOptionsInput,
   maxRetries: maxRetriesArg,
   abortSignal,
   headers,
@@ -100,7 +105,7 @@ export async function generateImage({
   /**
    * The image model to use.
    */
-  model: ImageModel;
+  model: MODEL;
 
   /**
    * The prompt that should be used to generate the image.
@@ -146,7 +151,7 @@ export async function generateImage({
    * }
    * ```
    */
-  providerOptions?: ProviderOptions;
+  providerOptions?: OPTIONS;
 
   /**
    * Maximum number of retries per image model call, including retries after
@@ -168,6 +173,7 @@ export async function generateImage({
    */
   headers?: Record<string, string>;
 }): Promise<GenerateImageResult> {
+  const providerOptions = providerOptionsInput as ProviderOptions | undefined;
   const model = resolveImageModel(modelArg);
 
   const headersWithUserAgent = withUserAgentSuffix(
@@ -264,11 +270,7 @@ export async function generateImage({
       (image, index) =>
         new DefaultGeneratedFile({
           data: image,
-          mediaType:
-            detectMediaType({
-              data: image,
-              topLevelType: 'image',
-            }) ?? 'image/png',
+          mediaType: resolveImageMediaType(image, result.mediaTypes?.[index]),
           providerMetadata: getImageProviderMetadata(
             result.providerMetadata,
             index,
@@ -381,6 +383,30 @@ class DefaultGenerateImageResult implements GenerateImageResult {
   get image() {
     return this.images[0];
   }
+}
+
+/**
+ * Resolves the media type for a generated image, preferring an explicit
+ * provider-reported media type over magic-byte detection.
+ */
+export function resolveImageMediaType(
+  image: string | Uint8Array,
+  explicitMediaType: string | undefined,
+): string {
+  if (
+    explicitMediaType != null &&
+    explicitMediaType.length > 0 &&
+    explicitMediaType !== 'application/octet-stream'
+  ) {
+    return explicitMediaType;
+  }
+
+  return (
+    detectMediaType({
+      data: image,
+      topLevelType: 'image',
+    }) ?? 'image/png'
+  );
 }
 
 /**

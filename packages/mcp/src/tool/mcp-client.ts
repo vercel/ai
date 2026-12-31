@@ -87,6 +87,7 @@ import {
   type MCPSubscription,
   type MCPSubscriptionCloseResult,
   type MCPSubscriptionNotification,
+  type McpToolAnnotations,
   type McpToolSet,
   type Notification,
   type PaginatedRequest,
@@ -128,6 +129,14 @@ const DEFAULT_RETRY_ERROR_CODES = [
   'EPIPE',
 ];
 
+// The connection was never opened, so the server cannot have received the
+// request. Other network errors can happen after the tool has already run.
+const REQUEST_NOT_SENT_ERROR_CODES = [
+  'ConnectionRefused',
+  'FailedToOpenSocket',
+  'ECONNREFUSED',
+];
+
 function getErrorStatusCode(error: unknown): number | undefined {
   if (
     error != null &&
@@ -167,6 +176,23 @@ function isRetryableMCPToolCallError(error: unknown): boolean {
 
   const errorCode = getStringErrorCode(error);
   return errorCode != null && DEFAULT_RETRY_ERROR_CODES.includes(errorCode);
+}
+
+function isRequestNotSentError(error: unknown): boolean {
+  const errorCode = getStringErrorCode(error);
+  return (
+    getErrorStatusCode(error) == null &&
+    errorCode != null &&
+    REQUEST_NOT_SENT_ERROR_CODES.includes(errorCode)
+  );
+}
+
+function isRepeatableTool(
+  annotations: McpToolAnnotations | undefined,
+): boolean {
+  return (
+    annotations?.readOnlyHint === true || annotations?.idempotentHint === true
+  );
 }
 
 function prepareMaxRetries(maxRetries: number | undefined): number {
@@ -301,6 +327,12 @@ export interface MCPClientConfig {
    * Set to 0 to disable retries. Retries only apply to tools/call requests.
    * JSON-RPC application errors, such as invalid params, are not retried.
    *
+   * A failed call may already have run on the server. Transient HTTP and
+   * network failures are therefore retried only for tools from `tools()` or
+   * `toolsFromDefinitions()` that are annotated with `readOnlyHint: true` or
+   * `idempotentHint: true`. All other calls, including direct `callTool()`
+   * calls, are retried only when the connection could not be opened.
+   *
    * @default 0
    */
   maxRetries?: number;
@@ -422,6 +454,7 @@ export interface MCPClient {
   }): Promise<ReadResourceResult>;
 
   listResourceTemplates(options?: {
+    params?: PaginatedRequest['params'];
     options?: RequestOptions;
   }): Promise<ListResourceTemplatesResult>;
 
@@ -1515,9 +1548,11 @@ class DefaultMCPClient implements Omit<MCPClient, 'experimental_events'> {
 
   private async callToolWithRetry({
     options,
+    repeatable,
     execute,
   }: {
     options?: RequestOptions;
+    repeatable: boolean;
     execute: () => Promise<CallToolResult>;
   }): Promise<CallToolResult> {
     if (this.maxRetries === 0) {
@@ -1527,7 +1562,9 @@ class DefaultMCPClient implements Omit<MCPClient, 'experimental_events'> {
     return retryWithExponentialBackoff({
       maxRetries: this.maxRetries,
       abortSignal: options?.signal,
-      shouldRetry: isRetryableMCPToolCallError,
+      shouldRetry: error =>
+        isRetryableMCPToolCallError(error) &&
+        (repeatable || isRequestNotSentError(error)),
       createRetryError: ({ message, errors }) =>
         new MCPClientError({
           message,
@@ -1538,15 +1575,36 @@ class DefaultMCPClient implements Omit<MCPClient, 'experimental_events'> {
 
   async callTool({
     name,
-    arguments: args = {},
+    arguments: args,
     options,
   }: {
     name: string;
     arguments?: Record<string, unknown>;
     options?: RequestOptions;
   }): Promise<CallToolResult> {
+    // Without a tool definition, assume that repeating the call is not safe.
+    return this.callToolInternal({
+      name,
+      args,
+      options,
+      repeatable: false,
+    });
+  }
+
+  private async callToolInternal({
+    name,
+    args = {},
+    options,
+    repeatable,
+  }: {
+    name: string;
+    args?: Record<string, unknown>;
+    options?: RequestOptions;
+    repeatable: boolean;
+  }): Promise<CallToolResult> {
     return this.callToolWithRetry({
       options,
+      repeatable,
       execute: () =>
         this.request({
           request: {
@@ -1588,12 +1646,14 @@ class DefaultMCPClient implements Omit<MCPClient, 'experimental_events'> {
   }
 
   private async listResourceTemplatesInternal({
+    params,
     options,
   }: {
+    params?: PaginatedRequest['params'];
     options?: RequestOptions;
   } = {}): Promise<ListResourceTemplatesResult> {
     return this.request({
-      request: { method: 'resources/templates/list' },
+      request: { method: 'resources/templates/list', params },
       resultSchema: ListResourceTemplatesResultSchema,
       options,
     });
@@ -1784,15 +1844,18 @@ class DefaultMCPClient implements Omit<MCPClient, 'experimental_events'> {
         this.clientInfo.name,
       );
 
+      const repeatable = isRepeatableTool(definition.annotations);
+
       const execute = async (
         args: any,
         options?: ToolExecutionOptions<{}>,
       ): Promise<unknown> => {
         options?.abortSignal?.throwIfAborted();
-        const result = await self.callTool({
+        const result = await self.callToolInternal({
           name,
-          arguments: args,
+          args,
           options: { signal: options?.abortSignal },
+          repeatable,
         });
 
         if (result.isError) {
@@ -1898,11 +1961,13 @@ class DefaultMCPClient implements Omit<MCPClient, 'experimental_events'> {
   }
 
   listResourceTemplates({
+    params,
     options,
   }: {
+    params?: PaginatedRequest['params'];
     options?: RequestOptions;
   } = {}): Promise<ListResourceTemplatesResult> {
-    return this.listResourceTemplatesInternal({ options });
+    return this.listResourceTemplatesInternal({ params, options });
   }
 
   listPrompts({

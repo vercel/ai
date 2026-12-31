@@ -1689,6 +1689,90 @@ export function processLangGraphEvent(
         }
 
         /**
+         * Handle reasoning content from the streaming chunk.
+         * Deltas append incrementally; a complete snapshot (e.g. OpenAI Responses
+         * `response.completed` chunk) only fills in reasoning when none was streamed.
+         * Track both `msgId` and any reasoning block ID (`rs_*`) only once text is
+         * actually emitted, so dedup still holds if the aggregated `values` message
+         * ends up with a different ID than the streamed chunks.
+         */
+        const chunkReasoningId = extractReasoningId(msg);
+        if (chunkReasoningId) {
+          if (!messageReasoningIds.has(msgId)) {
+            messageReasoningIds.set(msgId, chunkReasoningId);
+          }
+          if (reasoningEmittedIds.has(msgId)) {
+            reasoningEmittedIds.add(chunkReasoningId);
+          }
+        }
+
+        const reasoning = extractChunkReasoning(msg);
+        if (reasoning?.type === 'delta') {
+          const seen = messageSeen.get(msgId);
+          if (!seen?.reasoning) {
+            controller.enqueue({ type: 'reasoning-start', id: msgId });
+            getOrCreateMessageSeen(messageSeen, msgId).reasoning = true;
+          }
+
+          controller.enqueue({
+            type: 'reasoning-delta',
+            delta: reasoning.text,
+            id: msgId,
+          });
+          reasoningEmittedIds.add(msgId);
+          const reasoningId =
+            messageReasoningIds.get(msgId) ?? chunkReasoningId;
+          if (reasoningId) {
+            reasoningEmittedIds.add(reasoningId);
+          }
+        } else if (
+          reasoning?.type === 'complete' &&
+          !reasoningEmittedIds.has(msgId) &&
+          !(chunkReasoningId && reasoningEmittedIds.has(chunkReasoningId))
+        ) {
+          emitCompleteReasoning(controller, msgId, reasoning.text);
+          reasoningEmittedIds.add(msgId);
+          const reasoningId =
+            messageReasoningIds.get(msgId) ?? chunkReasoningId;
+          if (reasoningId) {
+            reasoningEmittedIds.add(reasoningId);
+          }
+        }
+
+        /**
+         * Handle text content
+         */
+        const text = getMessageText(msg);
+        if (text) {
+          const seen = messageSeen.get(msgId);
+          if (seen?.reasoning && !seen.text) {
+            controller.enqueue({ type: 'reasoning-end', id: msgId });
+            seen.reasoning = false;
+          }
+
+          if (!seen?.text) {
+            controller.enqueue({ type: 'text-start', id: msgId });
+            getOrCreateMessageSeen(messageSeen, msgId).text = true;
+          }
+
+          controller.enqueue({
+            type: 'text-delta',
+            delta: text,
+            id: msgId,
+          });
+        }
+
+        const citations = extractCitationsFromContentBlocks(msg);
+        if (citations.length > 0) {
+          emitSourceChunks(
+            citations,
+            msgId,
+            state.emittedSourceIds,
+            controller,
+          );
+        }
+
+        /**
          * Handle tool call chunks for streaming tool calls
          * Access from dataSource to handle both direct and serialized messages
          *
@@ -1785,92 +1869,6 @@ export function processLangGraphEvent(
               });
             }
           }
-
-          return;
-        }
-
-        /**
-         * Handle reasoning content from the streaming chunk.
-         * Deltas append incrementally; a complete snapshot (e.g. OpenAI Responses
-         * `response.completed` chunk) only fills in reasoning when none was streamed.
-         * Track both `msgId` and any reasoning block ID (`rs_*`) only once text is
-         * actually emitted, so dedup still holds if the aggregated `values` message
-         * ends up with a different ID than the streamed chunks.
-         */
-        const chunkReasoningId = extractReasoningId(msg);
-        if (chunkReasoningId) {
-          if (!messageReasoningIds.has(msgId)) {
-            messageReasoningIds.set(msgId, chunkReasoningId);
-          }
-          if (reasoningEmittedIds.has(msgId)) {
-            reasoningEmittedIds.add(chunkReasoningId);
-          }
-        }
-
-        const reasoning = extractChunkReasoning(msg);
-        if (reasoning?.type === 'delta') {
-          const seen = messageSeen.get(msgId);
-          if (!seen?.reasoning) {
-            controller.enqueue({ type: 'reasoning-start', id: msgId });
-            getOrCreateMessageSeen(messageSeen, msgId).reasoning = true;
-          }
-
-          controller.enqueue({
-            type: 'reasoning-delta',
-            delta: reasoning.text,
-            id: msgId,
-          });
-          reasoningEmittedIds.add(msgId);
-          const reasoningId =
-            messageReasoningIds.get(msgId) ?? chunkReasoningId;
-          if (reasoningId) {
-            reasoningEmittedIds.add(reasoningId);
-          }
-        } else if (
-          reasoning?.type === 'complete' &&
-          !reasoningEmittedIds.has(msgId) &&
-          !(chunkReasoningId && reasoningEmittedIds.has(chunkReasoningId))
-        ) {
-          emitCompleteReasoning(controller, msgId, reasoning.text);
-          reasoningEmittedIds.add(msgId);
-          const reasoningId =
-            messageReasoningIds.get(msgId) ?? chunkReasoningId;
-          if (reasoningId) {
-            reasoningEmittedIds.add(reasoningId);
-          }
-        }
-
-        /**
-         * Handle text content
-         */
-        const text = getMessageText(msg);
-        if (text) {
-          const seen = messageSeen.get(msgId);
-          if (seen?.reasoning && !seen.text) {
-            controller.enqueue({ type: 'reasoning-end', id: msgId });
-            seen.reasoning = false;
-          }
-
-          if (!seen?.text) {
-            controller.enqueue({ type: 'text-start', id: msgId });
-            getOrCreateMessageSeen(messageSeen, msgId).text = true;
-          }
-
-          controller.enqueue({
-            type: 'text-delta',
-            delta: text,
-            id: msgId,
-          });
-        }
-
-        const citations = extractCitationsFromContentBlocks(msg);
-        if (citations.length > 0) {
-          emitSourceChunks(
-            citations,
-            msgId,
-            state.emittedSourceIds,
-            controller,
-          );
         }
       } else if (isToolMessageType(msg)) {
         // Handle both direct properties and serialized messages (kwargs)

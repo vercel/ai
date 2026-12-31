@@ -1,6 +1,6 @@
 # AI SDK - Codex Harness
 
-`HarnessV1` adapter backed by the [Codex CLI](https://www.npmjs.com/package/@openai/codex). The adapter runs Codex app-server inside a sandbox and communicates with it over JSON-RPC.
+`HarnessV2` adapter backed by [`@openai/codex`](https://www.npmjs.com/package/@openai/codex) that drives durable `HarnessAgent` sessions with [Codex](https://developers.openai.com/codex). The adapter runs `codex app-server` inside the session's sandbox and communicates with it from the host process.
 
 -> **Note**: This package is experimental.
 
@@ -14,29 +14,26 @@ npm i ai @ai-sdk/harness-codex @ai-sdk/harness @ai-sdk/sandbox-vercel zod
 
 ```ts
 import { HarnessAgent } from '@ai-sdk/harness/agent';
-import { createCodex } from '@ai-sdk/harness-codex';
-import { createVercelNetworkSandboxSession } from '@ai-sdk/sandbox-vercel';
-import { tool } from 'ai';
-import { z } from 'zod/v4';
+import { codex } from '@ai-sdk/harness-codex';
+import {
+  createVercelNetworkSandboxSession,
+  resumeVercelNetworkSandboxSession,
+} from '@ai-sdk/sandbox-vercel';
 
 const agent = new HarnessAgent({
-  harness: createCodex({
-    codexConfig: {
-      model_verbosity: 'low',
-    },
-  }),
-  id: 'demo',
-  tools: {
-    deploy: tool({
-      description: 'Deploy a service.',
-      inputSchema: z.object({ env: z.enum(['staging', 'production']) }),
-      execute: async ({ env }) => ({ url: `https://${env}.example.com` }),
-    }),
-  },
-  harnessOptions: {
-    codex: { reasoningEffort: 'high' },
-  },
+  harness: codex,
+  getSandboxSession: ({ sandboxId }) =>
+    resumeVercelNetworkSandboxSession({ sandboxId }),
 });
+
+const sandboxSession = await createVercelNetworkSandboxSession();
+const session = await agent.createSession({ sandboxSession });
+
+const result = await agent.generate({
+  session,
+  prompt: 'Read README.md and summarise the goals.',
+});
+console.log(result.text);
 ```
 
 See the [Codex Harness documentation](https://ai-sdk.dev/providers/ai-sdk-harnesses/codex) for more information.

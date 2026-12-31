@@ -5,13 +5,14 @@ import {
 } from '@ai-sdk/harness/agent';
 import { codex } from '@ai-sdk/harness-codex';
 import type { InferUITools, UIMessage } from 'ai';
+import { getOrCreateTUISandboxSession } from '../../lib/sandbox';
 
 export const codexHarnessAgent = new HarnessAgent({
   harness: codex,
+  getSandboxSession: getOrCreateTUISandboxSession,
   // Observability wired in code (dev/testing app) — see the claude-code basic
   // agent for the rationale. Trace tree + diagnostics print to the `pnpm dev`
   // terminal; the file reporter writes a per-agent `events.jsonl`.
-  debug: { enabled: true },
   telemetry: {
     integrations: [
       createTraceTreeReporter(),

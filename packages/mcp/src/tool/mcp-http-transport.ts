@@ -1,5 +1,6 @@
 import {
   EventSourceParserStream,
+  parseJSON,
   withUserAgentSuffix,
   getRuntimeEnvironmentUserAgent,
   type FetchFunction,
@@ -406,7 +407,7 @@ export class HttpMCPTransport implements MCPTransport {
 
         const contentType = response.headers.get('content-type') || '';
         if (contentType.includes('application/json')) {
-          const data = await response.json();
+          const data = await parseJSON({ text: await response.text() });
           if (requestSignal?.aborted) {
             return;
           }

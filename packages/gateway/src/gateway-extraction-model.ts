@@ -7,9 +7,7 @@ import {
 } from '@ai-sdk/provider';
 import {
   combineHeaders,
-  createJsonErrorResponseHandler,
   createJsonResponseHandler,
-  getErrorMessage,
   lazySchema,
   postJsonToApi,
   resolve,
@@ -22,6 +20,7 @@ import { asGatewayError } from './errors';
 import { extractApiCallResponse } from './errors/extract-api-call-response';
 import { parseAuthMethod } from './errors/parse-auth-method';
 import type { GatewayConfig } from './gateway-config';
+import { gatewayFailedResponseHandler } from './gateway-failed-response-handler';
 import { gatewayWarningSchema } from './gateway-warning-schema';
 import { withGatewayRequestTelemetryRedaction } from './redact-gateway-request-credentials';
 import { toGatewayStateParts } from './to-gateway-state-parts';
@@ -96,10 +95,7 @@ export class GatewayExtractionModel implements ExtractionModelV4 {
         successfulResponseHandler: createJsonResponseHandler(
           gatewayExtractionResponseSchema,
         ),
-        failedResponseHandler: createJsonErrorResponseHandler({
-          errorSchema: z.any(),
-          errorToMessage: data => getErrorMessage(data) ?? 'unknown error',
-        }),
+        failedResponseHandler: gatewayFailedResponseHandler,
         ...(abortSignal && { abortSignal }),
         fetch: this.config.fetch,
       });

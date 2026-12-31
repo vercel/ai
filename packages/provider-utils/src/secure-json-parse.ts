@@ -28,6 +28,7 @@ const suspectConstructorRx =
 
 function _parse(text: string) {
   // Parse normally
+  // oxlint-disable-next-line ai-sdk/no-direct-json-parse -- the secure parser wraps `JSON.parse`.
   const obj = JSON.parse(text);
 
   // Ignore null and non-objects

@@ -80,8 +80,9 @@ describe('MetaResponsesLanguageModel', () => {
       expect(body).toEqual({
         model: 'muse-spark-1.3',
         input: [
-          { role: 'developer', content: 'You are helpful.' },
+          { type: 'message', role: 'developer', content: 'You are helpful.' },
           {
+            type: 'message',
             role: 'user',
             content: [{ type: 'input_text', text: 'Hello' }],
           },
@@ -90,6 +91,70 @@ describe('MetaResponsesLanguageModel', () => {
         store: false,
         include: ['reasoning.encrypted_content'],
       });
+    });
+
+    it('passes temperature and topP through without warnings', async () => {
+      const { body, result } = await generateRequestBody({
+        temperature: 0.7,
+        topP: 0.9,
+      });
+
+      expect(body).toMatchObject({
+        temperature: 0.7,
+        top_p: 0.9,
+      });
+      expect(result.warnings).toEqual([]);
+    });
+
+    it('sends promptCacheRetention and instructions via transformRequestBody', async () => {
+      const { body, result } = await generateRequestBody({
+        providerOptions: {
+          meta: {
+            instructions: 'Reply concisely.',
+            promptCacheKey: 'cache-key',
+            promptCacheRetention: '24h',
+          } satisfies MetaLanguageModelResponsesOptions,
+        },
+      });
+
+      expect(body).toMatchObject({
+        instructions: 'Reply concisely.',
+        prompt_cache_key: 'cache-key',
+        prompt_cache_retention: '24h',
+      });
+      expect(result.warnings).toEqual([]);
+    });
+
+    it('accepts null values for formerly nullable Meta provider options', async () => {
+      const { body, result } = await generateRequestBody({
+        prompt: [{ role: 'system', content: 'Be helpful.' }, ...TEST_PROMPT],
+        providerOptions: {
+          meta: {
+            previousResponseId: null,
+            parallelToolCalls: null,
+            promptCacheKey: null,
+            promptCacheRetention: null,
+            instructions: 'Reply concisely.',
+            include: null,
+            maxToolCalls: null,
+            metadata: null,
+            safetyIdentifier: null,
+            systemMessageMode: null,
+          } satisfies MetaLanguageModelResponsesOptions,
+        },
+      });
+
+      expect(body).not.toHaveProperty('previous_response_id');
+      expect(body).not.toHaveProperty('parallel_tool_calls');
+      expect(body).not.toHaveProperty('prompt_cache_key');
+      expect(body).not.toHaveProperty('prompt_cache_retention');
+      expect(body.instructions).toBe('Reply concisely.');
+      expect(body.input[0]).toEqual({
+        type: 'message',
+        role: 'developer',
+        content: 'Be helpful.',
+      });
+      expect(result.warnings).toEqual([]);
     });
 
     it('sends the reasoning effort with the detailed summary default', async () => {
@@ -233,6 +298,7 @@ describe('MetaResponsesLanguageModel', () => {
 
       expect(body.input.slice(1)).toEqual([
         {
+          type: 'message',
           role: 'assistant',
           content: 'Reading the file.',
           phase: 'commentary',
@@ -248,7 +314,7 @@ describe('MetaResponsesLanguageModel', () => {
           call_id: 'call_1',
           output: 'contents',
         },
-        { role: 'assistant', content: 'The file is fine.' },
+        { type: 'message', role: 'assistant', content: 'The file is fine.' },
       ]);
     });
 
@@ -257,7 +323,7 @@ describe('MetaResponsesLanguageModel', () => {
         tools: [
           {
             type: 'provider',
-            id: 'openai.web_search',
+            id: 'meta.web_search',
             name: 'web_search',
             args: { searchContextSize: 'low' },
           },
@@ -278,7 +344,7 @@ describe('MetaResponsesLanguageModel', () => {
         tools: [
           {
             type: 'provider',
-            id: 'openai.web_search',
+            id: 'meta.web_search',
             name: 'web_search',
             args: {},
           },
@@ -356,9 +422,19 @@ describe('MetaResponsesLanguageModel', () => {
           summary: [],
         },
         {
+          id: 'msg_1',
+          type: 'message',
+          status: 'completed',
           role: 'assistant',
-          content: 'Checking the latest release.',
           phase: 'commentary',
+          content: [
+            {
+              type: 'output_text',
+              text: 'Checking the latest release.',
+              annotations: [],
+              logprobs: [],
+            },
+          ],
         },
         {
           type: 'web_search_call',
@@ -376,8 +452,144 @@ describe('MetaResponsesLanguageModel', () => {
           encrypted_content: 'Q-PaDgsecond',
           summary: [],
         },
-        { role: 'assistant', content: 'The latest version is 26.' },
         {
+          id: 'msg_2',
+          type: 'message',
+          status: 'completed',
+          role: 'assistant',
+          content: [
+            {
+              type: 'output_text',
+              text: 'The latest version is 26.',
+              annotations: [],
+              logprobs: [],
+            },
+          ],
+        },
+        {
+          type: 'message',
+          role: 'user',
+          content: [{ type: 'input_text', text: 'Which sources did you use?' }],
+        },
+      ]);
+      expect(result.warnings).toEqual([]);
+    });
+
+    it('replays legacy web search history even when tools are omitted on the follow-up turn', async () => {
+      const { body, result } = await generateRequestBody({
+        prompt: [
+          ...TEST_PROMPT,
+          {
+            role: 'assistant',
+            content: [
+              {
+                type: 'tool-call',
+                toolCallId: 'ws_call_legacy',
+                toolName: 'web_search',
+                input: {},
+                providerExecuted: true,
+              },
+              {
+                type: 'tool-result',
+                toolCallId: 'ws_call_legacy',
+                toolName: 'web_search',
+                output: {
+                  type: 'json',
+                  value: {
+                    action: { type: 'search', query: 'latest Node.js version' },
+                    sources: [{ type: 'url', url: 'https://nodejs.org/en' }],
+                  },
+                },
+              },
+              { type: 'text', text: 'The latest version is 26.' },
+            ],
+          },
+          {
+            role: 'user',
+            content: [{ type: 'text', text: 'Which sources did you use?' }],
+          },
+        ],
+      });
+
+      expect(body.input.slice(1)).toEqual([
+        {
+          type: 'web_search_call',
+          id: 'ws_call_legacy',
+          status: 'completed',
+          action: {
+            type: 'search',
+            query: 'latest Node.js version',
+            sources: [{ type: 'url', url: 'https://nodejs.org/en' }],
+          },
+        },
+        {
+          type: 'message',
+          role: 'assistant',
+          content: 'The latest version is 26.',
+        },
+        {
+          type: 'message',
+          role: 'user',
+          content: [{ type: 'input_text', text: 'Which sources did you use?' }],
+        },
+      ]);
+      expect(result.warnings).toEqual([]);
+    });
+
+    it('replays legacy aliased web search history even when tools are omitted on the follow-up turn', async () => {
+      const { body, result } = await generateRequestBody({
+        prompt: [
+          ...TEST_PROMPT,
+          {
+            role: 'assistant',
+            content: [
+              {
+                type: 'tool-call',
+                toolCallId: 'ws_call_aliased',
+                toolName: 'search',
+                input: {},
+                providerExecuted: true,
+              },
+              {
+                type: 'tool-result',
+                toolCallId: 'ws_call_aliased',
+                toolName: 'search',
+                output: {
+                  type: 'json',
+                  value: {
+                    action: { type: 'search', query: 'latest Node.js version' },
+                    sources: [{ type: 'url', url: 'https://nodejs.org/en' }],
+                  },
+                },
+              },
+              { type: 'text', text: 'The latest version is 26.' },
+            ],
+          },
+          {
+            role: 'user',
+            content: [{ type: 'text', text: 'Which sources did you use?' }],
+          },
+        ],
+      });
+
+      expect(body.input.slice(1)).toEqual([
+        {
+          type: 'web_search_call',
+          id: 'ws_call_aliased',
+          status: 'completed',
+          action: {
+            type: 'search',
+            query: 'latest Node.js version',
+            sources: [{ type: 'url', url: 'https://nodejs.org/en' }],
+          },
+        },
+        {
+          type: 'message',
+          role: 'assistant',
+          content: 'The latest version is 26.',
+        },
+        {
+          type: 'message',
           role: 'user',
           content: [{ type: 'input_text', text: 'Which sources did you use?' }],
         },
@@ -426,6 +638,7 @@ describe('MetaResponsesLanguageModel', () => {
 
       expect(body.input).toEqual([
         {
+          type: 'message',
           role: 'user',
           content: [
             { type: 'input_text', text: 'Describe these files.' },
@@ -438,10 +651,15 @@ describe('MetaResponsesLanguageModel', () => {
               filename: 'document.pdf',
               file_data: 'data:application/pdf;base64,AQIDBAU=',
             },
-            { type: 'input_image', image_url: 'https://example.com/image.png' },
+            {
+              type: 'input_image',
+              image_url: 'https://example.com/image.png',
+              detail: 'auto',
+            },
             {
               type: 'input_image',
               image_url: 'data:image/png;base64,AAECAw==',
+              detail: 'auto',
             },
           ],
         },
@@ -482,6 +700,8 @@ describe('MetaResponsesLanguageModel', () => {
             meta: {
               itemId:
                 'rs_6b19cade681651974c0b48e6:rs_01a25cc071827040bcad53fa9014b4dd',
+              reasoningSummary: [],
+              reasoningContent: null,
               reasoningEncryptedContent: expect.stringMatching(/^Q-PaDg/),
             },
           },
@@ -494,7 +714,7 @@ describe('MetaResponsesLanguageModel', () => {
           },
         },
       ]);
-      expect(result.finishReason).toEqual({ unified: 'stop' });
+      expect(result.finishReason).toEqual({ unified: 'stop', raw: undefined });
       expect(result.providerMetadata).toEqual({
         meta: {
           responseId: 'resp_6b19cade681651974c0b48e6',
@@ -523,7 +743,10 @@ describe('MetaResponsesLanguageModel', () => {
           },
         },
       });
-      expect(result.finishReason).toEqual({ unified: 'tool-calls' });
+      expect(result.finishReason).toEqual({
+        unified: 'tool-calls',
+        raw: undefined,
+      });
     });
 
     it('returns web search calls, results, and sources', async () => {
@@ -540,7 +763,7 @@ describe('MetaResponsesLanguageModel', () => {
         tools: [
           {
             type: 'provider',
-            id: 'openai.web_search',
+            id: 'meta.web_search',
             name: 'web_search',
             args: { searchContextSize: 'low' },
           },
@@ -551,7 +774,63 @@ describe('MetaResponsesLanguageModel', () => {
       expect(result.content.map(part => part.type)).toEqual(
         expect.arrayContaining(['tool-call', 'tool-result', 'source']),
       );
-      expect(result.finishReason).toEqual({ unified: 'stop' });
+      expect(result.content.filter(part => part.type === 'source').length).toBe(
+        25,
+      );
+      expect(
+        result.content.find(
+          part => part.type === 'text' && part.citations != null,
+        ),
+      ).toMatchObject({
+        citations: [
+          {
+            startIndex: 0,
+            endIndex: 45,
+            source: {
+              type: 'source',
+              sourceType: 'url',
+              url: 'https://nodejs.org/en/about/releases',
+            },
+          },
+        ],
+      });
+      expect(result.finishReason).toEqual({ unified: 'stop', raw: undefined });
+    });
+
+    it('preserves caller tool alias for meta.web_search', async () => {
+      prepareJsonFixtureResponse('meta-web-search-tool.1');
+
+      const result = await new MetaResponsesLanguageModel('muse-ember-1.1', {
+        provider: 'meta.responses',
+        baseURL: 'https://api.meta.ai/v1',
+        headers: { authorization: 'Bearer test-api-key' },
+        generateId: mockId(),
+      }).doGenerate({
+        prompt: TEST_PROMPT,
+        tools: [
+          {
+            type: 'provider',
+            id: 'meta.web_search',
+            name: 'search',
+            args: { searchContextSize: 'low' },
+          },
+        ],
+      });
+
+      expect(result.content).toContainEqual(
+        expect.objectContaining({
+          type: 'tool-call',
+          toolName: 'search',
+          providerExecuted: true,
+        }),
+      );
+      expect(result.content).toContainEqual(
+        expect.objectContaining({
+          type: 'tool-result',
+          toolName: 'search',
+        }),
+      );
+      expect(result.finishReason).toEqual({ unified: 'stop', raw: undefined });
     });
 
     it('replays reasoning from provider metadata', async () => {
@@ -589,8 +868,78 @@ describe('MetaResponsesLanguageModel', () => {
           encrypted_content: 'Q-PaDgencrypted',
           summary: [{ type: 'summary_text', text: 'Recalling the capital.' }],
         },
-        { role: 'assistant', content: 'Paris.' },
+        {
+          id: 'msg_abc123:456',
+          type: 'message',
+          status: 'completed',
+          role: 'assistant',
+          content: [
+            {
+              type: 'output_text',
+              text: 'Paris.',
+              annotations: [],
+              logprobs: [],
+            },
+          ],
+        },
       ]);
+    });
+
+    it('replays full assistant items when store is true without warnings', async () => {
+      const { body, result } = await generateRequestBody({
+        providerOptions: {
+          meta: { store: true },
+        },
+        prompt: [
+          ...TEST_PROMPT,
+          {
+            role: 'assistant',
+            content: [
+              {
+                type: 'reasoning',
+                text: 'Thinking.',
+                providerOptions: {
+                  meta: {
+                    itemId: 'rs_stored',
+                    reasoningEncryptedContent: 'Q-PaDgstored',
+                  },
+                },
+              },
+              {
+                type: 'text',
+                text: 'Paris.',
+                providerOptions: { meta: { itemId: 'msg_stored' } },
+              },
+            ],
+          },
+          { role: 'user', content: [{ type: 'text', text: 'And Spain?' }] },
+        ],
+      });
+
+      expect(body.store).toBe(true);
+      expect(body.input.slice(1, 3)).toEqual([
+        {
+          type: 'reasoning',
+          id: 'rs_stored',
+          encrypted_content: 'Q-PaDgstored',
+          summary: [{ type: 'summary_text', text: 'Thinking.' }],
+        },
+        {
+          id: 'msg_stored',
+          type: 'message',
+          status: 'completed',
+          role: 'assistant',
+          content: [
+            {
+              type: 'output_text',
+              text: 'Paris.',
+              annotations: [],
+              logprobs: [],
+            },
+          ],
+        },
+      ]);
+      expect(result.warnings).toEqual([]);
     });
 
     it('replays a reasoning-only turn directly before the next user message', async () => {
@@ -619,14 +968,22 @@ describe('MetaResponsesLanguageModel', () => {
       // Meta accepts a reasoning item that is followed by a user message, for
       // example after a response that reached the output token limit.
       expect(body.input).toEqual([
-        { role: 'user', content: [{ type: 'input_text', text: 'Hello' }] },
+        {
+          type: 'message',
+          role: 'user',
+          content: [{ type: 'input_text', text: 'Hello' }],
+        },
         {
           type: 'reasoning',
           id: 'rs_abc123',
           encrypted_content: 'Q-PaDgencrypted',
           summary: [],
         },
-        { role: 'user', content: [{ type: 'input_text', text: 'Continue.' }] },
+        {
+          type: 'message',
+          role: 'user',
+          content: [{ type: 'input_text', text: 'Continue.' }],
+        },
       ]);
       expect(result.warnings).toEqual([]);
     });
@@ -668,7 +1025,7 @@ describe('MetaResponsesLanguageModel', () => {
           encrypted_content: 'Q-PaDglegacy',
           summary: [],
         },
-        { role: 'assistant', content: 'Paris.' },
+        { type: 'message', role: 'assistant', content: 'Paris.' },
       ]);
       expect(result.warnings).toEqual([
         {
@@ -717,7 +1074,7 @@ describe('MetaResponsesLanguageModel', () => {
             { type: 'summary_text', text: 'Multiplying the two numbers.' },
           ],
         },
-        { role: 'assistant', content: '7, 391' },
+        { type: 'message', role: 'assistant', content: '7, 391' },
       ]);
       expect(result.warnings).toEqual([]);
     });
@@ -757,6 +1114,7 @@ describe('MetaResponsesLanguageModel', () => {
       });
 
       expect(body.input[1]).toEqual({
+        type: 'message',
         role: 'assistant',
         content: 'The file is fine.',
         phase: 'final_answer',
@@ -830,7 +1188,6 @@ describe('MetaResponsesLanguageModel', () => {
         'rs_6b1afc3ee48f2937d17842e2:rs_01a26169556e70038a08aea7ed661174';
 
       expect(parts).toMatchSnapshot();
-      // the encrypted reasoning is on the last summary part only:
       expect(
         parts.filter(
           part =>
@@ -839,29 +1196,25 @@ describe('MetaResponsesLanguageModel', () => {
       ).toEqual([
         {
           type: 'reasoning-start',
-          id: `${itemId}:0`,
-          providerMetadata: {
-            meta: { itemId, reasoningEncryptedContent: null },
-          },
+          id: itemId,
         },
         {
           type: 'reasoning-end',
-          id: `${itemId}:0`,
-          providerMetadata: { meta: { itemId } },
-        },
-        {
-          type: 'reasoning-start',
-          id: `${itemId}:1`,
-          providerMetadata: {
-            meta: { itemId, reasoningEncryptedContent: null },
-          },
-        },
-        {
-          type: 'reasoning-end',
-          id: `${itemId}:1`,
+          id: itemId,
           providerMetadata: {
             meta: {
               itemId,
+              reasoningContent: null,
+              reasoningSummary: [
+                {
+                  type: 'summary_text',
+                  text: 'Applying river-crossing logic and abstract arithmetic under output constraints.',
+                },
+                {
+                  type: 'summary_text',
+                  text: 'Verifying the river-crossing sequence and applying abstract multiplication under output constraints.',
+                },
+              ],
               reasoningEncryptedContent: expect.stringMatching(/^Q-PaDg/),
             },
           },
@@ -898,6 +1251,13 @@ describe('MetaResponsesLanguageModel', () => {
             meta: {
               itemId:
                 'rs_6b19cb5f847b9d9ab5f140f4:rs_01a25cc26de47614a54ebad4c9ac9e3c',
+              reasoningContent: null,
+              reasoningSummary: [
+                {
+                  type: 'summary_text',
+                  text: 'Counting primes in a numeric range under abstract output constraints.',
+                },
+              ],
               reasoningEncryptedContent: expect.stringMatching(/^Q-PaDg/),
             },
           },
@@ -942,6 +1302,172 @@ describe('MetaResponsesLanguageModel', () => {
         ],
       });
     });
+
+    it('emits tool-input-start and tool-input-end once per streamed web search call preserving caller alias', async () => {
+      server.urls['https://api.meta.ai/v1/responses'].response = {
+        type: 'stream-chunks',
+        chunks: [
+          `data: ${JSON.stringify({
+            type: 'response.created',
+            sequence_number: 0,
+            response: {
+              id: 'resp_ws_stream',
+              object: 'response',
+              created_at: 0,
+              model: 'muse-spark-1.3',
+              status: 'in_progress',
+              output: [],
+            },
+          })}\n\n`,
+          `data: ${JSON.stringify({
+            type: 'response.output_item.added',
+            sequence_number: 1,
+            output_index: 0,
+            item: {
+              id: 'ws_stream_1',
+              type: 'web_search_call',
+              status: 'in_progress',
+            },
+          })}\n\n`,
+          `data: ${JSON.stringify({
+            type: 'response.web_search_call.in_progress',
+            sequence_number: 2,
+            item_id: 'ws_stream_1',
+            output_index: 0,
+          })}\n\n`,
+          `data: ${JSON.stringify({
+            type: 'response.web_search_call.searching',
+            sequence_number: 3,
+            item_id: 'ws_stream_1',
+            output_index: 0,
+          })}\n\n`,
+          `data: ${JSON.stringify({
+            type: 'response.web_search_call.completed',
+            sequence_number: 4,
+            item_id: 'ws_stream_1',
+            output_index: 0,
+          })}\n\n`,
+          `data: ${JSON.stringify({
+            type: 'response.output_item.done',
+            sequence_number: 5,
+            output_index: 0,
+            item: {
+              id: 'ws_stream_1',
+              type: 'web_search_call',
+              status: 'completed',
+              action: {
+                type: 'search',
+                query: 'latest Node.js release',
+                sources: [{ type: 'url', url: 'https://nodejs.org/en' }],
+              },
+            },
+          })}\n\n`,
+          `data: ${JSON.stringify({
+            type: 'response.completed',
+            sequence_number: 6,
+            response: {
+              id: 'resp_ws_stream',
+              object: 'response',
+              created_at: 0,
+              model: 'muse-spark-1.3',
+              status: 'completed',
+              output: [],
+              usage: { input_tokens: 1, output_tokens: 2, total_tokens: 3 },
+            },
+          })}\n\n`,
+          'data: [DONE]\n\n',
+        ],
+      };
+
+      const { stream } = await model.doStream({
+        prompt: TEST_PROMPT,
+        tools: [
+          {
+            type: 'provider',
+            id: 'meta.web_search',
+            name: 'search',
+            args: { searchContextSize: 'low' },
+          },
+        ],
+      });
+
+      const parts = await convertReadableStreamToArray(stream);
+
+      expect(
+        parts.filter(
+          part =>
+            part.type === 'tool-input-start' ||
+            part.type === 'tool-input-end' ||
+            part.type === 'tool-call' ||
+            part.type === 'tool-result' ||
+            part.type === 'source',
+        ),
+      ).toEqual([
+        {
+          type: 'tool-input-start',
+          id: 'ws_stream_1',
+          toolName: 'search',
+          providerExecuted: true,
+        },
+        {
+          type: 'tool-input-end',
+          id: 'ws_stream_1',
+        },
+        {
+          type: 'tool-call',
+          toolCallId: 'ws_stream_1',
+          toolName: 'search',
+          input: '{}',
+          providerExecuted: true,
+          providerMetadata: {
+            meta: {
+              openResponsesExtension: {
+                id: 'meta.web_search',
+                itemId: 'ws_stream_1',
+              },
+            },
+          },
+        },
+        {
+          type: 'tool-result',
+          toolCallId: 'ws_stream_1',
+          toolName: 'search',
+          result: {
+            action: {
+              type: 'search',
+              query: 'latest Node.js release',
+            },
+            sources: [{ type: 'url', url: 'https://nodejs.org/en' }],
+          },
+          providerMetadata: {
+            meta: {
+              openResponsesExtension: {
+                id: 'meta.web_search',
+                itemId: 'ws_stream_1',
+              },
+            },
+          },
+        },
+        {
+          type: 'source',
+          sourceType: 'url',
+          id: expect.any(String),
+          url: 'https://nodejs.org/en',
+          providerMetadata: {
+            meta: {
+              openResponsesExtension: {
+                id: 'meta.web_search',
+                itemId: 'ws_stream_1',
+              },
+            },
+          },
+        },
+      ]);
+      expect(parts.at(-1)).toMatchObject({
+        type: 'finish',
+        finishReason: { unified: 'stop', raw: undefined },
+      });
+    });
   });
 
   describe('workflow serialization', () => {
@@ -956,8 +1482,7 @@ describe('MetaResponsesLanguageModel', () => {
           provider: 'meta.responses',
           baseURL: 'https://api.meta.ai/v1',
           headers: {
-            authorization: 'Bearer test-api-key',
-            'user-agent': 'ai-sdk-meta/0.0.0-test',
+            Authorization: 'Bearer test-api-key',
           },
         },
       });

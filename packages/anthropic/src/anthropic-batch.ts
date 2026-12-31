@@ -46,6 +46,7 @@ import {
 import { anthropicFailedResponseHandler } from './anthropic-error';
 import {
   createCitationSource,
+  createMcpToolListing,
   AnthropicLanguageModel,
   type AnthropicLanguageModelConfig,
 } from './anthropic-language-model';
@@ -54,6 +55,7 @@ import type { AnthropicMessageMetadata } from './anthropic-message-metadata';
 import { convertAnthropicUsage } from './convert-anthropic-usage';
 import { mapAnthropicStopReason } from './map-anthropic-stop-reason';
 import { mapAnthropicUsageIteration } from './map-anthropic-usage-iteration';
+import { withAnthropicRequestTelemetryRedaction } from './redact-anthropic-request-credentials';
 
 const anthropicBatchRequestIdPattern = /^[A-Za-z0-9_-]{1,64}$/;
 
@@ -110,6 +112,7 @@ const knownAnthropicBatchContentTypes = new Set([
   'compaction',
   'container_upload',
   'fallback',
+  'mcp_tool_listing',
   'mcp_tool_result',
   'mcp_tool_use',
   'redacted_thinking',
@@ -309,7 +312,9 @@ export class AnthropicBatch implements BatchV4<{
     const { value: batch } = await postJsonToApi({
       url: this.getBatchUrl(''),
       headers: await this.getStartBatchHeaders({ betas: batchBetas, headers }),
-      body: { requests: preparedRequests },
+      body: withAnthropicRequestTelemetryRedaction({
+        requests: preparedRequests,
+      }),
       failedResponseHandler: anthropicFailedResponseHandler,
       successfulResponseHandler: createJsonResponseHandler(
         anthropicBatchResponseSchema,
@@ -759,6 +764,12 @@ function convertAnthropicBatchResponse(
       part.content.length > 0,
   );
   for (const part of response.content) {
+    if (
+      response.stop_reason === 'schema_enforcement_failed' &&
+      (part.type === 'tool_use' || part.type === 'text')
+    ) {
+      continue;
+    }
     switch (part.type) {
       case 'text':
         const citations = part.citations;
@@ -878,6 +889,9 @@ function convertAnthropicBatchResponse(
         });
         break;
       }
+      case 'mcp_tool_listing':
+        content.push(createMcpToolListing(part));
+        break;
       case 'mcp_tool_use': {
         const toolCall = {
           type: 'tool-call' as const,

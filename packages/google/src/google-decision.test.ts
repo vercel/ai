@@ -463,6 +463,7 @@ it('uses Google API error handling without falling back to generateContent', asy
         code: 403,
         message: 'EAP access required',
         status: 'PERMISSION_DENIED',
+        details: [{ reason: 'ACCESS_DENIED' }],
       },
     },
     403,
@@ -470,8 +471,237 @@ it('uses Google API error handling without falling back to generateContent', asy
   await expect(model.doDecide(options)).rejects.toMatchObject({
     message: 'EAP access required',
     statusCode: 403,
+    data: {
+      error: {
+        code: 403,
+        status: 'PERMISSION_DENIED',
+        details: [{ reason: 'ACCESS_DENIED' }],
+      },
+    },
   });
   expect(fetch).toHaveBeenCalledOnce();
+});
+
+it('uses the message of Decisions errors that have a string code', async () => {
+  const { model } = setup(
+    {
+      error: {
+        message:
+          '* CreateDecisionRequest.questions: must have between 1 and 1000 questions\n',
+        code: 'invalid_request',
+      },
+    },
+    400,
+  );
+  await expect(model.doDecide(options)).rejects.toMatchObject({
+    name: 'AI_APICallError',
+    message:
+      '* CreateDecisionRequest.questions: must have between 1 and 1000 questions\n',
+    statusCode: 400,
+    data: { error: { code: 'invalid_request' } },
+  });
+});
+
+it('sends per-file resolution and the call-level default for visual files', async () => {
+  const { model, fetch } = setup();
+  const result = await model.doDecide({
+    ...options,
+    providerOptions: { google: { mediaResolution: 'low' } },
+    state: [
+      { type: 'text', text: 'Check these files.' },
+      {
+        type: 'file',
+        mediaType: 'image/png',
+        data: { type: 'data', data: 'AQID' },
+        providerOptions: { google: { resolution: 'ultra_high' } },
+      },
+      {
+        type: 'file',
+        mediaType: 'application/pdf',
+        data: { type: 'data', data: 'BAUG' },
+      },
+      {
+        type: 'file',
+        mediaType: 'video/mp4',
+        data: { type: 'url', url: new URL('https://example.com/clip.mp4') },
+      },
+      {
+        type: 'file',
+        mediaType: 'audio/mp3',
+        data: { type: 'data', data: 'BwgJ' },
+      },
+    ],
+  });
+  expect(result.warnings).toEqual([]);
+  const body = JSON.parse(fetch.mock.calls[0][1].body);
+  expect(Object.keys(body)).toEqual(['model', 'input', 'questions']);
+  expect(body.input).toEqual([
+    { type: 'text', text: 'Check these files.' },
+    {
+      type: 'image',
+      mime_type: 'image/png',
+      resolution: 'ultra_high',
+      data: 'AQID',
+    },
+    {
+      type: 'document',
+      mime_type: 'application/pdf',
+      resolution: 'low',
+      data: 'BAUG',
+    },
+    {
+      type: 'video',
+      mime_type: 'video/mp4',
+      resolution: 'low',
+      uri: 'https://example.com/clip.mp4',
+    },
+    { type: 'audio', mime_type: 'audio/mp3', data: 'BwgJ' },
+  ]);
+});
+
+it('ignores file options of other Google APIs and still warns about unsupported call options', async () => {
+  const { model, fetch } = setup();
+  const result = await model.doDecide({
+    ...options,
+    providerOptions: {
+      google: { mediaResolution: 'high', cachedContent: 'cache-id' },
+    },
+    state: [
+      {
+        type: 'file',
+        mediaType: 'image/png',
+        data: { type: 'data', data: 'AQID' },
+        providerOptions: { google: { referenceType: 'mask' } },
+      },
+    ],
+  });
+  expect(result.warnings).toEqual([
+    { type: 'unsupported', feature: 'providerOptions.google.cachedContent' },
+  ]);
+  expect(JSON.parse(fetch.mock.calls[0][1].body).input).toEqual([
+    {
+      type: 'image',
+      mime_type: 'image/png',
+      resolution: 'high',
+      data: 'AQID',
+    },
+  ]);
+});
+
+it('rejects resolution on audio and invalid resolution values before sending a request', async () => {
+  const { model, fetch } = setup();
+  const image = {
+    type: 'file',
+    mediaType: 'image/png',
+    data: { type: 'data', data: 'AQID' },
+  } as const;
+  await expect(
+    model.doDecide({
+      ...options,
+      state: [
+        { type: 'text', text: 'Listen.' },
+        {
+          type: 'file',
+          mediaType: 'audio/mp3',
+          data: { type: 'data', data: 'BwgJ' },
+          providerOptions: { google: { resolution: 'low' } },
+        },
+      ],
+    }),
+  ).rejects.toMatchObject({
+    name: 'AI_InvalidArgumentError',
+    argument: 'state[1].providerOptions.google.resolution',
+  });
+  await expect(
+    model.doDecide({
+      ...options,
+      state: [
+        { ...image, providerOptions: { google: { resolution: 'extreme' } } },
+      ],
+    }),
+  ).rejects.toBeInstanceOf(InvalidArgumentError);
+  await expect(
+    model.doDecide({
+      ...options,
+      state: [image],
+      providerOptions: { google: { mediaResolution: 'extreme' } },
+    }),
+  ).rejects.toBeInstanceOf(InvalidArgumentError);
+  expect(fetch).not.toHaveBeenCalled();
+});
+
+it('reads Vertex option namespaces when created by the Vertex provider', async () => {
+  const fetch = vi.fn().mockImplementation(
+    async () =>
+      new Response(JSON.stringify(fixture), {
+        status: 200,
+        headers: { 'content-type': 'application/json' },
+      }),
+  );
+  const model = new DecisionGoogleModel('gemini-decision-2', {
+    provider: 'google.vertex.decision',
+    baseURL:
+      'https://aiplatform.googleapis.com/v1beta1/projects/test-project/locations/global',
+    fetch,
+  });
+  const image = {
+    type: 'file',
+    mediaType: 'image/png',
+    data: { type: 'data', data: 'AQID' },
+  } as const;
+  const result = await model.doDecide({
+    ...options,
+    providerOptions: {
+      googleVertex: { mediaResolution: 'low', cachedContent: 'cache-id' },
+      google: { mediaResolution: 'high' },
+    },
+    state: [
+      image,
+      { ...image, providerOptions: { vertex: { resolution: 'ultra_high' } } },
+      { ...image, providerOptions: { google: { resolution: 'medium' } } },
+    ],
+  });
+  const [url, request] = fetch.mock.calls[0];
+  expect(url).toBe(
+    'https://aiplatform.googleapis.com/v1beta1/projects/test-project/locations/global/decisions',
+  );
+  expect(
+    JSON.parse(request.body).input.map(
+      (part: { resolution: string }) => part.resolution,
+    ),
+  ).toEqual(['low', 'ultra_high', 'medium']);
+  expect(result.warnings).toEqual([
+    {
+      type: 'unsupported',
+      feature: 'providerOptions.googleVertex.cachedContent',
+    },
+  ]);
+  await expect(
+    model.doDecide({
+      ...options,
+      state: [
+        {
+          type: 'file',
+          mediaType: 'audio/mp3',
+          data: { type: 'data', data: 'BwgJ' },
+          providerOptions: { googleVertex: { resolution: 'low' } },
+        },
+      ],
+    }),
+  ).rejects.toMatchObject({
+    argument: 'state[0].providerOptions.googleVertex.resolution',
+  });
+});
+
+it('sends the gemini-decision-2 model ID to the Decisions endpoint', async () => {
+  const { provider, fetch } = setup();
+  const model = provider.decisionModel('gemini-decision-2');
+  const result = await model.doDecide(options);
+  expect(model.modelId).toBe('gemini-decision-2');
+  expect(result.response?.modelId).toBe('gemini-decision-2');
+  const [url, request] = fetch.mock.calls[0];
+  expect(url).toBe('https://example.com/v1beta/decisions');
+  expect(JSON.parse(request.body).model).toBe('gemini-decision-2');
 });
 
 it('preserves the deprecated factory and direct model method', async () => {
