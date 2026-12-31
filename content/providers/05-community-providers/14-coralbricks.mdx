@@ -6,10 +6,9 @@ description: Learn how to use the CoralBricks provider for the AI SDK.
 # CoralBricks Provider
 
 [@coralbricks/ai-sdk-provider](https://www.npmjs.com/package/@coralbricks/ai-sdk-provider)
-provides access to [CoralBricks](https://www.coralbricks.ai) inference for the
-open-weight [DeepSeek V4.1 Flash](https://huggingface.co/deepseek-ai/DeepSeek-V4.1-Flash-1017)
-and [Amazon Ergo 1.0](https://huggingface.co/Amazon-FMR/Ergo) models, with a
-1M-token context window, over an OpenAI-compatible API.
+provides access to [CoralBricks](https://www.coralbricks.ai) inference for
+open-weight models such as [DeepSeek V4.1 Flash](https://huggingface.co/deepseek-ai/DeepSeek-V4.1-Flash-1017),
+with a 1M-token context window, over an OpenAI-compatible API.
 
 API keys can be obtained from the [CoralBricks API keys page](https://www.coralbricks.ai/api-keys).
 
@@ -70,20 +69,16 @@ DeepSeek V4.1 Flash is served in three tiers, each with its own model id:
 | Model                        | Model ID                    | Tier              | Input $/1M | Cached input $/1M | Output $/1M |
 | ---------------------------- | --------------------------- | ----------------- | ---------- | ----------------- | ----------- |
 | DeepSeek V4.1 Flash Standard | `deepseek-v4.1-flash`       | Default tier      | $0.19      | $0.008            | $0.60       |
-| DeepSeek V4.1 Flash Fast     | `deepseek-v4.1-flash-fast`  | Fastest tier      | $0.45      | $0.009            | $1.80       |
-| DeepSeek V4.1 Flash Value    | `deepseek-v4.1-flash-value` | Lowest-price tier | $0.005     | $0.003            | $0.57       |
+| DeepSeek V4.1 Flash Fast     | `deepseek-v4.1-flash-fast`  | Fastest tier      | $0.325     | $0.0065           | $1.30       |
+| DeepSeek V4.1 Flash Value    | `deepseek-v4.1-flash-value` | Lowest-price tier | $0.005     | $0.00225          | $0.22       |
 
 All three have a 1,048,576-token context window and up to 393,216 output
 tokens, accept text and image input, and support reasoning and prompt caching.
 
-Amazon Ergo 1.0 is served as `amazon-ergo-1.0-value` at $0.60 input, $0.018
-cached input and $1.80 output per 1M tokens. It has a 1,048,576-token context
-window and up to 131,072 output tokens, accepts text input, and supports
-reasoning (on by default) and prompt caching.
-Writing to the prompt cache is not billed. See
-[coralbricks.ai/pricing](https://www.coralbricks.ai/pricing) for current
-prices. The model id type is open, so a newly launched model works before the
-package updates.
+Writing to the prompt cache carries no surcharge. See
+[coralbricks.ai/pricing](https://www.coralbricks.ai/pricing) for current prices
+and the other models CoralBricks serves. The model id type is open, so any of
+them, or a newly launched model, works before the package updates.
 
 ### Model Capabilities
 
@@ -92,7 +87,6 @@ package updates.
 | `deepseek-v4.1-flash`       | <Check />   | <Check />         | <Check />  | <Check />      |
 | `deepseek-v4.1-flash-fast`  | <Check />   | <Check />         | <Check />  | <Check />      |
 | `deepseek-v4.1-flash-value` | <Check />   | <Check />         | <Check />  | <Check />      |
-| `amazon-ergo-1.0-value`     | <Cross />   | <Check />         | <Check />  | <Check />      |
 
 ### Example
 
