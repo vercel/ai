@@ -135,10 +135,10 @@ same family (`aura-2-thalia-en`). A full name includes the language, so
 full name without its language (`aura-2-thalia`) works like the name alone. A
 full name of another family throws an error, because it would change the model.
 
-When `voice` is omitted or blank and `language` is `en`, `auto`, or not set, a
-default English voice is used: `thalia` for `aura-2`, `asteria` for `aura`, and
-`alexis` for `flux`. With any other `language`, a request without a `voice`
-throws an error. Deepgram does not detect the language: `auto` adds a warning
+With a family ID, when `voice` is omitted or blank and `language` is `en`,
+`auto`, empty, or not set, a default English voice is used: `thalia` for
+`aura-2`, `asteria` for `aura`, and `alexis` for `flux`. With any other
+`language`, a request without a `voice` throws an error. Deepgram does not detect the language: `auto` adds a warning
 and uses the voice's language, or `en`.
 
 <Note>
