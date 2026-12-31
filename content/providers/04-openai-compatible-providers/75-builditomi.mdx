@@ -42,14 +42,14 @@ const arka = createOpenAICompatible({
 You can create Arka models using the provider instance. The first argument is the model ID:
 
 ```ts
-const model = arka('arka-1.2-max');
+const model = arka('arka-1.3-max');
 ```
 
-| Model ID       | Input        | Context window | Max output tokens |
-| -------------- | ------------ | -------------- | ----------------- |
-| `arka-1.2-max` | Text, images | 262,144        | 65,536            |
+| Model ID       | Input                | Context window | Max output tokens |
+| -------------- | -------------------- | -------------- | ----------------- |
+| `arka-1.3-max` | Text, images, speech | 262,144        | 65,536            |
 
-Arka supports text generation and streaming, tool calling, structured output, reasoning effort and image input. `maxOutputTokens` defaults to 8,192 when you don't set it.
+Arka supports text generation and streaming, tool calling, structured output, reasoning effort, image input and speech input. `maxOutputTokens` defaults to 8,192 when you don't set it.
 
 ### Example
 
@@ -66,7 +66,7 @@ const arka = createOpenAICompatible({
 });
 
 const { text } = await generateText({
-  model: arka('arka-1.2-max'),
+  model: arka('arka-1.3-max'),
   prompt: 'Explain what a database index does in two sentences.',
 });
 
@@ -87,7 +87,7 @@ const arka = createOpenAICompatible({
 });
 
 const result = streamText({
-  model: arka('arka-1.2-max'),
+  model: arka('arka-1.3-max'),
   prompt: 'Write a bash one-liner that counts the lines in every .ts file.',
 });
 
@@ -113,7 +113,7 @@ const arka = createOpenAICompatible({
 });
 
 const { text, usage } = await generateText({
-  model: arka('arka-1.2-max'),
+  model: arka('arka-1.3-max'),
   reasoning: 'low',
   prompt: 'How many positive divisors does 360 have? Answer with the number.',
 });
@@ -122,6 +122,8 @@ console.log(text, usage.outputTokens);
 ```
 
 The thoughts are not part of the response, so `reasoningText` stays empty. They count as output tokens.
+
+With `'high'`, a question with one right result, such as a calculation, is answered twice and the results are compared. If they differ, Arka answers again. Every attempt counts in `usage`.
 
 ### Structured Output
 
@@ -140,7 +142,7 @@ const arka = createOpenAICompatible({
 });
 
 const { output } = await generateText({
-  model: arka('arka-1.2-max'),
+  model: arka('arka-1.3-max'),
   output: Output.object({
     schema: z.object({
       title: z.string(),
@@ -167,7 +169,7 @@ const arka = createOpenAICompatible({
 });
 
 const { text } = await generateText({
-  model: arka('arka-1.2-max'),
+  model: arka('arka-1.3-max'),
   tools: {
     getOrder: tool({
       description: 'Look up an order by its number',
@@ -196,7 +198,7 @@ const arka = createOpenAICompatible({
 });
 
 const { text } = await generateText({
-  model: arka('arka-1.2-max'),
+  model: arka('arka-1.3-max'),
   messages: [
     {
       role: 'user',
@@ -216,6 +218,43 @@ console.log(text);
 ```
 
 A request can carry up to 10 images as PNG, JPEG, WebP or GIF, each up to 10 MB.
+
+### Audio Input
+
+Arka hears speech. Send a recording as a file part:
+
+```ts
+import { createOpenAICompatible } from '@ai-sdk/openai-compatible';
+import { generateText } from 'ai';
+import { readFile } from 'node:fs/promises';
+
+const arka = createOpenAICompatible({
+  name: 'arka',
+  apiKey: process.env.ARKA_API_KEY,
+  baseURL: 'https://api.builditomi.com/v1',
+});
+
+const { text } = await generateText({
+  model: arka('arka-1.3-max'),
+  messages: [
+    {
+      role: 'user',
+      content: [
+        { type: 'text', text: 'List the decisions made in this meeting.' },
+        {
+          type: 'file',
+          mediaType: 'audio/mpeg',
+          data: await readFile('./meeting.mp3'),
+        },
+      ],
+    },
+  ],
+});
+
+console.log(text);
+```
+
+A request can carry up to 10 recordings as MP3 or WAV, each up to 10 minutes and 20 MB. Sound counts as 10 input tokens a second.
 
 ## Resources
 
