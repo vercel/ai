@@ -1171,4 +1171,33 @@ console.log(text);`,
     websiteUrl: 'https://clawfetch.ai',
     npmUrl: 'https://www.npmjs.com/package/@clawfetch/ai-sdk',
   },
+  {
+    slug: 'crypto-ai-sdk-tools',
+    name: 'Crypto Market Data Tools (Siebly)',
+    description:
+      'Read-only AI SDK toolset for live Hyperliquid perpetuals (mid prices, funding rates, open interest, candles, order books, public wallet summaries) and cross-exchange market data across 10 exchanges (Hyperliquid, Binance, Bybit, OKX, Bitget, KuCoin, Gate.io, Coinbase, Kraken, and HTX). No API keys required.',
+    packageName: 'crypto-ai-sdk-tools',
+    tags: ['crypto', 'finance', 'market-data', 'hyperliquid', 'defi'],
+    installCommand: {
+      pnpm: 'pnpm add crypto-ai-sdk-tools',
+      npm: 'npm install crypto-ai-sdk-tools',
+      yarn: 'yarn add crypto-ai-sdk-tools',
+      bun: 'bun add crypto-ai-sdk-tools',
+    },
+    codeExample: `import { generateText, isStepCount } from 'ai';
+import { createCryptoMarketTools } from 'crypto-ai-sdk-tools';
+
+const { text } = await generateText({
+  model: 'anthropic/claude-sonnet-4.5',
+  prompt:
+    'Compare BTC order book depth across Hyperliquid, Binance, OKX, and Coinbase, and list the top 3 positive Hyperliquid funding rates.',
+  tools: createCryptoMarketTools(),
+  stopWhen: isStepCount(5),
+});
+
+console.log(text);`,
+    docsUrl: 'https://github.com/harbourlark/crypto-ai-sdk-tools#readme',
+    websiteUrl: 'https://siebly.com',
+    npmUrl: 'https://www.npmjs.com/package/crypto-ai-sdk-tools',
+  },
 ];
