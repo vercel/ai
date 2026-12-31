@@ -80,16 +80,13 @@ export function composeDeepgramSpeechModelId({
   const upstreamLanguage = voiceLanguage || requestedLanguage || 'en';
   const upstreamModelId = `${family}-${name}-${upstreamLanguage}`;
 
-  // A voice must not change the model: `aura` with `aura-2-thalia-en`, or with
-  // `2-thalia`, which composes to an Aura-2 ID.
-  const voiceFamily = getVoiceFamily(voiceName) ?? family;
-  const otherFamily = [voiceFamily, getVoiceFamily(upstreamModelId)].find(
-    candidate => candidate !== family,
-  );
-  if (otherFamily != null) {
+  // A full voice name must not change the model, such as `aura` with
+  // `aura-2-thalia-en`.
+  const voiceFamily = getVoiceFamily(voiceName);
+  if (voiceFamily != null && voiceFamily !== family) {
     throw new InvalidArgumentError({
       argument: 'voice',
-      message: `Deepgram voice "${sanitizeWarningText(voiceName)}" belongs to "${otherFamily}" and cannot be used with speech model "${modelId}". Use a "${modelId}" voice, or the speech model "${otherFamily}".`,
+      message: `Deepgram voice "${sanitizeWarningText(voiceName)}" belongs to "${voiceFamily}" and cannot be used with speech model "${modelId}". Use a "${modelId}" voice, or the speech model "${voiceFamily}".`,
     });
   }
 

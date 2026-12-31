@@ -3,6 +3,7 @@ import { convertArrayToReadableStream } from '@ai-sdk/provider-utils/test';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { createDeepgram } from './deepgram-provider';
 import type { DeepgramSpeechModel } from './deepgram-speech-model';
+import { sanitizeWarningText } from './deepgram-warning-text';
 
 type CallOptions = { voice?: string; language?: string };
 
@@ -64,6 +65,7 @@ describe.each([
     ['aura-2', { voice: 'thalia' }, 'aura-2-thalia-en'],
     ['aura-2', { voice: 'celeste', language: 'es' }, 'aura-2-celeste-es'],
     ['flux', { voice: 'haley' }, 'flux-haley-en'],
+    ['aura', { voice: '2-thalia' }, 'aura-2-thalia-en'],
     // Full names of the same family.
     ['aura', { voice: 'aura-asteria-en' }, 'aura-asteria-en'],
     ['aura-2', { voice: 'aura-2-thalia-en' }, 'aura-2-thalia-en'],
@@ -89,6 +91,7 @@ describe.each([
     ['aura-2', {}, 'aura-2-thalia-en'],
     ['aura-2', { voice: '  ' }, 'aura-2-thalia-en'],
     ['aura-2', { language: 'en' }, 'aura-2-thalia-en'],
+    ['aura-2', { language: '' }, 'aura-2-thalia-en'],
     ['flux', {}, 'flux-alexis-en'],
     // Full model IDs.
     ['aura-2-helena-en', {}, 'aura-2-helena-en'],
@@ -111,6 +114,16 @@ describe.each([
         feature: 'language',
         details:
           'Deepgram voice "aura-2-celeste-es" includes its language. Language parameter "en" was ignored.',
+      },
+    ],
+    [
+      'aura-2',
+      { voice: 'aura-2-celeste-es', language: 'e\nn' },
+      'aura-2-celeste-es',
+      {
+        type: 'unsupported',
+        feature: 'language',
+        details: `Deepgram voice "aura-2-celeste-es" includes its language. Language parameter "${sanitizeWarningText('e\nn')}" was ignored.`,
       },
     ],
     [
@@ -146,7 +159,6 @@ describe.each([
   it.each([
     ['aura', 'aura-2-thalia-en', 'aura-2'],
     ['aura', 'aura-2-thalia', 'aura-2'],
-    ['aura', '2-thalia', 'aura-2'],
     ['aura-2', 'aura-asteria-en', 'aura'],
     ['aura-2', 'flux-haley-en', 'flux'],
     ['flux', 'aura-2-thalia-en', 'aura-2'],

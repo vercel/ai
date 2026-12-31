@@ -1252,17 +1252,20 @@ describe('Deepgram Aura speech streaming', () => {
     expect(socket.send).not.toHaveBeenCalled();
   });
 
-  it('errors the stream when a text part requests another voice', async () => {
-    const result = await model('aura-2').doStream({
-      text: text('Hello', { type: 'text', text: 'Hi', voice: 'helena' }),
-      voice: 'thalia',
-    });
-    const parts = convertReadableStreamToArray(result.stream);
-    const socket = MockWebSocket.instances[0];
-    socket.open();
-    await expect(parts).rejects.toThrow('single voice per stream ("thalia")');
-    expect(socket.close).toHaveBeenCalled();
-  });
+  it.each(['helena', 'aura-2-helena-en', 'aura-2-thalia-es', 'flux-thalia-en'])(
+    'errors the stream when a text part requests another voice (%s)',
+    async partVoice => {
+      const result = await model('aura-2').doStream({
+        text: text('Hello', { type: 'text', text: 'Hi', voice: partVoice }),
+        voice: 'thalia',
+      });
+      const parts = convertReadableStreamToArray(result.stream);
+      const socket = MockWebSocket.instances[0];
+      socket.open();
+      await expect(parts).rejects.toThrow('single voice per stream ("thalia")');
+      expect(socket.close).toHaveBeenCalled();
+    },
+  );
 
   it.each([
     ['aura-2', 'aura-2-thalia-en', 'thalia'],
