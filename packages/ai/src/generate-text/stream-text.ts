@@ -3050,6 +3050,8 @@ class DefaultStreamTextResult<
                   return;
                 }
 
+                const hadFirstChunkTimeout = firstChunkTimeoutId != null;
+                const hadChunkTimeout = chunkTimeoutId != null;
                 clearModelOutputTimeouts();
                 const error = wrapGatewayError(value.error);
                 const isToolChoiceViolation =
@@ -3145,6 +3147,15 @@ class DefaultStreamTextResult<
                   callbackStreamRetryCount < 1;
 
                 if (!automaticRetry && !callbackRetry) {
+                  // An error part does not necessarily end the provider stream.
+                  // Restore the timers that were paused while handling the error
+                  // so a silent, still-open stream cannot wait indefinitely.
+                  if (hadFirstChunkTimeout) {
+                    startFirstChunkTimeout();
+                  }
+                  if (hadChunkTimeout) {
+                    resetChunkTimeout();
+                  }
                   flushBufferedAttemptParts();
                   errorsHandledForStreamRetry.add(value.error);
                   controller.enqueue(value);
