@@ -295,6 +295,10 @@ describe('convertToolResultPart', () => {
       value: [{ type: 'image', data: '', url: '' }],
     },
     {
+      name: 'search results that carry a text snippet',
+      value: [{ type: 'file', name: 'a.ts', text: 'match on line 3' }],
+    },
+    {
       name: 'media blocks that only carry an id',
       value: [{ type: 'file', id: 'report-1', name: 'report.pdf' }],
     },

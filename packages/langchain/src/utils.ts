@@ -176,7 +176,9 @@ function hasMediaPayload(block: Record<string, unknown>): boolean {
     return true;
   }
 
-  if (isNonEmptyString(block.text)) {
+  // Plain-text file blocks. Other objects can carry a text field too
+  // (e.g. search results), so only count it for source_type 'text'.
+  if (block.source_type === 'text' && isNonEmptyString(block.text)) {
     return true;
   }
 
