@@ -1171,4 +1171,36 @@ console.log(text);`,
     websiteUrl: 'https://clawfetch.ai',
     npmUrl: 'https://www.npmjs.com/package/@clawfetch/ai-sdk',
   },
+  {
+    slug: 'nativ',
+    name: 'Nativ',
+    description:
+      'Translation and localization tools for agents. Translates one text or a list of related texts into more than 100 languages, using the brand voice, glossary, style guides and translation memory of your Nativ workspace. The agent can also look up approved wording before it translates, and save a translation once a person has approved it.',
+    packageName: 'nativ-vercel-ai',
+    tags: ['translation', 'localization', 'i18n'],
+    apiKeyEnvName: 'NATIV_API_KEY',
+    installCommand: {
+      pnpm: 'pnpm add nativ-vercel-ai ai zod',
+      npm: 'npm install nativ-vercel-ai ai zod',
+      yarn: 'yarn add nativ-vercel-ai ai zod',
+      bun: 'bun add nativ-vercel-ai ai zod',
+    },
+    codeExample: `import { generateText, isStepCount } from 'ai';
+import { createNativTools } from 'nativ-vercel-ai';
+
+const { text } = await generateText({
+  model: 'openai/gpt-5-mini',
+  tools: createNativTools(),
+  stopWhen: isStepCount(5),
+  prompt:
+    'Translate "Summer starts here" into French and German in our brand voice. It is the headline of a shop window.',
+});
+
+console.log(text);`,
+    docsUrl:
+      'https://www.usenativ.com/integrations/agent-frameworks/#vercel-ai-sdk',
+    apiKeyUrl: 'https://dashboard.usenativ.com/settings?tab=api-keys',
+    websiteUrl: 'https://www.usenativ.com',
+    npmUrl: 'https://www.npmjs.com/package/nativ-vercel-ai',
+  },
 ];
