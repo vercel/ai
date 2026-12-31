@@ -1171,4 +1171,38 @@ console.log(text);`,
     websiteUrl: 'https://clawfetch.ai',
     npmUrl: 'https://www.npmjs.com/package/@clawfetch/ai-sdk',
   },
+  {
+    slug: 'peoplesearch',
+    name: 'PeopleSearch.im',
+    description:
+      'People search for agents. Describe the professionals you need in plain words, open the ones that fit, and find or verify their work emails. Searching is free, opening a person costs one credit, and a lookup that finds nothing is not charged. Paid tools can wait for approval.',
+    packageName: 'peoplesearch-ai-sdk',
+    tags: ['people-search', 'recruiting', 'sales', 'email', 'enrichment'],
+    apiKeyEnvName: 'PEOPLESEARCH_API_KEY',
+    installCommand: {
+      pnpm: 'pnpm add peoplesearch-ai-sdk',
+      npm: 'npm install peoplesearch-ai-sdk',
+      yarn: 'yarn add peoplesearch-ai-sdk',
+      bun: 'bun add peoplesearch-ai-sdk',
+    },
+    codeExample: `import { generateText, isStepCount } from 'ai';
+import { peopleSearchTools } from 'peoplesearch-ai-sdk';
+
+// searchPeople is free. openPerson spends 1 credit, or 2 with a work email.
+const { searchPeople, openPerson } = peopleSearchTools();
+
+const { text } = await generateText({
+  model: 'anthropic/claude-sonnet-5.6',
+  prompt:
+    'Find heads of talent at fintech companies in London, open the best fit for a 50-person startup and explain why.',
+  tools: { searchPeople, openPerson },
+  stopWhen: isStepCount(5),
+});
+
+console.log(text);`,
+    docsUrl: 'https://peoplesearch.im/developers/cookbooks/vercel-ai-sdk',
+    apiKeyUrl: 'https://peoplesearch.im/developers#api-keys',
+    websiteUrl: 'https://peoplesearch.im',
+    npmUrl: 'https://www.npmjs.com/package/peoplesearch-ai-sdk',
+  },
 ];
