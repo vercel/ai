@@ -14,7 +14,6 @@ export type GatewaySpeechModelId =
   | 'elevenlabs/music-v2.5'
   | 'elevenlabs/sound-effects-v2'
   | 'fish-audio/drama-3'
-  | 'fish-audio/s1'
   | 'fish-audio/s2-pro'
   | 'fish-audio/s2.1-pro'
   | 'fish-audio/s3-pro'

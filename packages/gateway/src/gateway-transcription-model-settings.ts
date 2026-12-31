@@ -12,7 +12,6 @@ export type GatewayTranscriptionModelId =
   | 'elevenlabs/scribe-v2-realtime'
   | 'elevenlabs/scribe-v3'
   | 'elevenlabs/scribe-v3-live'
-  | 'fish-audio/transcribe-1'
   | 'fish-audio/transcribe-2-pro'
   | 'google/gemini-3.5-transcribe'
   | 'google/gemini-3.5-transcribe-live'
