@@ -900,6 +900,37 @@ console.log(text);`,
     npmUrl: 'https://www.npmjs.com/package/@olostep/ai-sdk',
   },
   {
+    slug: 'equibles',
+    name: 'Equibles',
+    description:
+      'Stock market research tools for AI agents. Search SEC filings and earnings call transcripts and read the matching lines, and fetch financial statements, daily prices, insider trades, 13F holders, short interest, company guidance and analyst estimates.',
+    packageName: 'equibles-ai-sdk',
+    tags: ['finance', 'stocks', 'sec-filings', 'earnings-calls'],
+    apiKeyEnvName: 'EQUIBLES_API_KEY',
+    installCommand: {
+      pnpm: 'pnpm add equibles-ai-sdk',
+      npm: 'npm install equibles-ai-sdk',
+      yarn: 'yarn add equibles-ai-sdk',
+      bun: 'bun add equibles-ai-sdk',
+    },
+    codeExample: `import { generateText, isStepCount } from 'ai';
+import { equiblesTools } from 'equibles-ai-sdk';
+
+const { text } = await generateText({
+  model: 'anthropic/claude-sonnet-5.5',
+  prompt:
+    'What did NVIDIA guide for next quarter, and have insiders bought or sold since?',
+  tools: equiblesTools(),
+  stopWhen: isStepCount(8),
+});
+
+console.log(text);`,
+    docsUrl: 'https://equibles.com/docs/api/ai-sdk',
+    apiKeyUrl: 'https://equibles.com/dashboard/apikeys',
+    websiteUrl: 'https://equibles.com',
+    npmUrl: 'https://www.npmjs.com/package/equibles-ai-sdk',
+  },
+  {
     slug: 'cleave',
     name: 'Cleave',
     description:
