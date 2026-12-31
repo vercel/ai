@@ -58,6 +58,7 @@ export async function callCompletionApi({
     setLoading(true);
     setError(undefined);
 
+    getAbortController?.()?.abort();
     setAbortController(abortController);
 
     // Empty the completion immediately.
@@ -156,7 +157,7 @@ export async function callCompletionApi({
       }
     }
 
-    if (onFinish) {
+    if (onFinish && isCurrentRequest()) {
       onFinish(prompt, result);
     }
 
@@ -167,10 +168,8 @@ export async function callCompletionApi({
       return null;
     }
 
-    if (err instanceof Error) {
-      if (onError) {
-        onError(err);
-      }
+    if (err instanceof Error && onError && isCurrentRequest()) {
+      onError(err);
     }
 
     if (isCurrentRequest()) {
