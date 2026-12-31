@@ -1,7 +1,8 @@
 // Full voice model IDs (`<family>-<voice>-<language>`), or a voice family
 // ('aura', 'aura-2', 'flux') that composes the model ID from the `voice` and
 // `language` options ('aura-2' + 'thalia' + 'en' → 'aura-2-thalia-en',
-// 'flux' + 'haley' + 'en' → 'flux-haley-en'). Full voice lists:
+// 'flux' + 'haley' + 'en' → 'flux-haley-en'). The `voice`
+// option can also be the full name of a voice of the family. Voice lists:
 // https://developers.deepgram.com/docs/tts-models (Aura) and
 // https://developers.deepgram.com/docs/flux-tts/voices (Flux TTS).
 export type DeepgramSpeechModelId =
