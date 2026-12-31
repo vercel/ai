@@ -160,8 +160,29 @@ export const deepgramTranscriptionModelIds = [
   'nova-3-medical',
 ] as const;
 
+type DeepgramSpeechVoiceFamilyName = (typeof deepgramSpeechModelIds)[number];
+
+/** English voices used when no voice is set, by voice family. */
+const deepgramSpeechDefaultVoices: Record<
+  DeepgramSpeechVoiceFamilyName,
+  string
+> = {
+  // The default of Deepgram's API.
+  aura: 'asteria',
+  // The first featured voice, https://developers.deepgram.com/docs/tts-models.
+  'aura-2': 'thalia',
+  // The default of Deepgram's CLI.
+  flux: 'alexis',
+};
+
 export function getDeepgramSpeechModelEntry(modelId: string) {
-  const voiceFamily = deepgramSpeechModelIds.some(id => id === modelId);
+  // The listed IDs are voice families: the voice and language call options
+  // select the upstream model.
+  const name = deepgramSpeechModelIds.find(id => id === modelId);
+  const voiceFamily =
+    name == null
+      ? undefined
+      : { name, defaultVoice: deepgramSpeechDefaultVoices[name] };
   // Flux TTS voices (`flux-<voice>-<language>`) are served only by /v2/speak;
   // Aura voices only by /v1/speak.
   const flux = modelId === 'flux' || modelId.startsWith('flux-');
@@ -181,7 +202,12 @@ export function getDeepgramSpeechModelEntry(modelId: string) {
     },
     requestConfig: { speech: { voiceFamily, flux } },
   } as const satisfies ModelEntry<{
-    speech: { voiceFamily: boolean; flux: boolean };
+    speech: {
+      voiceFamily:
+        | { name: DeepgramSpeechVoiceFamilyName; defaultVoice: string }
+        | undefined;
+      flux: boolean;
+    };
   }>;
 }
 export function getDeepgramTranscriptionModelEntry(modelId: string) {

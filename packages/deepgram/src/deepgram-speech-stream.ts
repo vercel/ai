@@ -226,6 +226,12 @@ export async function streamDeepgramSpeech(
     family.length,
     upstreamModelId.lastIndexOf('-'),
   );
+  // The names a text part can use for the voice of the stream.
+  const streamVoiceNames = [
+    streamVoice,
+    `${family}${streamVoice}`,
+    upstreamModelId,
+  ];
   const timestamp = config._internal?.currentDate?.() ?? new Date();
   let finished = false;
   let cleanup: (closeCode?: number) => void = () => {};
@@ -358,7 +364,10 @@ export async function streamDeepgramSpeech(
                 const { done, value } = await reader.read();
                 if (done || finished) break;
                 const partVoice = value.voice?.trim();
-                if (partVoice != null && partVoice !== streamVoice) {
+                if (
+                  partVoice != null &&
+                  !streamVoiceNames.includes(partVoice)
+                ) {
                   throw new InvalidArgumentError({
                     argument: 'text',
                     message: `Deepgram streaming speech uses a single voice per stream ("${streamVoice}"); a text part requested "${partVoice}".`,
