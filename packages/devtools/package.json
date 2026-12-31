@@ -49,7 +49,7 @@
     "@ai-sdk/provider-utils": "workspace:*",
     "@hono/node-server": "^2.1.6",
     "ai": "workspace:*",
-    "hono": "^4.13.16"
+    "hono": "^4.13.26"
   },
   "devDependencies": {
     "@radix-ui/react-collapsible": "^1.1.12",
