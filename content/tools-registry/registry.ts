@@ -1171,4 +1171,35 @@ console.log(text);`,
     websiteUrl: 'https://clawfetch.ai',
     npmUrl: 'https://www.npmjs.com/package/@clawfetch/ai-sdk',
   },
+  {
+    slug: 'firma',
+    name: 'Firma',
+    description:
+      'Send documents for e-signature from Firma templates, track the signing progress of one request or up to 100 in one call, and download signed PDFs, with approval before sending.',
+    packageName: '@firma-dev/ai-sdk-tools',
+    tags: ['approval', 'e-signature'],
+    apiKeyEnvName: 'FIRMA_API_KEY',
+    installCommand: {
+      pnpm: 'pnpm add @firma-dev/ai-sdk-tools',
+      npm: 'npm install @firma-dev/ai-sdk-tools',
+      yarn: 'yarn add @firma-dev/ai-sdk-tools',
+      bun: 'bun add @firma-dev/ai-sdk-tools',
+    },
+    codeExample: `import { generateText, isStepCount } from 'ai';
+import { firmaTools } from '@firma-dev/ai-sdk-tools';
+
+const { text } = await generateText({
+  model: 'openai/gpt-5-mini',
+  prompt:
+    'Which of my signing requests are still in progress, and who has not signed yet?',
+  tools: firmaTools(),
+  stopWhen: isStepCount(5),
+});
+
+console.log(text);`,
+    docsUrl: 'https://docs.firma.dev/guides/vercel-ai-sdk-integration',
+    apiKeyUrl: 'https://app.firma.dev',
+    websiteUrl: 'https://firma.dev',
+    npmUrl: 'https://www.npmjs.com/package/@firma-dev/ai-sdk-tools',
+  },
 ];
