@@ -1171,4 +1171,37 @@ console.log(text);`,
     websiteUrl: 'https://clawfetch.ai',
     npmUrl: 'https://www.npmjs.com/package/@clawfetch/ai-sdk',
   },
+  {
+    slug: 'mirabase',
+    name: 'Mirabase',
+    description:
+      'Give agents a shared, versioned workspace. Tools to search files by meaning, answer questions with citations, and read, write and list files, with one Space per end user.',
+    packageName: '@mirabase/vercel-ai',
+    tags: ['memory', 'rag', 'files', 'citations'],
+    apiKeyEnvName: 'MIRABASE_API_KEY',
+    installCommand: {
+      pnpm: 'pnpm add @mirabase/vercel-ai @mirabase/sdk',
+      npm: 'npm install @mirabase/vercel-ai @mirabase/sdk',
+      yarn: 'yarn add @mirabase/vercel-ai @mirabase/sdk',
+      bun: 'bun add @mirabase/vercel-ai @mirabase/sdk',
+    },
+    codeExample: `import { generateText, isStepCount } from 'ai';
+import { Mirabase } from '@mirabase/sdk/developer';
+import { mirabaseTools } from '@mirabase/vercel-ai';
+
+// Reads MIRABASE_API_KEY. One Space per end user.
+const mb = await new Mirabase().spaceFor('user-42');
+
+const { text } = await generateText({
+  model: 'openai/gpt-5-mini',
+  tools: mirabaseTools({ client: mb }),
+  stopWhen: isStepCount(5),
+  prompt: 'What did we decide about the launch? Cite the files you used.',
+});
+
+console.log(text);`,
+    docsUrl: 'https://mirabase.io/developers/integrations#vercel-ai-sdk',
+    websiteUrl: 'https://mirabase.io',
+    npmUrl: 'https://www.npmjs.com/package/@mirabase/vercel-ai',
+  },
 ];
