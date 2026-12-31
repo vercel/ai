@@ -10,7 +10,10 @@
 export function combineHeaders(
   ...headers: Array<Record<string, string | undefined> | undefined>
 ): Record<string, string | undefined> {
-  const combinedHeaders: Record<string, string | undefined> = {};
+  // Null-prototype record so a header named `__proto__` is stored as a
+  // regular entry instead of being swallowed by the Object.prototype setter.
+  const combinedHeaders: Record<string, string | undefined> =
+    Object.create(null);
   const keysByLowerCaseName = new Map<string, string>();
 
   for (const currentHeaders of headers) {
