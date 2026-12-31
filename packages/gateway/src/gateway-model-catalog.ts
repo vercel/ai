@@ -3153,10 +3153,6 @@ export const gatewayModelDefinitions = {
       },
     },
     'fish-audio/drama-3': { providers: ['fish-audio'] },
-    'fish-audio/s1': {
-      providers: ['fish-audio'],
-      overrides: { fishAudio: { normalizeLoudness: false } },
-    },
     'fish-audio/s2-pro': { providers: ['fish-audio'] },
     'fish-audio/s2.1-pro': { providers: ['fish-audio'] },
     'fish-audio/s3-pro': { providers: ['fish-audio'] },
@@ -3234,7 +3230,6 @@ export const gatewayModelDefinitions = {
     },
     'elevenlabs/scribe-v3': { providers: ['elevenlabs'] },
     'elevenlabs/scribe-v3-live': { providers: ['elevenlabs'] },
-    'fish-audio/transcribe-1': { providers: ['fish-audio'] },
     'fish-audio/transcribe-2-pro': { providers: ['fish-audio'] },
     'google/gemini-3.5-transcribe': { providers: ['google'] },
     'google/gemini-3.5-transcribe-live': { providers: ['google'] },
