@@ -1,5 +1,11 @@
 # @ai-sdk/harness-opencode
 
+## 2.0.18
+
+### Patch Changes
+
+- f86e2d7: fix(harness-opencode): preserve output on resume after compaction or retry
+
 ## 2.0.17
 
 ### Patch Changes
