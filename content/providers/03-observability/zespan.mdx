@@ -1,0 +1,84 @@
+---
+title: Zespan
+description: Record AI SDK calls in Zespan, find what went wrong and fix it.
+---
+
+# Zespan
+
+[Zespan](https://zespan.com) is the reliability platform for AI agents. It catches what your agent got wrong when nothing crashed, shows the exact step and why, and drafts the fix.
+
+The Zespan TypeScript SDK connects to AI SDK telemetry. It records `generateText`, `streamText`, `generateObject`, tool calls, `embed` and `embedMany`, with token usage and latency.
+
+## Setup
+
+Sign up at [app.zespan.com](https://app.zespan.com), create a project and copy its API key.
+
+Install the Zespan SDK and the AI SDK OpenTelemetry package:
+
+<InstallPackages packages="@zespan/sdk @ai-sdk/otel" />
+
+```bash filename=".env"
+ZESPAN_API_KEY="your-zespan-api-key"
+```
+
+Initialize Zespan once at startup, then pass the returned `telemetry` settings to the calls you want to record:
+
+```ts
+import { instrumentVercelAI, zespan } from '@zespan/sdk';
+import { generateText, isStepCount, tool } from 'ai';
+import { openai } from '@ai-sdk/openai';
+import { z } from 'zod';
+
+zespan.init({ apiKey: process.env.ZESPAN_API_KEY! });
+const { telemetry } = instrumentVercelAI();
+
+const { text } = await generateText({
+  model: openai('gpt-6-luna'),
+  prompt: 'Where is order DEMO-1?',
+  tools: {
+    lookup_order: tool({
+      description: 'Return the status of an order.',
+      inputSchema: z.object({ order_id: z.string() }),
+      execute: async () => ({ status: 'shipped' }),
+    }),
+  },
+  stopWhen: isStepCount(3),
+  telemetry,
+});
+
+console.log(text);
+```
+
+This example uses AI SDK 7. For Zespan to record it, use Node.js 22.12 or later. On AI SDK 6, install `@zespan/sdk` without `@ai-sdk/otel`, use `stepCountIs(3)` in place of `isStepCount(3)`, and pass the settings as `experimental_telemetry`.
+
+## Bundled apps
+
+In a bundled app, a Next.js standalone build for example, passing `telemetry` is not enough on its own. Also add this once, in the file where you call `zespan.init()`. It records your AI SDK calls, also those without `telemetry`:
+
+```ts
+import { registerTelemetry } from 'ai';
+import { LegacyOpenTelemetry } from '@ai-sdk/otel';
+import { instrumentVercelAI } from '@zespan/sdk';
+
+registerTelemetry(new LegacyOpenTelemetry({ tracer: instrumentVercelAI().tracer }));
+```
+
+## What you see
+
+The call in the setup example is one trace: each model request with its tokens, and the `lookup_order` call with its arguments and result.
+
+To keep text out of traces, pass `storePrompts: false` and `storeToolIO: false` to `zespan.init()`.
+
+## After the trace
+
+- **Issues**: repeated failures, and runs that went wrong without an error, are grouped into one issue with its examples.
+- **Cause and fix**: each open issue shows the step, the likely reason and a suggested fix to review.
+- **Prevention**: guardrails you call inside a tool can stop a tool call before it runs. Policies drafted for an issue are tried on your past runs before you apply them.
+- **Governance**: versioned policies, an audit log and evidence packs for SOC 2, the EU AI Act and ISO/IEC 42001.
+
+Drafted policies and evidence packs need a paid plan.
+
+## Resources
+
+- [Zespan Vercel AI SDK guide](https://docs.zespan.com/sdk/integrations/vercel-ai)
+- [Zespan TypeScript SDK](https://docs.zespan.com/sdk/typescript)
