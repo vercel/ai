@@ -3885,7 +3885,7 @@ export class AnthropicLanguageModel implements LanguageModelV4 {
         const error = result.value.error;
 
         if (!isProviderStreamError(error)) {
-          throw new Error('Expected a normalized Anthropic stream error');
+          throw error;
         }
 
         throw new APICallError({
