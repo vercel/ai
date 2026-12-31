@@ -81,26 +81,55 @@ export function convertAnthropicUsage({
 
     if (executorIterations.length > 0) {
       const totals = executorIterations.reduce(
-        (acc, iter) => ({
-          input: acc.input + iter.input_tokens,
-          output: acc.output + iter.output_tokens,
-          cacheCreation:
-            acc.cacheCreation + (iter.cache_creation_input_tokens ?? 0),
-          cacheRead: acc.cacheRead + (iter.cache_read_input_tokens ?? 0),
-        }),
+        (acc, iter) => {
+          // When a per-iteration cache field is missing, the top-level
+          // usage already carries that iteration's contribution (the
+          // Anthropic API only omits the field on the iteration that the
+          // top-level value represents). Fall back to the top-level value
+          // for the `message` iteration so partial fields don't drop counts.
+            const messageCount = executorIterations.filter(
+              i => i.type === 'message',
+            ).length;
+            const iterCacheCreation =
+              iter.cache_creation_input_tokens != null
+                ? iter.cache_creation_input_tokens
+                : iter.type === 'message' && messageCount === 1
+                  ? (usage.cache_creation_input_tokens ?? 0)
+                  : 0;
+          const iterCacheRead =
+            iter.cache_read_input_tokens != null
+              ? iter.cache_read_input_tokens
+              : iter.type === 'message' && messageCount === 1
+                ? (usage.cache_read_input_tokens ?? 0)
+                : 0;
+          return {
+            input: acc.input + iter.input_tokens,
+            output: acc.output + iter.output_tokens,
+            cacheCreation: acc.cacheCreation + iterCacheCreation,
+            cacheRead: acc.cacheRead + iterCacheRead,
+          };
+        },
         { input: 0, output: 0, cacheCreation: 0, cacheRead: 0 },
       );
       inputTokens = totals.input;
       outputTokens = totals.output;
       if (
         executorIterations.some(
-          iter => iter.cache_creation_input_tokens != null,
+          iter =>
+            iter.cache_creation_input_tokens != null ||
+            (iter.type === 'message' &&
+              executorIterations.filter(i => i.type === 'message').length === 1),
         )
       ) {
         cacheCreationTokens = totals.cacheCreation;
       }
       if (
-        executorIterations.some(iter => iter.cache_read_input_tokens != null)
+        executorIterations.some(
+          iter =>
+            iter.cache_read_input_tokens != null ||
+            (iter.type === 'message' &&
+              executorIterations.filter(i => i.type === 'message').length === 1),
+        )
       ) {
         cacheReadTokens = totals.cacheRead;
       }
