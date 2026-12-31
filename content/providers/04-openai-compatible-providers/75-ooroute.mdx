@@ -1,0 +1,115 @@
+---
+title: OORoute
+description: Use the OORoute OpenAI-compatible API with the AI SDK.
+---
+
+# OORoute Provider
+
+[OORoute](https://ooroute.com/) provides OpenAI-compatible endpoints for text and image models. You can use its Chat Completions and Images endpoints with the AI SDK through `@ai-sdk/openai-compatible`.
+
+## Setup
+
+Install the OpenAI Compatible provider:
+
+<InstallPackages packages="@ai-sdk/openai-compatible" />
+
+Create an API key in the [OORoute console](https://ooroute.com/me?section=api-keys) and set it as a server-side environment variable:
+
+```bash
+export OOROUTE_API_KEY=sk_live_...
+```
+
+## Provider Instance
+
+Create an OORoute provider instance with `createOpenAICompatible`:
+
+```ts
+import { createOpenAICompatible } from '@ai-sdk/openai-compatible';
+
+const ooroute = createOpenAICompatible({
+  name: 'ooroute',
+  apiKey: process.env.OOROUTE_API_KEY,
+  baseURL: 'https://api.ooroute.com/v1',
+});
+```
+
+The provider sends the key as `Authorization: Bearer $OOROUTE_API_KEY`.
+
+## Language Models
+
+Create a language model by passing a published OORoute text model ID. The following IDs were live-verified for this guide: `deepseek-flash`, `claude-sonnet-5-5`, `gpt-6.2-sol`, and `gpt-6.3-astra`.
+
+```ts
+import { createOpenAICompatible } from '@ai-sdk/openai-compatible';
+import { generateText } from 'ai';
+
+const ooroute = createOpenAICompatible({
+  name: 'ooroute',
+  apiKey: process.env.OOROUTE_API_KEY,
+  baseURL: 'https://api.ooroute.com/v1',
+});
+
+const { text } = await generateText({
+  model: ooroute('gpt-6.2-sol'),
+  prompt: 'Explain idempotency keys in payment and media APIs in two sentences.',
+});
+
+console.log(text);
+```
+
+### Stream Text
+
+```ts
+import { createOpenAICompatible } from '@ai-sdk/openai-compatible';
+import { streamText } from 'ai';
+
+const ooroute = createOpenAICompatible({
+  name: 'ooroute',
+  apiKey: process.env.OOROUTE_API_KEY,
+  baseURL: 'https://api.ooroute.com/v1',
+});
+
+const result = streamText({
+  model: ooroute('deepseek-flash'),
+  prompt: 'List three best practices for polling async video jobs.',
+});
+
+for await (const textPart of result.textStream) {
+  process.stdout.write(textPart);
+}
+```
+
+## Image Models
+
+OORoute exposes OpenAI-compatible image generation at `POST https://api.ooroute.com/v1/images/generations`:
+
+```ts
+import { createOpenAICompatible } from '@ai-sdk/openai-compatible';
+import { generateImage } from 'ai';
+
+const ooroute = createOpenAICompatible({
+  name: 'ooroute',
+  apiKey: process.env.OOROUTE_API_KEY,
+  baseURL: 'https://api.ooroute.com/v1',
+});
+
+const { image } = await generateImage({
+  model: ooroute.imageModel('seedream-5.5'),
+  prompt: 'Minimalist studio product shot of a ceramic pour-over kettle on slate',
+  size: '1024x1024',
+});
+```
+
+## Supported Models and Capabilities
+
+- Authenticated model discovery: `GET https://api.ooroute.com/v1/models`
+- Public media catalog with model schemas and USD prices: `GET https://api.ooroute.com/api/v1/generation-models`
+- Anthropic Messages compatibility is also available at `https://api.ooroute.com/api` via `@ai-sdk/anthropic`.
+
+## Resources
+
+- [OORoute Quickstart](https://ooroute.com/docs)
+- [OORoute Compatible Protocols Guide](https://ooroute.com/docs/creation-platforms)
+- [OORoute Model Catalog](https://ooroute.com/models)
+- [OORoute Live Pricing](https://ooroute.com/pricing.md)
+- [AI SDK OpenAI Compatible provider](/providers/openai-compatible-providers)
