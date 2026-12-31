@@ -76,6 +76,10 @@ export type MoonshotAIReasoningControl =
   | 'effort'
   | 'unknown';
 
+export type MoonshotAIReasoningEffort = NonNullable<
+  MoonshotAILanguageModelOptions['reasoningEffort']
+>;
+
 /**
  * One row of the language model matrix. Every capability that differs between
  * models is one flat cell, and every listed model fills in every cell. Nothing
@@ -97,6 +101,8 @@ export type MoonshotAILanguageModelRow = {
   /** Accepts temperature, topP, and the frequency and presence penalties. */
   sampling: boolean;
   reasoning: MoonshotAIReasoningControl;
+  /** The `reasoning_effort` values accepted. Empty unless `reasoning` is `effort`. */
+  reasoningEfforts: readonly MoonshotAIReasoningEffort[];
   /** Loads tools from a system message (dynamic tool loading). */
   dynamicTools: ModelCapability;
 };
@@ -113,6 +119,7 @@ const languageModelDefinitions = {
     requiredToolChoice: true,
     sampling: true,
     reasoning: 'none',
+    reasoningEfforts: [],
     dynamicTools: false,
   },
   'moonshot-v1-8k': {
@@ -122,6 +129,7 @@ const languageModelDefinitions = {
     requiredToolChoice: true,
     sampling: true,
     reasoning: 'none',
+    reasoningEfforts: [],
     dynamicTools: false,
   },
   'moonshot-v1-32k': {
@@ -131,6 +139,7 @@ const languageModelDefinitions = {
     requiredToolChoice: true,
     sampling: true,
     reasoning: 'none',
+    reasoningEfforts: [],
     dynamicTools: false,
   },
   'moonshot-v1-128k': {
@@ -140,6 +149,7 @@ const languageModelDefinitions = {
     requiredToolChoice: true,
     sampling: true,
     reasoning: 'none',
+    reasoningEfforts: [],
     dynamicTools: false,
   },
   'moonshot-v1-8k-vision-preview': {
@@ -149,6 +159,7 @@ const languageModelDefinitions = {
     requiredToolChoice: true,
     sampling: true,
     reasoning: 'none',
+    reasoningEfforts: [],
     dynamicTools: false,
   },
   'moonshot-v1-32k-vision-preview': {
@@ -158,6 +169,7 @@ const languageModelDefinitions = {
     requiredToolChoice: true,
     sampling: true,
     reasoning: 'none',
+    reasoningEfforts: [],
     dynamicTools: false,
   },
   'moonshot-v1-128k-vision-preview': {
@@ -167,6 +179,7 @@ const languageModelDefinitions = {
     requiredToolChoice: true,
     sampling: true,
     reasoning: 'none',
+    reasoningEfforts: [],
     dynamicTools: false,
   },
   'kimi-k2.5': {
@@ -176,6 +189,7 @@ const languageModelDefinitions = {
     requiredToolChoice: true,
     sampling: false,
     reasoning: 'thinking',
+    reasoningEfforts: [],
     dynamicTools: false,
   },
   'kimi-k2.6': {
@@ -185,6 +199,7 @@ const languageModelDefinitions = {
     requiredToolChoice: false,
     sampling: false,
     reasoning: 'thinking-with-history',
+    reasoningEfforts: [],
     dynamicTools: false,
   },
   'kimi-k2.7-code': {
@@ -194,6 +209,7 @@ const languageModelDefinitions = {
     requiredToolChoice: false,
     sampling: false,
     reasoning: 'thinking-always-on',
+    reasoningEfforts: [],
     dynamicTools: false,
   },
   'kimi-k2.7-code-highspeed': {
@@ -203,6 +219,7 @@ const languageModelDefinitions = {
     requiredToolChoice: false,
     sampling: false,
     reasoning: 'thinking-always-on',
+    reasoningEfforts: [],
     dynamicTools: false,
   },
   'kimi-k3': {
@@ -212,6 +229,7 @@ const languageModelDefinitions = {
     requiredToolChoice: true,
     sampling: false,
     reasoning: 'effort',
+    reasoningEfforts: ['low', 'high', 'max'],
     dynamicTools: true,
   },
   'kimi-k3.1-pro': {
@@ -221,6 +239,7 @@ const languageModelDefinitions = {
     requiredToolChoice: true,
     sampling: false,
     reasoning: 'effort',
+    reasoningEfforts: ['low', 'high', 'max'],
     dynamicTools: true,
   },
   'kimi-k3.1-pro-highspeed': {
@@ -230,6 +249,17 @@ const languageModelDefinitions = {
     requiredToolChoice: true,
     sampling: false,
     reasoning: 'effort',
+    reasoningEfforts: ['low', 'high', 'max'],
+    dynamicTools: true,
+  },
+  'kimi-k3.2-flash': {
+    documented: true,
+    image: true,
+    video: true,
+    requiredToolChoice: true,
+    sampling: false,
+    reasoning: 'effort',
+    reasoningEfforts: ['low', 'medium', 'high', 'xhigh', 'max'],
     dynamicTools: true,
   },
 } as const satisfies Record<string, MoonshotAILanguageModelRow>;
@@ -258,7 +288,7 @@ function createLanguageModelEntry(row: MoonshotAILanguageModelRow) {
         reasoning: {
           support: reasons,
           ...(row.reasoning === 'effort'
-            ? { efforts: ['low', 'high', 'max'] }
+            ? { efforts: row.reasoningEfforts }
             : {}),
         },
         sampling: {
@@ -292,6 +322,7 @@ function createLanguageModelEntry(row: MoonshotAILanguageModelRow) {
     requestConfig: {
       language: {
         reasoning: row.reasoning,
+        reasoningEfforts: row.reasoningEfforts,
         dynamicTools: row.dynamicTools,
         supportsStructuredOutputs: true,
       },
@@ -300,6 +331,7 @@ function createLanguageModelEntry(row: MoonshotAILanguageModelRow) {
   return entry satisfies ModelEntry<{
     language: {
       reasoning: MoonshotAIReasoningControl;
+      reasoningEfforts: readonly MoonshotAIReasoningEffort[];
       dynamicTools: ModelCapability;
       supportsStructuredOutputs: boolean;
     };
@@ -335,6 +367,7 @@ const unlistedMoonshotV1Model: MoonshotAILanguageModelRow = {
   requiredToolChoice: true,
   sampling: true,
   reasoning: 'none',
+  reasoningEfforts: [],
   dynamicTools: false,
 };
 
@@ -346,6 +379,7 @@ const unknownModel: MoonshotAILanguageModelRow = {
   requiredToolChoice: true,
   sampling: true,
   reasoning: 'unknown',
+  reasoningEfforts: [],
   dynamicTools: 'unknown',
 };
 

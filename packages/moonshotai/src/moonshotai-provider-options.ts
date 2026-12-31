@@ -13,9 +13,22 @@ type MoonshotAIUnsupportedOptionKeys<Row> =
       ? 'thinking'
       : never);
 
+type MoonshotAINarrowedOptionValues<Row> = {
+  reasoningEffort: Row extends {
+    readonly reasoningEfforts: readonly (infer EFFORT extends string)[];
+  }
+    ? EFFORT
+    : string;
+};
+
 type MoonshotAIOptionsForRow<OPTIONS, Row> = [Row] extends [never]
   ? ExtensibleProviderOptions<OPTIONS>
-  : NarrowProviderOptions<OPTIONS, Row, MoonshotAIUnsupportedOptionKeys<Row>>;
+  : NarrowProviderOptions<
+      OPTIONS,
+      Row,
+      MoonshotAIUnsupportedOptionKeys<Row>,
+      MoonshotAINarrowedOptionValues<Row>
+    >;
 
 /** Model-aware MoonshotAI provider options derived from the model catalog. */
 export type MoonshotAIModelProviderOptions<
