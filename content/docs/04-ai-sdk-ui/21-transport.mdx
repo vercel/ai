@@ -33,8 +33,9 @@ const { messages, sendMessage } = useChat({
 
 <Note>
   You may import client-side transports from `ai/ui` in browser code so your
-  client bundle stays small and excludes server-only generation and gateway
-  code. Server-side transports such as `DirectChatTransport` remain on `ai`.
+  client bundle stays small and excludes generation and gateway code. Transports
+  such as `DirectChatTransport` are not included in `ai/ui`; import them from
+  `ai` when running an agent in the browser.
 </Note>
 
 ## Custom Transport Configuration
@@ -183,7 +184,7 @@ This is useful for:
 
 - **Server-side rendering**: Run the agent on the server without an API endpoint
 - **Testing**: Test chat functionality without network requests
-- **Single-process applications**: Desktop or CLI apps where client and agent run together
+- **Single-process applications**: Browser, desktop, or CLI apps where client and agent run together
 
 ```tsx
 import { useChat } from '@ai-sdk/react';
