@@ -47,6 +47,7 @@ import {
   type CohereLanguageModelEntry,
 } from './cohere-model-catalog';
 import { prepareTools } from './cohere-prepare-tools';
+import { cohereBilledUnitsSchema } from './cohere-billed-units';
 import { convertCohereUsage, type CohereUsage } from './convert-cohere-usage';
 import { convertToCohereChatPrompt } from './convert-to-cohere-chat-prompt';
 import { mapCohereFinishReason } from './map-cohere-finish-reason';
@@ -586,14 +587,7 @@ function resolveCohereThinking({
 // All fields are optional in the API specification, so every field is nullish.
 const cohereUsageSchema = () =>
   z.looseObject({
-    billed_units: z
-      .looseObject({
-        input_tokens: z.number().nullish(),
-        output_tokens: z.number().nullish(),
-        search_units: z.number().nullish(),
-        classifications: z.number().nullish(),
-      })
-      .nullish(),
+    billed_units: cohereBilledUnitsSchema().nullish(),
     tokens: z
       .looseObject({
         input_tokens: z.number().nullish(),

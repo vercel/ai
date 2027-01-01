@@ -1,5 +1,6 @@
 import { lazySchema, zodSchema } from '@ai-sdk/provider-utils';
 import { z } from 'zod/v4';
+import { cohereBilledUnitsSchema } from '../cohere-billed-units';
 
 // https://docs.cohere.com/v2/reference/rerank
 export type CohereRerankingInput = {
@@ -22,6 +23,11 @@ export const cohereRerankingResponseSchema = lazySchema(() =>
   zodSchema(
     z.object({
       id: z.string().nullish(),
+      // Some compatible endpoints omit meta or use a different shape.
+      meta: z
+        .object({ billed_units: cohereBilledUnitsSchema().nullish() })
+        .nullish()
+        .catch(undefined),
       results: z.array(
         z.object({
           index: z.number(),

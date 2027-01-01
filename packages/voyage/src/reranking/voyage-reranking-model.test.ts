@@ -93,6 +93,12 @@ describe('doRerank', () => {
       `);
     });
 
+    it('returns the total token count in provider metadata', () => {
+      expect(result.providerMetadata).toStrictEqual({
+        voyage: { usage: { totalTokens: 12 } },
+      });
+    });
+
     it('should return result with the correct response body', async () => {
       expect(result.response).toMatchInlineSnapshot(`
         {
@@ -207,5 +213,25 @@ describe('doRerank', () => {
         }
       `);
     });
+  });
+
+  it.each([
+    { usage: undefined, expected: undefined },
+    { usage: null, expected: undefined },
+    { usage: {}, expected: undefined },
+    {
+      usage: { total_tokens: 0 },
+      expected: { voyage: { usage: { totalTokens: 0 } } },
+    },
+  ])('maps token usage when present: $usage', async ({ usage, expected }) => {
+    server.urls['https://api.voyageai.com/v1/rerank'].response = {
+      type: 'json-value',
+      body: { data: [{ index: 0, relevance_score: 1 }], usage },
+    };
+    const result = await model.doRerank({
+      documents: { type: 'text', values: ['rain'] },
+      query: 'rain',
+    });
+    expect(result.providerMetadata).toStrictEqual(expected);
   });
 });

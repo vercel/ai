@@ -17,4 +17,5 @@ run(async () => {
   });
 
   print('Reranking:', result.ranking);
+  print('Billed units:', result.providerMetadata?.cohere?.billedUnits);
 });

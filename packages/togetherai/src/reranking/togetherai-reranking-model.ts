@@ -91,6 +91,15 @@ export class TogetherAIRerankingModel implements RerankingModelV4 {
         index: result.index,
         relevanceScore: result.relevance_score,
       })),
+      providerMetadata: {
+        togetherai: {
+          usage: {
+            promptTokens: response.usage.prompt_tokens,
+            completionTokens: response.usage.completion_tokens,
+            totalTokens: response.usage.total_tokens,
+          },
+        },
+      },
       response: {
         id: response.id ?? undefined,
         modelId: response.model ?? undefined,

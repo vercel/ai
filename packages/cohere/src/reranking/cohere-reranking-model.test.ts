@@ -98,8 +98,10 @@ describe('doRerank', () => {
       `);
     });
 
-    it('should not return provider metadata (use response body instead)', async () => {
-      expect(result.providerMetadata).toMatchInlineSnapshot(`undefined`);
+    it('returns billed search units separately from token counts', () => {
+      expect(result.providerMetadata).toStrictEqual({
+        cohere: { billedUnits: { searchUnits: 1 } },
+      });
     });
 
     it('should return result with the correct response', async () => {
@@ -202,8 +204,10 @@ describe('doRerank', () => {
       `);
     });
 
-    it('should not return provider metadata (use response body instead)', async () => {
-      expect(result.providerMetadata).toMatchInlineSnapshot(`undefined`);
+    it('returns billed search units separately from token counts', () => {
+      expect(result.providerMetadata).toStrictEqual({
+        cohere: { billedUnits: { searchUnits: 1 } },
+      });
     });
 
     it('should return result with the correct response', async () => {
@@ -308,7 +312,7 @@ describe('doRerank', () => {
       expect(await server.calls[0].requestBodyJson).not.toHaveProperty(
         'relevant_spans',
       );
-      expect(result.providerMetadata).toBeUndefined();
+      expect(result.providerMetadata?.cohere?.relevantSpans).toBeUndefined();
     });
 
     it('should return the relevant spans in the order of the ranking', async () => {
@@ -344,6 +348,9 @@ describe('doRerank', () => {
       expect(result.providerMetadata).toMatchInlineSnapshot(`
         {
           "cohere": {
+            "billedUnits": {
+              "inputTokens": 184,
+            },
             "relevantSpans": [
               {
                 "index": 3,
@@ -381,6 +388,33 @@ describe('doRerank', () => {
     });
   });
 
+  it.each([
+    { meta: { billed_units: 'unavailable' }, expected: undefined },
+    { meta: null, expected: undefined },
+    { meta: { billed_units: {} }, expected: undefined },
+    { meta: { billed_units: { search_units: null } }, expected: undefined },
+    { meta: { billed_units: { other_units: 3 } }, expected: undefined },
+    {
+      meta: { billed_units: { search_units: 0, input_tokens: 20 } },
+      expected: {
+        cohere: { billedUnits: { searchUnits: 0, inputTokens: 20 } },
+      },
+    },
+  ])(
+    'maps only the billed units reported in $meta',
+    async ({ meta, expected }) => {
+      server.urls['https://api.cohere.com/v2/rerank'].response = {
+        type: 'json-value',
+        body: { results: [{ index: 0, relevance_score: 1 }], meta },
+      };
+      const result = await model.doRerank({
+        documents: { type: 'text', values: ['rain'] },
+        query: 'rain',
+      });
+      expect(result.providerMetadata).toStrictEqual(expected);
+    },
+  );
+
   describe('response without meta', () => {
     it('should return result with the correct ranking', async () => {
       server.urls['https://api.cohere.com/v2/rerank'].response = {
@@ -403,6 +437,7 @@ describe('doRerank', () => {
         topN: 2,
       });
 
+      expect(result.providerMetadata).toBeUndefined();
       expect(result.ranking).toMatchInlineSnapshot(`
         [
           {
