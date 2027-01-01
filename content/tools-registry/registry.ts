@@ -1171,4 +1171,36 @@ console.log(text);`,
     websiteUrl: 'https://clawfetch.ai',
     npmUrl: 'https://www.npmjs.com/package/@clawfetch/ai-sdk',
   },
+  {
+    slug: 'mailtrap',
+    name: 'Mailtrap',
+    description:
+      'Send emails from your agents, with your own content or a template, test them in a sandbox before they reach real recipients, and read and reply to inbound email threads.',
+    packageName: 'mailtrap-ai-sdk',
+    tags: ['email', 'inbox', 'sandbox', 'agents'],
+    apiKeyEnvName: 'MAILTRAP_API_TOKEN',
+    installCommand: {
+      pnpm: 'pnpm add mailtrap-ai-sdk',
+      npm: 'npm install mailtrap-ai-sdk',
+      yarn: 'yarn add mailtrap-ai-sdk',
+      bun: 'bun add mailtrap-ai-sdk',
+    },
+    codeExample: `import { generateText, isStepCount } from 'ai';
+import { mailtrapTools } from 'mailtrap-ai-sdk';
+
+const { text } = await generateText({
+  model: 'openai/gpt-6-luna',
+  // The sender must be on a domain verified in Mailtrap.
+  tools: mailtrapTools({ from: 'hello@your-domain.com' }),
+  stopWhen: isStepCount(5),
+  prompt:
+    'Send a welcome email to jane@example.com and tell her about our free trial.',
+});
+
+console.log(text);`,
+    docsUrl: 'https://docs.mailtrap.io/integrations/guides/vercel/ai-sdk',
+    apiKeyUrl: 'https://mailtrap.io/settings/api-tokens',
+    websiteUrl: 'https://mailtrap.io',
+    npmUrl: 'https://www.npmjs.com/package/mailtrap-ai-sdk',
+  },
 ];
