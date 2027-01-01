@@ -1197,7 +1197,7 @@ const { text } = await generateText({
 
 console.log(text);`,
     docsUrl: 'https://ai-sdk.dev/providers/community-providers/mind',
-    apiKeyUrl: 'https://m-i-n-d.ai/developer',
+    apiKeyUrl: 'https://www.m-i-n-d.ai',
     websiteUrl: 'https://m-i-n-d.ai',
     npmUrl: 'https://www.npmjs.com/package/@astramindapp/ai-sdk',
   },
