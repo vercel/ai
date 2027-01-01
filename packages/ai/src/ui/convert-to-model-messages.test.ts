@@ -1887,6 +1887,136 @@ describe('convertToModelMessages', () => {
         },
       ]);
     });
+
+    it('should ignore a pending approval followed by a steering message', async () => {
+      const result = await convertToModelMessages([
+        {
+          role: 'assistant',
+          parts: [
+            {
+              type: 'reasoning',
+              text: 'Planning the operation.',
+              state: 'done',
+              providerMetadata: { anthropic: { signature: 'signature' } },
+            },
+            {
+              type: 'tool-run_bash',
+              state: 'approval-requested',
+              toolCallId: 'call-awaiting-approval',
+              input: { command: 'delete-data' },
+              approval: { id: 'approval-1' },
+            },
+            {
+              type: 'steering-message',
+              id: 'steer-1',
+              parts: [{ type: 'text', text: 'Stop the operation.' }],
+            },
+            { type: 'text', text: 'Understood.', state: 'done' },
+          ],
+        },
+      ]);
+
+      expect(result).toEqual([
+        {
+          role: 'assistant',
+          content: [
+            {
+              type: 'reasoning',
+              text: 'Planning the operation.',
+              providerOptions: { anthropic: { signature: 'signature' } },
+            },
+          ],
+        },
+        {
+          role: 'user',
+          content: [{ type: 'text', text: 'Stop the operation.' }],
+        },
+        {
+          role: 'assistant',
+          content: [{ type: 'text', text: 'Understood.' }],
+        },
+      ]);
+    });
+
+    it('should preserve a pending approval that follows a steering message', async () => {
+      const result = await convertToModelMessages([
+        {
+          role: 'assistant',
+          parts: [
+            {
+              type: 'steering-message',
+              id: 'steer-1',
+              parts: [{ type: 'text', text: 'Check the weather.' }],
+            },
+            {
+              type: 'tool-weather',
+              state: 'approval-requested',
+              toolCallId: 'call-awaiting-approval',
+              input: { city: 'Tokyo' },
+              approval: { id: 'approval-1' },
+            },
+          ],
+        },
+      ]);
+
+      expect(result).toEqual([
+        {
+          role: 'user',
+          content: [{ type: 'text', text: 'Check the weather.' }],
+        },
+        {
+          role: 'assistant',
+          content: [
+            {
+              type: 'tool-call',
+              toolCallId: 'call-awaiting-approval',
+              toolName: 'weather',
+              input: { city: 'Tokyo' },
+              providerExecuted: undefined,
+            },
+            {
+              type: 'tool-approval-request',
+              approvalId: 'approval-1',
+              toolCallId: 'call-awaiting-approval',
+            },
+          ],
+        },
+      ]);
+    });
+
+    it('should ignore a pending approval followed by a steering message in a later assistant message', async () => {
+      const result = await convertToModelMessages([
+        {
+          role: 'assistant',
+          parts: [
+            {
+              type: 'tool-weather',
+              state: 'approval-requested',
+              toolCallId: 'call-awaiting-approval',
+              input: { city: 'Tokyo' },
+              approval: { id: 'approval-1' },
+            },
+          ],
+        },
+        {
+          role: 'assistant',
+          parts: [
+            {
+              type: 'steering-message',
+              id: 'steer-1',
+              parts: [{ type: 'text', text: 'Do not run that tool.' }],
+            },
+          ],
+        },
+      ]);
+
+      expect(result).toEqual([
+        {
+          role: 'user',
+          content: [{ type: 'text', text: 'Do not run that tool.' }],
+        },
+      ]);
+    });
   });
 
   describe('when ignoring incomplete tool calls', () => {

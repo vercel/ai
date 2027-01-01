@@ -62,22 +62,37 @@ export async function convertToModelMessages<UI_MESSAGE extends UIMessage>(
 
   warnIfUIMessageHasDeprecatedRawInput(messages);
 
-  // A later user message supersedes unresolved approval requests. Keeping
-  // those requests would leave unmatched tool calls at the user boundary.
-  const lastUserMessageIndex = messages.reduce(
-    (lastIndex, message, index) =>
-      message.role === 'user' ? index : lastIndex,
-    -1,
-  );
+  // A later user message, including an in-message steering part, supersedes
+  // unresolved approval requests. Keeping those requests would leave unmatched
+  // tool calls at the user boundary.
+  let lastUserBoundary: { messageIndex: number; partIndex: number } | undefined;
+  for (const [messageIndex, message] of messages.entries()) {
+    if (message.role === 'user') {
+      lastUserBoundary = {
+        messageIndex,
+        partIndex: message.parts.length - 1,
+      };
+    } else if (message.role === 'assistant') {
+      const partIndex = message.parts.findLastIndex(
+        part => part.type === 'steering-message',
+      );
+      if (partIndex !== -1) {
+        lastUserBoundary = { messageIndex, partIndex };
+      }
+    }
+  }
 
-  if (options?.ignoreIncompleteToolCalls || lastUserMessageIndex > 0) {
+  if (options?.ignoreIncompleteToolCalls || lastUserBoundary != null) {
     messages = messages.map((message, messageIndex) => ({
       ...message,
       parts: message.parts.filter(
-        part =>
+        (part, partIndex) =>
           !isToolUIPart(part) ||
           ((part.state !== 'approval-requested' ||
-            messageIndex >= lastUserMessageIndex) &&
+            lastUserBoundary == null ||
+            messageIndex > lastUserBoundary.messageIndex ||
+            (messageIndex === lastUserBoundary.messageIndex &&
+              partIndex >= lastUserBoundary.partIndex)) &&
             (!options?.ignoreIncompleteToolCalls ||
               part.state === 'approval-responded' ||
               (part.state === 'output-available' &&
