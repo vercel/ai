@@ -1534,6 +1534,16 @@ export class OpenTelemetry implements Telemetry {
       endTimestamp: getEventTimestamp(event),
     });
 
+    if (state.inferenceSpan) {
+      if (event.finishReason === 'error') {
+        state.inferenceSpan.setStatus({ code: SpanStatusCode.ERROR });
+      }
+      state.inferenceSpan.end(getEventTime(event));
+      state.inferenceSpan = undefined;
+      state.inferenceContext = undefined;
+      state.inferenceToolDefinitions = undefined;
+    }
+
     if (event.finishReason === 'error') {
       state.stepSpan.setStatus({ code: SpanStatusCode.ERROR });
     }

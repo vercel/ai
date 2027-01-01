@@ -236,4 +236,45 @@ describe.each([
       await provider.shutdown();
     },
   );
+
+  it('ends every span when streamText closes after an error chunk without a finish chunk', async () => {
+    const { exporter, provider, integration } = setup();
+    const telemetryOnError = vi.fn();
+    const result = streamText({
+      model: new MockLanguageModelV4({
+        doStream: {
+          stream: convertArrayToReadableStream([
+            { type: 'text-start', id: '0' },
+            { type: 'text-delta', id: '0', delta: 'Partial' },
+            { type: 'error', error: new Error('provider stream error') },
+          ]),
+        },
+      }),
+      prompt: 'hi',
+      telemetry: {
+        integrations: [integration, { onError: telemetryOnError }],
+      },
+      onError: () => {},
+    });
+    for await (const _part of result.stream) {
+      // Drain the stream so that the step and the call end.
+    }
+
+    expect(await result.finishReason).toBe('error');
+    expect(telemetryOnError).not.toHaveBeenCalled();
+    const spans = exporter.getFinishedSpans();
+    expect(spans).toHaveLength(Integration === LegacyOpenTelemetry ? 2 : 3);
+    expect(spans.some(span => span.name === 'chat mock-model-id')).toBe(
+      Integration === OpenTelemetry,
+    );
+    for (const span of spans) {
+      expect(span.status.code).toBe(SpanStatusCode.ERROR);
+    }
+    // Spans end innermost first, so each span's parent is the next one to end.
+    expect(spans.map(span => span.parentSpanContext?.spanId)).toEqual([
+      ...spans.slice(1).map(span => span.spanContext().spanId),
+      undefined,
+    ]);
+    await provider.shutdown();
+  });
 });
