@@ -598,6 +598,7 @@ export class DeepSeekResponsesLanguageModel implements LanguageModelV4 {
                     message: error.message ?? 'DeepSeek stream error',
                     type: 'error',
                     code: error.code ?? undefined,
+                    ...getStreamErrorStatus(error.code),
                     data: value,
                   }),
                 });
@@ -667,6 +668,20 @@ function getFailedResponseStatus(code: string | null | undefined): {
   statusCode: number;
   isRetryable: boolean;
 } {
+  return (
+    getStreamErrorStatus(code) ?? {
+      statusCode: 500,
+      isRetryable: true,
+    }
+  );
+}
+
+function getStreamErrorStatus(code: string | null | undefined):
+  | {
+      statusCode: number;
+      isRetryable: boolean;
+    }
+  | undefined {
   switch (code) {
     case 'rate_limit_exceeded':
     case 'rate_limit_error':
@@ -685,8 +700,10 @@ function getFailedResponseStatus(code: string | null | undefined): {
     case 'timeout':
     case 'timeout_error':
       return { statusCode: 504, isRetryable: true };
-    default:
+    case 'server_error':
       return { statusCode: 500, isRetryable: true };
+    default:
+      return undefined;
   }
 }
 

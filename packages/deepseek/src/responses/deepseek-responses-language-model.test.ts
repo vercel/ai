@@ -1354,6 +1354,100 @@ describe('DeepSeekResponsesLanguageModel', () => {
       expect((await server.calls[0].requestBodyJson).stream).toBe(true);
     });
 
+    describe.each(['error', 'response.failed'] as const)(
+      '%s stream errors',
+      type => {
+        it.each([
+          { code: 'rate_limit_exceeded', statusCode: 429, isRetryable: true },
+          { code: 'timeout_error', statusCode: 504, isRetryable: true },
+          { code: 'server_error', statusCode: 500, isRetryable: true },
+          { code: 'insufficient_quota', statusCode: 429, isRetryable: false },
+          { code: 'invalid_api_key', statusCode: 401, isRetryable: false },
+        ])('classifies $code', async ({ code, statusCode, isRetryable }) => {
+          const error = {
+            code,
+            message: 'The provider request could not finish',
+          };
+          const chunk =
+            type === 'error'
+              ? { type, ...error }
+              : {
+                  type,
+                  response: {
+                    id: 'resp_1',
+                    status: 'failed',
+                    error,
+                    output: [],
+                  },
+                };
+
+          server.urls['https://api.deepseek.com/responses'].response = {
+            type: 'stream-chunks',
+            chunks: [`data: ${JSON.stringify(chunk)}\n\n`],
+          };
+
+          const { stream } = await provider
+            .responses('deepseek-flash')
+            .doStream({ prompt: TEST_PROMPT });
+          const parts = await convertReadableStreamToArray(stream);
+
+          expect(parts.find(part => part.type === 'error')).toMatchObject({
+            error: { code, statusCode, isRetryable, data: chunk },
+          });
+          expect(parts.at(-1)).toMatchObject({
+            type: 'finish',
+            finishReason: { unified: 'error' },
+          });
+        });
+      },
+    );
+
+    it('leaves unknown error event codes unclassified', async () => {
+      server.urls['https://api.deepseek.com/responses'].response = {
+        type: 'stream-chunks',
+        chunks: [
+          'data: {"type":"error","code":"unknown_code","message":"Request failed"}\n\n',
+        ],
+      };
+
+      const { stream } = await provider
+        .responses('deepseek-flash')
+        .doStream({ prompt: TEST_PROMPT });
+      const parts = await convertReadableStreamToArray(stream);
+
+      expect(parts.find(part => part.type === 'error')).toMatchObject({
+        error: {
+          code: 'unknown_code',
+          statusCode: undefined,
+          isRetryable: undefined,
+        },
+      });
+    });
+
+    it('retains the failed response fallback for unknown error codes', async () => {
+      server.urls['https://api.deepseek.com/responses'].response = {
+        type: 'stream-chunks',
+        chunks: [
+          {
+            type: 'response.failed',
+            response: {
+              status: 'failed',
+              error: { code: 'unknown_code', message: 'Request failed' },
+            },
+          },
+        ].map(chunk => `data: ${JSON.stringify(chunk)}\n\n`),
+      };
+
+      const { stream } = await provider
+        .responses('deepseek-flash')
+        .doStream({ prompt: TEST_PROMPT });
+      const parts = await convertReadableStreamToArray(stream);
+
+      expect(parts.find(part => part.type === 'error')).toMatchObject({
+        error: { code: 'unknown_code', statusCode: 500, isRetryable: true },
+      });
+    });
+
     it('surfaces response.failed as an error', async () => {
       server.urls['https://api.deepseek.com/responses'].response = {
         type: 'stream-chunks',
