@@ -754,6 +754,45 @@ describe('doGenerate', () => {
     expect(result.response.timestamp.getTime()).toEqual(testDate.getTime());
     expect(result.response.modelId).toBe('assemblyai-stt-3-7');
   });
+
+  it('should validate providerOptions before uploading audio', async () => {
+    prepareJsonResponse();
+
+    await expect(
+      provider.transcription('assemblyai-stt-3-7').doGenerate({
+        audio: audioData,
+        mediaType: 'audio/wav',
+        providerOptions: {
+          assemblyai: {
+            temperature: 2,
+          },
+        },
+      }),
+    ).rejects.toThrow();
+
+    expect(server.calls).toHaveLength(0);
+  });
+
+  it('should omit empty nested provider option objects from the transcript request', async () => {
+    prepareJsonResponse();
+
+    await provider.transcription('assemblyai-stt-3-7').doGenerate({
+      audio: audioData,
+      mediaType: 'audio/wav',
+      providerOptions: {
+        assemblyai: {
+          speakerOptions: {},
+          languageDetectionOptions: {},
+          redactPiiAudioOptions: {},
+        },
+      },
+    });
+
+    const requestBody = await server.calls[1].requestBodyJson;
+    expect(requestBody.speaker_options).toBeUndefined();
+    expect(requestBody.language_detection_options).toBeUndefined();
+    expect(requestBody.redact_pii_audio_options).toBeUndefined();
+  });
 });
 
 class MockWebSocket {
