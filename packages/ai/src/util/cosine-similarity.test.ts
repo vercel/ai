@@ -55,3 +55,19 @@ it('should handle vectors with very small magnitudes', () => {
   const result2 = cosineSimilarity(vector3, vector4);
   expect(result2).toBe(-1);
 });
+
+it('should avoid overflow and underflow for extreme magnitudes', () => {
+  expect(cosineSimilarity([1e200], [1e200])).toBe(1);
+  expect(cosineSimilarity([1e-200], [1e-200])).toBe(1);
+  expect(cosineSimilarity([1e200], [-1e200])).toBe(-1);
+  expect(cosineSimilarity([Number.MAX_VALUE], [Number.MAX_VALUE])).toBe(1);
+  expect(cosineSimilarity([5e-324], [5e-324])).toBe(1);
+  expect(cosineSimilarity([1e200, 1e200], [1e-200, 0])).toBeCloseTo(
+    Math.SQRT1_2,
+  );
+});
+
+it('should handle zero vectors when rescaling', () => {
+  expect(cosineSimilarity([0, 0], [1e200, 1e200])).toBe(0);
+  expect(cosineSimilarity([1e200, 1e200], [0, 0])).toBe(0);
+});

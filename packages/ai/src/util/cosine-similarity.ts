@@ -26,21 +26,33 @@ export function cosineSimilarity(vector1: number[], vector2: number[]): number {
     return 0; // Return 0 for empty vectors if no error is thrown
   }
 
+  let maxAbs1 = 0;
+  let maxAbs2 = 0;
+  for (let i = 0; i < n; i++) {
+    maxAbs1 = Math.max(maxAbs1, Math.abs(vector1[i]));
+    maxAbs2 = Math.max(maxAbs2, Math.abs(vector2[i]));
+  }
+
+  if (maxAbs1 === 0 || maxAbs2 === 0) {
+    return 0;
+  }
+
   let magnitudeSquared1 = 0;
   let magnitudeSquared2 = 0;
   let dotProduct = 0;
 
   for (let i = 0; i < n; i++) {
-    const value1 = vector1[i];
-    const value2 = vector2[i];
+    // Cosine similarity is scale-invariant. Normalize first to keep the
+    // squares within the representable range for finite, nonzero vectors.
+    const value1 = vector1[i] / maxAbs1;
+    const value2 = vector2[i] / maxAbs2;
 
     magnitudeSquared1 += value1 * value1;
     magnitudeSquared2 += value2 * value2;
     dotProduct += value1 * value2;
   }
 
-  return magnitudeSquared1 === 0 || magnitudeSquared2 === 0
-    ? 0
-    : dotProduct /
-        (Math.sqrt(magnitudeSquared1) * Math.sqrt(magnitudeSquared2));
+  return (
+    dotProduct / (Math.sqrt(magnitudeSquared1) * Math.sqrt(magnitudeSquared2))
+  );
 }
