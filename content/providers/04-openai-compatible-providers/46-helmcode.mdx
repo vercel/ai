@@ -1,0 +1,162 @@
+---
+title: Helmcode
+description: Use the Helmcode OpenAI compatible API with the AI SDK.
+---
+
+# Helmcode Provider
+
+[Helmcode](https://helmcode.com/) runs open-weight models on its own servers in
+the EU behind an OpenAI-compatible API. You can use its Chat Completions and
+Embeddings endpoints with the AI SDK through the `@ai-sdk/openai-compatible`
+module.
+
+## Setup
+
+Install the OpenAI Compatible provider:
+
+<InstallPackages packages="@ai-sdk/openai-compatible" />
+
+Create a [Helmcode API key](https://cloud.helmcode.com) and set it as a
+server-side environment variable:
+
+```bash
+export HELMCODE_API_KEY=your-api-key
+```
+
+## Provider Instance
+
+Create a Helmcode provider instance with `createOpenAICompatible`:
+
+```ts
+import { createOpenAICompatible } from '@ai-sdk/openai-compatible';
+
+const helmcode = createOpenAICompatible({
+  name: 'helmcode',
+  apiKey: process.env.HELMCODE_API_KEY,
+  baseURL: 'https://api.helmcode.com/v1',
+});
+```
+
+The `apiKey` setting sends the key as a Bearer token in the `Authorization`
+header.
+
+## Language Models
+
+Create a language model by passing a Helmcode model ID to the provider instance:
+
+```ts
+const model = helmcode('qwen3.6');
+```
+
+### Example
+
+Use `generateText` to generate text with the model:
+
+```ts
+import { createOpenAICompatible } from '@ai-sdk/openai-compatible';
+import { generateText } from 'ai';
+
+const helmcode = createOpenAICompatible({
+  name: 'helmcode',
+  apiKey: process.env.HELMCODE_API_KEY,
+  baseURL: 'https://api.helmcode.com/v1',
+});
+
+const { text } = await generateText({
+  model: helmcode('qwen3.6'),
+  prompt: 'Explain what an API gateway does in one sentence.',
+});
+
+console.log(text);
+```
+
+You can also use Helmcode language models with `streamText`.
+
+### Structured Output
+
+Helmcode models support structured output via JSON Schema. Enable
+`supportsStructuredOutputs` on the provider instance:
+
+```ts
+import { createOpenAICompatible } from '@ai-sdk/openai-compatible';
+import { generateObject } from 'ai';
+import { z } from 'zod';
+
+const helmcode = createOpenAICompatible({
+  name: 'helmcode',
+  apiKey: process.env.HELMCODE_API_KEY,
+  baseURL: 'https://api.helmcode.com/v1',
+  supportsStructuredOutputs: true,
+});
+
+const { object } = await generateObject({
+  model: helmcode('qwen3.6'),
+  schema: z.object({
+    name: z.string(),
+    age: z.number(),
+  }),
+  prompt: 'Generate a fictional person.',
+});
+
+console.log(object);
+```
+
+## Embedding Models
+
+Helmcode provides the `qwen3-embedding` model for text embeddings (4096
+dimensions). Create an embedding model by passing the model ID to the provider
+instance:
+
+```ts
+import { createOpenAICompatible } from '@ai-sdk/openai-compatible';
+import { embed } from 'ai';
+
+const helmcode = createOpenAICompatible({
+  name: 'helmcode',
+  apiKey: process.env.HELMCODE_API_KEY,
+  baseURL: 'https://api.helmcode.com/v1',
+});
+
+const { embedding } = await embed({
+  model: helmcode.textEmbeddingModel('qwen3-embedding'),
+  value: 'The quick brown fox jumps over the lazy dog.',
+});
+
+console.log(embedding);
+```
+
+## Supported Models and Capabilities
+
+Helmcode exposes the following chat model IDs through its OpenAI-compatible Chat
+Completions endpoint:
+
+| Model ID             | Description                   |
+| -------------------- | ----------------------------- |
+| `qwen3.6`            | Qwen 3.6                     |
+| `qwen4-35b-a3b`      | Qwen 4 35B (MoE)             |
+| `deepseek-v4-flash`  | DeepSeek V4 Flash             |
+| `glm5.3-flash`       | GLM 5.3 Flash                 |
+| `gemma4`             | Gemma 4                       |
+| `glm5.3`             | GLM 5.3 (paid add-on)         |
+
+Embedding model: `qwen3-embedding` (4096 dimensions).
+
+The available models can change. Use the authenticated
+[`GET /v1/models`](https://api.helmcode.com/v1/models) endpoint or the
+[Helmcode model catalogue](https://helmcode.com/docs/models) for the current
+model IDs.
+
+Supported capabilities include:
+
+- text generation and streaming;
+- reasoning content (all chat models return `reasoning_content`);
+- tool calling, including multi-step tool use;
+- structured output via JSON Schema (`supportsStructuredOutputs: true`); and
+- text embeddings.
+
+## Resources
+
+- [Helmcode AI SDK guide](https://helmcode.com/docs/vercel-ai-sdk)
+- [Helmcode model catalogue](https://helmcode.com/docs/models)
+- [Helmcode Cloud](https://cloud.helmcode.com)
+- [AI SDK OpenAI Compatible provider](/providers/openai-compatible-providers)
