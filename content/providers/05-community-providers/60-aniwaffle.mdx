@@ -1,0 +1,182 @@
+---
+title: Aniwaffle
+description: Learn how to use the Aniwaffle provider for the AI SDK.
+---
+
+# Aniwaffle Provider
+
+[Aniwaffle](https://aniwaffle.com) is a text-to-speech API with anime-style character voices in English and Japanese. Tags in the text direct the acting, such as `<happy>…</happy>`, `<whispering>…</whispering>` and `[laughing]`.
+
+The Aniwaffle provider supports `generateSpeech` and `experimental_streamSpeech`.
+
+## Setup
+
+The Aniwaffle provider is available in the `@aniwaffle/ai-sdk-provider` module. You can install it with:
+
+<InstallPackages packages="@aniwaffle/ai-sdk-provider" />
+
+Get an API key from [Aniwaffle Studio](https://aniwaffle.com/app/keys) and set it in your terminal, or without `export` in the `.env` file of a framework that reads one:
+
+```bash
+export ANIWAFFLE_API_KEY=your-api-key
+```
+
+The provider needs Node.js 22 or later and AI SDK 7. Use it on a server only, because a browser would show your key.
+
+## Provider Instance
+
+You can import the default provider instance `aniwaffle` from `@aniwaffle/ai-sdk-provider`:
+
+```ts
+import { aniwaffle } from '@aniwaffle/ai-sdk-provider';
+```
+
+If you need a customized setup, you can import `createAniwaffle` and create a provider instance with your settings:
+
+```ts
+import { createAniwaffle } from '@aniwaffle/ai-sdk-provider';
+
+const aniwaffle = createAniwaffle({
+  baseURL: 'https://jp.aniwaffle.com/v1',
+});
+```
+
+You can use the following optional settings to customize the Aniwaffle provider instance:
+
+- **apiKey** _string_
+
+  API key that is being sent using the `Authorization` header.
+  It defaults to the `ANIWAFFLE_API_KEY` environment variable.
+
+- **baseURL** _string_
+
+  URL prefix for API calls. The default prefix is `https://aniwaffle.com/v1`.
+  Use `https://jp.aniwaffle.com/v1` for listeners in Japan.
+  Any other origin needs an `apiKey` as well, and must use `https`, except on localhost.
+
+- **headers** _Record&lt;string,string&gt;_
+
+  Custom headers to include in the HTTP requests. The WebSocket for streaming does not send them.
+
+- **fetch** _(input: RequestInfo, init?: RequestInit) => Promise&lt;Response&gt;_
+
+  Custom [fetch](https://developer.mozilla.org/en-US/docs/Web/API/fetch) implementation for the HTTP requests.
+
+## Speech Models
+
+You can create models that call the Aniwaffle speech API using the `.speech()` factory method.
+The first argument is the model ID.
+
+```ts
+import { aniwaffle } from '@aniwaffle/ai-sdk-provider';
+import { generateSpeech } from 'ai';
+import { writeFile } from 'node:fs/promises';
+
+const { audio } = await generateSpeech({
+  model: aniwaffle.speech('waffle:0.1-flash-preview'),
+  voice: 'builtin_voice_068',
+  text: '<happy>おかえりなさい！</happy>今日はどんな一日だった？',
+});
+
+await writeFile('./speech.mp3', audio.uint8Array);
+```
+
+`outputFormat` can be `mp3` (default), `wav`, `aac`, `pcm`, `pcm_44100` or `pcm_48000`.
+
+Aniwaffle does not support the `instructions`, `speed` and `language` settings.
+Use [tags](https://aniwaffle.com/docs/emotion-tags) in the text to direct the delivery.
+Every other `[`, `<` and `\` in the text is spoken as a character, and simple Markdown links and images are spoken as their label or alt text.
+
+The AI SDK's retries of one `generateSpeech` call share an `Idempotency-Key`, so a line is charged only once.
+If your workflow runs the whole `generateSpeech` call again, pass your own stable `Idempotency-Key` in `headers`.
+
+### Voices
+
+`voice` is an Aniwaffle voice ID and defaults to `builtin_voice_068` (Kohana). List the voices of your workspace with `listVoices`:
+
+```ts
+import { aniwaffle } from '@aniwaffle/ai-sdk-provider';
+
+const voices = await aniwaffle.listVoices();
+
+for (const { id, name, commercialUse } of voices) {
+  console.log(id, name, commercialUse);
+}
+```
+
+`commercialUse` tells you whether you may use audio made with the voice commercially: `allowed`, `prohibited` or `unspecified`.
+
+### Streaming
+
+You can stream speech with `experimental_streamSpeech`.
+The provider can send complete sentences early, so audio can start while a language model is still writing:
+
+```ts
+import { aniwaffle } from '@aniwaffle/ai-sdk-provider';
+import { experimental_streamSpeech as streamSpeech, streamText } from 'ai';
+__PROVIDER_IMPORT__;
+
+const { textStream } = streamText({
+  model: __MODEL__,
+  prompt: 'Tell me a short story.',
+});
+
+const { audioStream } = streamSpeech({
+  model: aniwaffle.speech('waffle:0.1-flash-preview'),
+  text: textStream,
+});
+
+for await (const chunk of audioStream) {
+  // 16-bit mono PCM at 24 kHz
+}
+```
+
+`outputFormat` can be `{ type: 'audio/pcm', rate: 24000 }` (default), the same with a rate of `44100` or `48000`, or `{ type: 'audio/aac' }`.
+
+### Provider Options
+
+The following optional provider options are available for Aniwaffle speech models.
+`generateSpeech` supports them with the `aac` and `pcm` output formats:
+
+- **realtime** _boolean_
+
+  Gives the request priority, for live conversations. Streams always have priority.
+
+- **contextId** _string_
+
+  Your identifier for this utterance.
+
+- **partnerSessionId** _string_
+
+  Your identifier for the conversation or session.
+
+```ts
+import { aniwaffle } from '@aniwaffle/ai-sdk-provider';
+import { generateSpeech } from 'ai';
+
+const { audio } = await generateSpeech({
+  model: aniwaffle.speech('waffle:0.1-flash-preview'),
+  text: 'Your order is ready.',
+  outputFormat: 'pcm',
+  providerOptions: {
+    aniwaffle: { realtime: true, partnerSessionId: 'call-42' },
+  },
+});
+```
+
+### Model Capabilities
+
+| Model                       | Channels | Streaming           | Output Formats     |
+| --------------------------- | -------- | ------------------- | ------------------ |
+| `waffle:0.1-flash-preview`  | 1        | <Check size={18} /> | mp3, wav, aac, pcm |
+| `waffle:0.1-preview`        | 1        | <Check size={18} /> | mp3, wav, aac, pcm |
+| `waffle:0.1-stereo-preview` | 2        | <Check size={18} /> | mp3, wav, pcm      |
+
+`waffle:0.1-preview` acts more expressively than the Flash model.
+The stereo model also places the voice with tags such as `<left:near>…</left:near>`.
+
+## Additional Resources
+
+- [Aniwaffle Provider Repository](https://github.com/NaryaAI/aniwaffle-ai-sdk-provider)
+- [NPM Package](https://www.npmjs.com/package/@aniwaffle/ai-sdk-provider)
+- [Aniwaffle Documentation](https://aniwaffle.com/docs)
