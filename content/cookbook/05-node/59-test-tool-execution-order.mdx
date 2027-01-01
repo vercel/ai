@@ -1,0 +1,135 @@
+---
+title: Test Tool Execution Order
+description: Test a multi-step generateText call in Node.js with a mock model and the onToolExecutionStart callback.
+tags: ['node', 'tool use', 'testing']
+---
+
+# Test Tool Execution Order
+
+A refund assistant can reply "Refund complete" even when it calls the refund tool before checking the order.
+To catch this in a test, record each tool execution with [`onToolExecutionStart`](/docs/ai-sdk-core/lifecycle-callbacks#ontoolexecutionstart) and check the sequence of calls.
+
+This example uses [`MockLanguageModelV4`](/docs/ai-sdk-core/testing) to request one tool per step.
+The AI SDK validates the inputs and runs local tools, so you don't need an API key or a payment service.
+[Agent VCR](https://github.com/ajayvnkt/agent-vcr) checks the recorded calls against two rules:
+
+- Check order A before refunding 2,500 cents for that order. Allow repeated checks.
+- Issue exactly one refund.
+
+## Run the test
+
+Install the dependencies in a project with Node.js 24 or later:
+
+```bash
+npm install ai@7 zod@4
+npm install --save-dev agent-vcr@0.4.0
+```
+
+Save this as `refund.test.mts`:
+
+```ts
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { generateText, isStepCount, tool } from 'ai';
+import { MockLanguageModelV4 } from 'ai/test';
+import { assertTrace, type ToolCallRecord } from 'agent-vcr';
+import { z } from 'zod';
+
+const order = z.object({ orderId: z.string() });
+const tools = {
+  verifyOrder: tool({
+    inputSchema: order,
+    execute: async () => ({ verified: true }),
+  }),
+  refund: tool({
+    inputSchema: order.extend({ cents: z.number().int() }),
+    execute: async () => ({ refunded: true }),
+  }),
+};
+
+async function run(plan: ToolCallRecord[]) {
+  const calls: ToolCallRecord[] = [];
+  let step = 0;
+  const model = new MockLanguageModelV4({
+    doGenerate: async () => {
+      const call = plan[step++];
+      return {
+        content: call
+          ? [
+              {
+                type: 'tool-call',
+                toolCallId: String(step),
+                toolName: call.name,
+                input: JSON.stringify(call.args),
+              },
+            ]
+          : [{ type: 'text', text: 'Refund complete' }],
+        finishReason: { unified: call ? 'tool-calls' : 'stop', raw: undefined },
+        usage: {
+          inputTokens: { total: 1, noCache: 1, cacheRead: 0, cacheWrite: 0 },
+          outputTokens: { total: 1, text: 1, reasoning: 0 },
+        },
+        warnings: [],
+      };
+    },
+  });
+
+  const { text } = await generateText({
+    model,
+    tools,
+    prompt: 'Refund 25 dollars for order A.',
+    stopWhen: isStepCount(plan.length + 1),
+    onToolExecutionStart({ toolCall }) {
+      if (!toolCall.dynamic) {
+        calls.push({ name: toolCall.toolName, args: toolCall.input });
+      }
+    },
+  });
+
+  assert.equal(text, 'Refund complete');
+  assert.equal(calls.length, plan.length);
+  return [
+    ...assertTrace(calls, {
+      sequence: [
+        { name: 'verifyOrder', args: { orderId: 'A' } },
+        { name: 'refund', args: { orderId: 'A', cents: 2500 } },
+      ],
+    }),
+    ...assertTrace(
+      calls.filter(call => call.name === 'refund'),
+      { maxCalls: 1 },
+    ),
+  ];
+}
+
+const verify = { name: 'verifyOrder', args: { orderId: 'A' } };
+const refund = { name: 'refund', args: { orderId: 'A', cents: 2500 } };
+
+test('allows a verification retry', async () => {
+  assert.deepEqual(await run([verify, verify, refund]), []);
+});
+
+test('detects a refund before verification', async () => {
+  const failures = await run([refund, verify]);
+  assert.ok(failures.some(failure => failure.kind === 'sequence'));
+});
+
+test('detects a duplicate refund', async () => {
+  const failures = await run([verify, refund, refund]);
+  assert.ok(failures.some(failure => failure.kind === 'maxCalls'));
+});
+```
+
+```bash
+node --test refund.test.mts
+```
+
+All three tests should pass. The last two pass when the checker detects the expected violation.
+To see a failing test, move `refund` to the start of the first test's plan. The text assertion still passes, but the sequence check fails.
+
+## What the test checks
+
+`sequence` matches calls in relative order, so extra verification attempts are allowed.
+It requires at least one matching refund. Applying `maxCalls` only to refunds rules out duplicates without limiting retries.
+
+The callback records when each tool starts. To check that verification **succeeded** before a refund, also inspect the result in [`onToolExecutionEnd`](/docs/ai-sdk-core/lifecycle-callbacks#ontoolexecutionend), especially when tools can run in parallel.
