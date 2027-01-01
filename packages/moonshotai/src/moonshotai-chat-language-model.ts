@@ -40,6 +40,7 @@ import {
   isMoonshotAIKimiModel,
   moonshotaiLanguageModelOptions,
   type MoonshotAIChatModelId,
+  type MoonshotAILanguageModelOptions,
 } from './moonshotai-chat-options';
 import { normalizeJsonSchemaForMFJS } from './normalize-json-schema-for-mfjs';
 import { prepareTools } from './moonshotai-prepare-tools';
@@ -168,7 +169,7 @@ export class MoonshotAIChatLanguageModel implements LanguageModelV3 {
     }
 
     let thinking: { type: 'enabled' | 'disabled'; keep?: 'all' } | undefined;
-    let reasoningEffort: 'low' | 'high' | 'max' | undefined;
+    let reasoningEffort: MoonshotAILanguageModelOptions['reasoningEffort'];
 
     const warnUnsupportedReasoningEffort = () => {
       if (requestedReasoningEffort != null) {
@@ -191,6 +192,20 @@ export class MoonshotAIChatLanguageModel implements LanguageModelV3 {
           });
         }
         reasoningEffort = requestedReasoningEffort;
+        // Only Kimi K3.2 Flash accepts `medium` and `xhigh`. Other Kimi K3
+        // models map them to the next lower effort they accept.
+        if (
+          (reasoningEffort === 'medium' || reasoningEffort === 'xhigh') &&
+          this.modelId !== 'kimi-k3.2-flash'
+        ) {
+          const mappedEffort = reasoningEffort === 'medium' ? 'low' : 'high';
+          allWarnings.push({
+            type: 'compatibility',
+            feature: 'reasoningEffort',
+            details: `reasoningEffort "${reasoningEffort}" is not supported by model "${this.modelId}". mapped to effort "${mappedEffort}".`,
+          });
+          reasoningEffort = mappedEffort;
+        }
         break;
       }
       case 'kimi-k2.7': {
