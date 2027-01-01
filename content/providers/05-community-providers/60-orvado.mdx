@@ -1,0 +1,78 @@
+---
+title: Orvado
+description: Learn how to use the Orvado provider for the AI SDK.
+---
+
+# Orvado Provider
+
+[Orvado](https://orvado.dev) is an API gateway that serves text, image, and video models from several labs through one OpenAI-compatible API key. The current model list and USD prices are available at [orvado.dev/v1/pricing](https://orvado.dev/v1/pricing).
+
+## Setup
+
+The Orvado provider is available in the `orvado-ai-sdk-provider` module. You can install it with
+
+<InstallPackages packages="orvado-ai-sdk-provider" />
+
+## Provider Instance
+
+You can import the default provider instance `orvado` from `orvado-ai-sdk-provider`. It reads the API key from the `ORVADO_API_KEY` environment variable:
+
+```ts
+import { orvado } from 'orvado-ai-sdk-provider';
+```
+
+If you need a customized setup, you can import `createOrvado` and create a provider instance with your settings:
+
+```ts
+import { createOrvado } from 'orvado-ai-sdk-provider';
+
+const orvado = createOrvado({
+  apiKey: process.env.ORVADO_API_KEY,
+});
+```
+
+You can create an API key in the [Orvado dashboard](https://orvado.dev/dashboard).
+
+## Language Models
+
+```ts
+import { orvado } from 'orvado-ai-sdk-provider';
+import { generateText } from 'ai';
+
+const { text } = await generateText({
+  model: orvado('gpt-6-astra'),
+  prompt: 'Write a vegetarian lasagna recipe for 4 people.',
+});
+```
+
+## Image Models
+
+```ts
+import { orvado } from 'orvado-ai-sdk-provider';
+import { generateImage } from 'ai';
+
+const { image } = await generateImage({
+  model: orvado.imageModel('nano-banana-3'),
+  prompt: 'A studio product shot of a ceramic espresso cup',
+});
+```
+
+## Video Generation
+
+Video jobs run asynchronously, so the package exports its own helper instead of an AI SDK video model. `generateOrvadoVideo` submits a job and waits for the result:
+
+```ts
+import { generateOrvadoVideo } from 'orvado-ai-sdk-provider';
+
+const task = await generateOrvadoVideo({
+  model: 'seedance-2.6',
+  prompt: 'Slow aerial shot over a misty alpine valley at sunrise',
+  duration: 5,
+  resolution: '720p',
+  aspectRatio: '16:9',
+});
+
+console.log(task.result?.videos[0]?.url);
+```
+
+Set `wait: false` to return right after the job is accepted, then check it with `getOrvadoVideoTask(task.id)`.
