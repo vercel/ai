@@ -3371,6 +3371,81 @@ describe('toBaseMessages', () => {
   });
 });
 
+describe('multimodal tool result round trip', () => {
+  async function roundTripToolContent(toolContent: ToolMessage['content']) {
+    // Mirrors the reproduction in #26641: stream the agent state, collect the
+    // UI message, then rebuild the LangChain history from it.
+    async function* agentStream() {
+      const human = new HumanMessage({ id: 'h1', content: 'Show the chart' });
+      const ai = new AIMessage({
+        id: 'a1',
+        content: '',
+        tool_calls: [
+          { id: 'c1', name: 'read_file', args: { path: 'chart.png' } },
+        ],
+      });
+      const tool = new ToolMessage({
+        id: 't1',
+        tool_call_id: 'c1',
+        content: toolContent,
+      });
+      yield ['values', { messages: [human, ai] }];
+      yield ['values', { messages: [human, ai, tool] }];
+    }
+
+    let uiMessage: UIMessage | undefined;
+    for await (const message of readUIMessageStream({
+      stream: toUIMessageStream(agentStream() as AsyncIterable<AIMessageChunk>),
+    })) {
+      uiMessage = message;
+    }
+
+    expect(uiMessage).toBeDefined();
+
+    const history = await toBaseMessages([uiMessage!]);
+    const toolMessage = history.find(ToolMessage.isInstance);
+
+    expect(toolMessage).toBeDefined();
+    return toolMessage!.content;
+  }
+
+  it('should preserve image blocks returned by a tool after rebuilding history', async () => {
+    const image = {
+      type: 'image',
+      mimeType: 'image/png',
+      data: 'iVBORw0KGgo=',
+    };
+
+    const content = await roundTripToolContent([image]);
+
+    expect(content).toEqual([image]);
+  });
+
+  it('should preserve mixed text and media blocks returned by a tool after rebuilding history', async () => {
+    const blocks = [
+      { type: 'text', text: 'Chart image' },
+      { type: 'image', mimeType: 'image/png', data: 'iVBORw0KGgo=' },
+      {
+        type: 'file',
+        mimeType: 'application/pdf',
+        url: 'https://example.com/report.pdf',
+      },
+    ];
+
+    const content = await roundTripToolContent(blocks);
+
+    expect(content).toEqual(blocks);
+  });
+
+  it('should keep file listings returned by a tool as JSON strings after rebuilding history', async () => {
+    const listing = [{ type: 'file', name: 'report.pdf', size: 42 }];
+
+    const content = await roundTripToolContent(listing);
+
+    expect(content).toBe('[{"type":"file","name":"report.pdf","size":42}]');
+  });
+});
+
 describe('toUIMessageStream', () => {
   it('should NOT emit tool events for historical tool calls that have ToolMessage responses', async () => {
     // Simulate a values event containing message history with a completed tool call

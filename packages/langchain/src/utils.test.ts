@@ -10,6 +10,7 @@ import type {
   AssistantContent,
   UserContent,
   UIMessageChunk,
+  JSONValue,
 } from 'ai';
 import {
   convertToolResultPart,
@@ -126,6 +127,206 @@ describe('convertToolResultPart', () => {
     const result = convertToolResultPart(part);
 
     expect(result.content).toBe('{"temperature":72}');
+  });
+
+  it('should preserve multimodal content blocks in json output', () => {
+    const imageBlock = {
+      type: 'image',
+      mimeType: 'image/png',
+      data: 'iVBORw0KGgo=',
+    };
+    const part: ToolResultPart = {
+      type: 'tool-result',
+      toolCallId: 'call-1',
+      toolName: 'read_file',
+      output: {
+        type: 'json',
+        value: [{ type: 'text', text: 'Chart image' }, imageBlock],
+      },
+    };
+
+    const result = convertToolResultPart(part);
+
+    expect(result).toBeInstanceOf(ToolMessage);
+    expect(result.tool_call_id).toBe('call-1');
+    expect(result.content).toEqual([
+      { type: 'text', text: 'Chart image' },
+      imageBlock,
+    ]);
+  });
+
+  it('should keep text-only content block arrays in json output as JSON strings', () => {
+    const part: ToolResultPart = {
+      type: 'tool-result',
+      toolCallId: 'call-1',
+      toolName: 'get_notes',
+      output: {
+        type: 'json',
+        value: [{ type: 'text', text: 'plain text' }],
+      },
+    };
+
+    const result = convertToolResultPart(part);
+
+    expect(result.content).toBe('[{"type":"text","text":"plain text"}]');
+  });
+
+  it.each([
+    {
+      name: 'image block with base64 data',
+      blocks: [{ type: 'image', mimeType: 'image/png', data: 'iVBORw0KGgo=' }],
+    },
+    {
+      name: 'image block with binary data',
+      blocks: [
+        {
+          type: 'image',
+          mimeType: 'image/png',
+          data: new Uint8Array([137, 80, 78, 71]),
+        },
+      ],
+    },
+    {
+      name: 'image block with a URL',
+      blocks: [{ type: 'image', url: 'https://example.com/chart.png' }],
+    },
+    {
+      name: 'image block with a file ID',
+      blocks: [{ type: 'image', fileId: 'file-123' }],
+    },
+    {
+      name: 'legacy image block with a file ID',
+      blocks: [
+        {
+          type: 'image',
+          source_type: 'id',
+          id: 'file-123',
+          mime_type: 'image/png',
+        },
+      ],
+    },
+    {
+      name: 'legacy image_url block with a URL string',
+      blocks: [{ type: 'image_url', image_url: 'https://example.com/a.png' }],
+    },
+    {
+      name: 'legacy image_url block with a URL object',
+      blocks: [
+        {
+          type: 'image_url',
+          image_url: { url: 'https://example.com/a.png', detail: 'auto' },
+        },
+      ],
+    },
+    {
+      name: 'audio block with base64 data',
+      blocks: [{ type: 'audio', mimeType: 'audio/wav', data: 'UklGRg==' }],
+    },
+    {
+      name: 'video block with a URL',
+      blocks: [{ type: 'video', url: 'https://example.com/clip.mp4' }],
+    },
+    {
+      name: 'file block with base64 data',
+      blocks: [
+        { type: 'file', mimeType: 'application/pdf', data: 'JVBERi0xLjQK' },
+      ],
+    },
+    {
+      name: 'plain-text file block',
+      blocks: [
+        {
+          type: 'file',
+          mimeType: 'text/plain',
+          source_type: 'text',
+          text: 'hello world',
+        },
+      ],
+    },
+    {
+      name: 'provider-native image block with a nested source',
+      blocks: [
+        {
+          type: 'image',
+          source: {
+            type: 'base64',
+            media_type: 'image/png',
+            data: 'iVBORw0KGgo=',
+          },
+        },
+      ],
+    },
+  ])('should preserve $name in json output', ({ blocks }) => {
+    const part: ToolResultPart = {
+      type: 'tool-result',
+      toolCallId: 'call-1',
+      toolName: 'read_file',
+      output: { type: 'json', value: blocks as JSONValue },
+    };
+
+    const result = convertToolResultPart(part);
+
+    expect(result.content).toEqual(blocks);
+  });
+
+  it('should keep file listings without file content in json output as JSON strings', () => {
+    const value = [{ type: 'file', name: 'report.pdf', size: 42 }];
+    const part: ToolResultPart = {
+      type: 'tool-result',
+      toolCallId: 'call-1',
+      toolName: 'list_files',
+      output: { type: 'json', value },
+    };
+
+    const result = convertToolResultPart(part);
+
+    expect(result.content).toBe(
+      '[{"type":"file","name":"report.pdf","size":42}]',
+    );
+  });
+
+  it.each([
+    {
+      name: 'image metadata without image content',
+      value: [{ type: 'image', name: 'chart.png', width: 640, height: 480 }],
+    },
+    {
+      name: 'media blocks with empty payload fields',
+      value: [{ type: 'image', data: '', url: '' }],
+    },
+    {
+      name: 'search results that carry a text snippet',
+      value: [{ type: 'file', name: 'a.ts', text: 'match on line 3' }],
+    },
+    {
+      name: 'media blocks that only carry an id',
+      value: [{ type: 'file', id: 'report-1', name: 'report.pdf' }],
+    },
+    {
+      name: 'arrays mixing media blocks with file listings',
+      value: [
+        { type: 'image', mimeType: 'image/png', data: 'iVBORw0KGgo=' },
+        { type: 'file', name: 'report.pdf', size: 42 },
+      ],
+    },
+    {
+      name: 'arrays of file listing objects with other types',
+      value: [
+        { type: 'audio', title: 'song.mp3', duration: 120 },
+        { type: 'video', title: 'clip.mp4' },
+      ],
+    },
+  ])('should keep $name in json output as JSON strings', ({ value }) => {
+    const part: ToolResultPart = {
+      type: 'tool-result',
+      toolCallId: 'call-1',
+      toolName: 'list_files',
+      output: { type: 'json', value },
+    };
+
+    const result = convertToolResultPart(part);
+
+    expect(result.content).toBe(JSON.stringify(value));
   });
 
   it('should convert error-json output', () => {
