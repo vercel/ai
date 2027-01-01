@@ -907,6 +907,46 @@ describe('pruneMessages', () => {
       });
     });
 
+    it.each(['before-last-message', 'before-last-2-messages'] as const)(
+      'should prune the earlier tool call and result when a later turn reuses the ID (%s)',
+      toolCalls => {
+        function weatherTurn(city: string): ModelMessage[] {
+          return [
+            { role: 'user', content: `Weather in ${city}?` },
+            {
+              role: 'assistant',
+              content: [
+                {
+                  type: 'tool-call',
+                  toolCallId: 'call_0',
+                  toolName: 'weather',
+                  input: { city },
+                },
+              ],
+            },
+            {
+              role: 'tool',
+              content: [
+                {
+                  type: 'tool-result',
+                  toolCallId: 'call_0',
+                  toolName: 'weather',
+                  output: { type: 'text', value: `Sunny in ${city}` },
+                },
+              ],
+            },
+          ];
+        }
+
+        const tokyo = weatherTurn('Tokyo');
+        const rome = weatherTurn('Rome');
+
+        expect(
+          pruneMessages({ messages: [...tokyo, ...rome], toolCalls }),
+        ).toEqual([tokyo[0], ...rome]);
+      },
+    );
+
     describe('before-last-message', () => {
       it('should prune tool calls before last message', () => {
         const result = pruneMessages({
