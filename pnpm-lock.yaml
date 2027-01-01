@@ -4569,6 +4569,9 @@ importers:
       tsdown:
         specifier: ^0.23.10
         version: 0.23.10(publint@0.3.21)(tsx@4.23.12)(typescript@7.1.2)
+      tsx:
+        specifier: 4.23.12
+        version: 4.23.12
       typescript:
         specifier: 7.1.2
         version: 7.1.2
