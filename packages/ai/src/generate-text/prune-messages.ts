@@ -153,6 +153,45 @@ export function pruneMessages({
       }
     }
 
+    // Unresolved client tool calls are still pending: a later tool result
+    // (or approval flow) depends on them, so windowed pruning must not drop
+    // them just because a parallel call's result is in the retained window.
+    // Explicit removal (`all` / `before-last-0-messages`) still prunes them.
+    // This mirrors `collectPendingClientToolCalls` in
+    // validate-model-messages: provider-executed calls are not pending, and
+    // a tool result resolves the call with the same id.
+    if (keepLastMessagesCount != null && keepLastMessagesCount !== 0) {
+      const pendingToolCallIds = new Set<string>();
+
+      for (const message of messages) {
+        if (
+          (message.role === 'assistant' || message.role === 'tool') &&
+          typeof message.content !== 'string'
+        ) {
+          for (const part of message.content) {
+            if (part.type === 'tool-call' && !part.providerExecuted) {
+              pendingToolCallIds.add(part.toolCallId);
+            } else if (part.type === 'tool-result') {
+              pendingToolCallIds.delete(part.toolCallId);
+            }
+          }
+        }
+      }
+      for (const toolCallId of pendingToolCallIds) {
+        keptToolCallIds.add(toolCallId);
+      }
+
+      // Keep the approval request/response for a pending call as well,
+      // otherwise pruning could leave the call without its approval state
+      // (or an approval response without its request).
+      for (const [approvalId, toolCallId] of approvalIdToToolCallId) {
+        if (pendingToolCallIds.has(toolCallId)) {
+          keptApprovalIds.add(approvalId);
+        }
+      }
+    }
+
+
     messages = messages.map((message, messageIndex) => {
       if (
         (message.role !== 'assistant' && message.role !== 'tool') ||
