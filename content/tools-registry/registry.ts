@@ -1171,4 +1171,37 @@ console.log(text);`,
     websiteUrl: 'https://clawfetch.ai',
     npmUrl: 'https://www.npmjs.com/package/@clawfetch/ai-sdk',
   },
+  {
+    slug: 'hasdata',
+    name: 'HasData',
+    description:
+      'Live Google results, web pages as Markdown, AI extraction to JSON and Google Maps places, plus 90 more tools for sites such as Amazon, Zillow, YouTube, Instagram and Indeed.',
+    packageName: '@hasdata/ai-sdk',
+    tags: ['search', 'web', 'scraping', 'extraction', 'google-maps'],
+    apiKeyEnvName: 'HASDATA_API_KEY',
+    installCommand: {
+      pnpm: 'pnpm add @hasdata/ai-sdk',
+      npm: 'npm install @hasdata/ai-sdk',
+      yarn: 'yarn add @hasdata/ai-sdk',
+      bun: 'bun add @hasdata/ai-sdk',
+    },
+    codeExample: `import { generateText, isStepCount } from 'ai';
+import { googleSearch, scrapeWebPage } from '@hasdata/ai-sdk';
+
+const { text } = await generateText({
+  model: 'openai/gpt-6.2-sol',
+  prompt: 'What changed in the latest stable Node.js release? Name your sources.',
+  tools: {
+    googleSearch: googleSearch(),
+    scrapeWebPage: scrapeWebPage(),
+  },
+  stopWhen: isStepCount(5),
+});
+
+console.log(text);`,
+    docsUrl: 'https://docs.hasdata.com/ai-sdk',
+    apiKeyUrl: 'https://app.hasdata.com/sign-up',
+    websiteUrl: 'https://hasdata.com',
+    npmUrl: 'https://www.npmjs.com/package/@hasdata/ai-sdk',
+  },
 ];
