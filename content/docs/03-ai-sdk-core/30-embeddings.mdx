@@ -231,9 +231,9 @@ const embeddingModelWithDefaults = wrapEmbeddingModel({
   model: gateway.embeddingModel('google/gemini-embedding-001'),
   middleware: defaultEmbeddingSettingsMiddleware({
     settings: {
+      dimensions: 256,
       providerOptions: {
         google: {
-          outputDimensionality: 256,
           taskType: 'CLASSIFICATION',
         },
       },
