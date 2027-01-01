@@ -1,7 +1,7 @@
 import {
   isAbortError,
   normalizeHeaders,
-  safeValidateTypes,
+  safeParseJSON,
   type FetchFunction,
 } from '@ai-sdk/provider-utils';
 import {
@@ -204,18 +204,18 @@ export function useObject<
             }
 
             if (onFinish) {
-              const validationResult = await safeValidateTypes({
-                value: latestObject,
+              const parseResult = await safeParseJSON({
+                text: accumulatedText,
                 schema: asSchema(schema),
               });
 
               onFinish(
-                validationResult.success
+                parseResult.success
                   ? {
-                      object: validationResult.value as RESULT,
+                      object: parseResult.value as RESULT,
                       error: undefined,
                     }
-                  : { object: undefined, error: validationResult.error },
+                  : { object: undefined, error: parseResult.error },
               );
             }
           },
