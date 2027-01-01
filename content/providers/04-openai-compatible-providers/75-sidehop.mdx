@@ -55,16 +55,23 @@ const model = sidehop('glm-5.3');
 | ------------------------------------- | -------------- | ------------ |
 | `deepseek-v4.1-flash-1214`            | 1,048,576      | Yes          |
 | `kimi-k3.1-pro`                       | 1,048,576      | Yes          |
+| `kimi-k3.2-flash`                     | 1,048,576      | Yes          |
 | `deepseek-v4.1-flash`                 | 1,048,576      | Yes          |
+| `deepseek-v4-pro-0813`                | 1,048,576      | Yes          |
 | `deepseek-v4-pro`                     | 1,000,000      | Yes          |
 | `deepseek-v3.2`                       | 163,840        | Yes          |
+| `deepseek-v4-flash-0731`              | 1,048,576      | Yes          |
+| `deepseek-v4-flash`                   | 1,048,576      | Yes          |
 | `deepseek-v4.1-flash-1017`            | 1,048,576      | Yes          |
 | `kimi-k3`                             | 1,048,576      | Yes          |
 | `glm-5.4`                             | 1,000,000      | Auto only    |
 | `glm-5.3`                             | 1,048,576      | Yes          |
 | `glm-5.3-flash`                       | 262,144        | Yes          |
+| `glm-5.2`                             | 1,048,576      | Yes          |
+| `minimax-m4`                          | 1,000,000      | Yes          |
 | `minimax-m3.1-flash`                  | 1,000,000      | Yes          |
 | `muse-ember-1.1`                      | 1,048,576      | Yes          |
+| `ergo-1.0`                            | 1,048,576      | Yes          |
 | `mistral-5-flash`                     | 1,048,576      | Yes          |
 | `muse-glimmer-1.5`                    | 1,048,576      | Yes          |
 | `gpt-oss-120b`                        | 131,072        | Yes          |
@@ -72,21 +79,26 @@ const model = sidehop('glm-5.3');
 | `qwen3.5-9b`                          | 262,144        | Yes          |
 | `qwen3-235b-a22b-2507`                | 131,072        | Yes          |
 | `qwen4-35b-a3b`                       | 1,048,576      | Yes          |
+| `qwen3.8-27b`                         | 262,144        | Yes          |
+| `qwen3.8-flash`                       | 1,000,000      | Auto only    |
 | `gemma-4-31b`                         | 262,144        | Yes          |
 | `gemma-4-26b-a4b`                     | 262,144        | Yes          |
-| `deepseek-v4.1-flash-uncensored`      | 1,048,576      | Yes          |
+| `deepseek-v4.1-flash-1214-uncensored` | 1,000,000      | Yes          |
 | `glm-5.3-flash-uncensored`            | 262,144        | Yes          |
+| `glm-5.3-uncensored`                  | 500,000        | Yes          |
+| `glm-5.4-uncensored`                  | 1,000,000      | Yes          |
 | `abliterated-large-flash-v2`          | 1,000,000      | Yes          |
 | `abliterated-large-v2`                | 1,000,000      | Yes          |
 | `abliterated-large-flash`             | 1,000,000      | Yes          |
 | `deepseek-v4.1-flash-1017-uncensored` | 1,000,000      | Yes          |
-| `deepseek-v4.1-flash-1214-uncensored` | 1,000,000      | Yes          |
 | `qwen3.6-plus-uncensored`             | 1,000,000      | Auto only    |
+| `qwen4-35b-a3b-uncensored`            | 1,048,576      | Yes          |
 | `gemma-4-26b-a4b-uncensored`          | 262,144        | No           |
 | `glm-4.7-flash-heretic`               | 200,000        | Auto only    |
 | `venice-uncensored-1.2`               | 128,000        | No           |
 | `venice-uncensored-role-play`         | 128,000        | No           |
 | `kimi-k3.1-pro-abliterated`           | 1,048,576      | Yes          |
+| `arlen-1`                             | 1,000,000      | Yes          |
 
 All models take text input and stream. "Auto only" models call tools when `toolChoice` is `auto`, but don't support forcing a specific tool. When a model reasons, its reasoning is returned separately from the answer, in `reasoningText` and as reasoning parts in `content`. See the [Sidehop models page](https://sidehop.com/models/) or the public `GET https://api.sidehop.com/v1/models` endpoint for current model IDs, context windows and prices.
 
@@ -160,7 +172,7 @@ const sidehop = createOpenAICompatible({
 });
 
 const { text } = await generateText({
-  model: sidehop('deepseek-v4.1-flash-uncensored'),
+  model: sidehop('deepseek-v4.1-flash-1214-uncensored'),
   tools: {
     getWeather: tool({
       description: 'Get the weather for a city',
@@ -199,7 +211,7 @@ const { output } = await generateText({
 });
 ```
 
-`qwen3.6-plus-uncensored` does not accept a `response_format`, so leave `supportsStructuredOutputs` off when you use it.
+`qwen3.6-plus-uncensored` and `glm-5.3-uncensored` do not accept a `response_format`, so leave `supportsStructuredOutputs` off when you use them.
 
 ## Resources
 
