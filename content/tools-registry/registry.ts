@@ -1171,4 +1171,34 @@ console.log(text);`,
     websiteUrl: 'https://clawfetch.ai',
     npmUrl: 'https://www.npmjs.com/package/@clawfetch/ai-sdk',
   },
+  {
+    slug: 'doconda',
+    name: 'Doconda',
+    description:
+      'Read any file your users upload (Office, PDF, scans, audio, video) and create, edit and convert Word, Excel, PowerPoint and PDF files, without a sandbox.',
+    packageName: '@doconda/ai-sdk',
+    tags: ['documents', 'files', 'docx', 'xlsx', 'pptx', 'pdf', 'conversion'],
+    apiKeyEnvName: 'DOCONDA_API_KEY',
+    installCommand: {
+      pnpm: 'pnpm add @doconda/ai-sdk',
+      npm: 'npm install @doconda/ai-sdk',
+      yarn: 'yarn add @doconda/ai-sdk',
+      bun: 'bun add @doconda/ai-sdk',
+    },
+    codeExample: `import { generateText, isStepCount } from 'ai';
+import { docondaTools } from '@doconda/ai-sdk';
+
+const { text } = await generateText({
+  model: 'anthropic/claude-sonnet-5.5',
+  prompt: 'Write a one-page proposal for Acme in Word',
+  tools: docondaTools({ only: ['create_document', 'view_pages'] }),
+  stopWhen: isStepCount(10),
+});
+
+console.log(text);`,
+    docsUrl: 'https://docs.doconda.com/agents/ai-sdk',
+    apiKeyUrl: 'https://doconda.com/app',
+    websiteUrl: 'https://doconda.com/vercel-ai-sdk',
+    npmUrl: 'https://www.npmjs.com/package/@doconda/ai-sdk',
+  },
 ];
