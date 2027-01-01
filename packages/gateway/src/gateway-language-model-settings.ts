@@ -152,7 +152,6 @@ export type GatewayModelId =
   | 'minimax/minimax-m3'
   | 'minimax/minimax-m3.1-flash'
   | 'minimax/minimax-m4'
-  | 'mistral/codestral'
   | 'mistral/ministral-14b'
   | 'mistral/ministral-3b'
   | 'mistral/ministral-8b'
