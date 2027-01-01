@@ -2199,6 +2199,77 @@ describe('doStream', () => {
       });
     });
 
+    it('should keep a valid tool call when a later one in the turn has invalid JSON', async () => {
+      const toolCallChunks = (index: number, id: string, args: string) => [
+        {
+          type: 'tool-call-start',
+          index,
+          delta: {
+            message: {
+              tool_calls: {
+                id,
+                type: 'function',
+                function: { name: 'test-tool', arguments: '' },
+              },
+            },
+          },
+        },
+        {
+          type: 'tool-call-delta',
+          index,
+          delta: { message: { tool_calls: { function: { arguments: args } } } },
+        },
+        { type: 'tool-call-end', index },
+      ];
+
+      prepareChunkLinesResponse([
+        ...toolCallChunks(0, 'valid-call', '{"value": "Sparkle Day"}'),
+        ...toolCallChunks(1, 'truncated-call', '{"value": "Spar'),
+        {
+          type: 'message-end',
+          delta: {
+            finish_reason: 'TOOL_CALL',
+            usage: { tokens: { input_tokens: 1, output_tokens: 1 } },
+          },
+        },
+      ]);
+
+      const { stream } = await model.doStream({
+        prompt: TEST_PROMPT,
+        tools: [
+          {
+            type: 'function',
+            name: 'test-tool',
+            inputSchema: {
+              type: 'object',
+              properties: { value: { type: 'string' } },
+            },
+          },
+        ],
+      });
+
+      const parts = await convertReadableStreamToArray(stream);
+
+      expect(parts.filter(part => part.type === 'tool-call')).toEqual([
+        {
+          type: 'tool-call',
+          toolCallId: 'valid-call',
+          toolName: 'test-tool',
+          input: '{"value": "Sparkle Day"}',
+        },
+        {
+          type: 'tool-call',
+          toolCallId: 'truncated-call',
+          toolName: 'test-tool',
+          input: '{"value": "Spar',
+        },
+      ]);
+      expect(parts.at(-1)).toMatchObject({
+        type: 'finish',
+        finishReason: { unified: 'tool-calls', raw: 'TOOL_CALL' },
+      });
+    });
+
     it('should leave prototype keys for the caller to reject', async () => {
       prepareChunkLinesResponse([
         {
