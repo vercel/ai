@@ -578,12 +578,20 @@ export abstract class AbstractChat<UI_MESSAGE extends UIMessage> {
     this.setQueuedMessages(rest);
 
     this.state.pushMessage(message);
+    this.pendingApprovalMessageId = undefined;
 
     await this.makeRequest({ trigger: 'submit-message', ...options });
   }
 
   set messages(messages: UI_MESSAGE[]) {
     this.state.messages = messages;
+
+    if (
+      this.pendingApprovalMessageId != null &&
+      !messages.some(message => message.id === this.pendingApprovalMessageId)
+    ) {
+      this.pendingApprovalMessageId = undefined;
+    }
   }
 
   /**
@@ -615,6 +623,20 @@ export abstract class AbstractChat<UI_MESSAGE extends UIMessage> {
     options?: ChatRequestOptions,
   ): Promise<void> => {
     if (message == null) {
+      const pendingApprovalMessageIndex =
+        this.pendingApprovalMessageId != null
+          ? this.state.messages.findIndex(
+              message => message.id === this.pendingApprovalMessageId,
+            )
+          : -1;
+
+      if (
+        this.pendingApprovalMessageId != null &&
+        pendingApprovalMessageIndex === -1
+      ) {
+        this.pendingApprovalMessageId = undefined;
+      }
+
       let messageId = this.pendingApprovalMessageId;
 
       if (messageId == null) {
@@ -636,12 +658,6 @@ export abstract class AbstractChat<UI_MESSAGE extends UIMessage> {
           }
         }
       }
-
-      const consumesPendingApproval =
-        messageId != null && messageId === this.pendingApprovalMessageId;
-      const pendingApprovalMessageIndex = consumesPendingApproval
-        ? this.state.messages.findIndex(message => message.id === messageId)
-        : -1;
 
       await this.makeRequestForToolApproval({
         messageId,
@@ -760,6 +776,7 @@ export abstract class AbstractChat<UI_MESSAGE extends UIMessage> {
 
     // sending a new message is the user taking over after a stop or an error:
     this.isQueuePaused = false;
+    this.pendingApprovalMessageId = undefined;
 
     await this.makeRequest({
       trigger: 'submit-message',
@@ -795,6 +812,8 @@ export abstract class AbstractChat<UI_MESSAGE extends UIMessage> {
         message: `message ${messageId} not found`,
       });
     }
+
+    this.pendingApprovalMessageId = undefined;
 
     // set the messages to the message before the assistant message
     this.state.messages = this.state.messages.slice(
@@ -995,12 +1014,22 @@ export abstract class AbstractChat<UI_MESSAGE extends UIMessage> {
 
       if (messageIndex !== -1) {
         const message = messages[messageIndex];
-
-        // update the message to trigger an immediate UI update
-        this.state.replaceMessage(messageIndex, {
+        const updatedMessage = {
           ...message,
           parts: message.parts.map(updatePart),
-        });
+        };
+
+        // update the message to trigger an immediate UI update
+        this.state.replaceMessage(messageIndex, updatedMessage);
+
+        if (
+          this.pendingApprovalMessageId === message.id &&
+          !updatedMessage.parts.some(
+            part => isToolUIPart(part) && part.state === 'approval-responded',
+          )
+        ) {
+          this.pendingApprovalMessageId = undefined;
+        }
       }
 
       // update the active response if it exists
@@ -1051,6 +1080,7 @@ export abstract class AbstractChat<UI_MESSAGE extends UIMessage> {
     this.activeStopCount++;
     this.stopGeneration++;
     this.deferredApprovalSend = undefined;
+    this.pendingApprovalMessageId = undefined;
 
     try {
       const activeResumeRequest = this.activeResumeRequest;
@@ -1070,6 +1100,9 @@ export abstract class AbstractChat<UI_MESSAGE extends UIMessage> {
       // Stream cancellation can complete while a processing job is still
       // blocked in onToolCall. Drain that job and any message update it queued.
       await this.jobExecutor.waitForIdle();
+
+      // Clear any approval target recorded by a queued job drained above:
+      this.pendingApprovalMessageId = undefined;
 
       // a stop pauses the queue even when no response was running, e.g. while
       // the assistant waits for a tool approval:
@@ -1123,7 +1156,7 @@ export abstract class AbstractChat<UI_MESSAGE extends UIMessage> {
   }
 
   private async runAutomaticRequest(
-    request: () => Promise<void>,
+    request: () => Promise<unknown>,
     shouldSend?: boolean,
   ): Promise<boolean> {
     const stopGeneration = this.stopGeneration;
@@ -1156,6 +1189,7 @@ export abstract class AbstractChat<UI_MESSAGE extends UIMessage> {
     messageIndex: number;
   } & ChatRequestOptions) {
     this.deferredApprovalSend = undefined;
+    const stopGeneration = this.stopGeneration;
 
     const consumesPendingApproval =
       messageId != null && messageId === this.pendingApprovalMessageId;
@@ -1163,27 +1197,36 @@ export abstract class AbstractChat<UI_MESSAGE extends UIMessage> {
       this.pendingApprovalMessageId = undefined;
     }
 
-    await this.makeRequest({
+    const { isError } = await this.makeRequest({
       trigger: 'submit-message',
       messageId,
       ...options,
     });
 
     if (
+      isError &&
       consumesPendingApproval &&
       this.status === 'error' &&
+      this.stopGeneration === stopGeneration &&
       this.pendingApprovalMessageId == null
     ) {
+      const messageAtIndex = this.state.messages[messageIndex];
       this.pendingApprovalMessageId =
-        this.state.messages[messageIndex]?.id ?? messageId;
+        messageAtIndex?.role === 'assistant'
+          ? messageAtIndex.id
+          : this.state.messages.some(message => message.id === messageId)
+            ? messageId
+            : undefined;
     }
   }
 
-  private async makeRequest(options: MakeRequestOptions) {
+  private async makeRequest(
+    options: MakeRequestOptions,
+  ): Promise<{ isError: boolean }> {
     const completion = createResolvablePromise<void>();
 
     try {
-      await this.makeRequestImpl({
+      return await this.makeRequestImpl({
         ...options,
         completionPromise: completion.promise,
       });
@@ -1201,7 +1244,7 @@ export abstract class AbstractChat<UI_MESSAGE extends UIMessage> {
     completionPromise,
   }: MakeRequestOptions & {
     completionPromise: Promise<void>;
-  }) {
+  }): Promise<{ isError: boolean }> {
     if (trigger !== 'resume-stream') {
       this.resumableStreamState = undefined;
     }
@@ -1248,14 +1291,14 @@ export abstract class AbstractChat<UI_MESSAGE extends UIMessage> {
             this.resumableStreamState = undefined;
           }
           clearActiveResumeRequest();
-          return;
+          return { isError: false };
         }
 
         if (reconnect == null) {
           this.setStatus({ status: 'ready' });
           this.resumableStreamState = undefined;
           clearActiveResumeRequest();
-          return; // no active stream found, so we do not resume
+          return { isError: false }; // no active stream found, so we do not resume
         }
 
         resumeStream = reconnect;
@@ -1269,11 +1312,11 @@ export abstract class AbstractChat<UI_MESSAGE extends UIMessage> {
             this.resumableStreamState = undefined;
           }
           clearActiveResumeRequest();
-          return;
+          return { isError: false };
         }
 
         if (!isCurrentRequest()) {
-          return;
+          return { isError: false };
         }
 
         if (this.onError && err instanceof Error) {
@@ -1281,7 +1324,7 @@ export abstract class AbstractChat<UI_MESSAGE extends UIMessage> {
         }
         this.setStatus({ status: 'error', error: err as Error });
         clearActiveResumeRequest();
-        return;
+        return { isError: true };
       }
     }
 
@@ -1444,7 +1487,7 @@ export abstract class AbstractChat<UI_MESSAGE extends UIMessage> {
             this.resumableStreamState = undefined;
           }
         }
-        return null;
+        return { isError: false };
       }
 
       if (isCurrentRequest()) {
@@ -1463,11 +1506,11 @@ export abstract class AbstractChat<UI_MESSAGE extends UIMessage> {
             this.resumableStreamState = undefined;
           }
         }
-        return null;
+        return { isError: false };
       }
 
       if (!isCurrentRequest()) {
-        return null;
+        return { isError: false };
       }
 
       isError = true;
@@ -1542,16 +1585,45 @@ export abstract class AbstractChat<UI_MESSAGE extends UIMessage> {
       !isError &&
       activeResponse?.state.finishReason !== 'interrupted'
     ) {
+      if (
+        this.pendingApprovalMessageId != null &&
+        activeResponse?.state.message.id === this.pendingApprovalMessageId &&
+        !activeResponse.state.message.parts.some(
+          part => isToolUIPart(part) && part.state === 'approval-responded',
+        )
+      ) {
+        this.pendingApprovalMessageId = undefined;
+      }
+
       const stopGeneration = this.stopGeneration;
-      const sentAutomatically = await this.runAutomaticRequest(() =>
-        this.makeRequest({
+      const sentAutomatically = await this.runAutomaticRequest(() => {
+        if (this.pendingApprovalMessageId != null) {
+          const messageId = this.pendingApprovalMessageId;
+          const messageIndex = this.state.messages.findIndex(
+            message => message.id === messageId,
+          );
+
+          if (messageIndex !== -1) {
+            return this.makeRequestForToolApproval({
+              messageId,
+              messageIndex,
+              metadata,
+              headers,
+              body,
+            });
+          }
+
+          this.pendingApprovalMessageId = undefined;
+        }
+
+        return this.makeRequest({
           trigger: 'submit-message',
           messageId: this.lastMessage?.id,
           metadata,
           headers,
           body,
-        }),
-      );
+        });
+      });
 
       // the automatic request settles the queue when it finishes. a stop while
       // sendAutomaticallyWhen was pending cancels the send too, so a stopped or
@@ -1560,5 +1632,7 @@ export abstract class AbstractChat<UI_MESSAGE extends UIMessage> {
         await this.settleQueue({ stopGeneration });
       }
     }
+
+    return { isError };
   }
 }
