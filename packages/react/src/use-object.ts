@@ -2,7 +2,7 @@ import {
   isAbortError,
   resolve,
   normalizeHeaders,
-  safeValidateTypes,
+  safeParseJSON,
   type FetchFunction,
   type FlexibleSchema,
   type InferSchema,
@@ -224,8 +224,8 @@ export function useObject<
             }
 
             if (onFinish != null) {
-              const validationResult = await safeValidateTypes({
-                value: latestObject,
+              const validationResult = await safeParseJSON({
+                text: accumulatedText,
                 schema: asSchema(schema),
               });
 
