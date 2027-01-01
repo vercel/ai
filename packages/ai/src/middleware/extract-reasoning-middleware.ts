@@ -45,7 +45,7 @@ export function extractReasoningMiddleware({
   function extractReasoning(input: string) {
     const text = startWithReasoning ? openingTag + input : input;
     const regexp = new RegExp(
-      `${escapedOpeningTag}(.*?)${escapedClosingTag}`,
+      `${escapedOpeningTag}(.*?)(?:${escapedClosingTag}|$)`,
       'gs',
     );
     const matches = Array.from(text.matchAll(regexp));
@@ -236,7 +236,21 @@ export function extractReasoningMiddleware({
                 publish(activeExtraction.buffer);
                 activeExtraction.buffer = '';
 
-                if (delayedTextStarts[chunk.id] != null) {
+                if (activeExtraction.isReasoning) {
+            if (activeExtraction.isFirstReasoning) {
+              controller.enqueue({
+                type: 'reasoning-start',
+                id: getReasoningId(),
+              });
+            }
+            controller.enqueue({
+              type: 'reasoning-end',
+              id: getReasoningId(),
+            });
+            reasoningId = undefined;
+          }
+
+          if (delayedTextStarts[chunk.id] != null) {
                   controller.enqueue(delayedTextStarts[chunk.id]);
                   delete delayedTextStarts[chunk.id];
                 }
