@@ -35,7 +35,7 @@ export function getCohereChatProviderMetadata({
   logprobs: CohereLanguageModelChatProviderMetadata['cohere']['logprobs'];
   usage: CohereUsage | undefined | null;
 }): SharedV4ProviderMetadata | undefined {
-  const billedUnits = getBilledUnits(usage);
+  const billedUnits = getCohereBilledUnits(usage);
   if (billedUnits == null && logprobs == null) {
     return undefined;
   }
@@ -53,7 +53,7 @@ export function withProviderMetadata(
   return providerMetadata != null ? { providerMetadata } : {};
 }
 
-function getBilledUnits(
+export function getCohereBilledUnits(
   usage: CohereUsage | undefined | null,
 ): CohereBilledUnits | undefined {
   const units = usage?.billed_units;
