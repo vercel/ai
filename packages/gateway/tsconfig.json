@@ -7,5 +7,5 @@
       "@ai-sdk/test-server": ["../test-server/src"]
     }
   },
-  "exclude": ["dist", "build", "node_modules", "scripts", "tsdown.config.ts"]
+  "exclude": ["dist", "build", "node_modules", "scripts", "tsdown.config.ts", "internal.d.ts"]
 }

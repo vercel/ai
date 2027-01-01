@@ -42,8 +42,9 @@ const TOOL_LIMIT = 8 * 1024;
 const NODE_LIMIT = 773 * 1024;
 // Async execution retains concurrency slots across steps and handles cancellation.
 // Gateway Live model and catalog entries pushed node generateText to ~380.13 KiB.
-const NODE_GENERATE_TEXT_LIMIT = 385 * 1024;
-const BROWSER_GENERATE_TEXT_LIMIT = 315 * 1024;
+// Per-model-type Gateway fallbacks remove ~80 KiB from generateText.
+const NODE_GENERATE_TEXT_LIMIT = 305 * 1024;
+const BROWSER_GENERATE_TEXT_LIMIT = 235 * 1024;
 
 interface BundleResult {
   size: number;
@@ -157,6 +158,7 @@ async function bundleDistForBrowser(
     | 'DefaultChatTransport'
     | 'tool'
     | 'generateText'
+    | 'embed'
     | 'ui:isToolUIPart'
     | 'ui:DefaultChatTransport'
     | 'ui:*',
@@ -258,6 +260,7 @@ async function main() {
       bundleDistForBrowser('ui:*', 135 * 1024, 40 * 1024),
       bundleDistForBrowser('tool', TOOL_LIMIT, 0),
       bundleDistForBrowser('generateText', BROWSER_GENERATE_TEXT_LIMIT),
+      bundleDistForBrowser('embed', 160 * 1024),
     ]);
 
     console.log('Bundle sizes:');
