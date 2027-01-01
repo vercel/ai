@@ -349,35 +349,46 @@ describe('validateApprovedToolApprovals', () => {
     ]);
   });
 
-  it('should move approvals to denied when the approval policy denies them', async () => {
-    const tools = {
-      tool1: tool({
-        inputSchema: z4.object({ value: z4.string() }),
-        execute: async () => 'ok',
-      }),
-    };
+  it.each([undefined, 'Restricted by policy'])(
+    'should replace the client approval note with the policy denial reason (%s)',
+    async reason => {
+      const tools = {
+        tool1: tool({
+          inputSchema: z4.object({ value: z4.string() }),
+          execute: async () => 'ok',
+        }),
+      };
 
-    const approval = createApproval({
-      type: 'tool-call',
-      toolCallId: 'call-1',
-      toolName: 'tool1',
-      input: { value: 'test' },
-    });
+      const approval = createApproval({
+        type: 'tool-call',
+        toolCallId: 'call-1',
+        toolName: 'tool1',
+        input: { value: 'test' },
+      });
 
-    const result = await validateApprovedToolApprovals({
-      approvedToolApprovals: [approval],
-      tools,
-      // server-side policy denies the call regardless of the client's response
-      toolApproval: { tool1: 'denied' },
-      messages: [],
-      toolsContext: {} as any,
-      runtimeContext: {},
-    });
+      approval.approvalResponse.reason = 'Client authorized this';
+      const result = await validateApprovedToolApprovals({
+        approvedToolApprovals: [approval],
+        tools,
+        // server-side policy denies the call regardless of the client's response
+        toolApproval: {
+          tool1: reason == null ? 'denied' : () => ({ type: 'denied', reason }),
+        },
+        messages: [],
+        toolsContext: {} as any,
+        runtimeContext: {},
+      });
 
-    expect(result.approvedToolApprovals).toHaveLength(0);
-    expect(result.deniedToolApprovals).toHaveLength(1);
-    expect(result.deniedToolApprovals[0].approvalResponse.approved).toBe(false);
-  });
+      expect(result.approvedToolApprovals).toHaveLength(0);
+      expect(result.deniedToolApprovals).toHaveLength(1);
+      expect(result.deniedToolApprovals[0].approvalResponse.approved).toBe(
+        false,
+      );
+      expect(result.deniedToolApprovals[0].approvalResponse.reason).toBe(
+        reason,
+      );
+    },
+  );
 
   it.each(['dynamic', 'static', 'without-metadata'] as const)(
     'should restore %s tool definition fields before refinement and policy evaluation',

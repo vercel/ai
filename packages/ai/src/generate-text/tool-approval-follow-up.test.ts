@@ -5,13 +5,17 @@ import {
   type ModelMessage,
   tool,
 } from '@ai-sdk/provider-utils';
-import { convertArrayToReadableStream } from '@ai-sdk/provider-utils/test';
-import { describe, expect, it, vi } from 'vitest';
+import {
+  convertArrayToReadableStream,
+  convertReadableStreamToArray,
+} from '@ai-sdk/provider-utils/test';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { z } from 'zod/v4';
 import { MissingToolResultsError } from '../error/missing-tool-result-error';
 import { MockLanguageModelV4 } from '../test/mock-language-model-v4';
 import { convertToModelMessages } from '../ui/convert-to-model-messages';
 import type { UIMessage } from '../ui/ui-messages';
+import { readUIMessageStream } from '../ui-message-stream/read-ui-message-stream';
 import { generateText } from './generate-text';
 import { streamText } from './stream-text';
 import { signToolApproval } from './tool-approval-signature';
@@ -957,5 +961,307 @@ describe('issue #24624: tool approval abort and persistence invariants', () => {
     // 3. step.response.messages contains ONLY the assistant response (SDK 7.0 invariant):
     expect(onStepEndStepResult.response.messages).toHaveLength(1);
     expect(onStepEndStepResult.response.messages[0].role).toBe('assistant');
+  });
+});
+
+describe('when the approval policy denies a tool call that the client approved', () => {
+  const userMessage: UIMessage = {
+    id: 'msg-1',
+    role: 'user',
+    parts: [{ type: 'text', text: 'Delete notes.txt' }],
+  };
+
+  // an assistant message with deleteFile calls that the client approved:
+  function approvedMessageFor(
+    toolCalls: Array<{
+      toolCallId: string;
+      approvalId: string;
+      path: string;
+    }>,
+  ): UIMessage {
+    return {
+      id: 'msg-2',
+      role: 'assistant',
+      parts: [
+        { type: 'step-start' },
+        ...toolCalls.map(({ toolCallId, approvalId, path }) => ({
+          type: 'tool-deleteFile' as const,
+          toolCallId,
+          state: 'approval-responded' as const,
+          input: { path },
+          approval: {
+            id: approvalId,
+            approved: true,
+            reason: 'Client authorized this',
+          },
+        })),
+      ],
+    };
+  }
+
+  const execute = vi.fn();
+  const tools = {
+    deleteFile: tool({
+      inputSchema: z.object({ path: z.string() }),
+      execute,
+    }),
+  };
+
+  // sends the approved message back, with a server-side policy that
+  // denies the calls when it checks them again, and reads the UI message
+  // stream into the message:
+  async function continueApprovedMessage({
+    approvedMessage,
+    toolApproval,
+  }: {
+    approvedMessage: UIMessage;
+    toolApproval: Parameters<
+      typeof streamText<typeof tools>
+    >[0]['toolApproval'];
+  }) {
+    const result = streamText({
+      model: new MockLanguageModelV4({
+        doStream: {
+          stream: convertArrayToReadableStream([
+            { type: 'stream-start', warnings: [] },
+            { type: 'text-start', id: '1' },
+            { type: 'text-delta', id: '1', delta: 'Not deleted.' },
+            { type: 'text-end', id: '1' },
+            {
+              type: 'finish',
+              finishReason: { unified: 'stop', raw: 'stop' },
+              usage,
+            },
+          ]),
+        },
+      }),
+      tools,
+      toolApproval,
+      messages: await convertToModelMessages([userMessage, approvedMessage], {
+        tools,
+      }),
+    });
+
+    const [chunkStream, messageStream] = result.toUIMessageStream().tee();
+    const [chunks, messages] = await Promise.all([
+      convertReadableStreamToArray(chunkStream),
+      convertReadableStreamToArray(
+        readUIMessageStream({
+          message: structuredClone(approvedMessage),
+          stream: messageStream,
+        }),
+      ),
+    ]);
+
+    return {
+      denialChunks: chunks.filter(chunk =>
+        ['tool-approval-response', 'tool-output-denied'].includes(chunk.type),
+      ),
+      deniedMessage: messages.at(-1)!,
+    };
+  }
+
+  // the tool results that the next request sends to the model:
+  async function toolResultsSentToModel(deniedMessage: UIMessage) {
+    const modelMessages = await convertToModelMessages(
+      [userMessage, deniedMessage],
+      { tools },
+    );
+
+    return modelMessages
+      .flatMap(message => (message.role === 'tool' ? message.content : []))
+      .filter(part => part.type === 'tool-result');
+  }
+
+  describe('with a reason', () => {
+    let denialChunks: Array<{ type: string }>;
+    let deniedMessage: UIMessage;
+
+    beforeEach(async () => {
+      ({ denialChunks, deniedMessage } = await continueApprovedMessage({
+        approvedMessage: approvedMessageFor([
+          {
+            toolCallId: 'call-1',
+            approvalId: 'approval-1',
+            path: 'notes.txt',
+          },
+        ]),
+        toolApproval: {
+          deleteFile: {
+            type: 'denied',
+            reason: 'File deletion is disabled',
+          },
+        },
+      }));
+    });
+
+    it('should not execute the tool', async () => {
+      expect(execute).not.toHaveBeenCalled();
+    });
+
+    it('should send the denial and its reason in the UI message stream', async () => {
+      expect(denialChunks).toEqual([
+        {
+          type: 'tool-approval-response',
+          approvalId: 'approval-1',
+          approved: false,
+          reason: 'File deletion is disabled',
+        },
+        {
+          type: 'tool-output-denied',
+          toolCallId: 'call-1',
+        },
+      ]);
+    });
+
+    it('should record the tool call as not approved, with the reason', async () => {
+      expect(
+        deniedMessage.parts.find(part => part.type === 'tool-deleteFile'),
+      ).toMatchObject({
+        state: 'output-denied',
+        approval: {
+          id: 'approval-1',
+          approved: false,
+          reason: 'File deletion is disabled',
+        },
+      });
+    });
+
+    it('should send the reason to the model in the next request', async () => {
+      expect(await toolResultsSentToModel(deniedMessage)).toMatchObject([
+        {
+          toolCallId: 'call-1',
+          output: {
+            type: 'error-text',
+            value: 'File deletion is disabled',
+          },
+        },
+      ]);
+    });
+  });
+
+  describe('for two tool calls, each with its own reason', () => {
+    let deniedMessage: UIMessage;
+
+    beforeEach(async () => {
+      ({ deniedMessage } = await continueApprovedMessage({
+        approvedMessage: approvedMessageFor([
+          {
+            toolCallId: 'call-1',
+            approvalId: 'approval-1',
+            path: 'notes.txt',
+          },
+          {
+            toolCallId: 'call-2',
+            approvalId: 'approval-2',
+            path: 'todo.txt',
+          },
+        ]),
+        toolApproval: {
+          deleteFile: ({ path }) => ({
+            type: 'denied',
+            reason: `${path} is read-only`,
+          }),
+        },
+      }));
+    });
+
+    it('should not execute the tools', async () => {
+      expect(execute).not.toHaveBeenCalled();
+    });
+
+    it('should record each tool call as not approved, with its own reason', async () => {
+      expect(
+        deniedMessage.parts.filter(part => part.type === 'tool-deleteFile'),
+      ).toMatchObject([
+        {
+          toolCallId: 'call-1',
+          state: 'output-denied',
+          approval: {
+            id: 'approval-1',
+            approved: false,
+            reason: 'notes.txt is read-only',
+          },
+        },
+        {
+          toolCallId: 'call-2',
+          state: 'output-denied',
+          approval: {
+            id: 'approval-2',
+            approved: false,
+            reason: 'todo.txt is read-only',
+          },
+        },
+      ]);
+    });
+
+    it('should send each reason to the model in the next request', async () => {
+      expect(await toolResultsSentToModel(deniedMessage)).toMatchObject([
+        {
+          toolCallId: 'call-1',
+          output: { type: 'error-text', value: 'notes.txt is read-only' },
+        },
+        {
+          toolCallId: 'call-2',
+          output: { type: 'error-text', value: 'todo.txt is read-only' },
+        },
+      ]);
+    });
+  });
+
+  describe('without a reason', () => {
+    let denialChunks: Array<{ type: string }>;
+    let deniedMessage: UIMessage;
+
+    beforeEach(async () => {
+      ({ denialChunks, deniedMessage } = await continueApprovedMessage({
+        approvedMessage: approvedMessageFor([
+          {
+            toolCallId: 'call-1',
+            approvalId: 'approval-1',
+            path: 'notes.txt',
+          },
+        ]),
+        toolApproval: { deleteFile: 'denied' },
+      }));
+    });
+
+    it('should send the denial without a reason key in the UI message stream', async () => {
+      expect(denialChunks).toStrictEqual([
+        {
+          type: 'tool-approval-response',
+          approvalId: 'approval-1',
+          approved: false,
+        },
+        {
+          type: 'tool-output-denied',
+          toolCallId: 'call-1',
+        },
+      ]);
+    });
+
+    it('should record the tool call as not approved, without a reason', async () => {
+      const toolPart = deniedMessage.parts.find(
+        part => part.type === 'tool-deleteFile',
+      );
+
+      expect(toolPart).toMatchObject({
+        state: 'output-denied',
+        approval: { id: 'approval-1', approved: false },
+      });
+      expect(toolPart).not.toHaveProperty('approval.reason');
+    });
+
+    it('should send the default denial text to the model in the next request', async () => {
+      expect(await toolResultsSentToModel(deniedMessage)).toMatchObject([
+        {
+          toolCallId: 'call-1',
+          output: {
+            type: 'error-text',
+            value: 'Tool call execution denied.',
+          },
+        },
+      ]);
+    });
   });
 });

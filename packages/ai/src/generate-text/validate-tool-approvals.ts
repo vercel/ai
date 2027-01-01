@@ -204,7 +204,7 @@ export async function validateApprovedToolApprovals<
         approvalResponse: {
           ...approval.approvalResponse,
           approved: false,
-          reason: approvalStatus.reason ?? approval.approvalResponse.reason,
+          reason: approvalStatus.reason,
         },
       });
     } else {
