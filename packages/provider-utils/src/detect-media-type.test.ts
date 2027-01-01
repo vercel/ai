@@ -806,6 +806,144 @@ describe('detectMediaType signature matching', () => {
     });
   });
 
+  describe('AVI', () => {
+    const aviBytes = new Uint8Array([
+      0x52,
+      0x49,
+      0x46,
+      0x46, // "RIFF"
+      0x24,
+      0x00,
+      0x00,
+      0x00, // file size (example: 36 bytes)
+      0x41,
+      0x56,
+      0x49,
+      0x20, // "AVI "
+      0x68,
+      0x64,
+      0x72,
+      0x6c, // "hdrl" chunk (additional AVI data)
+    ]);
+
+    it('should detect AVI from bytes', () => {
+      expect(detectMediaType({ data: aviBytes, topLevelType: 'video' })).toBe(
+        'video/x-msvideo',
+      );
+    });
+
+    it('should detect AVI from base64', () => {
+      expect(
+        detectMediaType({
+          data: convertUint8ArrayToBase64(aviBytes),
+          topLevelType: 'video',
+        }),
+      ).toBe('video/x-msvideo');
+    });
+
+    it('should NOT detect WAV as AVI from bytes (negative riff audio uint8)', () => {
+      const wavBytes = new Uint8Array([
+        0x52,
+        0x49,
+        0x46,
+        0x46, // "RIFF"
+        0x24,
+        0x00,
+        0x00,
+        0x00, // file size
+        0x57,
+        0x41,
+        0x56,
+        0x45, // "WAVE" (not "AVI ")
+        0x66,
+        0x6d,
+        0x74,
+        0x20, // fmt chunk
+      ]);
+      expect(
+        detectMediaType({ data: wavBytes, topLevelType: 'video' }),
+      ).toBeUndefined(); // Should not detect as video/x-msvideo
+    });
+
+    it('should NOT detect WAV as AVI from base64 (negative riff audio base64)', () => {
+      const wavBytes = new Uint8Array([
+        0x52,
+        0x49,
+        0x46,
+        0x46, // "RIFF"
+        0x24,
+        0x00,
+        0x00,
+        0x00, // file size
+        0x57,
+        0x41,
+        0x56,
+        0x45, // "WAVE" (not "AVI ")
+        0x66,
+        0x6d,
+        0x74,
+        0x20, // fmt chunk
+      ]);
+      expect(
+        detectMediaType({
+          data: convertUint8ArrayToBase64(wavBytes),
+          topLevelType: 'video',
+        }),
+      ).toBeUndefined(); // Should not detect as video/x-msvideo
+    });
+
+    it('should NOT detect WebP as AVI from bytes (negative webp image uint8)', () => {
+      const webpBytes = new Uint8Array([
+        0x52,
+        0x49,
+        0x46,
+        0x46, // "RIFF"
+        0x24,
+        0x00,
+        0x00,
+        0x00, // file size
+        0x57,
+        0x45,
+        0x42,
+        0x50, // "WEBP" (not "AVI ")
+        0x56,
+        0x50,
+        0x38,
+        0x20, // VP8 chunk
+      ]);
+      expect(
+        detectMediaType({ data: webpBytes, topLevelType: 'video' }),
+      ).toBeUndefined(); // Should not detect as video/x-msvideo
+    });
+
+    it('should NOT detect WebP as AVI from base64 (negative webp image base64)', () => {
+      const webpBytes = new Uint8Array([
+        0x52,
+        0x49,
+        0x46,
+        0x46, // "RIFF"
+        0x24,
+        0x00,
+        0x00,
+        0x00, // file size
+        0x57,
+        0x45,
+        0x42,
+        0x50, // "WEBP" (not "AVI ")
+        0x56,
+        0x50,
+        0x38,
+        0x20, // VP8 chunk
+      ]);
+      expect(
+        detectMediaType({
+          data: convertUint8ArrayToBase64(webpBytes),
+          topLevelType: 'video',
+        }),
+      ).toBeUndefined(); // Should not detect as video/x-msvideo
+    });
+  });
+
   describe('error cases', () => {
     it('should return undefined for unknown image formats', () => {
       const unknownBytes = new Uint8Array([0x00, 0x01, 0x02, 0x03]);
