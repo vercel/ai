@@ -1171,4 +1171,38 @@ console.log(text);`,
     websiteUrl: 'https://clawfetch.ai',
     npmUrl: 'https://www.npmjs.com/package/@clawfetch/ai-sdk',
   },
+  {
+    slug: 'automatio',
+    name: 'Automatio',
+    description:
+      'Hand web research to a separate Automatio agent and get its written answer, so the searching and reading stays out of your own context. Also has tools to search the web, read a page as Markdown and take a screenshot. A research task can take several minutes; set maxWaitMs to stop waiting earlier and get the task id back.',
+    packageName: '@automatio-ai/ai-sdk',
+    tags: ['search', 'web', 'research', 'screenshot'],
+    apiKeyEnvName: 'AUTOMATIO_API_KEY',
+    installCommand: {
+      pnpm: 'pnpm add @automatio-ai/ai-sdk',
+      npm: 'npm install @automatio-ai/ai-sdk',
+      yarn: 'yarn add @automatio-ai/ai-sdk',
+      bun: 'bun add @automatio-ai/ai-sdk',
+    },
+    codeExample: `import { generateText, isStepCount } from 'ai';
+import { automatioResearch, automatioSearch } from '@automatio-ai/ai-sdk';
+
+const { text } = await generateText({
+  model: 'anthropic/claude-sonnet-5.6',
+  prompt:
+    'Which three heat pump makers led the German market in 2025? Name your sources.',
+  tools: {
+    research: automatioResearch(),
+    search: automatioSearch(),
+  },
+  stopWhen: isStepCount(5),
+});
+
+console.log(text);`,
+    docsUrl: 'https://automatio.ai/docs/integrations/ai-sdk',
+    apiKeyUrl: 'https://automatio.ai/integrations?tab=api-keys',
+    websiteUrl: 'https://automatio.ai',
+    npmUrl: 'https://www.npmjs.com/package/@automatio-ai/ai-sdk',
+  },
 ];
