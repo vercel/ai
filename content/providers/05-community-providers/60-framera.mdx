@@ -1,0 +1,90 @@
+---
+title: Framera
+description: Framera Provider for the AI SDK
+---
+
+# Framera
+
+[Framera](https://framera.ai) makes finished AI films from one prompt. Where most video models return a few seconds of silent footage, Framera returns a complete film of up to one minute, written, shot, scored and edited:
+
+- **Up to 60 seconds** per film, told from start to end
+- **Consistent characters** in every shot, with optional reference photos
+- **Dialogue, sound and music** generated with the picture
+- **Up to 1080p** in 16:9, 9:16, 1:1, 21:9, 4:3 and 3:4
+- **Text to video and image to video**, with first and last frames
+
+Learn more in the [Framera API documentation](https://developer.framera.ai).
+
+## Setup
+
+The Framera provider is available in the `@framera/ai-sdk-provider` module. You can install it with:
+
+<InstallPackages packages="@framera/ai-sdk-provider" />
+
+## Provider Instance
+
+You can import the default provider instance `framera` from `@framera/ai-sdk-provider`:
+
+```ts
+import { framera } from '@framera/ai-sdk-provider';
+```
+
+It reads your API key from the `FRAMERA_API_KEY` environment variable. To customize the setup, use `createFramera`:
+
+```ts
+import { createFramera } from '@framera/ai-sdk-provider';
+
+const framera = createFramera({
+  apiKey: 'YOUR_FRAMERA_API_KEY',
+});
+```
+
+You can create an API key at [developer.framera.ai](https://developer.framera.ai).
+
+## Video Models
+
+Create a film model with `framera.video()`:
+
+```ts
+import { framera } from '@framera/ai-sdk-provider';
+import { experimental_generateVideo as generateVideo } from 'ai';
+
+const { video } = await generateVideo({
+  model: framera.video('odyssey-1-ultra'),
+  prompt:
+    'An old lighthouse keeper reads a letter by lamplight during a storm, smiles, and at dawn rows out towards a ship on the horizon. Warm, hopeful, gentle piano.',
+  duration: 30,
+  aspectRatio: '16:9',
+  resolution: '1920x1080',
+  generateAudio: true,
+  poll: { intervalMs: 10_000, timeoutMs: 30 * 60_000 },
+});
+```
+
+Framera films are generated asynchronously: the provider starts a job and the AI SDK polls it until the MP4 is ready.
+
+### Model Capabilities
+
+| Model             | Duration                 | Resolutions          | Aspect ratios                     | Audio | Image to video |
+| ----------------- | ------------------------ | -------------------- | --------------------------------- | ----- | -------------- |
+| `odyssey-1-ultra` | 5 to 60 s (steps of 5 s) | 480p, 720p and 1080p | 16:9, 9:16, 1:1, 21:9, 4:3 and 3:4 | Yes   | Yes            |
+
+### Provider Options
+
+```ts
+providerOptions: {
+  framera: {
+    resolution: '1080p',
+    referenceImages: ['https://example.com/hero.jpg'],
+    metadata: { orderId: '1234' },
+    webhookUrl: 'https://example.com/framera-webhook',
+  },
+},
+```
+
+- **resolution** _'480p' | '720p' | '1080p'_: sets the Framera resolution directly.
+- **referenceImages** _string[]_: up to 4 photos of people, products or places to keep consistent.
+- **metadata** _Record&lt;string, string&gt;_: your own data, returned on the job.
+- **webhookUrl** _string_: Framera also POSTs the finished job to this URL.
+
+`fps` and `seed` are not used; the provider returns a warning when they are set.
