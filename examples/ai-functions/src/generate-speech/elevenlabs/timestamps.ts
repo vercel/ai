@@ -9,7 +9,7 @@ run(async () => {
   const result = await generateSpeech({
     model: elevenLabs.speech(process.argv[2] ?? 'eleven_v4'),
     text: 'Hello from the AI SDK with timestamps!',
-    voice: process.env.ELEVENLABS_VOICE_ID ?? 'JBFqnCBsd6RMkjVDRZzb',
+    voice: process.env.ELEVENLABS_VOICE_ID ?? '6WwXjDDEMyNmFG95zycZ',
     providerOptions: {
       elevenlabs: { withTimestamps: true },
     },
