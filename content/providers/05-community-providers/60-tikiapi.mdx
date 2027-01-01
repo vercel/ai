@@ -1,0 +1,173 @@
+---
+title: TikiAPI
+description: Learn how to use the TikiAPI provider for the AI SDK.
+---
+
+# TikiAPI
+
+[TikiAPI](https://tikiapi.com) is a pay-per-use API for video generation models (Seedance, Kling, Wan, Gemini Omni, MAGI-2 and others), image models and OpenAI-compatible chat models, behind one API key.
+
+The TikiAPI provider for the AI SDK supports:
+
+- **Video generation**: text-to-video, image-to-video from a first frame or a first and last frame, and image, video and audio references
+- **Image generation and editing**, with input images
+- **Language models** through the OpenAI-compatible chat completions API
+
+Learn more in the [TikiAPI documentation](https://tikiapi.com/docs).
+
+## Setup
+
+The TikiAPI provider is available in the `tikiapi-ai-sdk-provider` module. You can install it with:
+
+<InstallPackages packages="tikiapi-ai-sdk-provider" />
+
+Create an API key in the [TikiAPI dashboard](https://tikiapi.com/dashboard) and set it as an environment variable:
+
+```bash
+TIKIAPI_API_KEY=tk_live_...
+```
+
+## Provider Instance
+
+You can import the default provider instance `tikiapi` from `tikiapi-ai-sdk-provider`:
+
+```ts
+import { tikiapi } from 'tikiapi-ai-sdk-provider';
+```
+
+If you need a customized setup, you can use `createTikiAPI` and create a provider instance with your settings:
+
+```ts
+import { createTikiAPI } from 'tikiapi-ai-sdk-provider';
+
+const tikiapi = createTikiAPI({
+  apiKey: process.env.TIKIAPI_API_KEY ?? '',
+});
+```
+
+You can use the following optional settings to customize the TikiAPI provider instance:
+
+- **baseURL** _string_
+
+  Use a different URL prefix for API calls, e.g. to use proxy servers.
+  The default prefix is `https://api.tikiapi.com/v1`.
+
+- **apiKey** _string_
+
+  API key that is being sent using the `Authorization` header.
+  It defaults to the `TIKIAPI_API_KEY` environment variable and is read when a model is called, not when the provider is created.
+
+- **headers** _Record&lt;string,string&gt;_
+
+  Custom headers to include in the requests.
+
+- **fetch** _(input: RequestInfo, init?: RequestInit) => Promise&lt;Response&gt;_
+
+  Custom [fetch](https://developer.mozilla.org/en-US/docs/Web/API/fetch) implementation.
+  You can use it as a middleware to intercept requests,
+  or to provide a custom fetch implementation for e.g. testing.
+
+## Video Models
+
+You can create models that call the TikiAPI generations API using the `.video()` factory method.
+For more on video generation with the AI SDK see [generateVideo()](/docs/reference/ai-sdk-core/generate-video).
+
+```ts
+import { tikiapi } from 'tikiapi-ai-sdk-provider';
+import { experimental_generateVideo as generateVideo } from 'ai';
+import { writeFile } from 'node:fs/promises';
+
+const { video } = await generateVideo({
+  model: tikiapi.video('seedance-2.6'),
+  prompt: 'A golden retriever surfing a wave at sunset, slow motion',
+  aspectRatio: '9:16',
+  duration: 5,
+});
+
+await writeFile('./clip.mp4', video.uint8Array);
+```
+
+TikiAPI video generation is asynchronous. By default the model places the order and polls it until the video is ready (every 5 seconds, for up to 30 minutes; set `pollIntervalMs` and `pollTimeoutMs` in `providerOptions.tikiapi` to change this).
+The model also implements the start/status flow, so the `poll` and `webhook` options of `generateVideo` and `experimental_startVideo` work as well.
+
+For image-to-video, pass the first frame in the prompt. Files given as bytes are uploaded to TikiAPI first; URLs are passed as they are.
+
+```ts
+import { tikiapi } from 'tikiapi-ai-sdk-provider';
+import { experimental_generateVideo as generateVideo } from 'ai';
+import { readFile } from 'node:fs/promises';
+
+const { video } = await generateVideo({
+  model: tikiapi.video('kling-4.5'),
+  prompt: {
+    image: await readFile('./first-frame.png'),
+    text: 'She turns to the camera and smiles',
+  },
+  duration: 5,
+});
+```
+
+`frameImages` with a `first_frame` and a `last_frame` make a clip between two frames, and `inputReferences` sends reference images, videos and audio (sorted by media type) for the models that take them.
+`resolution` is mapped to TikiAPI's labels by its short side (`1920x1080` becomes `1080p`); `seed` and `fps` are not supported and produce warnings.
+
+### Video Provider Options
+
+The following options can be passed with `providerOptions.tikiapi`:
+
+- **resolution** _string_ - TikiAPI resolution label such as `720p`, `1080p` or `4k`.
+- **imageMode** _'reference' | 'first_frame' | 'first_last_frame'_ - How the images are used.
+- **images**, **videos**, **audios** _string[]_ - More references as https URLs or TikiAPI upload ids.
+- **characterIds** _string[]_ - Saved characters.
+- **endUser** _string_ and **metadata** _Record&lt;string,string&gt;_ - Your own labels, stored with the order and not sent to the model.
+- **webhookUrl** _string_ - A URL that receives the finished order.
+- **pollIntervalMs**, **pollTimeoutMs** _number_ - Polling of the default flow.
+
+### Model IDs
+
+TikiAPI adds and retires models often, so the provider accepts any model id from the catalog.
+Video model ids include `seedance-2.6`, `kling-4.5`, `wan-3.0` and `gemini-omni-1.2-flash`.
+You can read the current models, their limits and prices with `listTikiAPIModels`, which calls the public `GET /v1/models` endpoint:
+
+```ts
+import { listTikiAPIModels } from 'tikiapi-ai-sdk-provider';
+
+const videoModels = await listTikiAPIModels({ kind: 'video' });
+```
+
+## Image Models
+
+You can create models that call the TikiAPI generations API for images using the `.image()` factory method.
+For more on image generation with the AI SDK see [generateImage()](/docs/reference/ai-sdk-core/generate-image).
+
+```ts
+import { tikiapi } from 'tikiapi-ai-sdk-provider';
+import { generateImage } from 'ai';
+
+const { image } = await generateImage({
+  model: tikiapi.image('nano-banana-pro'),
+  prompt: 'A neon tiki mask on a dark purple background',
+  aspectRatio: '16:9',
+  providerOptions: { tikiapi: { resolution: '2K' } },
+});
+```
+
+## Language Models
+
+You can create language models using the provider instance.
+The first argument is the model id, e.g. `gemini-3.8-flash`:
+
+```ts
+import { tikiapi } from 'tikiapi-ai-sdk-provider';
+import { generateText } from 'ai';
+
+const { text } = await generateText({
+  model: tikiapi('gemini-3.8-flash'),
+  prompt: 'Write a three-shot storyboard for a 10-second coffee ad.',
+});
+```
+
+## Resources
+
+- [TikiAPI documentation](https://tikiapi.com/docs)
+- [OpenAPI document](https://api.tikiapi.com/openapi.json)
+- [Provider source on GitHub](https://github.com/tikiapi/tikiapi-ai-sdk-provider)
