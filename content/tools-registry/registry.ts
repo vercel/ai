@@ -1171,4 +1171,35 @@ console.log(text);`,
     websiteUrl: 'https://clawfetch.ai',
     npmUrl: 'https://www.npmjs.com/package/@clawfetch/ai-sdk',
   },
+  {
+    slug: 'wayfern',
+    name: 'Wayfern',
+    description:
+      'Search the web, read pages and PDFs as Markdown, and extract structured data from pages. Pages open in hosted anti-detect browsers, so a model can also read sites that need JavaScript or block bots.',
+    packageName: 'wayfern-ai-sdk',
+    tags: ['search', 'web', 'scraping', 'extraction'],
+    apiKeyEnvName: 'WAYFERN_API_TOKEN',
+    installCommand: {
+      pnpm: 'pnpm add wayfern-ai-sdk',
+      npm: 'npm install wayfern-ai-sdk',
+      yarn: 'yarn add wayfern-ai-sdk',
+      bun: 'bun add wayfern-ai-sdk',
+    },
+    codeExample: `import { generateText, isStepCount } from 'ai';
+import { wayfernTools } from 'wayfern-ai-sdk';
+
+const { text } = await generateText({
+  model: 'anthropic/claude-sonnet-5.6',
+  prompt:
+    'Which of the first three books on books.toscrape.com costs the least?',
+  tools: wayfernTools(),
+  stopWhen: isStepCount(5),
+});
+
+console.log(text);`,
+    docsUrl: 'https://wayfern.com/integrations/ai-sdk',
+    apiKeyUrl: 'https://wayfern.com/tokens',
+    websiteUrl: 'https://wayfern.com',
+    npmUrl: 'https://www.npmjs.com/package/wayfern-ai-sdk',
+  },
 ];
