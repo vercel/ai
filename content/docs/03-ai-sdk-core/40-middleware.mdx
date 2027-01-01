@@ -294,6 +294,44 @@ const model = wrapLanguageModel({
 
 Find more examples at this [link](https://github.com/minpeter/ai-sdk-tool-call-middleware/tree/main/examples/core/src).
 
+### Doconda file adapter
+
+The [Doconda file adapter](https://docs.doconda.com/guides/adapter) lets a model read files it does not accept on its own, such as Office documents, long PDFs, scans, audio and video.
+
+It checks which file types and sizes the model takes. Files the model supports are passed through as they are. Other files are converted by the Doconda API into text, plus page images or video frames when the model can see them. Text files are read in your app.
+
+```ts
+import { readFile } from 'node:fs/promises';
+import { docondaFiles } from '@doconda/ai-sdk';
+import { generateText, wrapLanguageModel } from 'ai';
+
+const model = wrapLanguageModel({
+  model: yourModel,
+  middleware: docondaFiles().middleware, // reads DOCONDA_API_KEY
+});
+
+const { text } = await generateText({
+  model,
+  messages: [
+    {
+      role: 'user',
+      content: [
+        { type: 'text', text: 'When is the launch?' },
+        {
+          type: 'file',
+          data: await readFile('meeting.mp3'),
+          mediaType: 'audio/mpeg',
+        },
+      ],
+    },
+  ],
+});
+```
+
+<Note>
+  Doconda is a paid, hosted API. Files that need converting are sent to it.
+</Note>
+
 ## Implementing Language Model Middleware
 
 <Note>
