@@ -355,6 +355,37 @@ The tools read `UPSTASH_REDIS_REST_URL` and `UPSTASH_REDIS_REST_TOKEN` from the 
 
 See the [Upstash AgentKit provider documentation](/providers/community-providers/upstash-agentkit) for full setup and configuration. It also covers chat history, search tools for RAG, rate limiting, and tool caching.
 
+### Neurophic
+
+[Neurophic](/providers/community-providers/neurophic) is an adaptive memory layer for your agents and AI applications. It gives each user their own persistent, long-term memory through two tools: `remember` and `recall`. It automatically extracts facts from conversations, learns from them over time, and keeps them up to date.
+
+```bash
+pnpm add @neurophic/ai-sdk neurophic
+```
+
+```ts
+__PROVIDER_IMPORT__;
+import { createTools } from '@neurophic/ai-sdk';
+import { ToolLoopAgent } from 'ai';
+import { Neurophic } from 'neurophic';
+
+const client = new Neurophic({ apiKey: process.env.NEUROPHIC_API_KEY });
+
+const agent = new ToolLoopAgent({
+  model: __MODEL__,
+  tools: createTools({ client, identifier: 'user-123' }),
+  instructions: 'You are a helpful assistant with long-term memory.',
+});
+
+const result = await agent.generate({
+  prompt: 'Remember that my favorite editor is Neovim',
+});
+```
+
+Each `identifier` has its own memory, typically one per user. In multi-user apps, call `createTools` inside your request handler so each request uses the right user. To add memory without tools, use `withContext`, which appends the relevant memories to your instructions. Neurophic works with any AI SDK provider.
+
+See the [Neurophic provider documentation](/providers/community-providers/neurophic) for full setup and configuration.
+
 ## Custom Tool
 
 Building your own memory tool from scratch is the most flexible approach. You control the storage format, the interface, and the retrieval logic. This requires the most upfront work but gives you full ownership of how memory works, with no provider lock-in and no external dependencies.

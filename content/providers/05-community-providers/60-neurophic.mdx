@@ -1,0 +1,131 @@
+---
+title: Neurophic
+description: Learn how to use Neurophic long-term memory with the AI SDK.
+---
+
+# Neurophic
+
+[Neurophic](https://neurophic.ai) is an adaptive memory layer that gives your agents and AI applications persistent, long-term memory for each user. It learns and updates with every interaction. The [`@neurophic/ai-sdk`](https://www.npmjs.com/package/@neurophic/ai-sdk) package makes it easy to integrate into your existing agents and apps.
+
+Features include:
+
+- **Adaptive long-term memory**: Learns and updates with every interaction
+- **Memory for each user**: Each `identifier` gets its own separate memory
+- **Easy integration**: Drops into your existing agents and apps with two tools, `remember` and `recall`
+- **Memory in your instructions**: `withContext` adds relevant memories straight into your instructions
+- **Free plan**: Get started for free, no card needed
+
+Learn more in the [Neurophic documentation](https://neurophic.ai/docs/integrations/ai-sdk).
+
+## Setup
+
+Sign up and create your API key on the [Neurophic console](https://console.neurophic.ai). Set it as `NEUROPHIC_API_KEY`.
+
+## Installation
+
+<InstallPackages packages="@neurophic/ai-sdk neurophic zod" />
+
+## Creating Tools
+
+`createTools` returns the two tools for one `identifier`, typically a user ID:
+
+```ts
+import { createTools } from '@neurophic/ai-sdk';
+import { Neurophic } from 'neurophic';
+
+const client = new Neurophic({ apiKey: process.env.NEUROPHIC_API_KEY });
+
+const tools = createTools({ client, identifier: 'user-123' });
+```
+
+In multi-user apps, call `createTools` inside your request handler so each request uses the right user.
+
+## Basic Usage
+
+### generateText
+
+```ts
+import { createTools } from '@neurophic/ai-sdk';
+import { generateText, isStepCount } from 'ai';
+import { openai } from '@ai-sdk/openai';
+import { Neurophic } from 'neurophic';
+
+const client = new Neurophic({ apiKey: process.env.NEUROPHIC_API_KEY });
+
+const { text } = await generateText({
+  model: openai('gpt-6-astra'),
+  tools: createTools({ client, identifier: 'user-123' }),
+  stopWhen: isStepCount(5),
+  instructions: 'You are a helpful assistant with long-term memory.',
+  prompt: 'What do you remember about my current projects?',
+});
+```
+
+### ToolLoopAgent
+
+```ts
+import { createTools } from '@neurophic/ai-sdk';
+import { ToolLoopAgent } from 'ai';
+import { openai } from '@ai-sdk/openai';
+import { Neurophic } from 'neurophic';
+
+const client = new Neurophic({ apiKey: process.env.NEUROPHIC_API_KEY });
+
+const agent = new ToolLoopAgent({
+  model: openai('gpt-6-astra'),
+  tools: createTools({ client, identifier: 'user-123' }),
+  instructions: 'You are a helpful assistant with long-term memory.',
+});
+
+const result = await agent.generate({
+  prompt: 'Remember that my favorite editor is Neovim',
+});
+```
+
+## Configuration
+
+`createTools` takes:
+
+| Parameter        | Type                             | Description                                     |
+| ---------------- | -------------------------------- | ----------------------------------------------- |
+| `client`         | `Neurophic`                      | Required. A client from the `neurophic` package |
+| `identifier`     | `string`                         | Required. An ID for the user                    |
+| `name`           | `string`                         | Optional. A display name for the user           |
+| `search.roles`   | `('user' \| 'assistant')[]`      | Optional. Which roles to search                 |
+| `search.sources` | `boolean`                        | Optional. Return the original turns             |
+| `search.rerank`  | `'none' \| 'fast' \| 'thorough'` | Optional. Rerank the results                    |
+
+## Memory in Instructions
+
+`withContext` adds relevant memories straight into your instructions:
+
+```ts
+import { withContext } from '@neurophic/ai-sdk';
+import { generateText } from 'ai';
+import { openai } from '@ai-sdk/openai';
+import { Neurophic } from 'neurophic';
+
+const client = new Neurophic({ apiKey: process.env.NEUROPHIC_API_KEY });
+const userMessage = 'Which editor should I set up on my new laptop?';
+
+const instructions = await withContext(client, {
+  identifier: 'user-123',
+  query: userMessage,
+  instructions: 'You are a helpful assistant.',
+});
+
+const { text } = await generateText({
+  model: openai('gpt-6-astra'),
+  instructions,
+  prompt: userMessage,
+});
+```
+
+If nothing relevant is found or the request fails, your instructions are returned unchanged.
+
+## More Information
+
+- [AI SDK integration guide](https://neurophic.ai/docs/integrations/ai-sdk)
+- [Neurophic documentation](https://neurophic.ai/docs)
+- [Neurophic Console](https://console.neurophic.ai)
+- [Neurophic on GitHub](https://github.com/neurophic/neurophic-sdk-js/tree/main/packages/ai-sdk)
