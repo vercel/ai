@@ -1,0 +1,125 @@
+---
+title: Giggy
+description: Learn how to use the Giggy speech and transcription provider for the AI SDK.
+---
+
+# Giggy
+
+[Giggy](https://giggy.ai) provides text-to-speech across 230+ languages and asynchronous recorded-audio speech-to-text through an affordable Speech API.
+
+The Giggy provider for the AI SDK (`@giggy-ai/vercel-ai-sdk-provider`) implements `SpeechModelV3` and `TranscriptionModelV3`:
+
+- **Speech (`giggyspeech`)**: Batch MP3 text-to-speech using public library or custom Giggy voice UUIDs
+- **Transcription (`giggyspeech-stt`)**: Asynchronous recorded-audio transcription for PCM16 mono 16 kHz WAV files
+
+Learn more in the [Giggy Speech API documentation](https://giggy.ai/docs/speech-api).
+
+## Setup
+
+The Giggy provider is available in the `@giggy-ai/vercel-ai-sdk-provider` module. You can install it with:
+
+<InstallPackages packages="@giggy-ai/vercel-ai-sdk-provider" />
+
+Get an API key from [Giggy Speech API](https://giggy.ai/app/speech-api) and set it in your server-side environment (Node.js 22+):
+
+```bash
+GIGGY_API_KEY=giggy_sk_...
+```
+
+## Provider Instance
+
+Create a provider instance with `createGiggy` (or its alias `giggy`):
+
+```ts
+import { createGiggy } from '@giggy-ai/vercel-ai-sdk-provider';
+
+const giggy = createGiggy({
+  apiKey: process.env.GIGGY_API_KEY,
+});
+```
+
+You can pass the following optional settings to `createGiggy`:
+
+- **apiKey** _string_
+
+  API key sent via the `xi-api-key` header. Defaults to `process.env.GIGGY_API_KEY`.
+
+- **baseURL** _string_
+
+  Custom API base URL ending in `/v1`. Defaults to `https://api.giggy.ai/v1`. Must use HTTPS (except HTTP loopback for local development).
+
+- **timeoutMs** _number_
+
+  Default maximum polling duration in milliseconds for asynchronous transcription (1 ms to 30 minutes). Defaults to `1800000`.
+
+- **pollIntervalMs** _number_
+
+  Default polling interval in milliseconds for asynchronous transcription (50 ms to 60 seconds). Defaults to `2500`.
+
+- **fetch** _typeof globalThis.fetch_
+
+  Custom `fetch` implementation for middleware or testing.
+
+## Speech Models
+
+Use `giggy.speechModel('giggyspeech')` with `generateSpeech`. Pass a Giggy voice UUID in `voice` (discoverable via `GET https://api.giggy.ai/v1/voices` or the [Giggy Voice Library](https://giggy.ai/voice-library)) and set `maxRetries: 0` so transport errors do not resubmit work:
+
+```ts
+import { createGiggy } from '@giggy-ai/vercel-ai-sdk-provider';
+import { generateSpeech } from 'ai';
+import { writeFile } from 'node:fs/promises';
+
+const giggy = createGiggy();
+
+const { audio } = await generateSpeech({
+  model: giggy.speechModel('giggyspeech'),
+  text: 'Hello from Giggy.',
+  voice: process.env.GIGGY_VOICE_ID!,
+  maxRetries: 0,
+});
+
+await writeFile('./speech.mp3', audio.uint8Array);
+```
+
+## Transcription Models
+
+Use `giggy.transcriptionModel('giggyspeech-stt')` with `transcribe`. Input must be a PCM16 mono 16 kHz WAV buffer (at least 0.5 seconds). The provider submits once with a UUID `client_request_id`, polls generation status until completion, and downloads the signed transcript artifact:
+
+```ts
+import { createGiggy } from '@giggy-ai/vercel-ai-sdk-provider';
+import { transcribe } from 'ai';
+import { readFile } from 'node:fs/promises';
+
+const giggy = createGiggy();
+
+const result = await transcribe({
+  model: giggy.transcriptionModel('giggyspeech-stt'),
+  audio: await readFile('./recording.wav'),
+  maxRetries: 0,
+  providerOptions: {
+    giggy: {
+      mode: 'batch', // 'batch' (default) or 'fast'
+      language: 'en',
+    },
+  },
+});
+
+console.log(result.text);
+```
+
+### Provider Options
+
+The `providerOptions.giggy` object supports:
+
+- **mode** `'batch' | 'fast'` — Defaults to `'batch'`.
+- **language** _string_ — Optional language code.
+- **clientRequestId** _string_ — Optional caller-supplied UUID for idempotent submission.
+- **timeoutMs** _number_ — Per-call polling deadline override.
+- **pollIntervalMs** _number_ — Per-call polling interval override.
+
+## Additional Resources
+
+- [Giggy Vercel AI SDK Provider Source](https://github.com/giggy-ai/giggy-examples/tree/main/vercel-ai-sdk)
+- [NPM Package](https://www.npmjs.com/package/@giggy-ai/vercel-ai-sdk-provider)
+- [Giggy Speech API Documentation](https://giggy.ai/docs/speech-api)
+- [Giggy Voice Library](https://giggy.ai/voice-library)
