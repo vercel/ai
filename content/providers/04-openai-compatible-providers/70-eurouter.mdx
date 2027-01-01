@@ -1,0 +1,157 @@
+---
+title: EUrouter
+description: Use the EUrouter OpenAI compatible API with the AI SDK.
+---
+
+# EUrouter Provider
+
+[EUrouter](https://www.eurouter.ai) is an AI gateway run by EUrouter B.V. in the Netherlands. It gives access to models from several companies through one OpenAI-compatible API, and every request is handled in Europe. You can use its Chat Completions endpoint with the AI SDK through the `@ai-sdk/openai-compatible` module.
+
+## Setup
+
+Install the OpenAI Compatible provider:
+
+<InstallPackages packages="@ai-sdk/openai-compatible" />
+
+Create an API key in the [EUrouter dashboard](https://www.eurouter.ai/dashboard/keys) and set it as a server-side environment variable. Keys start with `eur_`. Paid models need credit on your account.
+
+```bash
+export EUROUTER_API_KEY=your-api-key
+```
+
+See the [EUrouter AI SDK guide](https://www.eurouter.ai/docs/integrations/vercel-ai-sdk) for step-by-step instructions.
+
+## Provider Instance
+
+Create an EUrouter provider instance with `createOpenAICompatible`:
+
+```ts
+import { createOpenAICompatible } from '@ai-sdk/openai-compatible';
+
+const eurouter = createOpenAICompatible({
+  name: 'eurouter',
+  apiKey: process.env.EUROUTER_API_KEY,
+  baseURL: 'https://api.eurouter.ai/v1',
+  supportsStructuredOutputs: true,
+});
+```
+
+The `apiKey` setting sends your key as a Bearer token in the `Authorization` header. The `supportsStructuredOutputs` setting sends your JSON schema to the model when you use `Output.object`.
+
+## Language Models
+
+Create a language model by passing an EUrouter model ID to the provider instance:
+
+```ts
+const model = eurouter('mistral-large-3');
+```
+
+### Generate Text
+
+Use `generateText` to generate text with the model:
+
+```ts
+import { createOpenAICompatible } from '@ai-sdk/openai-compatible';
+import { generateText } from 'ai';
+
+const eurouter = createOpenAICompatible({
+  name: 'eurouter',
+  apiKey: process.env.EUROUTER_API_KEY,
+  baseURL: 'https://api.eurouter.ai/v1',
+});
+
+const { text } = await generateText({
+  model: eurouter('mistral-large-3'),
+  prompt: 'Explain what an API gateway does in one sentence.',
+});
+
+console.log(text);
+```
+
+### Stream Text
+
+Use `streamText` to stream text as it is generated:
+
+```ts
+import { createOpenAICompatible } from '@ai-sdk/openai-compatible';
+import { streamText } from 'ai';
+
+const eurouter = createOpenAICompatible({
+  name: 'eurouter',
+  apiKey: process.env.EUROUTER_API_KEY,
+  baseURL: 'https://api.eurouter.ai/v1',
+});
+
+const result = streamText({
+  model: eurouter('mistral-large-3'),
+  prompt: 'Count from 1 to 5, separated by spaces.',
+});
+
+for await (const textPart of result.textStream) {
+  process.stdout.write(textPart);
+}
+```
+
+### Structured Output
+
+Use `Output.object` to get output that matches a schema. This needs `supportsStructuredOutputs: true` on the provider instance:
+
+```ts
+import { createOpenAICompatible } from '@ai-sdk/openai-compatible';
+import { generateText, Output } from 'ai';
+import { z } from 'zod';
+
+const eurouter = createOpenAICompatible({
+  name: 'eurouter',
+  apiKey: process.env.EUROUTER_API_KEY,
+  baseURL: 'https://api.eurouter.ai/v1',
+  supportsStructuredOutputs: true,
+});
+
+const { output } = await generateText({
+  model: eurouter('mistral-large-3'),
+  output: Output.object({
+    schema: z.object({ city: z.string(), country: z.string() }),
+  }),
+  prompt: 'Where is the European Central Bank?',
+});
+
+console.log(output);
+```
+
+## Provider Options
+
+To choose where a request may run, put a `provider` object in `providerOptions`. The key is the `name` of the provider instance, here `eurouter`:
+
+```ts
+const { text } = await generateText({
+  model: eurouter('mistral-large-3'),
+  prompt: 'What is an API gateway?',
+  providerOptions: {
+    eurouter: { provider: { eu_owned: true } },
+  },
+});
+```
+
+- **eu_owned** _boolean_
+
+  Use only hosts whose ultimate parent company is based in the European Economic Area. If no such host offers the model, the request fails with a `403` error.
+
+- **data_residency** _string_
+
+  Use only hosts in one country, for example `nl`. If no host there offers the model, the request fails with a `403` error.
+
+See the [EUrouter routing documentation](https://www.eurouter.ai/docs/concepts/routing) for all options.
+
+## Supported Models and Capabilities
+
+This integration uses EUrouter's OpenAI-compatible Chat Completions endpoint for text generation and streaming. Support for tools, image input, structured output, and reasoning depends on the selected model. The `supported_parameters` field of each model in the models endpoint shows which features it supports.
+
+The model list changes over time. The public [`GET /v1/models`](https://api.eurouter.ai/v1/models) endpoint needs no API key and lists the current model IDs. Use a model whose `supported_api_endpoints` field includes `chat.completions`. You can also browse the [EUrouter model list](https://www.eurouter.ai/models).
+
+## Resources
+
+- [EUrouter AI SDK guide](https://www.eurouter.ai/docs/integrations/vercel-ai-sdk)
+- [EUrouter documentation](https://www.eurouter.ai/docs)
+- [EUrouter models](https://www.eurouter.ai/models)
+- [AI SDK OpenAI Compatible provider](/providers/openai-compatible-providers)
