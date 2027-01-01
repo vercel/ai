@@ -59,4 +59,24 @@ describe('resolveProviderReference', () => {
     });
     expect(result).toBe('file-only');
   });
+
+  it.each(['toString', 'constructor', 'hasOwnProperty', '__proto__'])(
+    'should throw NoSuchProviderReferenceError for inherited property %s',
+    provider => {
+      expect(() =>
+        resolveProviderReference({
+          reference: { openai: 'file-abc' },
+          provider,
+        }),
+      ).toThrow(NoSuchProviderReferenceError);
+    },
+  );
+
+  it('should return an own entry whose provider name shadows Object.prototype', () => {
+    const result = resolveProviderReference({
+      reference: { toString: 'file-tostring' },
+      provider: 'toString',
+    });
+    expect(result).toBe('file-tostring');
+  });
 });
