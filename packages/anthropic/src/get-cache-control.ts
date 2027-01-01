@@ -36,6 +36,7 @@ export class CacheControlValidator {
   constructor(
     private readonly providerOptionsName = 'anthropic',
     initialBreakpointCount = 0,
+    private readonly supported = true,
   ) {
     this.breakpointCount = initialBreakpointCount;
   }
@@ -50,6 +51,11 @@ export class CacheControlValidator {
     );
 
     if (!cacheControlValue) {
+      return undefined;
+    }
+
+    if (!this.supported) {
+      this.warnings.push({ type: 'unsupported', feature: 'cacheControl' });
       return undefined;
     }
 
