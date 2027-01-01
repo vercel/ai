@@ -1048,6 +1048,44 @@ describe('convertToModelMessages', () => {
         ]);
       });
 
+      it('should merge call and result provider metadata on a failed tool call', async () => {
+        const result = await convertToModelMessages([
+          {
+            role: 'assistant',
+            parts: [
+              {
+                type: 'tool-createWidget',
+                state: 'output-error',
+                toolCallId: 'call1',
+                input: {},
+                errorText: 'Invalid input',
+                callProviderMetadata: {
+                  gateway: { generationId: 'gen_123' },
+                  openai: { itemId: 'call-item' },
+                },
+                resultProviderMetadata: {
+                  openai: { itemId: 'result-item', namespace: 'widget_tools' },
+                },
+              },
+            ],
+          },
+        ]);
+
+        expect(result[0].content).toEqual([
+          {
+            type: 'tool-call',
+            toolCallId: 'call1',
+            toolName: 'createWidget',
+            input: {},
+            providerExecuted: undefined,
+            providerOptions: {
+              gateway: { generationId: 'gen_123' },
+              openai: { itemId: 'call-item', namespace: 'widget_tools' },
+            },
+          },
+        ]);
+      });
+
       it('should handle assistant message with tool output error that has raw input', async () => {
         const warningLogger = vi.fn();
         globalThis.AI_SDK_LOG_WARNINGS = warningLogger;
