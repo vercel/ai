@@ -1,0 +1,90 @@
+---
+title: Protoface
+description: Use the Protoface OpenAI-compatible text API with the AI SDK.
+---
+
+# Protoface Provider
+
+[Protoface](https://protoface.com) provides an OpenAI-compatible text API for DeepSeek, Kimi and GLM models. Use its Chat Completions endpoint through the `@ai-sdk/openai-compatible` module.
+
+## Setup
+
+Install the provider module:
+
+<InstallPackages packages={["@ai-sdk/openai-compatible", "ai"]} />
+
+Create an [API key](https://app.protoface.com/api-keys) and set `PROTOFACE_API_KEY` in your server environment. Keep the key out of client-side code.
+
+## Provider Instance
+
+```ts
+import { createOpenAICompatible } from '@ai-sdk/openai-compatible';
+
+const protoface = createOpenAICompatible({
+  name: 'protoface',
+  apiKey: process.env.PROTOFACE_API_KEY,
+  baseURL: 'https://llm.protoface.com/v1',
+});
+```
+
+The `apiKey` setting sends your key as a Bearer token in the `Authorization` header.
+
+## Language Models
+
+Pass a model ID from the [current catalog](https://llm.protoface.com/v1/models) to the provider instance:
+
+```ts
+const model = protoface('deepseek/deepseek-v4.1-flash-1214');
+```
+
+### Generate Text
+
+```ts
+import { createOpenAICompatible } from '@ai-sdk/openai-compatible';
+import { generateText } from 'ai';
+
+const protoface = createOpenAICompatible({
+  name: 'protoface',
+  apiKey: process.env.PROTOFACE_API_KEY,
+  baseURL: 'https://llm.protoface.com/v1',
+});
+
+const { text } = await generateText({
+  model: protoface('deepseek/deepseek-v4.1-flash-1214'),
+  prompt: 'Explain what an API does in one sentence.',
+});
+
+console.log(text);
+```
+
+### Stream Text
+
+```ts
+import { createOpenAICompatible } from '@ai-sdk/openai-compatible';
+import { streamText } from 'ai';
+
+const protoface = createOpenAICompatible({
+  name: 'protoface',
+  apiKey: process.env.PROTOFACE_API_KEY,
+  baseURL: 'https://llm.protoface.com/v1',
+});
+
+const result = streamText({
+  model: protoface('deepseek/deepseek-v4.1-flash-1214'),
+  prompt: 'Count from 1 to 5, separated by spaces.',
+});
+
+for await (const textPart of result.textStream) {
+  process.stdout.write(textPart);
+}
+```
+
+## Supported Models and Capabilities
+
+The current text catalog includes DeepSeek V4.1 Flash1214, Kimi K3.1 Pro, GLM 5.3 and GLM 5.3 Flash. Tool calling, reasoning, vision and structured-output support depend on the selected model. The [models endpoint](https://llm.protoface.com/v1/models) lists model IDs, capabilities, limits and current prices.
+
+## Resources
+
+- [Protoface API guide](https://docs.protoface.com/guides/llm-inference)
+- [Protoface model catalog](https://llm.protoface.com/v1/models)
+- [AI SDK OpenAI Compatible provider](/providers/openai-compatible-providers)
