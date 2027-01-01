@@ -1171,4 +1171,36 @@ console.log(text);`,
     websiteUrl: 'https://clawfetch.ai',
     npmUrl: 'https://www.npmjs.com/package/@clawfetch/ai-sdk',
   },
+  {
+    slug: 'seltz',
+    name: 'Seltz',
+    description:
+      'Seltz is a web search API built for LLMs and AI agents, running on its own crawler and index. Search the web in real time, fetch pages in full as Markdown, and get grounded answers with the sources they cite.',
+    packageName: '@seltz/ai-sdk',
+    tags: ['search', 'web', 'extraction'],
+    apiKeyEnvName: 'SELTZ_API_KEY',
+    installCommand: {
+      pnpm: 'pnpm add @seltz/ai-sdk',
+      npm: 'npm install @seltz/ai-sdk',
+      yarn: 'yarn add @seltz/ai-sdk',
+      bun: 'bun add @seltz/ai-sdk',
+    },
+    codeExample: `import { generateText, isStepCount } from 'ai';
+import { seltzSearch } from '@seltz/ai-sdk';
+
+const { text } = await generateText({
+  model: 'openai/gpt-5-mini',
+  prompt: 'What are the latest developments in AI reasoning?',
+  tools: {
+    webSearch: seltzSearch(),
+  },
+  stopWhen: isStepCount(5),
+});
+
+console.log(text);`,
+    docsUrl: 'https://docs.seltz.ai/integrations/vercel-ai-sdk',
+    apiKeyUrl: 'https://console.seltz.ai',
+    websiteUrl: 'https://seltz.ai',
+    npmUrl: 'https://www.npmjs.com/package/@seltz/ai-sdk',
+  },
 ];
