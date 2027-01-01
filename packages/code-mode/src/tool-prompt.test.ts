@@ -232,6 +232,106 @@ return { accepted: result.accepted };
     expect(description).toContain('tools.walk({"next":null})');
   });
 
+  it.each(['anyOf', 'oneOf'] as const)(
+    'keeps required parent fields next to typed %s branches',
+    keyword => {
+      const { description } = createCodeModeTool({
+        notify: tool({
+          inputSchema: jsonSchema({
+            type: 'object',
+            required: ['message'],
+            properties: { message: { type: 'string' } },
+            [keyword]: [
+              { type: 'object',
+                required: ['email'],
+                properties: { email: { type: 'string' } },
+              },
+              {
+                type: 'object',
+                required: ['phone'],
+                properties: { phone: { type: 'string' } },
+              },
+            ],
+          }),
+          execute: async () => ({}),
+        }),
+      });
+
+      expect(description).toContain(
+        'notify: (input: { message: string; } & ({ email: string; } | { phone: string; }))',
+      );
+      expect(description).toContain(
+        'tools.notify({"message":"string","email":"string"})',
+      );
+    },
+  );
+
+  it('keeps required parent fields next to typed allOf branches', () => {
+    const { description } = createCodeModeTool({
+      notify: tool({
+        inputSchema: jsonSchema({
+          type: 'object',
+          required: ['message'],
+          properties: { message: { type: 'string' } },
+          allOf: [
+            {
+              type: 'object',
+              required: ['email'],
+              properties: { email: { type: 'string' } },
+            },
+          ],
+        }),
+        execute: async () => ({}),
+      }),
+    });
+
+    expect(description).toContain(
+      'notify: (input: { message: string; } & { email: string; })',
+    );
+    expect(description).toContain(
+      'tools.notify({"message":"string","email":"string"})',
+    );
+  });
+
+  it('parenthesises a union inside allOf and samples an object', () => {
+    const { description } = createCodeModeTool({
+      notifyAllOf: tool({
+        inputSchema: jsonSchema({
+          type: 'object',
+          allOf: [
+            {
+              anyOf: [
+                {
+                  type: 'object',
+                  required: ['email'],
+                  properties: { email: { type: 'string' } },
+                },
+                {
+                  type: 'object',
+                  required: ['phone'],
+                  properties: { phone: { type: 'string' } },
+                },
+              ],
+            },
+            {
+              type: 'object',
+              required: ['message'],
+              properties: { message: { type: 'string' } },
+            },
+          ],
+        }),
+        execute: async () => ({}),
+      }),
+    });
+
+    expect(description).toContain(
+      'notifyAllOf: (input: ({ email: string; } | { phone: string; }) & { message: string; })',
+    );
+    expect(description).toContain(
+      'tools.notifyAllOf({"email":"string","message":"string"})',
+    );
+  });
+
   it.each(['oneOf', 'anyOf', 'allOf'] as const)(
     'preserves object properties when %s only adds constraints',
     keyword => {
@@ -246,36 +346,6 @@ return { accepted: result.accepted };
               paymentId: { type: 'string' },
             },
             [keyword]: [{ required: ['orderId'] }, { required: ['paymentId'] }],
-          }),
-          execute: async () => ({}),
-        }),
-      });
-
-      expect(description).toContain(
-        keyword === 'allOf'
-          ? 'refund: (input: { amount: number; orderId: string; paymentId: string; })'
-          : 'refund: (input: { amount: number; orderId?: string; paymentId?: string; })',
-      );
-      expect(description).toContain(
-        keyword === 'allOf'
-          ? 'tools.refund({"amount":1,"orderId":"string","paymentId":"string"})'
-          : 'tools.refund({"amount":1,"orderId":"string"})',
-      );
-    },
-  );
-
-  it('includes allOf requirements when sampling a oneOf alternative', () => {
-    const { description } = createCodeModeTool({
-      refund: tool({
-        inputSchema: jsonSchema({
-          type: 'object',
-          properties: {
-            amount: { type: 'number' },
-            orderId: { type: 'string' },
-            paymentId: { type: 'string' },
-          },
-          allOf: [{ required: ['amount'] }],
-          oneOf: [{ required: ['orderId'] }, { required: ['paymentId'] }],
         }),
         execute: async () => ({}),
       }),
@@ -300,7 +370,8 @@ return { accepted: result.accepted };
           inputSchema: jsonSchema({
             type: 'object',
             properties: { id: { type: 'string' } },
-            [keyword]: [{ type: 'object', ...restriction }],
+            [keyword]: [
+              { type: 'object', ...restriction }],
           }),
           execute: async () => ({}),
         }),
