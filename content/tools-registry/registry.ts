@@ -1171,4 +1171,41 @@ console.log(text);`,
     websiteUrl: 'https://clawfetch.ai',
     npmUrl: 'https://www.npmjs.com/package/@clawfetch/ai-sdk',
   },
+  {
+    slug: 'chronovm',
+    name: 'ChronoVM',
+    description:
+      'Execute code and run parallel AI agent swarms inside hardware-isolated bare-metal AMD Zen 5 Linux 6.12 KVM microVMs. Supports persistent sandboxes, live zero-reboot scaling up to 32 vCPU / 64 GiB, live Merkle CoW forks, and $0/hr idle sleep/wake with zero runtime dependencies.',
+    packageName: 'ai-sdk-chronovm',
+    tags: ['code-execution', 'sandbox', 'microvm', 'kvm', 'agents'],
+    apiKeyEnvName: 'CHRONOVM_API_KEY',
+    installCommand: {
+      pnpm: 'pnpm add ai-sdk-chronovm',
+      npm: 'npm install ai-sdk-chronovm',
+      yarn: 'yarn add ai-sdk-chronovm',
+      bun: 'bun add ai-sdk-chronovm',
+    },
+    codeExample: `import { generateText, isStepCount } from 'ai';
+import { createChronoVMTools } from 'ai-sdk-chronovm';
+
+const tools = createChronoVMTools({
+  apiKey: process.env.CHRONOVM_API_KEY,
+  defaultCpus: 4,
+  defaultMemMib: 4096,
+});
+
+const { text } = await generateText({
+  model: 'anthropic/claude-sonnet-4.5',
+  prompt:
+    'Run \`uname -srm && nproc\` inside a fresh ChronoVM Linux microVM and report the result.',
+  tools,
+  stopWhen: isStepCount(5),
+});
+
+console.log(text);`,
+    docsUrl: 'https://chronovm.com/docs/vercel-ai',
+    apiKeyUrl: 'https://chronovm.com/studio?tab=billing&mode=register',
+    websiteUrl: 'https://chronovm.com',
+    npmUrl: 'https://www.npmjs.com/package/ai-sdk-chronovm',
+  },
 ];
