@@ -376,6 +376,23 @@ const anthropicOptions = {
 } satisfies AnthropicLanguageModelOptions;
 ```
 
+### Typing options for a model chosen at runtime
+
+When a helper receives the model as a parameter, for example to try a fallback chain of providers, the model isn't known where the options are written, so they can't be inferred from it. Use the `ProviderOptions` type from `ai` for options keyed by provider name:
+
+```ts
+import { generateText, type LanguageModel, type ProviderOptions } from 'ai';
+
+async function generateWith(
+  model: LanguageModel,
+  prompt: string,
+  providerOptions?: ProviderOptions,
+) {
+  const { text } = await generateText({ model, prompt, providerOptions });
+  return text;
+}
+```
+
 For a full list of available options, see the provider-specific documentation:
 
 - [OpenAI Provider](/providers/ai-sdk-providers/openai)

@@ -31,6 +31,7 @@ export {
   type InferSchema,
   type InferToolInput,
   type InferToolOutput,
+  type ProviderOptions,
   type Experimental_SandboxSession,
   type Experimental_SandboxProcess,
   type Experimental_SandboxFileStat,
