@@ -33,6 +33,12 @@ import {
 import type { AssemblyAITranscriptionModelId } from './assemblyai-transcription-settings';
 import type { AssemblyAITranscriptionAPITypes } from './assemblyai-api-types';
 
+function nonEmptyObject<T extends Record<string, unknown>>(
+  obj: T,
+): T | undefined {
+  return Object.values(obj).some(v => v !== undefined) ? obj : undefined;
+}
+
 function isStreamingTranscriptionModelId(modelId: string): boolean {
   return getAssemblyAITranscriptionModelEntry(modelId).capabilities
     .transcription.streaming;
@@ -180,16 +186,16 @@ export class AssemblyAITranscriptionModel implements TranscriptionModelV4 {
         assemblyaiOptions.redactStaticEntities ?? undefined;
 
       if (assemblyaiOptions.speakerOptions) {
-        body.speaker_options = {
+        body.speaker_options = nonEmptyObject({
           min_speakers_expected:
             assemblyaiOptions.speakerOptions.minSpeakersExpected ?? undefined,
           max_speakers_expected:
             assemblyaiOptions.speakerOptions.maxSpeakersExpected ?? undefined,
-        };
+        });
       }
 
       if (assemblyaiOptions.languageDetectionOptions) {
-        body.language_detection_options = {
+        body.language_detection_options = nonEmptyObject({
           expected_languages:
             assemblyaiOptions.languageDetectionOptions.expectedLanguages ??
             undefined,
@@ -202,18 +208,18 @@ export class AssemblyAITranscriptionModel implements TranscriptionModelV4 {
           code_switching_confidence_threshold:
             assemblyaiOptions.languageDetectionOptions
               .codeSwitchingConfidenceThreshold ?? undefined,
-        };
+        });
       }
 
       if (assemblyaiOptions.redactPiiAudioOptions) {
-        body.redact_pii_audio_options = {
+        body.redact_pii_audio_options = nonEmptyObject({
           return_redacted_no_speech_audio:
             assemblyaiOptions.redactPiiAudioOptions
               .returnRedactedNoSpeechAudio ?? undefined,
           override_audio_redaction_method:
             assemblyaiOptions.redactPiiAudioOptions
               .overrideAudioRedactionMethod ?? undefined,
-        };
+        });
       }
 
       const deprecatedBoostOptions: string[] = [];
@@ -343,6 +349,10 @@ export class AssemblyAITranscriptionModel implements TranscriptionModelV4 {
     }
 
     const currentDate = this.config._internal?.currentDate?.() ?? new Date();
+    // Validate provider options before decoding or uploading audio so invalid
+    // options fail locally without leaving orphaned uploads on AssemblyAI.
+    const { body, warnings } = await this.getArgs(options);
+
     // The upload endpoint takes the raw file, so a base64 string is decoded.
     const audio =
       typeof options.audio === 'string'
@@ -369,8 +379,6 @@ export class AssemblyAITranscriptionModel implements TranscriptionModelV4 {
       abortSignal: options.abortSignal,
       fetch: this.config.fetch,
     });
-
-    const { body, warnings } = await this.getArgs(options);
 
     const { value: submitResponse } = await postJsonToApi({
       url: this.config.url({
