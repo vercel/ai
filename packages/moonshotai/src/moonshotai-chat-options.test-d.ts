@@ -10,7 +10,7 @@ describe('MoonshotAILanguageModelOptions', () => {
     expectTypeOf<MoonshotAILanguageModelOptions>().toEqualTypeOf<{
       logprobs?: boolean;
       topLogprobs?: number;
-      reasoningEffort?: 'low' | 'high' | 'max';
+      reasoningEffort?: 'low' | 'medium' | 'high' | 'xhigh' | 'max';
       prediction?: {
         type: 'content';
         content: string | Array<{ type: 'text'; text: string }>;

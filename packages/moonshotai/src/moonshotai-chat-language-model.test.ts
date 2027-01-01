@@ -179,6 +179,7 @@ describe('doGenerate', () => {
       'kimi-k3',
       'kimi-k3.1-pro',
       'kimi-k3.1-pro-highspeed',
+      'kimi-k3.2-flash',
     ] as const)(
       'should omit fixed sampling options and warn for %s',
       async modelId => {
@@ -684,31 +685,111 @@ describe('doGenerate', () => {
       expect(result.warnings).toEqual([]);
     });
 
-    it.each(['kimi-k3', 'kimi-k3.1-pro', 'kimi-k3.1-pro-highspeed'] as const)(
-      'should omit thinking for %s',
-      async modelId => {
-        const result = await provider.chatModel(modelId).doGenerate({
-          prompt: TEST_PROMPT,
-          providerOptions: {
-            moonshotai: {
-              thinking: { type: 'disabled' },
-              reasoningHistory: 'preserved',
-            },
+    it.each([
+      'kimi-k3',
+      'kimi-k3.1-pro',
+      'kimi-k3.1-pro-highspeed',
+      'kimi-k3.2-flash',
+    ] as const)('should omit thinking for %s', async modelId => {
+      const result = await provider.chatModel(modelId).doGenerate({
+        prompt: TEST_PROMPT,
+        providerOptions: {
+          moonshotai: {
+            thinking: { type: 'disabled' },
+            reasoningHistory: 'preserved',
           },
+        },
+      });
+
+      const requestBody = await server.calls[0].requestBodyJson;
+      expect(requestBody).not.toHaveProperty('thinking');
+      expect(result.warnings).toStrictEqual([
+        {
+          type: 'unsupported',
+          feature: 'thinking',
+          details:
+            'Kimi K3 always reasons and does not accept the thinking field. The option has been omitted.',
+        },
+      ]);
+    });
+
+    it('should map unsupported reasoningEffort values to the closest Kimi K3 effort with a warning', async () => {
+      const medium = await provider.chatModel('kimi-k3').doGenerate({
+        prompt: TEST_PROMPT,
+        providerOptions: { moonshotai: { reasoningEffort: 'medium' } },
+      });
+      expect((await server.calls[0].requestBodyJson).reasoning_effort).toBe(
+        'low',
+      );
+      expect(medium.warnings).toStrictEqual([
+        {
+          type: 'compatibility',
+          feature: 'reasoning',
+          details:
+            'reasoning "medium" is not directly supported by this model. mapped to effort "low".',
+        },
+      ]);
+
+      const xhigh = await provider.chatModel('kimi-k3.1-pro').doGenerate({
+        prompt: TEST_PROMPT,
+        providerOptions: { moonshotai: { reasoningEffort: 'xhigh' } },
+      });
+      expect((await server.calls[1].requestBodyJson).reasoning_effort).toBe(
+        'high',
+      );
+      expect(xhigh.warnings).toStrictEqual([
+        {
+          type: 'compatibility',
+          feature: 'reasoning',
+          details:
+            'reasoning "xhigh" is not directly supported by this model. mapped to effort "high".',
+        },
+      ]);
+    });
+
+    describe('kimi-k3.2-flash', () => {
+      it.each(['low', 'medium', 'high', 'xhigh', 'max'] as const)(
+        'should send reasoning_effort %s unchanged',
+        async effort => {
+          const fromProviderOptions = await provider
+            .chatModel('kimi-k3.2-flash')
+            .doGenerate({
+              prompt: TEST_PROMPT,
+              providerOptions: { moonshotai: { reasoningEffort: effort } },
+            });
+          const fromReasoning = await provider
+            .chatModel('kimi-k3.2-flash')
+            .doGenerate({ prompt: TEST_PROMPT, reasoning: effort });
+
+          for (const call of server.calls) {
+            const requestBody = await call.requestBodyJson;
+            expect(requestBody.reasoning_effort).toBe(effort);
+            expect(requestBody).not.toHaveProperty('thinking');
+          }
+          expect(fromProviderOptions.warnings).toStrictEqual([]);
+          expect(fromReasoning.warnings).toStrictEqual([]);
+        },
+      );
+
+      it('should map reasoning none to low without a thinking field', async () => {
+        const result = await provider.chatModel('kimi-k3.2-flash').doGenerate({
+          prompt: TEST_PROMPT,
+          reasoning: 'none',
         });
 
         const requestBody = await server.calls[0].requestBodyJson;
+        expect(requestBody.reasoning_effort).toBe('low');
         expect(requestBody).not.toHaveProperty('thinking');
         expect(result.warnings).toStrictEqual([
           {
-            type: 'unsupported',
-            feature: 'thinking',
+            type: 'compatibility',
+            feature: 'reasoning',
             details:
-              'Kimi K3 always reasons and does not accept the thinking field. The option has been omitted.',
+              'reasoning "none" is not directly supported by this model. mapped to effort "low".',
           },
         ]);
-      },
-    );
+      });
+    });
 
     it.each(['kimi-k3.1-pro', 'kimi-k3.1-pro-highspeed'] as const)(
       'should map generic reasoning to reasoning_effort for %s',

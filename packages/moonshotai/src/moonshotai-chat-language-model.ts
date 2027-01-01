@@ -42,7 +42,10 @@ import {
   type MoonshotAIChatLogprob,
   type MoonshotAIChatTokenUsage,
 } from './moonshotai-chat-api-types';
-import { getMoonshotAILanguageModelEntry } from './moonshotai-model-catalog';
+import {
+  getMoonshotAILanguageModelEntry,
+  type MoonshotAIReasoningEffort,
+} from './moonshotai-model-catalog';
 import {
   moonshotaiLanguageModelOptions,
   type MoonshotAIChatModelId,
@@ -108,8 +111,8 @@ function getMoonshotAIStreamErrorMetadata(type?: string | null): {
 }
 
 /**
- * Reasoning efforts supported by the Moonshot AI API. Other reasoning levels
- * are mapped to the closest supported effort.
+ * Reasoning efforts sent for unlisted model IDs: the efforts every Kimi K3
+ * model accepts. Other reasoning levels are mapped to the closest one.
  */
 const moonshotReasoningEffortMap = {
   low: 'low',
@@ -250,7 +253,7 @@ export class MoonshotAIChatLanguageModel implements LanguageModelV4 {
     }
 
     let thinking: { type: 'enabled' | 'disabled'; keep?: 'all' } | undefined;
-    let reasoningEffort: 'low' | 'high' | 'max' | undefined;
+    let reasoningEffort: MoonshotAIReasoningEffort | undefined;
 
     const warnUnsupportedReasoningEffort = () => {
       if (requestedReasoningEffort != null) {
@@ -273,11 +276,16 @@ export class MoonshotAIChatLanguageModel implements LanguageModelV4 {
           });
         }
         // Kimi K3 reasoning cannot be disabled, so reasoning 'none' maps to
-        // the lowest effort.
+        // the lowest effort. A provider options effort that the model does not
+        // accept maps to the closest accepted effort.
         reasoningEffort = mapReasoningToProviderEffort({
-          reasoning,
-          providerOptionsEffort: requestedReasoningEffort,
-          effortMap: moonshotReasoningEffortMap,
+          reasoning: requestedReasoningEffort ?? reasoning,
+          effortMap: Object.fromEntries(
+            modelEntry.requestConfig.language.reasoningEfforts.map(effort => [
+              effort,
+              effort,
+            ]),
+          ),
           warnings: allWarnings,
         });
         break;

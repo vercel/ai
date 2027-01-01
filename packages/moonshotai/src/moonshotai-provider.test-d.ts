@@ -24,6 +24,7 @@ expectTypeOf<FirstClassModelId<ModelId>>().toEqualTypeOf<
   | 'kimi-k3'
   | 'kimi-k3.1-pro'
   | 'kimi-k3.1-pro-highspeed'
+  | 'kimi-k3.2-flash'
 >();
 
 moonshotai('moonshot-v1-auto');
