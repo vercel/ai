@@ -444,4 +444,108 @@ describe('StdioMCPTransport', () => {
       }
     });
   });
+
+  describe('restart race', () => {
+    it('should ignore stale events from a previous child process after restart', async () => {
+      const createMockChild = () => {
+        const listeners = new Map<
+          string,
+          Array<(...args: unknown[]) => void>
+        >();
+        const stdin = Object.assign(new EventEmitter(), {
+          write: vi.fn().mockReturnValue(true),
+          end: vi.fn(),
+        });
+        const stdout = new EventEmitter();
+        const child = {
+          stdin,
+          stdout,
+          stderr: new EventEmitter(),
+          on: vi.fn((event: string, callback: (...args: unknown[]) => void) => {
+            const list = listeners.get(event) ?? [];
+            list.push(callback);
+            listeners.set(event, list);
+            if (event === 'spawn') {
+              callback();
+            }
+          }),
+          emit: (event: string, ...args: unknown[]) => {
+            for (const callback of listeners.get(event) ?? []) {
+              callback(...args);
+            }
+          },
+          kill: vi.fn(),
+          removeAllListeners: vi.fn(),
+        };
+        return child;
+      };
+
+      const firstChild = createMockChild();
+      const secondChild = createMockChild();
+      // First child exits when stdin ends, simulating a helper keeping stdout open.
+      firstChild.stdin.end.mockImplementation(() => {
+        firstChild.emit('exit');
+      });
+
+      vi.mocked(createChildProcess)
+        .mockReturnValueOnce(firstChild as unknown as ChildProcess)
+        .mockReturnValueOnce(secondChild as unknown as ChildProcess);
+
+      await transport.start();
+      await transport.close();
+
+      const onCloseSpy = vi.fn();
+      const onErrorSpy = vi.fn();
+      const onMessageSpy = vi.fn();
+      transport.onclose = onCloseSpy;
+      transport.onerror = onErrorSpy;
+      transport.onmessage = onMessageSpy;
+
+      await transport.start();
+
+      // Delayed stdout/process events from the old child arrive after restart.
+      const staleMessage: JSONRPCMessage = {
+        jsonrpc: '2.0',
+        id: 'stale',
+        result: {},
+      };
+      firstChild.stdout.emit(
+        'data',
+        Buffer.from(JSON.stringify(staleMessage) + '\n'),
+      );
+      firstChild.stdout.emit('end');
+      firstChild.stdout.emit('error', new Error('stale stdout error'));
+      firstChild.stdin.emit('error', new Error('stale stdin error'));
+      firstChild.emit('exit');
+      firstChild.emit('close', 0);
+      firstChild.emit('error', new Error('stale process error'));
+
+      // Give any queued async close/buffer work a chance to settle.
+      await Promise.resolve();
+
+      expect(onCloseSpy).not.toHaveBeenCalled();
+      expect(onErrorSpy).not.toHaveBeenCalled();
+      expect(onMessageSpy).not.toHaveBeenCalled();
+      expect(secondChild.stdin.end).not.toHaveBeenCalled();
+      expect(secondChild.kill).not.toHaveBeenCalled();
+
+      // Verify the restarted transport is still connected to the new child.
+      const message: JSONRPCMessage = {
+        jsonrpc: '2.0',
+        id: '1',
+        method: 'ping',
+      };
+      await transport.send(message);
+      expect(secondChild.stdin.write).toHaveBeenCalledWith(
+        JSON.stringify(message) + '\n',
+      );
+
+      // Verify the old child's delayed 'exit' did not mark the new child as exited.
+      secondChild.stdin.end.mockImplementation(() => {
+        secondChild.emit('exit');
+      });
+      await transport.close();
+      expect(secondChild.stdin.end).toHaveBeenCalledTimes(1);
+    });
+  });
 });

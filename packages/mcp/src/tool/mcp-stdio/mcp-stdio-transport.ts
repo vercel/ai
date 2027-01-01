@@ -73,6 +73,10 @@ export class StdioMCPTransport implements MCPTransport {
         this.process = process;
 
         this.process.on('error', error => {
+          if (this.process !== process) {
+            return;
+          }
+
           if (error.name === 'AbortError') {
             this.markProcessExited();
             this.notifyClose();
@@ -84,29 +88,53 @@ export class StdioMCPTransport implements MCPTransport {
         });
 
         this.process.on('spawn', () => {
+          if (this.process !== process) {
+            return;
+          }
+
           resolve();
         });
 
         this.process.on('exit', () => {
+          if (this.process !== process) {
+            return;
+          }
+
           this.markProcessExited();
         });
 
         this.process.on('close', _code => {
+          if (this.process !== process) {
+            return;
+          }
+
           this.markProcessExited();
           this.process = undefined;
           this.notifyClose();
         });
 
         this.process.stdin?.on('error', error => {
+          if (this.process !== process) {
+            return;
+          }
+
           this.onerror?.(error);
         });
 
         this.process.stdout?.on('data', chunk => {
+          if (this.process !== process) {
+            return;
+          }
+
           this.readBuffer.append(chunk);
           void this.processReadBuffer();
         });
 
         this.process.stdout?.on('end', () => {
+          if (this.process !== process) {
+            return;
+          }
+
           this.stdoutEnded = true;
           if (!this.processingReadBuffer) {
             this.notifyClose();
@@ -115,6 +143,10 @@ export class StdioMCPTransport implements MCPTransport {
         });
 
         this.process.stdout?.on('error', error => {
+          if (this.process !== process) {
+            return;
+          }
+
           this.onerror?.(error);
         });
       } catch (error) {
