@@ -1,4 +1,5 @@
 import {
+  InvalidArgumentError,
   NoSuchModelError,
   type Experimental_VideoModelV4,
   type ExtensibleProviderOptions,
@@ -18,7 +19,10 @@ import {
 import { FalImageModel } from './fal-image-model';
 import type { FalImageModelOptions } from './fal-image-model-options';
 import type { FalImageModelId } from './fal-image-settings';
-import type { FalTranscriptionModelOptions } from './fal-transcription-model-options';
+import {
+  falPollingOptionsShape,
+  type FalTranscriptionModelOptions,
+} from './fal-transcription-model-options';
 import type { FalTranscriptionModelId } from './fal-transcription-options';
 import { FalTranscriptionModel } from './fal-transcription-model';
 import type { FalSpeechModelOptions } from './fal-speech-model-options';
@@ -52,6 +56,21 @@ export interface FalProviderSettings {
    * requests, or to provide a custom fetch implementation for e.g. testing.
    */
   fetch?: FetchFunction;
+
+  pollTimeoutMs?: number;
+}
+
+function validatePollingSettings(settings: FalProviderSettings) {
+  const shape = falPollingOptionsShape();
+  const value = settings.pollTimeoutMs;
+
+  if (value != null && !shape.pollTimeoutMs.safeParse(value).success) {
+    throw new InvalidArgumentError({
+      argument: 'pollTimeoutMs',
+      message:
+        'pollTimeoutMs must be a positive integer number of milliseconds',
+    });
+  }
 }
 
 type FalTypedModel<MODEL, OPTIONS> = WithProviderOptions<
@@ -155,6 +174,8 @@ function loadFalApiKey({
  * Create a fal.ai provider instance.
  */
 export function createFal(options: FalProviderSettings = {}): FalProvider {
+  validatePollingSettings(options);
+
   const baseURL = withoutTrailingSlash(options.baseURL ?? defaultBaseURL);
   const getHeaders = () =>
     resolveWith(options.apiKey, apiKey =>
@@ -191,6 +212,7 @@ export function createFal(options: FalProviderSettings = {}): FalProvider {
       url: ({ path }) => path,
       headers: getHeaders,
       fetch: options.fetch,
+      pollTimeoutMs: options.pollTimeoutMs,
     });
 
   const createVideoModel = (modelId: FalVideoModelId) =>
