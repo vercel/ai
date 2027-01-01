@@ -1171,4 +1171,45 @@ console.log(text);`,
     websiteUrl: 'https://clawfetch.ai',
     npmUrl: 'https://www.npmjs.com/package/@clawfetch/ai-sdk',
   },
+  {
+    slug: 'spork',
+    name: 'Spork',
+    description:
+      'Stateless web, document, image, and audio tools for AI agents behind one prepaid credit wallet: headless Chromium screenshots, URL and PDF/DOCX/XLSX to Markdown, structured JSON extraction, HTML to PDF, background removal, image transforms and 2x AI upscaling, Whisper audio transcription, and FLUX.2 image generation. Zero Puppeteer or Chromium bundle bloat, automatic retries, and 0 credits charged on failures.',
+    packageName: '@spork-run/ai-sdk',
+    tags: [
+      'web',
+      'scraping',
+      'extraction',
+      'screenshots',
+      'pdf',
+      'images',
+      'audio',
+    ],
+    apiKeyEnvName: 'SPORK_API_KEY',
+    installCommand: {
+      pnpm: 'pnpm add @spork-run/ai-sdk ai zod',
+      npm: 'npm install @spork-run/ai-sdk ai zod',
+      yarn: 'yarn add @spork-run/ai-sdk ai zod',
+      bun: 'bun add @spork-run/ai-sdk ai zod',
+    },
+    codeExample: `import { generateText, isStepCount } from 'ai';
+import { urlToMarkdown, screenshot } from '@spork-run/ai-sdk';
+
+const { text } = await generateText({
+  model: 'openai/gpt-5-mini',
+  prompt: 'Read https://spork.run/pricing and capture a desktop screenshot.',
+  tools: {
+    urlToMarkdown: urlToMarkdown(),
+    screenshot: screenshot(),
+  },
+  stopWhen: isStepCount(3),
+});
+
+console.log(text);`,
+    docsUrl: 'https://spork.run/docs/ai-sdk',
+    apiKeyUrl: 'https://spork.run/dashboard/keys',
+    websiteUrl: 'https://spork.run',
+    npmUrl: 'https://www.npmjs.com/package/@spork-run/ai-sdk',
+  },
 ];
