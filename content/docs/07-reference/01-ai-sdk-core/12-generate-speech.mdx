@@ -9,31 +9,18 @@ Generates speech audio from text.
 
 ```ts
 import { generateSpeech } from 'ai';
-import { openai } from '@ai-sdk/openai';
+import { elevenLabs } from '@ai-sdk/elevenlabs';
 
 const { audio } = await generateSpeech({
-  model: openai.speech('gpt-4o-mini-tts'),
+  model: elevenLabs.speech('eleven_multilingual_v2'),
   text: 'Hello from the AI SDK!',
-  voice: 'alloy',
+  voice: 'your-voice-id', // Required: get this from your ElevenLabs account
 });
 
 console.log(audio);
 ```
 
 ## Examples
-
-### OpenAI
-
-```ts
-import { generateSpeech } from 'ai';
-import { openai } from '@ai-sdk/openai';
-
-const { audio } = await generateSpeech({
-  model: openai.speech('gpt-4o-mini-tts'),
-  text: 'Hello from the AI SDK!',
-  voice: 'alloy',
-});
-```
 
 ### ElevenLabs
 
