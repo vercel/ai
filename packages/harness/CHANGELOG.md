@@ -1,5 +1,11 @@
 # @ai-sdk/harness
 
+## 2.0.18
+
+### Patch Changes
+
+- ai@7.1.24
+
 ## 2.0.17
 
 ### Patch Changes
