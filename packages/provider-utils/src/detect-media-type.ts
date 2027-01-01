@@ -266,7 +266,11 @@ const stripID3 = (bytes: Uint8Array): Uint8Array => {
     ((bytes[7] & 0x7f) << 14) |
     ((bytes[8] & 0x7f) << 7) |
     (bytes[9] & 0x7f);
-  return bytes.subarray(id3Size + 10);
+  // ID3v2.4 flag bit 4 signals a 10-byte footer after the tag body. The
+  // footer is not counted in the tag size, so it must be skipped as well
+  // to land on the first audio frame.
+  const footerBytes = (bytes[5] & 0x10) !== 0 ? 10 : 0;
+  return bytes.subarray(id3Size + 10 + footerBytes);
 };
 
 type MediaTypeSignatures = ReadonlyArray<{
@@ -389,3 +393,4 @@ export function isFullMediaType(mediaType: string): boolean {
   const subtype = mediaType.substring(slashIndex + 1);
   return subtype.length > 0 && subtype !== '*';
 }
+
