@@ -1,5 +1,5 @@
 import path from 'node:path';
-import { shellQuote } from '@ai-sdk/harness/utils';
+import { createGlobMatcherV2, shellQuote } from '@ai-sdk/harness/utils';
 import type { Experimental_SandboxSession } from '@ai-sdk/provider-utils';
 
 /**
@@ -44,11 +44,133 @@ export interface ClineRemoteOps {
   ls(inputPath?: string, limit?: number): Promise<string[]>;
 }
 
+const MAX_CANONICAL_PATH_OUTPUT_LENGTH = 64 * 1024;
+const CANONICAL_PATH_FRAME = '__AI_SDK_CLINE_PATH_FRAME__';
+
+/*
+ * Portable POSIX shell helpers for canonicalizing sandbox paths without losing
+ * embedded or trailing newlines:
+ * - `canonical` frames `realpath` / `readlink -f` output before command
+ *   substitution and strips only the single tool-owned `\n` + frame suffix.
+ * - `resolve` walks missing segments using parameter expansion instead of
+ *   `dirname` / `basename` command substitutions, which would strip trailing
+ *   newlines from segment names.
+ * - Output is emitted as base64-encoded single-line records terminated by `E`.
+ */
+const CANONICAL_PATH_SHELL_PRELUDE = [
+  `frame=${CANONICAL_PATH_FRAME}`,
+  "nl='\n'",
+  "b64() { printf '%s' \"$1\" | base64 | tr -d '\\r\\n'; }",
+  'canonical() {',
+  '  canonical_path=',
+  '  [ -e "$1" ] || return 1',
+  '  if command -v realpath >/dev/null 2>&1; then',
+  '    canonical_framed=$(realpath "$1" 2>/dev/null; canonical_status=$?; printf \'%s\' "$frame"; exit "$canonical_status") || return 1',
+  '  elif command -v readlink >/dev/null 2>&1; then',
+  '    canonical_framed=$(readlink -f "$1" 2>/dev/null; canonical_status=$?; printf \'%s\' "$frame"; exit "$canonical_status") || return 1',
+  '  else',
+  '    return 1',
+  '  fi',
+  '  case "$canonical_framed" in',
+  '    *"$nl$frame") canonical_path=${canonical_framed%"$nl$frame"} ;;',
+  '    *) return 1 ;;',
+  '  esac',
+  '  case "$canonical_path" in',
+  '    /*) ;;',
+  '    *) return 1 ;;',
+  '  esac',
+  '  if [ "$canonical_path" != / ]; then',
+  '    canonical_path=${canonical_path%/}',
+  '  fi',
+  '}',
+].join('\n');
+
+const utf8Decoder = new TextDecoder('utf-8', { fatal: true });
+
+function withoutTrailingSlashes(filePath: string): string {
+  const trimmed = filePath.replace(/\/+$/, '');
+  return trimmed.length === 0 ? '/' : trimmed;
+}
+
+type ParsedCanonicalResolution =
+  | {
+      readonly kind: 'ok';
+      readonly workDir: string;
+      readonly target: string;
+    }
+  | { readonly kind: 'not-found' }
+  | { readonly kind: 'failed' };
+
+function decodeCanonicalPath(encoded: string): string | undefined {
+  if (
+    encoded.length === 0 ||
+    !/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(
+      encoded,
+    )
+  ) {
+    return undefined;
+  }
+  try {
+    const decoded = utf8Decoder.decode(Buffer.from(encoded, 'base64'));
+    if (!path.posix.isAbsolute(decoded) || decoded.includes('\0')) {
+      return undefined;
+    }
+    return withoutTrailingSlashes(path.posix.normalize(decoded));
+  } catch {
+    return undefined;
+  }
+}
+
+function parseCanonicalResolutionOutput(
+  stdout: string,
+): ParsedCanonicalResolution {
+  const lines = stdout.split(/\r?\n/);
+  if (lines.pop() !== '' || lines.at(-1) !== 'E') {
+    return { kind: 'failed' };
+  }
+  let workDir: string | undefined;
+  let target: string | undefined;
+  for (const line of lines.slice(0, -1)) {
+    if (line === 'ERR NOT_FOUND') {
+      return { kind: 'not-found' };
+    }
+    if (line === 'ERR FAILED') {
+      return { kind: 'failed' };
+    }
+    const parts = line.split(' ');
+    if (parts.length !== 2) {
+      return { kind: 'failed' };
+    }
+    if (parts[0] === 'W' && workDir === undefined) {
+      workDir = decodeCanonicalPath(parts[1]);
+      if (workDir === undefined) {
+        return { kind: 'failed' };
+      }
+    } else if (parts[0] === 'P' && target === undefined) {
+      target = decodeCanonicalPath(parts[1]);
+      if (target === undefined) {
+        return { kind: 'failed' };
+      }
+    } else {
+      return { kind: 'failed' };
+    }
+  }
+  if (workDir === undefined || target === undefined) {
+    return { kind: 'failed' };
+  }
+  return { kind: 'ok', workDir, target };
+}
+
 export function createClineRemoteOps(
   options: ClineRemoteOpsOptions,
 ): ClineRemoteOps {
   const { sandbox, workDir } = options;
-  const normalizedWorkDir = path.posix.normalize(workDir);
+  if (workDir.includes('\0')) {
+    throw new Error(`Cline workDir must not contain NUL bytes: ${workDir}`);
+  }
+  const normalizedWorkDir = withoutTrailingSlashes(
+    path.posix.normalize(workDir),
+  );
 
   const isInsidePath = ({
     parent,
@@ -66,15 +188,21 @@ export function createClineRemoteOps(
     );
   };
 
-  const assertWorkspacePath = (inputPath: string): string => {
-    const normalized = path.posix.normalize(inputPath);
-    if (!isInsidePath({ parent: normalizedWorkDir, candidate: normalized })) {
+  const assertWorkspacePath = (
+    inputPath: string,
+    workspaceRoot: string = normalizedWorkDir,
+  ): string => {
+    const normalized = withoutTrailingSlashes(path.posix.normalize(inputPath));
+    if (!isInsidePath({ parent: workspaceRoot, candidate: normalized })) {
       throw new Error(`Cline path escapes the workspace: ${inputPath}`);
     }
     return normalized;
   };
 
   const resolvePath = (inputPath: string): string => {
+    if (inputPath.includes('\0')) {
+      throw new Error(`Cline path must not contain NUL bytes: ${inputPath}`);
+    }
     const resolved = path.posix.isAbsolute(inputPath)
       ? path.posix.normalize(inputPath)
       : path.posix.normalize(path.posix.join(normalizedWorkDir, inputPath));
@@ -101,8 +229,28 @@ export function createClineRemoteOps(
     };
   };
 
-  const lastOutputLine = (output: string): string | undefined =>
-    output.trim().split('\n').filter(Boolean).at(-1);
+  const runCanonicalResolutionScript = async (
+    command: string,
+  ): Promise<{
+    readonly exitCode: number;
+    readonly parsed: ParsedCanonicalResolution;
+  }> => {
+    const result = await sandbox.run({
+      command,
+      workingDirectory: normalizedWorkDir,
+      maxOutputLength: MAX_CANONICAL_PATH_OUTPUT_LENGTH,
+    });
+    if (
+      result.stdoutLength !== undefined &&
+      result.stdoutLength > result.stdout.length
+    ) {
+      return { exitCode: result.exitCode, parsed: { kind: 'failed' } };
+    }
+    return {
+      exitCode: result.exitCode,
+      parsed: parseCanonicalResolutionOutput(result.stdout),
+    };
+  };
 
   const resolveExistingSandboxPath = async ({
     remotePath,
@@ -112,31 +260,27 @@ export function createClineRemoteOps(
     remotePath: string;
     inputPath: string;
     missingMessage?: string;
-  }): Promise<string> => {
-    const result = await runShell({
-      command: [
+  }): Promise<{ readonly workDir: string; readonly target: string }> => {
+    const { exitCode, parsed } = await runCanonicalResolutionScript(
+      [
+        CANONICAL_PATH_SHELL_PRELUDE,
+        `workdir=${shellQuote(normalizedWorkDir)}`,
         `target=${shellQuote(remotePath)}`,
-        'if [ ! -e "$target" ]; then echo "__CLINE_REALPATH_NOT_FOUND__"; exit 2; fi',
-        'resolved=$(realpath "$target" 2>/dev/null) || { echo "__CLINE_REALPATH_FAILED__"; exit 3; }',
-        'printf \'%s\\n\' "$resolved"',
-      ].join('; '),
-    });
+        'canonical "$workdir" || { printf \'ERR FAILED\\nE\\n\'; exit 3; }',
+        'canonical_workdir=$canonical_path',
+        'if [ ! -e "$target" ]; then printf \'ERR NOT_FOUND\\nE\\n\'; exit 2; fi',
+        'canonical "$target" || { printf \'ERR FAILED\\nE\\n\'; exit 3; }',
+        'printf \'W %s\\nP %s\\nE\\n\' "$(b64 "$canonical_workdir")" "$(b64 "$canonical_path")"',
+      ].join('\n'),
+    );
 
-    if (result.output.includes('__CLINE_REALPATH_NOT_FOUND__')) {
+    if (parsed.kind === 'not-found') {
       throw new Error(missingMessage ?? `Path not found: ${inputPath}`);
     }
-    if (
-      result.output.includes('__CLINE_REALPATH_FAILED__') ||
-      result.exitCode !== 0
-    ) {
+    if (exitCode !== 0 || parsed.kind !== 'ok') {
       throw new Error(`Unable to resolve path: ${inputPath}`);
     }
-
-    const resolvedPath = lastOutputLine(result.output);
-    if (!resolvedPath) {
-      throw new Error(`Unable to resolve path: ${inputPath}`);
-    }
-    return resolvedPath;
+    return { workDir: parsed.workDir, target: parsed.target };
   };
 
   const resolveReadableSandboxPath = async ({
@@ -147,14 +291,14 @@ export function createClineRemoteOps(
     remotePath: string;
     inputPath: string;
     missingMessage?: string;
-  }): Promise<string> =>
-    assertWorkspacePath(
-      await resolveExistingSandboxPath({
-        remotePath,
-        inputPath,
-        ...(missingMessage ? { missingMessage } : {}),
-      }),
-    );
+  }): Promise<string> => {
+    const resolved = await resolveExistingSandboxPath({
+      remotePath,
+      inputPath,
+      ...(missingMessage ? { missingMessage } : {}),
+    });
+    return assertWorkspacePath(resolved.target, resolved.workDir);
+  };
 
   const resolveWritableSandboxPath = async ({
     remotePath,
@@ -163,32 +307,38 @@ export function createClineRemoteOps(
     remotePath: string;
     inputPath: string;
   }): Promise<string> => {
-    const result = await runShell({
-      command: [
+    const { exitCode, parsed } = await runCanonicalResolutionScript(
+      [
+        CANONICAL_PATH_SHELL_PRELUDE,
+        `workdir=${shellQuote(normalizedWorkDir)}`,
         `target=${shellQuote(remotePath)}`,
-        'if [ -e "$target" ] || [ -L "$target" ]; then resolved=$(realpath "$target" 2>/dev/null) || { echo "__CLINE_REALPATH_FAILED__"; exit 3; }; printf \'%s\\n\' "$resolved"; exit 0; fi',
-        'dir=$(dirname "$target")',
-        'base=$(basename "$target")',
-        'missing="$base"',
-        'while [ ! -e "$dir" ] && [ ! -L "$dir" ]; do parent=$(dirname "$dir"); if [ "$parent" = "$dir" ]; then echo "__CLINE_REALPATH_NOT_FOUND__"; exit 2; fi; missing="$(basename "$dir")/$missing"; dir="$parent"; done',
-        'resolved_dir=$(realpath "$dir" 2>/dev/null) || { echo "__CLINE_REALPATH_FAILED__"; exit 3; }',
-        'printf \'%s/%s\\n\' "$resolved_dir" "$missing"',
-      ].join('; '),
-    });
+        'canonical "$workdir" || { printf \'ERR FAILED\\nE\\n\'; exit 3; }',
+        'canonical_workdir=$canonical_path',
+        'resolve_target=$target',
+        'resolve_missing=',
+        'while [ ! -e "$resolve_target" ] && [ ! -L "$resolve_target" ]; do',
+        '  resolve_parent=${resolve_target%/*}',
+        '  [ -n "$resolve_parent" ] || resolve_parent=/',
+        '  resolve_segment=${resolve_target##*/}',
+        '  if [ "$resolve_parent" = "$resolve_target" ] || [ -z "$resolve_segment" ] || [ "$resolve_segment" = . ] || [ "$resolve_segment" = .. ]; then',
+        "    printf 'ERR NOT_FOUND\\nE\\n'",
+        '    exit 2',
+        '  fi',
+        '  resolve_missing=/$resolve_segment$resolve_missing',
+        '  resolve_target=$resolve_parent',
+        'done',
+        'if [ -L "$resolve_target" ] && [ ! -e "$resolve_target" ]; then printf \'ERR FAILED\\nE\\n\'; exit 3; fi',
+        'canonical "$resolve_target" || { printf \'ERR FAILED\\nE\\n\'; exit 3; }',
+        'resolved=${canonical_path%/}$resolve_missing',
+        '[ -n "$resolved" ] || resolved=/',
+        'printf \'W %s\\nP %s\\nE\\n\' "$(b64 "$canonical_workdir")" "$(b64 "$resolved")"',
+      ].join('\n'),
+    );
 
-    if (
-      result.output.includes('__CLINE_REALPATH_NOT_FOUND__') ||
-      result.output.includes('__CLINE_REALPATH_FAILED__') ||
-      result.exitCode !== 0
-    ) {
+    if (exitCode !== 0 || parsed.kind !== 'ok') {
       throw new Error(`Unable to resolve path: ${inputPath}`);
     }
-
-    const resolvedPath = lastOutputLine(result.output);
-    if (!resolvedPath) {
-      throw new Error(`Unable to resolve path: ${inputPath}`);
-    }
-    return assertWorkspacePath(resolvedPath);
+    return assertWorkspacePath(parsed.target, parsed.workDir);
   };
 
   const readFile = async (inputPath: string): Promise<string> => {
@@ -225,13 +375,11 @@ export function createClineRemoteOps(
     newText: string,
   ): Promise<void> => {
     const remotePath = resolvePath(inputPath);
-    const resolved = assertWorkspacePath(
-      await resolveExistingSandboxPath({
-        remotePath,
-        inputPath,
-        missingMessage: `File not found: ${inputPath}`,
-      }),
-    );
+    const resolved = await resolveReadableSandboxPath({
+      remotePath,
+      inputPath,
+      missingMessage: `File not found: ${inputPath}`,
+    });
     const current = await sandbox.readTextFile({ path: resolved });
     if (current == null) {
       throw new Error(`File not found: ${inputPath}`);
@@ -317,6 +465,10 @@ export function createClineRemoteOps(
     },
 
     async glob(pattern, inputPath = '.', limit = 1_000) {
+      const matcher = createGlobMatcherV2({
+        pattern,
+        braceExpansion: true,
+      });
       const remotePath = resolvePath(inputPath);
       const target = await resolveReadableSandboxPath({
         remotePath,
@@ -329,7 +481,9 @@ export function createClineRemoteOps(
           )} ]; then echo "__CLINE_FIND_NOT_FOUND__"; exit 2; fi`,
           `if [ -d ${shellQuote(target)} ]; then find ${shellQuote(
             target,
-          )} -type f -print; else printf '%s\\n' ${shellQuote(target)}; fi`,
+          )} ! -path ${shellQuote(
+            target,
+          )} \\( -name .git -o -name node_modules \\) -prune -o -type f -print; else printf '%s\\n' ${shellQuote(target)}; fi`,
         ].join('; '),
       });
 
@@ -338,19 +492,25 @@ export function createClineRemoteOps(
         throw new Error(`Path not found: ${inputPath}`);
       }
 
-      return output
-        .split('\n')
-        .filter(Boolean)
-        .map(absolutePath => {
-          if (absolutePath === target) {
-            return path.posix.basename(absolutePath);
-          }
-          return path.posix.relative(target, absolutePath);
-        })
-        .filter(
-          candidate =>
-            candidate.length > 0 && path.matchesGlob(candidate, pattern),
-        )
+      const matched: string[] = [];
+      for (const absolutePath of output.split('\n')) {
+        if (absolutePath.length === 0) continue;
+        const candidate =
+          absolutePath === target
+            ? path.posix.basename(absolutePath)
+            : path.posix.relative(target, absolutePath);
+        if (candidate.length === 0) continue;
+        if (matcher.match({ path: candidate })) {
+          matched.push(candidate);
+        }
+        if (matcher.isBudgetExceeded()) {
+          throw new Error(
+            'The glob search exceeded its matching budget. Search a subdirectory or simplify the pattern.',
+          );
+        }
+      }
+
+      return matched
         .sort((left, right) =>
           left.toLowerCase().localeCompare(right.toLowerCase()),
         )

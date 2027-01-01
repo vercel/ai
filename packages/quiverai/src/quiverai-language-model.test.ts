@@ -633,7 +633,11 @@ describe('QuiverAI language model', () => {
         outputTokens: { total: 12, text: 8, reasoning: 4 },
         raw: completedResponse.usage,
       },
-      providerMetadata: undefined,
+      providerMetadata: {
+        quiverai: {
+          responseId: 'resp_1',
+        },
+      },
     });
   });
 

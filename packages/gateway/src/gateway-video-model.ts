@@ -1,6 +1,5 @@
 import {
   APICallError,
-  getErrorMessage,
   type Experimental_VideoModelV4 as VideoModelV4,
   type Experimental_VideoModelV4CallOptions as VideoModelV4CallOptions,
   type Experimental_VideoModelV4File as VideoModelV4File,
@@ -17,7 +16,6 @@ import {
   zodSchema,
   combineHeaders,
   convertUint8ArrayToBase64,
-  createJsonErrorResponseHandler,
   createJsonResponseHandler,
   parseJsonEventStream,
   postJsonToApi,
@@ -26,8 +24,10 @@ import {
 } from '@ai-sdk/provider-utils';
 import { z } from './zod';
 import type { GatewayConfig } from './gateway-config';
+import { gatewayFailedResponseHandler } from './gateway-failed-response-handler';
 import { asGatewayError } from './errors';
 import { parseAuthMethod } from './errors/parse-auth-method';
+import { gatewayWarningSchema } from './gateway-warning-schema';
 import { withGatewayRequestTelemetryRedaction } from './redact-gateway-request-credentials';
 
 /**
@@ -160,10 +160,7 @@ export class GatewayVideoModel implements VideoModelV4 {
             responseHeaders: Object.fromEntries([...response.headers]),
           };
         },
-        failedResponseHandler: createJsonErrorResponseHandler({
-          errorSchema: z.any(),
-          errorToMessage: data => getErrorMessage(data) ?? 'unknown error',
-        }),
+        failedResponseHandler: gatewayFailedResponseHandler,
         ...(abortSignal && { abortSignal }),
         fetch: this.config.fetch,
       });
@@ -231,10 +228,7 @@ export class GatewayVideoModel implements VideoModelV4 {
         successfulResponseHandler: createJsonResponseHandler(
           gatewayVideoStartResponseSchema,
         ),
-        failedResponseHandler: createJsonErrorResponseHandler({
-          errorSchema: z.any(),
-          errorToMessage: data => getErrorMessage(data) ?? 'unknown error',
-        }),
+        failedResponseHandler: gatewayFailedResponseHandler,
         ...(abortSignal && { abortSignal }),
         fetch: this.config.fetch,
       });
@@ -283,10 +277,7 @@ export class GatewayVideoModel implements VideoModelV4 {
         successfulResponseHandler: createJsonResponseHandler(
           gatewayVideoStatusResponseSchema,
         ),
-        failedResponseHandler: createJsonErrorResponseHandler({
-          errorSchema: z.any(),
-          errorToMessage: data => getErrorMessage(data) ?? 'unknown error',
-        }),
+        failedResponseHandler: gatewayFailedResponseHandler,
         ...(abortSignal && { abortSignal }),
         fetch: this.config.fetch,
       });
@@ -441,36 +432,13 @@ const gatewayVideoDataSchema = () =>
     }),
   ]);
 
-const gatewayVideoWarningSchema = () =>
-  z.discriminatedUnion('type', [
-    z.object({
-      type: z.literal('unsupported'),
-      feature: z.string(),
-      details: z.optional(z.string()),
-    }),
-    z.object({
-      type: z.literal('compatibility'),
-      feature: z.string(),
-      details: z.optional(z.string()),
-    }),
-    z.object({
-      type: z.literal('deprecated'),
-      setting: z.string(),
-      message: z.string(),
-    }),
-    z.object({
-      type: z.literal('other'),
-      message: z.string(),
-    }),
-  ]);
-
 const gatewayVideoEventSchema = lazySchema(() =>
   zodSchema(
     z.discriminatedUnion('type', [
       z.object({
         type: z.literal('result'),
         videos: z.array(gatewayVideoDataSchema()),
-        warnings: z.optional(z.array(gatewayVideoWarningSchema())),
+        warnings: z.optional(z.array(gatewayWarningSchema())),
         providerMetadata: z.optional(
           z.record(z.string(), providerMetadataEntrySchema()),
         ),
@@ -490,7 +458,7 @@ const gatewayVideoStartResponseSchema = lazySchema(() =>
   zodSchema(
     z.object({
       operation: z.unknown(),
-      warnings: z.nullish(z.array(gatewayVideoWarningSchema())),
+      warnings: z.nullish(z.array(gatewayWarningSchema())),
       providerMetadata: z.nullish(
         z.record(z.string(), providerMetadataEntrySchema()),
       ),
@@ -503,7 +471,7 @@ const gatewayVideoStatusResponseSchema = lazySchema(() =>
     z.discriminatedUnion('status', [
       z.object({
         status: z.literal('pending'),
-        warnings: z.nullish(z.array(gatewayVideoWarningSchema())),
+        warnings: z.nullish(z.array(gatewayWarningSchema())),
         providerMetadata: z.nullish(
           z.record(z.string(), providerMetadataEntrySchema()),
         ),
@@ -511,7 +479,7 @@ const gatewayVideoStatusResponseSchema = lazySchema(() =>
       z.object({
         status: z.literal('completed'),
         videos: z.array(gatewayVideoDataSchema()),
-        warnings: z.nullish(z.array(gatewayVideoWarningSchema())),
+        warnings: z.nullish(z.array(gatewayWarningSchema())),
         providerMetadata: z.nullish(
           z.record(z.string(), providerMetadataEntrySchema()),
         ),

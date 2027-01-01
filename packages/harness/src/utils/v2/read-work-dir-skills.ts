@@ -40,43 +40,38 @@ MAX_FILES=${options.maxFiles}
 MAX_DEPTH=${options.maxDepth}
 TOTAL_BYTES=0
 TOTAL_FILES=0
-NL='
-'
 include_refs=$1
 shift
 
 walk_refs() {
-  walk_dir=$1
-  walk_prefix=$2
-  walk_skill_dir=$3
-  walk_folder=$4
-  walk_depth=$5
-  if [ "$walk_depth" -ge "$MAX_DEPTH" ]; then
+  if [ "$5" -ge "$MAX_DEPTH" ]; then
     return 0
   fi
-  for item in "$walk_dir"/*; do
+  for item in "$1"/*; do
     if [ "$TOTAL_FILES" -ge "$MAX_FILES" ] || [ "$TOTAL_BYTES" -ge "$MAX_TOTAL_BYTES" ]; then
       return 0
     fi
     [ -e "$item" ] || continue
     item_name=\${item##*/}
     [ "$item_name" != "node_modules" ] || continue
-    if [ -z "$walk_prefix" ] && [ "$item_name" = "SKILL.md" ]; then
+    if [ -z "$2" ] && [ "$item_name" = "SKILL.md" ]; then
       continue
     fi
-    if [ -z "$walk_prefix" ]; then
+    if [ -z "$2" ]; then
       rel_item="$item_name"
     else
-      rel_item="$walk_prefix/$item_name"
+      rel_item="$2/$item_name"
     fi
-    item_canon=$(resolve_canon "$item") || continue
+    resolve_canon "$item" || continue
+    item_canon=$resolved_canon
     is_confined "$item_canon" || continue
     if [ -d "$item_canon" ]; then
+      item_canon_b64=$(encode_b64_str "$item_canon")
       case "$VISITED_DIRS" in
-        *"\${NL}\${item_canon}\${NL}"*) continue ;;
+        *"|\${item_canon_b64}|"*) continue ;;
       esac
-      VISITED_DIRS="\${VISITED_DIRS}\${item_canon}\${NL}"
-      walk_refs "$item_canon" "$rel_item" "$walk_skill_dir" "$walk_folder" "$((walk_depth + 1))"
+      VISITED_DIRS="\${VISITED_DIRS}\${item_canon_b64}|"
+      walk_refs "$item_canon" "$rel_item" "$3" "$4" "$(($5 + 1))"
     elif [ -f "$item_canon" ]; then
       remaining=$((MAX_TOTAL_BYTES - TOTAL_BYTES))
       if [ "$remaining" -le 0 ]; then
@@ -94,8 +89,8 @@ walk_refs() {
       TOTAL_BYTES=$((TOTAL_BYTES + raw_len))
       TOTAL_FILES=$((TOTAL_FILES + 1))
       printf 'F\\t%s\\t%s\\t%s\\t%s\\n' \\
-        "$(encode_b64_str "$walk_skill_dir")" \\
-        "$(encode_b64_str "$walk_folder")" \\
+        "$(encode_b64_str "$3")" \\
+        "$(encode_b64_str "$4")" \\
         "$(encode_b64_str "$rel_item")" \\
         "$encoded"
     fi
@@ -107,7 +102,8 @@ for dir in "$@"; do
     break
   fi
   [ -d "$dir" ] || continue
-  dir_canon=$(resolve_canon "$dir") || continue
+  resolve_canon "$dir" || continue
+  dir_canon=$resolved_canon
   is_confined "$dir_canon" || continue
   for entry in "$dir_canon"/*; do
     if [ "$TOTAL_FILES" -ge "$MAX_FILES" ] || [ "$TOTAL_BYTES" -ge "$MAX_TOTAL_BYTES" ]; then
@@ -116,12 +112,14 @@ for dir in "$@"; do
     [ -e "$entry" ] || continue
     folder=\${entry##*/}
     [ "$folder" != "node_modules" ] || continue
-    skill_canon=$(resolve_canon "$entry") || continue
+    resolve_canon "$entry" || continue
+    skill_canon=$resolved_canon
     is_confined "$skill_canon" || continue
     [ -d "$skill_canon" ] || continue
     skill_md="$skill_canon/SKILL.md"
     [ -f "$skill_md" ] || continue
-    skill_md_canon=$(resolve_canon "$skill_md") || continue
+    resolve_canon "$skill_md" || continue
+    skill_md_canon=$resolved_canon
     is_confined "$skill_md_canon" || continue
     remaining=$((MAX_TOTAL_BYTES - TOTAL_BYTES))
     if [ "$remaining" -le 0 ]; then
@@ -143,7 +141,7 @@ for dir in "$@"; do
       "$(encode_b64_str "$folder")" \\
       "$encoded"
     if [ "$include_refs" = "1" ]; then
-      VISITED_DIRS="\${NL}\${skill_canon}\${NL}"
+      VISITED_DIRS="|$(encode_b64_str "$skill_canon")|"
       walk_refs "$skill_canon" "" "$dir" "$folder" 0
     fi
   done

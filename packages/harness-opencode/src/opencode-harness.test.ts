@@ -335,15 +335,13 @@ describe('opencode patch header paths', () => {
       }),
     ).toBe('./~/secret.txt');
 
-    // A path the model wrote as relative keeps today's behavior: the approval
-    // engine expands it against the sandbox home directory while the sandbox
-    // resolves it against the work directory, and this fix does not change it.
     expect(
       stripOpenCodeWorkspacePrefix({
         value: '~/secret.txt',
         workspaceDir,
+        homeDir: '/home/user',
       }),
-    ).toBe('~/secret.txt');
+    ).toBe('/home/user/secret.txt');
   });
 
   test('keeps header paths outside the work directory aligned between authorization and execution', () => {
@@ -354,18 +352,18 @@ describe('opencode patch header paths', () => {
     ];
 
     expect(
-      headerPaths.map(headerPath => ({
-        headerPath,
-        authorizationPath: posix.resolve(
-          workDir,
-          rewriteHeaderPath(headerPath),
-        ),
-        executionPath: resolveSandboxWorkDirPath({
-          targetPath: headerPath,
-          workDir,
-          workspaceDir,
-        }),
-      })),
+      headerPaths.map(headerPath => {
+        const rewritten = rewriteHeaderPath(headerPath);
+        return {
+          headerPath,
+          authorizationPath: posix.resolve(workDir, rewritten),
+          executionPath: resolveSandboxWorkDirPath({
+            targetPath: rewritten,
+            workDir,
+            workspaceDir,
+          }),
+        };
+      }),
     ).toEqual([
       {
         headerPath: '/workspace2/protected/secret.txt',
@@ -379,8 +377,8 @@ describe('opencode patch header paths', () => {
       },
       {
         headerPath: '../secret.txt',
-        authorizationPath: '/home/user/secret.txt',
-        executionPath: '/home/user/secret.txt',
+        authorizationPath: '/secret.txt',
+        executionPath: '/secret.txt',
       },
     ]);
   });
@@ -615,6 +613,91 @@ describe('opencode-sandbox helpers', () => {
       './src/App.ts',
       '/workspace/../etc/passwd',
     ]);
+  });
+
+  test('normalizes relative traversals and tilde paths against workspaceDir and sandbox homeDir', () => {
+    expect(
+      stripOpenCodeWorkspacePrefix({
+        value: 'README.md',
+        workspaceDir: '/workspace',
+      }),
+    ).toBe('README.md');
+
+    expect(
+      stripOpenCodeWorkspacePrefix({
+        value: '../workspace/.env',
+        workspaceDir: '/workspace',
+      }),
+    ).toBe('./.env');
+
+    expect(
+      stripOpenCodeWorkspacePrefix({
+        value: '../etc/passwd',
+        workspaceDir: '/workspace',
+      }),
+    ).toBe('/etc/passwd');
+
+    expect(
+      stripOpenCodeWorkspacePrefix({
+        value: '~/outside-secret.txt',
+        workspaceDir: '/workspace',
+        homeDir: '/home/sbx',
+      }),
+    ).toBe('/home/sbx/outside-secret.txt');
+
+    expect(
+      stripOpenCodeWorkspacePrefix({
+        value: '~/../etc/config.conf',
+        workspaceDir: '/workspace',
+        homeDir: '/root',
+      }),
+    ).toBe('/etc/config.conf');
+
+    expect(() =>
+      stripOpenCodeWorkspacePrefix({
+        value: '~/nonexistent',
+        workspaceDir: '/workspace',
+      }),
+    ).toThrow('sandbox home directory');
+
+    expect(
+      stripOpenCodeWorkspacePrefix({
+        value: 'skill://demo/SKILL.md',
+        workspaceDir: '/workspace',
+      }),
+    ).toBe('skill://demo/SKILL.md');
+
+    expect(
+      normalizeOpenCodeBuiltinInput({
+        input: {
+          path: '../workspace/.env',
+          workdir: '../tools',
+        },
+        workspaceDir: '/workspace',
+      }),
+    ).toEqual({
+      path: './.env',
+      workdir: '../tools',
+    });
+
+    const resolvedPatch = normalizeOpenCodeBuiltinInput({
+      input: {
+        patchText: [
+          '*** Begin Patch',
+          '*** Update File: ../workspace/.env',
+          '*** Update File: ../etc/hosts',
+          '*** Add File: ~/notes.txt',
+          '*** End Patch',
+        ].join('\n'),
+      },
+      workspaceDir: '/workspace',
+      homeDir: '/home/sbx',
+    }) as { patchText: string };
+
+    expect(
+      OPENCODE_BUILTIN_TOOLS.patch.canonicalTool?.kind === 'patchFiles' &&
+        OPENCODE_BUILTIN_TOOLS.patch.canonicalTool.getFilePaths(resolvedPatch),
+    ).toEqual(['./.env', '/etc/hosts', '/home/sbx/notes.txt']);
   });
 
   test('adapts ripgrep args and formats shell commands', () => {

@@ -26,9 +26,11 @@ import {
 } from '@ai-sdk/provider-utils';
 import {
   anthropicFallbackContentSchemaValidator,
+  anthropicMcpToolListingValidator,
   anthropicReasoningMetadataSchema,
   type AnthropicAssistantMessage,
   type AnthropicImageContent,
+  type AnthropicMcpToolResultContent,
   type AnthropicPrompt,
   type AnthropicSystemMessage,
   type AnthropicTextContent,
@@ -1073,6 +1075,22 @@ export async function convertToAnthropicPrompt({
               }
 
               case 'custom': {
+                if (part.kind === 'anthropic.mcp_tool_listing') {
+                  const listing = await safeValidateTypes({
+                    value: part.providerOptions?.anthropic,
+                    schema: anthropicMcpToolListingValidator,
+                  });
+                  if (listing.success) {
+                    anthropicContent.push(listing.value);
+                  } else {
+                    warnings.push({
+                      type: 'other',
+                      message: 'Invalid Anthropic MCP tool listing metadata.',
+                    });
+                  }
+                  break;
+                }
+
                 if (part.kind !== 'anthropic.fallback') {
                   break;
                 }
@@ -1286,9 +1304,8 @@ export async function convertToAnthropicPrompt({
                     type: 'mcp_tool_result',
                     tool_use_id: part.toolCallId,
                     is_error: output.type === 'error-json',
-                    content: output.value as unknown as
-                      | string
-                      | Array<{ type: 'text'; text: string }>,
+                    content:
+                      output.value as AnthropicMcpToolResultContent['content'],
                     cache_control: cacheControl,
                   });
                 } else if (providerToolName === 'code_execution') {

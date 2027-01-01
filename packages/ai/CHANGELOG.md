@@ -1,5 +1,31 @@
 # ai
 
+## 7.1.23
+
+### Patch Changes
+
+- Updated dependencies [b522f28]
+  - @ai-sdk/gateway@4.0.183
+
+## 7.1.22
+
+### Patch Changes
+
+- fec9dbf: fix(ai): index tool parts in `processUIMessageStream` to avoid quadratic lookup cost during tool approval replay
+- Updated dependencies [9a541c6]
+  - @ai-sdk/gateway@4.0.182
+
+## 7.1.21
+
+### Patch Changes
+
+- 5c62c90: fix(ai): keep raw input on new dynamic tool parts so input streaming can resume, and share static and dynamic tool part updates to reduce bundle size
+- Updated dependencies [359f0de]
+- Updated dependencies [731e76e]
+- Updated dependencies [f95e48f]
+- Updated dependencies [37d7414]
+  - @ai-sdk/gateway@4.0.181
+
 ## 7.1.20
 
 ### Patch Changes

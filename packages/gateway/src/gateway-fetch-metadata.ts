@@ -1,7 +1,5 @@
 import {
-  createJsonErrorResponseHandler,
   createJsonResponseHandler,
-  getErrorMessage,
   getFromApi,
   lazySchema,
   resolve,
@@ -10,6 +8,7 @@ import {
 import { z } from './zod';
 import { asGatewayError } from './errors';
 import type { GatewayConfig } from './gateway-config';
+import { gatewayFailedResponseHandler } from './gateway-failed-response-handler';
 import { VERCEL_AI_GATEWAY_TEAM_HEADER } from './gateway-headers';
 import {
   KNOWN_MODEL_TYPES,
@@ -43,10 +42,7 @@ export class GatewayFetchMetadata {
         successfulResponseHandler: createJsonResponseHandler(
           gatewayAvailableModelsResponseSchema,
         ),
-        failedResponseHandler: createJsonErrorResponseHandler({
-          errorSchema: z.any(),
-          errorToMessage: data => getErrorMessage(data) ?? 'unknown error',
-        }),
+        failedResponseHandler: gatewayFailedResponseHandler,
         fetch: this.config.fetch,
       });
 
@@ -83,10 +79,7 @@ export class GatewayFetchMetadata {
         successfulResponseHandler: createJsonResponseHandler(
           gatewayCreditsResponseSchema,
         ),
-        failedResponseHandler: createJsonErrorResponseHandler({
-          errorSchema: z.any(),
-          errorToMessage: data => getErrorMessage(data) ?? 'unknown error',
-        }),
+        failedResponseHandler: gatewayFailedResponseHandler,
         fetch: this.config.fetch,
       });
 

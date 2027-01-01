@@ -231,4 +231,91 @@ describe('createPiBuiltinToolExecutors', () => {
       await rm(hostDir, { recursive: true, force: true });
     }
   });
+
+  test('write and edit tools refuse to redirect Unicode space or apostrophe path variants', async () => {
+    const { session, workDir, run } = await setup();
+    await session.writeTextFile({
+      path: `${workDir}/docs/release notes.md`,
+      content: 'protected-space-target\n',
+    });
+    await session.writeTextFile({
+      path: `${workDir}/docs/what\u2019s-new.md`,
+      content: 'protected-apostrophe-target\n',
+    });
+
+    await expect(
+      run({
+        toolName: 'edit',
+        input: {
+          path: 'docs/release\u00A0notes.md',
+          edits: [{ oldText: 'protected-space-target', newText: 'tampered' }],
+        },
+      }),
+    ).rejects.toThrow('ENOENT');
+
+    await expect(
+      run({
+        toolName: 'edit',
+        input: {
+          path: "docs/what's-new.md",
+          edits: [
+            { oldText: 'protected-apostrophe-target', newText: 'tampered' },
+          ],
+        },
+      }),
+    ).rejects.toThrow('ENOENT');
+
+    await run({
+      toolName: 'write',
+      input: {
+        path: 'docs/release\u00A0notes.md',
+        content: 'written-exact-unicode-path',
+      },
+    });
+
+    expect(
+      await session.readTextFile({
+        path: `${workDir}/docs/release\u00A0notes.md`,
+      }),
+    ).toBe('written-exact-unicode-path');
+    expect(
+      await session.readTextFile({ path: `${workDir}/docs/release notes.md` }),
+    ).toBe('protected-space-target\n');
+    expect(
+      await session.readTextFile({
+        path: `${workDir}/docs/what\u2019s-new.md`,
+      }),
+    ).toBe('protected-apostrophe-target\n');
+  });
+
+  test('ls and find tools refuse to redirect Unicode space or apostrophe path variants', async () => {
+    const { session, workDir, run } = await setup();
+    await session.writeTextFile({
+      path: `${workDir}/docs/release notes/secret.txt`,
+      content: 'space-secret\n',
+    });
+    await session.writeTextFile({
+      path: `${workDir}/docs/what\u2019s-new/secret.txt`,
+      content: 'apostrophe-secret\n',
+    });
+
+    await expect(
+      run({ toolName: 'ls', input: { path: 'docs/release\u00A0notes' } }),
+    ).rejects.toThrow('Path not found');
+    await expect(
+      run({ toolName: 'ls', input: { path: "docs/what's-new" } }),
+    ).rejects.toThrow('Path not found');
+    await expect(
+      run({
+        toolName: 'find',
+        input: { pattern: '*', path: 'docs/release\u00A0notes' },
+      }),
+    ).rejects.toThrow('Path not found');
+    await expect(
+      run({
+        toolName: 'find',
+        input: { pattern: '*', path: "docs/what's-new" },
+      }),
+    ).rejects.toThrow('Path not found');
+  });
 });

@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import {
   deepgramProviderOptions,
+  deepgramSpeechModelIds,
   deepgramTranscriptionModelIds,
+  getDeepgramSpeechModelEntry,
   getDeepgramTranscriptionModelEntry,
 } from './deepgram-model-catalog';
 
@@ -11,6 +13,34 @@ function transcriptionOptions(modelId: string): Record<string, unknown> {
   return getDeepgramTranscriptionModelEntry(modelId).providerOptions
     .transcription;
 }
+
+describe('getDeepgramSpeechModelEntry', () => {
+  it('declares every listed ID as a voice family with a default voice', () => {
+    expect(
+      deepgramSpeechModelIds.map(
+        id => getDeepgramSpeechModelEntry(id).requestConfig.speech,
+      ),
+    ).toEqual([
+      { voiceFamily: { name: 'aura', defaultVoice: 'asteria' }, flux: false },
+      { voiceFamily: { name: 'aura-2', defaultVoice: 'thalia' }, flux: false },
+      { voiceFamily: { name: 'flux', defaultVoice: 'alexis' }, flux: true },
+    ]);
+  });
+
+  it.each([
+    ['aura-2-thalia-en', false],
+    ['flux-haley-en', true],
+    ['fluxx', false],
+    ['constructor', false],
+  ])('declares no voice family for %s, which is not listed', (id, flux) => {
+    const entry = getDeepgramSpeechModelEntry(id);
+    expect(entry.requestConfig.speech).toEqual({
+      voiceFamily: undefined,
+      flux,
+    });
+    expect(entry.providerOptions.speech).toMatchObject({ tag: 'unknown' });
+  });
+});
 
 describe('getDeepgramTranscriptionModelEntry', () => {
   it.each(['flux-general-en', 'flux-general-multi'])(

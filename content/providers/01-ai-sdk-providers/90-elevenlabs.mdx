@@ -1,20 +1,19 @@
 ---
 title: ElevenLabs
-description: Learn how to set up the ElevenLabs provider and check AI Gateway availability.
+description: Learn how to use ElevenLabs with AI Gateway and the direct provider.
 ---
 
 # ElevenLabs Provider
 
 The [ElevenLabs](https://elevenlabs.io/) provider contains language model support for the ElevenLabs transcription and speech generation APIs.
-ElevenLabs models are not currently available through [AI Gateway](https://vercel.com/ai-gateway/models), so the opening example uses `@ai-sdk/elevenlabs` directly. See [Using AI Gateway](#using-ai-gateway) below for supported alternatives.
+You can use ElevenLabs models through [AI Gateway](/providers/ai-sdk-providers/ai-gateway) (recommended) or connect directly with `@ai-sdk/elevenlabs`.
 
 ```ts
 import { generateSpeech } from 'ai';
-import { elevenLabs } from '@ai-sdk/elevenlabs';
 import { writeFile } from 'node:fs/promises';
 
 const { audio } = await generateSpeech({
-  model: elevenLabs.speech('eleven_multilingual_v2'),
+  model: 'elevenlabs/eleven-multilingual-v2',
   text: 'Hello, world!',
   outputFormat: 'mp3',
   voice: '21m00Tcm4TlvDq8ikWAM',
@@ -25,7 +24,7 @@ await writeFile('speech.mp3', audio.uint8Array);
 
 ## Using AI Gateway
 
-The current [AI Gateway model catalog](https://vercel.com/ai-gateway/models) does not list ElevenLabs models. Use `@ai-sdk/elevenlabs` for the APIs on this page. To use other speech models through Gateway, install `ai` and configure a Gateway API key:
+The AI SDK uses AI Gateway by default for model strings. Gateway provides access to models across providers through a single API key, with usage and cost tracking. Install `ai`:
 
 <InstallPackages packages="ai" />
 
@@ -36,7 +35,9 @@ export AI_GATEWAY_API_KEY=your_api_key_here
 ```
 
 Vercel deployments can also use [OIDC authentication](/providers/ai-sdk-providers/ai-gateway#oidc-authentication-vercel-deployments).
-See the [Gateway documentation](/providers/ai-sdk-providers/ai-gateway) for supported models and APIs.
+See the [AI Gateway provider documentation](/providers/ai-sdk-providers/ai-gateway) for configuration and the [model catalog](https://vercel.com/ai-gateway/models) for available models.
+
+Gateway feature and provider-option support depends on the model and the provider serving the request. See [Gateway provider options](https://vercel.com/docs/ai-gateway/models-and-providers/provider-options).
 
 ## Using `@ai-sdk/elevenlabs`
 
@@ -49,6 +50,8 @@ Set your ElevenLabs API credential in the `ELEVENLABS_API_KEY` environment varia
 ```bash
 export ELEVENLABS_API_KEY=your_api_key_here
 ```
+
+AI Gateway does not expose every API in `@ai-sdk/elevenlabs`. Use the direct provider for provider-specific APIs or custom connection settings.
 
 <Note>
   The following sections document the direct `@ai-sdk/elevenlabs` provider,

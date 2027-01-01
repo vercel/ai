@@ -327,21 +327,25 @@ type UpstreamOptions<
   [NS in NAMESPACE]?: NS extends keyof ROUTES ? ROUTES[NS] : JSONObject;
 };
 
+// Unlisted models and routers (whose member model is chosen per request) keep
+// the open `gateway` options.
 type OptionsForRow<TYPE extends GatewayModelType, Row> = [Row] extends [never]
   ? { gateway?: GatewayProviderOptions }
-  : {
-      gateway?: NarrowProviderOptions<
-        Partial<
-          Pick<
-            GatewayOptions,
-            keyof (typeof gatewayProviderOptions)[TYPE] & string
-          >
-        >,
-        unknown,
-        UnsupportedGatewayOptions<TYPE, Row>,
-        { serviceTier: ServiceTier<Row> }
-      >;
-    } & UpstreamOptions<Row, UnionToIntersection<UpstreamRoute<TYPE, Row>>>;
+  : Row extends { readonly router: true }
+    ? { gateway?: GatewayProviderOptions }
+    : {
+        gateway?: NarrowProviderOptions<
+          Partial<
+            Pick<
+              GatewayOptions,
+              keyof (typeof gatewayProviderOptions)[TYPE] & string
+            >
+          >,
+          unknown,
+          UnsupportedGatewayOptions<TYPE, Row>,
+          { serviceTier: ServiceTier<Row> }
+        >;
+      } & UpstreamOptions<Row, UnionToIntersection<UpstreamRoute<TYPE, Row>>>;
 
 /**
  * Model-aware `providerOptions` derived from the Gateway model catalog: the
@@ -351,11 +355,22 @@ type OptionsForRow<TYPE extends GatewayModelType, Row> = [Row] extends [never]
 export type GatewayModelOptions<
   TYPE extends GatewayModelType,
   MODEL_ID extends string,
+> = GatewayModelOptionsForRows<
+  TYPE,
+  (typeof gatewayModelDefinitions)[TYPE],
+  MODEL_ID
+>;
+
+/**
+ * `GatewayModelOptions` resolved against the given catalog rows. Not part of
+ * the package entry point; the type tests use it with pinned rows.
+ */
+export type GatewayModelOptionsForRows<
+  TYPE extends GatewayModelType,
+  ROWS extends Record<string, unknown>,
+  MODEL_ID extends string,
 > = string extends MODEL_ID
   ? { gateway?: GatewayProviderOptions }
   : MODEL_ID extends unknown
-    ? OptionsForRow<
-        TYPE,
-        ResolveCatalogModelRow<(typeof gatewayModelDefinitions)[TYPE], MODEL_ID>
-      >
+    ? OptionsForRow<TYPE, ResolveCatalogModelRow<ROWS, MODEL_ID>>
     : never;

@@ -925,6 +925,57 @@ describe('handleUIMessageStreamFinish', () => {
       expect(result).toEqual(inputChunks);
       expect(mockErrorHandler).not.toHaveBeenCalled();
     });
+
+    it('should replay thousands of refused tool calls with originalMessages and onEnd without quadratic slowdown', async () => {
+      const count = 4000;
+      const parts: UIMessage['parts'] = [];
+      const chunks: UIMessageChunk[] = [{ type: 'start' }];
+
+      for (let i = 0; i < count; i++) {
+        const id = `call-${i}`;
+        parts.push({
+          type: 'dynamic-tool',
+          toolName: 'a',
+          toolCallId: id,
+          state: 'approval-responded',
+          input: 0,
+          approval: { id, approved: false },
+        });
+        chunks.push({
+          type: 'tool-output-denied',
+          toolCallId: id,
+        });
+      }
+      chunks.push({ type: 'finish' });
+
+      const onEndCallback = vi.fn();
+      const resultStream = handleUIMessageStreamFinish<UIMessage>({
+        stream: createUIMessageStream(chunks),
+        originalMessages: [
+          {
+            id: 'assistant-1',
+            role: 'assistant',
+            parts,
+          },
+        ],
+        onEnd: onEndCallback,
+        onError: mockErrorHandler,
+      });
+
+      await convertReadableStreamToArray(resultStream);
+
+      expect(mockErrorHandler).not.toHaveBeenCalled();
+      expect(onEndCallback).toHaveBeenCalledTimes(1);
+      const savedMessage = onEndCallback.mock.calls[0][0]
+        .responseMessage as UIMessage;
+      expect(savedMessage.parts).toHaveLength(count);
+      expect(
+        savedMessage.parts.every(
+          part =>
+            part.type === 'dynamic-tool' && part.state === 'output-denied',
+        ),
+      ).toBe(true);
+    });
   });
 });
 

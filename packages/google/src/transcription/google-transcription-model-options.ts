@@ -52,6 +52,12 @@ export const googleTranscriptionModelOptions = lazySchema(() =>
       mode: z.enum(['SMART', 'VERBATIM']).optional(),
 
       /**
+       * Whether the server should persist the interaction. Defaults to `true`
+       * on the server. Not used by live transcription models.
+       */
+      store: z.boolean().optional(),
+
+      /**
        * Options for live transcription models such as
        * `gemini-3.5-transcribe-live`.
        */

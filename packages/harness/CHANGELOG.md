@@ -1,5 +1,29 @@
 # @ai-sdk/harness
 
+## 2.0.17
+
+### Patch Changes
+
+- 6e0b97f: Preserve trailing newlines in canonical work directory paths when loading repository instructions and skills, so containment checks and reads use the same pathname.
+  - ai@7.1.23
+
+## 2.0.16
+
+### Patch Changes
+
+- 7309a12: fix(harness): adopt fresher external login credentials over stale session-store tokens
+- 8dad01b: fix(harness): preserve prompt context across steering-only turns
+- Updated dependencies [fec9dbf]
+  - ai@7.1.22
+
+## 2.0.15
+
+### Patch Changes
+
+- b8fbc9d: chore(harness): clarify check for deprecated tool approval config and remove obsolete TODO comment
+- Updated dependencies [5c62c90]
+  - ai@7.1.21
+
 ## 2.0.14
 
 ### Patch Changes

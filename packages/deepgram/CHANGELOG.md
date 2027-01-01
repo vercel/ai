@@ -1,5 +1,11 @@
 # @ai-sdk/deepgram
 
+## 3.1.74
+
+### Patch Changes
+
+- 1b3488c: fix(deepgram): accept full voice names such as `aura-2-thalia-en` as `voice` and use a default English voice for the `aura`, `aura-2` and `flux` model IDs when `voice` is omitted and no other language is requested
+
 ## 3.1.73
 
 ### Patch Changes

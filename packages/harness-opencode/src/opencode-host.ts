@@ -34,6 +34,7 @@ import {
   adaptWorkspaceBuiltinTool,
   createOpenCodeSandboxEnvironment,
   type OpenCodeSandboxAccessor,
+  pinnedOpenCodeReadPathStorage,
   SAVED_OUTPUT_PATTERN,
   SAVED_OUTPUT_REPLACEMENT,
   wrapRipgrepWithSandboxFallback,
@@ -123,8 +124,10 @@ export type OpenCodeHostCallbacks = {
    * Custom `fetch` passed to `AppOptions.fetch` for intercepting and recording
    * AI Gateway model HTTP requests.
    */
-  // oxlint-disable-next-line ai-sdk/require-object-parameter -- `fetch` signature.
-  fetch(input: Request | string | URL, init?: RequestInit): Promise<Response>;
+  fetch(options: {
+    readonly request: Request;
+    readonly afterSequence?: number;
+  }): Promise<Response>;
 
   /**
    * Called before each model request so the drive can abort if suspended or
@@ -159,6 +162,8 @@ export type OpenCodeHostCallbacks = {
     readonly input: unknown;
     readonly runNative: (options: {
       readonly abortSignal: AbortSignal;
+      readonly input?: unknown;
+      readonly pinnedReadPath?: string;
     }) => Promise<OpenCodeToolCallbackResult>;
   }): Promise<OpenCodeToolCallbackResult>;
 };
@@ -681,13 +686,22 @@ export async function createOpenCodeHost(options: {
     Layer.succeed(References.MinimumLogLevel, 'Error'),
   );
 
+  const stepSequenceHeader = 'x-ai-sdk-opencode-step-sequence';
   const embeddedLayer = createEmbeddedRoutes(
     {
       app: { name: 'ai-sdk-harness-opencode' },
       database: { path: ':memory:' },
       events: { persist: true },
       models: { fetch: false },
-      fetch: options.callbacks.fetch,
+      fetch: (input, init) => {
+        const request = new Request(input, init);
+        const sequence = request.headers.get(stepSequenceHeader);
+        request.headers.delete(stepSequenceHeader);
+        return options.callbacks.fetch({
+          request,
+          ...(sequence != null && { afterSequence: Number(sequence) }),
+        });
+      },
       config: {
         content: JSON.stringify(configObject),
         project: false,
@@ -889,26 +903,38 @@ export async function createOpenCodeHost(options: {
                         toolCallId: String(execContext.id),
                         toolName: exposedName,
                         input,
-                        runNative: async ({ abortSignal }) => {
+                        runNative: async ({
+                          abortSignal,
+                          input: resolvedInput,
+                          pinnedReadPath,
+                        }) => {
                           if (abortSignal.aborted) {
                             return {
                               ok: false,
                               message: 'Tool execution aborted.',
                             };
                           }
+                          const effectiveInput = resolvedInput ?? input;
                           try {
-                            const nativeResult =
+                            const runTool = () =>
                               exposedName === 'shell'
-                                ? await executeOpenCodeShellTool({
+                                ? executeOpenCodeShellTool({
                                     accessor: options.sandboxAccessor,
                                     workspaceDir: options.workspaceDir,
                                     sessionId: String(execContext.sessionID),
-                                    input,
+                                    input: effectiveInput,
                                     abortSignal,
                                   })
-                                : await runtime.runPromise(
-                                    nativeExecute(input, execContext),
+                                : runtime.runPromise(
+                                    nativeExecute(effectiveInput, execContext),
                                   );
+                            const nativeResult =
+                              pinnedReadPath != null
+                                ? await pinnedOpenCodeReadPathStorage.run(
+                                    pinnedReadPath,
+                                    runTool,
+                                  )
+                                : await runTool();
                             return {
                               ok: true,
                               output: nativeResult.output,
@@ -1066,9 +1092,16 @@ export async function createOpenCodeHost(options: {
           );
 
           yield* ctx.session.hook('model.request', event =>
-            Effect.promise(() =>
-              options.callbacks.onBeforeModelRequest({ kind: event.kind }),
-            ),
+            Effect.gen(function* () {
+              yield* Effect.promise(() =>
+                options.callbacks.onBeforeModelRequest({ kind: event.kind }),
+              );
+              if (event.kind === 'primary') {
+                event.headers[stepSequenceHeader] = String(
+                  yield* Bus.latestSequence(db, openCodeSessionId),
+                );
+              }
+            }),
           );
 
           yield* ctx.session.hook('title', event =>

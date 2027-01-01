@@ -82,7 +82,7 @@ describe('processUIMessageStream', () => {
           type: 'reasoning',
           text: 'old reasoning',
         };
-        state.partialToolCalls.old = { text: '{', index: 0, toolName: 'old' };
+        state.partialToolCalls.old = { text: '{', toolName: 'old' };
         state.finishReason = 'length';
 
         await consumeStream({
@@ -3724,6 +3724,112 @@ describe('processUIMessageStream', () => {
     });
   });
 
+  describe('static and dynamic tool parts', () => {
+    async function getToolParts(
+      chunks: UIMessageChunk[],
+      lastMessage?: UIMessage,
+    ) {
+      state = createStreamingUIMessageState({
+        messageId: 'msg-123',
+        lastMessage,
+      });
+
+      await consumeStream({
+        stream: processUIMessageStream({
+          stream: createUIMessageStream(chunks),
+          runUpdateMessageJob,
+          onError: error => {
+            throw error;
+          },
+        }),
+      });
+
+      return state.message.parts.filter(isToolUIPart);
+    }
+
+    it('keeps static and dynamic parts with the same tool call ID separate', async () => {
+      const parts = await getToolParts([
+        { type: 'start-step' },
+        {
+          type: 'tool-input-start',
+          toolCallId: 'call-1',
+          toolName: 'staticTool',
+        },
+        {
+          type: 'tool-input-available',
+          toolCallId: 'call-1',
+          toolName: 'dynamicTool',
+          dynamic: true,
+          input: { source: 'dynamic' },
+        },
+        {
+          type: 'tool-input-available',
+          toolCallId: 'call-1',
+          toolName: 'staticTool',
+          input: { source: 'static' },
+        },
+      ]);
+
+      expect(parts).toHaveLength(2);
+      expect(parts[0]).toMatchObject({
+        type: 'tool-staticTool',
+        state: 'input-available',
+        input: { source: 'static' },
+      });
+      expect(parts[0]).not.toHaveProperty('toolName');
+      expect(parts[1]).toMatchObject({
+        type: 'dynamic-tool',
+        toolName: 'dynamicTool',
+        state: 'input-available',
+        input: { source: 'dynamic' },
+      });
+    });
+
+    it.each([
+      { kind: 'static', dynamic: false },
+      { kind: 'dynamic', dynamic: true },
+    ])(
+      'resumes $kind tool input when a delta added the tool part',
+      async ({ dynamic }) => {
+        const parts = await getToolParts([
+          { type: 'start-step' },
+          {
+            type: 'tool-input-start',
+            toolCallId: 'call-1',
+            toolName: 'testTool',
+            dynamic,
+          },
+          // the next delta adds a new part because the current step has none
+          { type: 'start-step' },
+          {
+            type: 'tool-input-delta',
+            toolCallId: 'call-1',
+            inputTextDelta: '{"value":',
+          },
+        ]);
+        expect(parts).toHaveLength(2);
+        expect(parts[1]).toHaveProperty('rawInput', '{"value":');
+
+        const resumedParts = await getToolParts(
+          [
+            {
+              type: 'tool-input-delta',
+              toolCallId: 'call-1',
+              inputTextDelta: '1}',
+            },
+          ],
+          structuredClone(state!.message),
+        );
+        expect(resumedParts).toHaveLength(2);
+        expect(resumedParts[1]).toMatchObject({
+          state: 'input-streaming',
+          input: { value: 1 },
+          rawInput: '{"value":1}',
+        });
+      },
+    );
+  });
+
   describe('start with message id', () => {
     beforeEach(async () => {
       const stream = createUIMessageStream([
@@ -6036,6 +6142,7 @@ describe('processUIMessageStream', () => {
                   "output": undefined,
                   "preliminary": undefined,
                   "providerExecuted": true,
+                  "rawInput": undefined,
                   "state": "input-streaming",
                   "title": undefined,
                   "toolCallId": "tool-call-1",
@@ -6162,6 +6269,7 @@ describe('processUIMessageStream', () => {
                   "output": undefined,
                   "preliminary": undefined,
                   "providerExecuted": true,
+                  "rawInput": undefined,
                   "state": "input-available",
                   "title": undefined,
                   "toolCallId": "tool-call-2",
@@ -6644,6 +6752,7 @@ describe('processUIMessageStream', () => {
                   "output": undefined,
                   "preliminary": undefined,
                   "providerExecuted": undefined,
+                  "rawInput": undefined,
                   "state": "input-streaming",
                   "title": undefined,
                   "toolCallId": "tool-call-1",
@@ -6739,6 +6848,7 @@ describe('processUIMessageStream', () => {
                   "output": undefined,
                   "preliminary": undefined,
                   "providerExecuted": undefined,
+                  "rawInput": undefined,
                   "state": "input-available",
                   "title": undefined,
                   "toolCallId": "tool-call-2",
@@ -6782,6 +6892,7 @@ describe('processUIMessageStream', () => {
                   "output": undefined,
                   "preliminary": undefined,
                   "providerExecuted": undefined,
+                  "rawInput": undefined,
                   "state": "input-available",
                   "title": undefined,
                   "toolCallId": "tool-call-2",
@@ -8259,6 +8370,7 @@ describe('processUIMessageStream', () => {
                   "output": undefined,
                   "preliminary": undefined,
                   "providerExecuted": undefined,
+                  "rawInput": undefined,
                   "state": "input-available",
                   "title": undefined,
                   "toolCallId": "call-1",
@@ -8288,6 +8400,7 @@ describe('processUIMessageStream', () => {
                   "output": undefined,
                   "preliminary": undefined,
                   "providerExecuted": undefined,
+                  "rawInput": undefined,
                   "state": "approval-requested",
                   "title": undefined,
                   "toolCallId": "call-1",
@@ -8319,6 +8432,7 @@ describe('processUIMessageStream', () => {
             "output": undefined,
             "preliminary": undefined,
             "providerExecuted": undefined,
+            "rawInput": undefined,
             "state": "approval-requested",
             "title": undefined,
             "toolCallId": "call-1",
@@ -8846,82 +8960,85 @@ describe('processUIMessageStream', () => {
     it('should keep automatic approval metadata through execution', () => {
       expect(writeCalls.map(call => call.message.parts[1]))
         .toMatchInlineSnapshot(`
-        [
-          {
-            "errorText": undefined,
-            "input": {
-              "value": "value",
+          [
+            {
+              "errorText": undefined,
+              "input": {
+                "value": "value",
+              },
+              "output": undefined,
+              "preliminary": undefined,
+              "providerExecuted": undefined,
+              "rawInput": undefined,
+              "state": "input-available",
+              "title": undefined,
+              "toolCallId": "call-1",
+              "toolName": "tool1",
+              "type": "dynamic-tool",
             },
-            "output": undefined,
-            "preliminary": undefined,
-            "providerExecuted": undefined,
-            "state": "input-available",
-            "title": undefined,
-            "toolCallId": "call-1",
-            "toolName": "tool1",
-            "type": "dynamic-tool",
-          },
-          {
-            "approval": {
-              "id": "id-1",
-              "isAutomatic": true,
+            {
+              "approval": {
+                "id": "id-1",
+                "isAutomatic": true,
+              },
+              "errorText": undefined,
+              "input": {
+                "value": "value",
+              },
+              "output": undefined,
+              "preliminary": undefined,
+              "providerExecuted": undefined,
+              "rawInput": undefined,
+              "state": "approval-requested",
+              "title": undefined,
+              "toolCallId": "call-1",
+              "toolName": "tool1",
+              "type": "dynamic-tool",
             },
-            "errorText": undefined,
-            "input": {
-              "value": "value",
+            {
+              "approval": {
+                "approved": true,
+                "id": "id-1",
+                "isAutomatic": true,
+                "reason": "trusted internal tool",
+              },
+              "errorText": undefined,
+              "input": {
+                "value": "value",
+              },
+              "output": undefined,
+              "preliminary": undefined,
+              "providerExecuted": undefined,
+              "rawInput": undefined,
+              "state": "approval-responded",
+              "title": undefined,
+              "toolCallId": "call-1",
+              "toolName": "tool1",
+              "type": "dynamic-tool",
             },
-            "output": undefined,
-            "preliminary": undefined,
-            "providerExecuted": undefined,
-            "state": "approval-requested",
-            "title": undefined,
-            "toolCallId": "call-1",
-            "toolName": "tool1",
-            "type": "dynamic-tool",
-          },
-          {
-            "approval": {
-              "approved": true,
-              "id": "id-1",
-              "isAutomatic": true,
-              "reason": "trusted internal tool",
+            {
+              "approval": {
+                "approved": true,
+                "id": "id-1",
+                "isAutomatic": true,
+                "reason": "trusted internal tool",
+              },
+              "errorText": undefined,
+              "input": {
+                "value": "value",
+              },
+              "output": "result1",
+              "preliminary": undefined,
+              "providerExecuted": undefined,
+              "rawInput": undefined,
+              "state": "output-available",
+              "title": undefined,
+              "toolCallId": "call-1",
+              "toolName": "tool1",
+              "type": "dynamic-tool",
             },
-            "errorText": undefined,
-            "input": {
-              "value": "value",
-            },
-            "output": undefined,
-            "preliminary": undefined,
-            "providerExecuted": undefined,
-            "state": "approval-responded",
-            "title": undefined,
-            "toolCallId": "call-1",
-            "toolName": "tool1",
-            "type": "dynamic-tool",
-          },
-          {
-            "approval": {
-              "approved": true,
-              "id": "id-1",
-              "isAutomatic": true,
-              "reason": "trusted internal tool",
-            },
-            "errorText": undefined,
-            "input": {
-              "value": "value",
-            },
-            "output": "result1",
-            "preliminary": undefined,
-            "providerExecuted": undefined,
-            "rawInput": undefined,
-            "state": "output-available",
-            "title": undefined,
-            "toolCallId": "call-1",
-            "toolName": "tool1",
-            "type": "dynamic-tool",
-          },
-        ]
-      `);
+          ]
+        `);
 
       expect(state!.message.parts[1]).toMatchInlineSnapshot(`
         {
@@ -10199,6 +10316,483 @@ describe('processUIMessageStream', () => {
           },
         },
       ]);
+    });
+  });
+
+  describe('tool part indexing edge cases', () => {
+    it('rebuilds the tool index when state.message.parts is externally replaced', async () => {
+      state = createStreamingUIMessageState({
+        messageId: 'msg-replace',
+        lastMessage: undefined,
+      });
+
+      let replaced = false;
+      const stream = createUIMessageStream([
+        { type: 'start', messageId: 'msg-replace' },
+        {
+          type: 'tool-input-available',
+          toolCallId: 'call-1',
+          toolName: 'weather',
+          input: { city: 'NYC' },
+        },
+        {
+          type: 'tool-approval-request',
+          approvalId: 'approval-1',
+          toolCallId: 'call-1',
+        },
+        {
+          type: 'tool-approval-response',
+          approvalId: 'approval-1',
+          approved: false,
+        },
+        {
+          type: 'tool-output-denied',
+          toolCallId: 'call-1',
+        },
+        { type: 'finish' },
+      ]);
+
+      await consumeStream({
+        stream: processUIMessageStream({
+          stream,
+          runUpdateMessageJob: async job => {
+            await job({
+              state: state!,
+              write: () => {
+                // Mirror Chat.addToolApprovalResponse / addToolOutput replacing
+                // state.message.parts with cloned part objects mid-stream.
+                if (
+                  !replaced &&
+                  state!.message.parts.some(
+                    part =>
+                      part.type === 'tool-weather' &&
+                      part.state === 'approval-requested',
+                  )
+                ) {
+                  replaced = true;
+                  state!.message.parts = state!.message.parts.map(part => ({
+                    ...part,
+                  }));
+                }
+              },
+            });
+          },
+          onError: error => {
+            throw error;
+          },
+        }),
+      });
+
+      expect(replaced).toBe(true);
+      expect(state.message.parts).toEqual([
+        {
+          type: 'tool-weather',
+          toolCallId: 'call-1',
+          state: 'output-denied',
+          input: { city: 'NYC' },
+          approval: {
+            id: 'approval-1',
+            approved: false,
+          },
+        },
+      ]);
+    });
+
+    it('reflects in-place replacement of an individual part in state.message.parts', async () => {
+      state = createStreamingUIMessageState({
+        messageId: 'msg-in-place',
+        lastMessage: undefined,
+      });
+
+      let replaced = false;
+      const stream = createUIMessageStream([
+        { type: 'start', messageId: 'msg-in-place' },
+        {
+          type: 'tool-input-available',
+          toolCallId: 'call-1',
+          toolName: 'weather',
+          input: { city: 'NYC' },
+        },
+        {
+          type: 'tool-approval-request',
+          approvalId: 'approval-1',
+          toolCallId: 'call-1',
+        },
+        {
+          type: 'tool-approval-response',
+          approvalId: 'approval-1',
+          approved: false,
+        },
+        {
+          type: 'tool-output-denied',
+          toolCallId: 'call-1',
+        },
+        { type: 'finish' },
+      ]);
+
+      await consumeStream({
+        stream: processUIMessageStream({
+          stream,
+          runUpdateMessageJob: async job => {
+            await job({
+              state: state!,
+              write: () => {
+                if (
+                  !replaced &&
+                  state!.message.parts[0]?.type === 'tool-weather' &&
+                  state!.message.parts[0].state === 'approval-requested'
+                ) {
+                  replaced = true;
+                  // Mutate element in place without changing array identity or length.
+                  state!.message.parts[0] = { ...state!.message.parts[0] };
+                }
+              },
+            });
+          },
+          onError: error => {
+            throw error;
+          },
+        }),
+      });
+
+      expect(replaced).toBe(true);
+      expect(state.message.parts).toEqual([
+        {
+          type: 'tool-weather',
+          toolCallId: 'call-1',
+          state: 'output-denied',
+          input: { city: 'NYC' },
+          approval: {
+            id: 'approval-1',
+            approved: false,
+          },
+        },
+      ]);
+    });
+
+    it('rebuilds on stale position when state.message.parts is reordered in place', async () => {
+      state = createStreamingUIMessageState({
+        messageId: 'msg-reorder',
+        lastMessage: {
+          id: 'msg-reorder',
+          role: 'assistant',
+          parts: [
+            {
+              type: 'tool-weather',
+              toolCallId: 'call-a',
+              state: 'input-available',
+              input: { city: 'NYC' },
+            },
+            {
+              type: 'tool-weather',
+              toolCallId: 'call-b',
+              state: 'input-available',
+              input: { city: 'LA' },
+            },
+          ],
+        },
+      });
+
+      let reversed = false;
+      const stream = createUIMessageStream([
+        { type: 'start', messageId: 'msg-reorder' },
+        {
+          type: 'tool-approval-request',
+          approvalId: 'approval-a',
+          toolCallId: 'call-a',
+        },
+        {
+          type: 'tool-output-denied',
+          toolCallId: 'call-a',
+        },
+        { type: 'finish' },
+      ]);
+
+      await consumeStream({
+        stream: processUIMessageStream({
+          stream,
+          runUpdateMessageJob: async job => {
+            await job({
+              state: state!,
+              write: () => {
+                if (
+                  !reversed &&
+                  state!.message.parts[0]?.type === 'tool-weather' &&
+                  state!.message.parts[0].state === 'approval-requested'
+                ) {
+                  reversed = true;
+                  state!.message.parts.reverse();
+                }
+              },
+            });
+          },
+          onError: error => {
+            throw error;
+          },
+        }),
+      });
+
+      expect(reversed).toBe(true);
+      expect(state.message.parts).toEqual([
+        {
+          type: 'tool-weather',
+          toolCallId: 'call-b',
+          state: 'input-available',
+          input: { city: 'LA' },
+        },
+        {
+          type: 'tool-weather',
+          toolCallId: 'call-a',
+          state: 'output-denied',
+          input: { city: 'NYC' },
+          approval: {
+            id: 'approval-a',
+          },
+        },
+      ]);
+    });
+
+    it('throws instead of mutating a non-tool part when a tool part is replaced in place', async () => {
+      state = createStreamingUIMessageState({
+        messageId: 'msg-replace-kind',
+        lastMessage: {
+          id: 'msg-replace-kind',
+          role: 'assistant',
+          parts: [
+            {
+              type: 'tool-weather',
+              toolCallId: 'call-a',
+              state: 'input-available',
+              input: { city: 'NYC' },
+            },
+          ],
+        },
+      });
+
+      let replaced = false;
+      const stream = createUIMessageStream([
+        { type: 'start', messageId: 'msg-replace-kind' },
+        {
+          type: 'tool-approval-request',
+          approvalId: 'approval-a',
+          toolCallId: 'call-a',
+        },
+        {
+          type: 'tool-output-denied',
+          toolCallId: 'call-a',
+        },
+        { type: 'finish' },
+      ]);
+
+      await expect(
+        consumeStream({
+          stream: processUIMessageStream({
+            stream,
+            runUpdateMessageJob: async job => {
+              await job({
+                state: state!,
+                write: () => {
+                  if (
+                    !replaced &&
+                    state!.message.parts[0]?.type === 'tool-weather' &&
+                    state!.message.parts[0].state === 'approval-requested'
+                  ) {
+                    replaced = true;
+                    state!.message.parts[0] = { type: 'text', text: 'hello' };
+                  }
+                },
+              });
+            },
+            onError: () => {},
+          }),
+          onError: error => {
+            throw error;
+          },
+        }),
+      ).rejects.toThrow('No tool invocation found for tool call ID "call-a".');
+
+      expect(state.message.parts).toEqual([{ type: 'text', text: 'hello' }]);
+    });
+
+    it('restores earlier step lookup after reset-step removes a reused toolCallId', async () => {
+      state = createStreamingUIMessageState({
+        messageId: 'msg-reset-step',
+        lastMessage: undefined,
+      });
+
+      const stream = createUIMessageStream([
+        { type: 'start', messageId: 'msg-reset-step' },
+        { type: 'start-step' },
+        {
+          type: 'tool-input-available',
+          toolCallId: 'call-1',
+          toolName: 'weather',
+          input: { city: 'Step 1' },
+        },
+        { type: 'start-step' },
+        {
+          type: 'tool-input-available',
+          toolCallId: 'call-1',
+          toolName: 'weather',
+          input: { city: 'Step 2' },
+        },
+        { type: 'reset-step' },
+        {
+          type: 'tool-output-denied',
+          toolCallId: 'call-1',
+        },
+        { type: 'finish' },
+      ]);
+
+      await consumeStream({
+        stream: processUIMessageStream({
+          stream,
+          runUpdateMessageJob,
+          onError: error => {
+            throw error;
+          },
+        }),
+      });
+
+      expect(state.message.parts).toEqual([
+        { type: 'step-start' },
+        {
+          type: 'tool-weather',
+          toolCallId: 'call-1',
+          state: 'output-denied',
+          input: { city: 'Step 1' },
+        },
+        { type: 'step-start' },
+      ]);
+    });
+
+    it('handles prototype property names as toolCallId and approvalId', async () => {
+      state = createStreamingUIMessageState({
+        messageId: 'msg-proto',
+        lastMessage: undefined,
+      });
+
+      const stream = createUIMessageStream([
+        { type: 'start', messageId: 'msg-proto' },
+        {
+          type: 'tool-input-available',
+          toolCallId: 'constructor',
+          toolName: 'weather',
+          input: { city: 'SF' },
+        },
+        {
+          type: 'tool-approval-request',
+          approvalId: 'toString',
+          toolCallId: 'constructor',
+        },
+        {
+          type: 'tool-approval-response',
+          approvalId: 'toString',
+          approved: false,
+        },
+        {
+          type: 'tool-output-denied',
+          toolCallId: 'constructor',
+        },
+        { type: 'finish' },
+      ]);
+
+      await consumeStream({
+        stream: processUIMessageStream({
+          stream,
+          runUpdateMessageJob,
+          onError: error => {
+            throw error;
+          },
+        }),
+      });
+
+      expect(state.message.parts).toEqual([
+        {
+          type: 'tool-weather',
+          toolCallId: 'constructor',
+          state: 'output-denied',
+          input: { city: 'SF' },
+          approval: {
+            id: 'toString',
+            approved: false,
+          },
+        },
+      ]);
+    });
+
+    it('reads message parts linearly when replaying thousands of refused tool calls and approval responses', async () => {
+      const count = 4000;
+      const parts: UIMessage['parts'] = [];
+      const chunks: UIMessageChunk[] = [
+        { type: 'start', messageId: 'msg-many' },
+      ];
+
+      for (let i = 0; i < count; i++) {
+        const id = `call-${i}`;
+        parts.push({
+          type: 'dynamic-tool',
+          toolName: 'a',
+          toolCallId: id,
+          state: 'approval-requested',
+          input: 0,
+          approval: { id },
+        });
+        chunks.push({
+          type: 'tool-approval-response',
+          approvalId: id,
+          approved: false,
+        });
+        chunks.push({
+          type: 'tool-output-denied',
+          toolCallId: id,
+        });
+      }
+      chunks.push({ type: 'finish' });
+
+      let elementReads = 0;
+      const trackedParts = new Proxy(parts, {
+        get(target, prop, receiver) {
+          if (typeof prop === 'string' && /^\d+$/.test(prop)) {
+            elementReads++;
+          }
+          return Reflect.get(target, prop, receiver);
+        },
+      });
+
+      state = createStreamingUIMessageState({
+        messageId: 'msg-many',
+        lastMessage: {
+          id: 'msg-many',
+          role: 'assistant',
+          parts: trackedParts,
+        },
+      });
+
+      await consumeStream({
+        stream: processUIMessageStream({
+          stream: createUIMessageStream(chunks),
+          runUpdateMessageJob: async job => {
+            await job({ state: state!, write: () => {} });
+          },
+          onError: error => {
+            throw error;
+          },
+        }),
+      });
+
+      // Linear in `count` (initial state scan + one index build + two lookups
+      // per call), rather than O(count^2) rescans.
+      expect(elementReads).toBeLessThanOrEqual(count * 6);
+      expect(parts).toHaveLength(count);
+      expect(
+        parts.every(
+          part =>
+            part.type === 'dynamic-tool' &&
+            part.state === 'output-denied' &&
+            part.approval?.approved === false,
+        ),
+      ).toBe(true);
     });
   });
 });

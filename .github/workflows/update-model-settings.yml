@@ -66,6 +66,8 @@ jobs:
 
       - name: Generate model settings
         id: generate-model-settings-script
+        env:
+          GATEWAY_CATALOG_SUMMARY_PATH: ${{ runner.temp }}/gateway-catalog-summary.md
         run: |
           cd packages/gateway
           pnpm generate-model-settings
@@ -212,6 +214,12 @@ jobs:
           EOF
           )
 
+          # Only the main branch generator writes this summary of catalog row
+          # changes; it is missing on the release branches.
+          if [ -s "$GATEWAY_CATALOG_SUMMARY_PATH" ]; then
+            PR_BODY="$(printf '%s\n\n%s' "$PR_BODY" "$(cat "$GATEWAY_CATALOG_SUMMARY_PATH")")"
+          fi
+
           PR_URL=$(gh pr create \
             --title "$PR_TITLE" \
             --body "$PR_BODY" \
@@ -226,6 +234,7 @@ jobs:
           echo "Changes updated, PR: $PR_URL"
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GATEWAY_CATALOG_SUMMARY_PATH: ${{ runner.temp }}/gateway-catalog-summary.md
 
       - name: No changes
         if: steps.check-changes.outputs.has-changes == 'false'

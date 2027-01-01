@@ -24,6 +24,7 @@ import {
   mergeSkillsV2,
   readWorkDirInstructionsV2,
   readWorkDirSkillsV2,
+  resolveSandboxHomeDir,
 } from '@ai-sdk/harness/utils';
 import type { JSONValue } from '@ai-sdk/provider';
 import {
@@ -34,6 +35,7 @@ import {
 import { mapOpenCodePatchFilePaths } from './opencode-builtin-tools';
 import {
   createOpenCodeHost,
+  type OpenCodeHostCallbacks,
   type OpenCodeHostInstance,
   type OpenCodeToolCallbackResult,
   type OpenCodeToolContentPart,
@@ -47,6 +49,7 @@ import {
   collectPendingTurnPrompts,
   type OpenCodeCheckpointValue,
   type OpenCodeLogState,
+  type OpenCodeModelEffectInput,
   type OpenCodeModelEffectValue,
   type OpenCodePromptSubmission,
   readOpenCodeLogState,
@@ -162,22 +165,46 @@ export function formatOpenCodePrompt(options: {
 export function stripOpenCodeWorkspacePrefix(options: {
   value: string;
   workspaceDir: string;
+  homeDir?: string;
+  resolveRelativeAgainstWorkspace?: boolean;
 }): string {
-  if (!options.value.startsWith('/')) {
-    return options.value;
+  const {
+    value,
+    workspaceDir,
+    homeDir,
+    resolveRelativeAgainstWorkspace = true,
+  } = options;
+  if (value.startsWith('skill://')) {
+    return value;
   }
-  const normalizedWorkspace = posix.resolve('/', options.workspaceDir);
-  const normalizedValue = posix.resolve('/', options.value);
+  if (value === '~' || value.startsWith('~/')) {
+    if (homeDir == null || !posix.isAbsolute(homeDir)) {
+      throw new Error(
+        'Cannot resolve `~` path without an absolute sandbox home directory.',
+      );
+    }
+    return posix.resolve(homeDir, value === '~' ? '.' : value.slice(2));
+  }
+  if (
+    !value.startsWith('/') &&
+    (!resolveRelativeAgainstWorkspace || !value.split('/').includes('..'))
+  ) {
+    return value;
+  }
+  const normalizedWorkspace = posix.resolve('/', workspaceDir);
+  const normalizedValue = value.startsWith('/')
+    ? posix.resolve('/', value)
+    : posix.resolve(normalizedWorkspace, value);
   const workspaceSegments =
     normalizedWorkspace === '/' ? [] : normalizedWorkspace.slice(1).split('/');
   const valueSegments =
     normalizedValue === '/' ? [] : normalizedValue.slice(1).split('/');
   if (valueSegments.length < workspaceSegments.length) {
-    return options.value;
+    return value.startsWith('/') ? value : normalizedValue;
   }
   for (let i = 0; i < workspaceSegments.length; i++) {
     if (valueSegments[i].toLowerCase() !== workspaceSegments[i].toLowerCase()) {
-      return options.value;
+      return value.startsWith('/') ? value : normalizedValue;
     }
   }
   const remaining = valueSegments.slice(workspaceSegments.length);
@@ -196,24 +223,23 @@ export function stripOpenCodeWorkspacePrefix(options: {
 export function toOpenCodePatchHeaderPath(options: {
   value: string;
   workspaceDir: string;
+  homeDir?: string;
 }): string {
   const mapped = stripOpenCodeWorkspacePrefix(options);
   return mapped === mapped.trim() ? mapped : `${mapped}/`;
 }
 
 /**
- * Normalizes OpenCode's virtual `workspaceDir` paths on a built-in tool input
- * before passing it to `executeBuiltinTool()`.
- *
- * `patch` inputs are rewritten the same way the sandbox maps paths when it runs
- * a patch, so `fileEdits` rules are evaluated against the file that the patch
- * writes.
+ * Normalizes OpenCode's virtual `workspaceDir` paths, relative traversals, and
+ * `~` paths on a built-in tool input so `executeBuiltinTool()` and OpenCode's
+ * native executor operate on the exact same resolved path.
  */
 export function normalizeOpenCodeBuiltinInput(options: {
   input: JSONValue;
   workspaceDir: string;
+  homeDir?: string;
 }): JSONValue {
-  const { input, workspaceDir } = options;
+  const { input, workspaceDir, homeDir } = options;
   if (input == null || typeof input !== 'object' || Array.isArray(input)) {
     return input;
   }
@@ -226,7 +252,12 @@ export function normalizeOpenCodeBuiltinInput(options: {
   for (const field of ['path', 'workdir'] as const) {
     const value = record[field];
     if (typeof value === 'string') {
-      const stripped = stripOpenCodeWorkspacePrefix({ value, workspaceDir });
+      const stripped = stripOpenCodeWorkspacePrefix({
+        value,
+        workspaceDir,
+        homeDir,
+        resolveRelativeAgainstWorkspace: field !== 'workdir',
+      });
       if (stripped !== value) {
         copy[field] = stripped;
         changed = true;
@@ -236,7 +267,8 @@ export function normalizeOpenCodeBuiltinInput(options: {
   if (typeof record.patchText === 'string') {
     const mapped = mapOpenCodePatchFilePaths({
       patchText: record.patchText,
-      mapPath: value => toOpenCodePatchHeaderPath({ value, workspaceDir }),
+      mapPath: value =>
+        toOpenCodePatchHeaderPath({ value, workspaceDir, homeDir }),
     });
     if (mapped !== record.patchText) {
       copy.patchText = mapped;
@@ -244,6 +276,38 @@ export function normalizeOpenCodeBuiltinInput(options: {
     }
   }
   return changed ? copy : input;
+}
+
+/**
+ * Returns whether a raw built-in tool input contains a `~` path that requires
+ * resolving the sandbox home directory before normalization.
+ */
+function inputHasTildePath(input: JSONValue): boolean {
+  if (input == null || typeof input !== 'object' || Array.isArray(input)) {
+    return false;
+  }
+  const record = input as Record<string, JSONValue>;
+  for (const field of ['path', 'workdir'] as const) {
+    const value = record[field];
+    if (
+      typeof value === 'string' &&
+      (value === '~' || value.startsWith('~/'))
+    ) {
+      return true;
+    }
+  }
+  if (typeof record.patchText === 'string') {
+    let found = false;
+    mapOpenCodePatchFilePaths({
+      patchText: record.patchText,
+      mapPath: value => {
+        if (value === '~' || value.startsWith('~/')) found = true;
+        return value;
+      },
+    });
+    return found;
+  }
+  return false;
 }
 
 /**
@@ -530,7 +594,6 @@ export class OpenCodeDrive {
           prompts: openTurn.prompts,
           checkpoint: latestCheckpoint,
           alreadyStarted: true,
-          initialCompletedSteps: this.state.currentTurnCompletedSteps,
         });
         if (result == null) {
           return;
@@ -555,7 +618,6 @@ export class OpenCodeDrive {
           prompts: pendingPrompts,
           checkpoint: latestCheckpoint,
           alreadyStarted: false,
-          initialCompletedSteps: 0,
         });
         if (checkpoint == null) {
           return;
@@ -651,15 +713,8 @@ export class OpenCodeDrive {
     readonly prompts: readonly OpenCodePromptSubmission[];
     readonly checkpoint?: OpenCodeCheckpointValue;
     readonly alreadyStarted: boolean;
-    readonly initialCompletedSteps: number;
   }): Promise<OpenCodeCheckpointValue | undefined> {
-    const {
-      turnIndex,
-      prompts,
-      checkpoint,
-      alreadyStarted,
-      initialCompletedSteps,
-    } = options;
+    const { turnIndex, prompts, checkpoint, alreadyStarted } = options;
     const settings: HarnessV2TurnSettings = prompts.at(-1)?.settings ?? {
       skills: [],
       activeTools: [],
@@ -685,13 +740,32 @@ export class OpenCodeDrive {
 
     let cancelled = false;
     let suspended = false;
-    let modelOrdinal = 0;
+    const modelKeyPrefix = `model:${turnIndex}:`;
+    const modelEffects = alreadyStarted
+      ? this.context.log.getEffects({ keyPrefix: modelKeyPrefix })
+      : [];
+    const recordedRequests = modelEffects
+      .map(({ start: { data }, end }) => ({
+        ordinal: Number(data.key.slice(modelKeyPrefix.length)),
+        input: data.input as OpenCodeModelEffectInput,
+        deliveredSubmissionIds: data.deliveredSubmissionIds,
+        completed: end?.data.output.type === 'result',
+      }))
+      .sort((a, b) => a.ordinal - b.ordinal);
+    let nextOrdinal = (recordedRequests.at(-1)?.ordinal ?? -1) + 1;
+    const nextPrimary = () =>
+      recordedRequests.find(({ input }) => input.primary !== false);
     let turnUsage: HarnessV2Usage = createEmptyHarnessV2Usage();
     /**
      * Live model effect kept open until OpenCode finishes emitting stream parts
      * for its step.
      */
     type ActiveModelEffectEntry = {
+      /**
+       * Last durable OpenCode event before this primary request.
+       */
+      afterSequence: number;
+
       /**
        * Effect context used to emit stream parts for this step.
        */
@@ -707,21 +781,31 @@ export class OpenCodeDrive {
        */
       promise: Promise<void>;
     };
-    const activeModelEffects: ActiveModelEffectEntry[] = [];
-    const pendingModelEffectPromises = new Set<Promise<void>>();
-    const drainActiveModelEffects = async () => {
+    const pendingStepEffects: ActiveModelEffectEntry[] = [];
+    const pendingModelEffects = new Set<Promise<void>>();
+    let activeStep: ActiveModelEffectEntry | undefined;
+    let lastPrimaryEffect: Promise<void> | undefined;
+    const commitStepEffect = async () => {
+      const entry = activeStep;
+      activeStep = undefined;
+      if (entry == null) return;
+      entry.resolveStepDone();
+      await entry.promise;
+    };
+    const drainActiveModelEffects = async (beforeSequence: number) => {
       while (
-        activeModelEffects.length > 0 ||
-        pendingModelEffectPromises.size > 0
+        activeStep != null ||
+        (pendingStepEffects.length > 0 &&
+          pendingStepEffects[0].afterSequence < beforeSequence)
       ) {
-        if (activeModelEffects.length > 0) {
-          const entry = activeModelEffects.shift()!;
-          entry.resolveStepDone();
-          await entry.promise;
-        } else {
-          await Promise.all([...pendingModelEffectPromises]);
-        }
+        activeStep ??= pendingStepEffects.shift();
+        await commitStepEffect();
       }
+    };
+    const stopModelEffects = async () => {
+      turnAbortController.abort(new HarnessCancellationError());
+      await drainActiveModelEffects(Infinity);
+      await Promise.all(pendingModelEffects);
     };
     let modelEffectFailed = false;
     let executionErrorMessage: string | undefined;
@@ -789,8 +873,7 @@ export class OpenCodeDrive {
       if (cancelled || suspended || this.halted || activeHost == null) {
         return steerQueue;
       }
-      const nextEffectKey = `model:${turnIndex}:${modelOrdinal}`;
-      if (this.state.completedModelEffects.has(nextEffectKey)) {
+      if (nextPrimary()?.completed) {
         return steerQueue;
       }
       const undelivered = this.context.log.getUndeliveredSubmissions();
@@ -874,26 +957,58 @@ export class OpenCodeDrive {
       });
       const workspaceDir = checkpoint?.directory ?? '/workspace';
 
-      const modelFetch: typeof fetch = async (
-        // oxlint-disable-next-line ai-sdk/require-object-parameter -- `fetch` signature.
-        input,
-        init,
-      ) => {
-        if (cancelled || suspended || this.halted) {
+      const checkModelRequest = () => {
+        if (turnAbortController.signal.aborted || suspended || this.halted) {
           throw new HarnessCancellationError();
         }
-        const request = new Request(input, init);
+      };
+      const modelFetch: OpenCodeHostCallbacks['fetch'] = async ({
+        request,
+        afterSequence,
+      }) => {
+        checkModelRequest();
         const rawBody = await request.clone().text();
         const digest = createHash('sha256').update(rawBody).digest('hex');
-        const ordinal = modelOrdinal;
-        modelOrdinal += 1;
-        const effectKey = `model:${turnIndex}:${ordinal}`;
-
-        const claimedSteers = pendingSteerIds.splice(0);
-
-        if (cancelled || suspended || this.halted) {
-          throw new HarnessCancellationError();
+        const primary = afterSequence != null;
+        let match: number;
+        if (primary) {
+          match = recordedRequests.findIndex(
+            ({ input }) => input.primary !== false,
+          );
+          if (match !== -1 && recordedRequests[match].input.primary == null) {
+            const exact = recordedRequests.findIndex(
+              ({ input }) => input.primary == null && input.digest === digest,
+            );
+            if (exact !== -1) match = exact;
+          }
+        } else {
+          match = recordedRequests.findIndex(
+            ({ input }) => input.primary !== true && input.digest === digest,
+          );
+          if (match === -1) {
+            match = recordedRequests.findIndex(
+              ({ input }) => input.primary == null,
+            );
+          }
         }
+        const recorded =
+          match === -1 ? undefined : recordedRequests.splice(match, 1)[0];
+        const effectKey = `${modelKeyPrefix}${recorded?.ordinal ?? nextOrdinal++}`;
+        const nextRecorded = nextPrimary();
+        const claimedSteers =
+          primary && !recorded?.completed
+            ? [
+                ...(recorded?.deliveredSubmissionIds ?? []),
+                ...pendingSteerIds.splice(0),
+              ]
+            : [];
+        if (recorded?.deliveredSubmissionIds.length) {
+          await injectRecordedSteers({
+            steerIds: recorded.deliveredSubmissionIds,
+          });
+        }
+
+        checkModelRequest();
 
         let resolveResponse!: (response: Response) => void;
         let rejectResponse!: (error: unknown) => void;
@@ -901,6 +1016,7 @@ export class OpenCodeDrive {
         const responsePromise = new Promise<Response>((resolve, reject) => {
           resolveResponse = response => {
             if (responseSettled) return;
+            if (primary && recorded == null) recordedRequests.length = 0;
             responseSettled = true;
             resolve(response);
           };
@@ -915,6 +1031,8 @@ export class OpenCodeDrive {
         const effectSettled = new Promise<void>(resolve => {
           resolveEffectSettled = resolve;
         });
+        const precedingPrimary = lastPrimaryEffect;
+        pendingModelEffects.add(effectSettled);
 
         const effectPromise = this.context.effect<OpenCodeModelEffectValue>({
           key: effectKey,
@@ -924,27 +1042,33 @@ export class OpenCodeDrive {
             url: request.url,
             digest,
             model: resolvedModelId,
+            primary,
           },
           deliveredSubmissionIds:
             claimedSteers.length > 0 ? claimedSteers : undefined,
           fn: async effectContext => {
-            if (cancelled || suspended || this.halted) {
-              throw new HarnessCancellationError();
-            }
+            checkModelRequest();
             const liveAbort = AbortSignal.any([
               effectContext.abortSignal,
               turnAbortController.signal,
             ]);
-            const response = await modelRuntime.fetch(request.url, {
-              method: request.method,
-              headers: request.headers,
-              body:
-                request.method === 'GET' || request.method === 'HEAD'
-                  ? undefined
-                  : rawBody,
-              signal: liveAbort,
-            });
-            const body = await response.text();
+            let response: Response;
+            let body: string;
+            try {
+              response = await modelRuntime.fetch(request.url, {
+                method: request.method,
+                headers: request.headers,
+                body:
+                  request.method === 'GET' || request.method === 'HEAD'
+                    ? undefined
+                    : rawBody,
+                signal: liveAbort,
+              });
+              body = await response.text();
+            } catch (error) {
+              liveAbort.throwIfAborted();
+              throw error;
+            }
             if (!response.ok) {
               const targetLabel =
                 modelRuntime.authentication.mode === 'ai-gateway'
@@ -957,6 +1081,7 @@ export class OpenCodeDrive {
               });
             }
             const sseError = await extractOpenCodeSseError({ body });
+            liveAbort.throwIfAborted();
             if (sseError != null) {
               throw new HarnessEffectError({
                 message: sseError,
@@ -974,17 +1099,22 @@ export class OpenCodeDrive {
               body,
             };
 
+            if (!primary) {
+              await precedingPrimary;
+              return value;
+            }
+
             let resolveStepDone!: () => void;
             const stepDone = new Promise<void>(resolve => {
               resolveStepDone = resolve;
             });
-            const currentEntry: ActiveModelEffectEntry = {
+            lastPrimaryEffect = effectSettled;
+            pendingStepEffects.push({
+              afterSequence,
               effectContext,
               resolveStepDone,
               promise: effectSettled,
-            };
-            activeModelEffects.push(currentEntry);
-            pendingModelEffectPromises.add(effectSettled);
+            });
             const onAbort = () => resolveStepDone();
             liveAbort.addEventListener('abort', onAbort, { once: true });
             try {
@@ -998,10 +1128,6 @@ export class OpenCodeDrive {
               await stepDone;
             } finally {
               liveAbort.removeEventListener('abort', onAbort);
-              const index = activeModelEffects.indexOf(currentEntry);
-              if (index !== -1) {
-                activeModelEffects.splice(index, 1);
-              }
             }
             return value;
           },
@@ -1017,13 +1143,7 @@ export class OpenCodeDrive {
                * promotes them at the next step boundary instead of ending the
                * turn early.
                */
-              const nextEffectKey = `model:${turnIndex}:${ordinal + 1}`;
-              const nextRecorded =
-                this.state.completedModelEffects.get(nextEffectKey);
-              if (
-                nextRecorded != null &&
-                nextRecorded.deliveredSubmissionIds.length > 0
-              ) {
+              if (nextRecorded?.deliveredSubmissionIds.length) {
                 await injectRecordedSteers({
                   steerIds: nextRecorded.deliveredSubmissionIds,
                 });
@@ -1049,7 +1169,7 @@ export class OpenCodeDrive {
             rejectResponse(error);
           })
           .finally(() => {
-            pendingModelEffectPromises.delete(effectSettled);
+            pendingModelEffects.delete(effectSettled);
             resolveEffectSettled();
           });
 
@@ -1082,9 +1202,8 @@ export class OpenCodeDrive {
         callbacks: {
           fetch: modelFetch,
           onBeforeModelRequest: async () => {
-            if (checkCancel() || suspended || this.halted) {
-              throw new HarnessCancellationError();
-            }
+            checkCancel();
+            checkModelRequest();
           },
           executeHostTool: async ({ toolCallId, toolName, input }) => {
             const output = await this.context.executeHostTool({
@@ -1166,16 +1285,58 @@ export class OpenCodeDrive {
               }
               return result;
             }
-            const normalizedInput = normalizeOpenCodeBuiltinInput({
-              input: (input ?? {}) as JSONValue,
-              workspaceDir,
-            });
+            const rawInput = (input ?? {}) as JSONValue;
+            let normalizedInput: JSONValue = rawInput;
+            let normalizationError: string | undefined;
+            try {
+              const homeDir = inputHasTildePath(rawInput)
+                ? await this.context.sandbox().then(({ session }) =>
+                    resolveSandboxHomeDir({
+                      sandbox: session,
+                      abortSignal: turnAbortController.signal,
+                    }),
+                  )
+                : undefined;
+              normalizedInput = normalizeOpenCodeBuiltinInput({
+                input: rawInput,
+                workspaceDir,
+                homeDir,
+              });
+            } catch (error) {
+              normalizationError = getErrorMessage(error);
+            }
+            const pinnedReadPath =
+              toolName === 'read' &&
+              normalizedInput != null &&
+              typeof normalizedInput === 'object' &&
+              !Array.isArray(normalizedInput) &&
+              typeof (normalizedInput as Record<string, unknown>).path ===
+                'string' &&
+              !(
+                (normalizedInput as Record<string, unknown>).path as string
+              ).startsWith('skill://')
+                ? ((normalizedInput as Record<string, unknown>).path as string)
+                : undefined;
             const output = await this.context.executeBuiltinTool({
               toolCallId,
               toolName,
               input: normalizedInput,
               execute: async ({ abortSignal }) => {
-                const nativeResult = await runNative({ abortSignal });
+                if (normalizationError != null) {
+                  return {
+                    raw: { error: normalizationError } as JSONValue,
+                    modelOutput: {
+                      type: 'error-text',
+                      value: normalizationError,
+                    },
+                    isError: true,
+                  };
+                }
+                const nativeResult = await runNative({
+                  abortSignal,
+                  input: normalizedInput,
+                  pinnedReadPath,
+                });
                 if (!nativeResult.ok) {
                   return {
                     raw: { error: nativeResult.message } as JSONValue,
@@ -1221,21 +1382,16 @@ export class OpenCodeDrive {
       let eventStepIndex = 0;
       let emittedWarningCount = 0;
       const emitStreamPart = (part: HarnessV2StreamPart) => {
-        if (eventStepIndex < initialCompletedSteps) {
-          return;
-        }
-        if (
-          host.warnings.length > emittedWarningCount &&
-          activeModelEffects[0] != null
-        ) {
+        if (activeStep == null) return;
+        if (host.warnings.length > emittedWarningCount) {
           const nextWarnings = host.warnings.slice(emittedWarningCount);
           emittedWarningCount = host.warnings.length;
-          activeModelEffects[0].effectContext.emit({
+          activeStep.effectContext.emit({
             type: 'stream-start',
             warnings: nextWarnings,
           });
         }
-        activeModelEffects[0]?.effectContext.emit(part);
+        activeStep.effectContext.emit(part);
       };
 
       const hostToolNameSet = new Set(settings.activeTools.map(t => t.name));
@@ -1274,6 +1430,19 @@ export class OpenCodeDrive {
             const partId = `${assistantId}:${ordinal}`;
 
             switch (event.type) {
+              case 'session.compaction.started':
+                await drainActiveModelEffects(event.durable.seq);
+                break;
+              case 'session.step.started':
+                await commitStepEffect();
+                while (
+                  pendingStepEffects.length > 0 &&
+                  pendingStepEffects[0].afterSequence < event.durable.seq
+                ) {
+                  await commitStepEffect();
+                  activeStep = pendingStepEffects.shift();
+                }
+                break;
               case 'session.text.started':
                 emitStreamPart({ type: 'text-start', id: partId });
                 break;
@@ -1414,11 +1583,7 @@ export class OpenCodeDrive {
                 });
                 turnUsage = mergeHarnessV2Usage([turnUsage, stepUsage]);
                 turnFinishReason = stepFinishReason;
-                if (eventStepIndex >= initialCompletedSteps) {
-                  const finishedEffect = activeModelEffects.shift();
-                  finishedEffect?.resolveStepDone();
-                  await finishedEffect?.promise;
-                }
+                await commitStepEffect();
                 await this.context.finishStep({
                   stepNumber: eventStepIndex,
                   finishReason: stepFinishReason,
@@ -1433,7 +1598,6 @@ export class OpenCodeDrive {
                 break;
               }
               case 'session.execution.succeeded':
-                await drainActiveModelEffects();
                 executionDoneResolve?.();
                 return;
               case 'session.execution.failed': {
@@ -1445,7 +1609,6 @@ export class OpenCodeDrive {
                       : 'OpenCode execution failed.';
                 }
                 turnFinishReason = { unified: 'error', raw: undefined };
-                await drainActiveModelEffects();
                 executionDoneResolve?.();
                 return;
               }
@@ -1453,7 +1616,6 @@ export class OpenCodeDrive {
                 if (cancelled) {
                   turnFinishReason = { unified: 'cancelled', raw: undefined };
                 }
-                await drainActiveModelEffects();
                 executionDoneResolve?.();
                 return;
             }
@@ -1488,7 +1650,7 @@ export class OpenCodeDrive {
       eventAbort.abort();
       await eventLoop;
 
-      await drainActiveModelEffects();
+      await stopModelEffects();
 
       if (this.halted && !cancelled) {
         return undefined;
@@ -1529,7 +1691,7 @@ export class OpenCodeDrive {
     } finally {
       unsubscribeLog();
       this.context.stopAbortSignal.removeEventListener('abort', onStopAbort);
-      await drainActiveModelEffects();
+      await stopModelEffects();
       await mcpRuntime?.close().catch(() => {});
       await activeHost?.dispose().catch(() => {});
     }
