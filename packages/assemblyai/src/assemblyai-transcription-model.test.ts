@@ -4,6 +4,7 @@ import {
   convertReadableStreamToArray,
 } from '@ai-sdk/provider-utils/test';
 import { UnsupportedFunctionalityError } from '@ai-sdk/provider';
+import { assemblyaiModelCapabilities } from './assemblyai-model-capabilities';
 import { AssemblyAITranscriptionModel } from './assemblyai-transcription-model';
 import { createAssemblyAI } from './assemblyai-provider';
 import { readFile } from 'node:fs/promises';
@@ -31,6 +32,7 @@ const server = createTestServer({
       },
     },
   },
+  'https://dictation.assemblyai.com/v1/transcribe/live': {},
 });
 
 describe('doGenerate', () => {
@@ -1233,5 +1235,305 @@ describe('doStream', () => {
         }),
       ).rejects.toThrow('AssemblyAI streaming transcription supports');
     }
+  });
+});
+
+describe('dictation model', () => {
+  const dictationModel = provider.transcription('dictation');
+
+  function prepareDictationResponse({
+    body,
+    headers,
+  }: {
+    body?: Record<string, unknown>;
+    headers?: Record<string, string>;
+  } = {}) {
+    server.urls[
+      'https://dictation.assemblyai.com/v1/transcribe/live'
+    ].response = {
+      type: 'json-value',
+      headers,
+      body: {
+        text: 'Um, patient presents with, uh, a persistent cough.',
+        words: [
+          { text: 'Um,', confidence: 0.82 },
+          { text: 'patient', confidence: 0.97 },
+        ],
+        confidence: 0.94,
+        llm_response: 'Patient presents with a persistent cough.',
+        llm_error: null,
+        audio_duration_ms: 5120,
+        session_id: 'eb92c4ff-4bbb-429f-9b99-7279d7fe738f',
+        request_time_ms: 812.4,
+        sync_time_ms: 430.1,
+        auth_time_ms: 24.6,
+        ...body,
+      },
+    };
+  }
+
+  it('sends config first then audio as multipart form-data and returns the cleaned text with verbatim metadata', async () => {
+    prepareDictationResponse({
+      headers: { 'x-request-id': 'req-123' },
+    });
+
+    const result = await dictationModel.doGenerate({
+      audio: audioData,
+      mediaType: 'audio/wav',
+      headers: { 'Custom-Request-Header': 'request-value' },
+      providerOptions: {
+        assemblyai: {
+          dictation: {
+            languageCodes: ['en', 'es'],
+            sttPrompt: 'A doctor dictating a patient visit note.',
+            keytermsPrompt: [' amoxicillin ', '', 'lisinopril'],
+            llmInstruction: 'Rewrite as a concise clinical chart note.',
+            rewriteMode: 'smart',
+          },
+        },
+      },
+    });
+
+    expect(server.calls).toHaveLength(1);
+    const call = server.calls[0];
+    expect(call.requestUrl).toBe(
+      'https://dictation.assemblyai.com/v1/transcribe/live',
+    );
+    expect(call.requestHeaders).toMatchObject({
+      authorization: 'test-api-key',
+      'custom-request-header': 'request-value',
+    });
+
+    const multipart = await call.requestBodyMultipart;
+    expect(Object.keys(multipart ?? {})).toStrictEqual(['config', 'audio']);
+    expect(JSON.parse(await (multipart!.config as Blob).text())).toStrictEqual({
+      language_codes: ['en', 'es'],
+      stt_prompt: 'A doctor dictating a patient visit note.',
+      keyterms_prompt: ['amoxicillin', 'lisinopril'],
+      llm_instruction: 'Rewrite as a concise clinical chart note.',
+      rewrite_mode: 'smart',
+    });
+    const audioPart = multipart!.audio as File;
+    expect(audioPart.type).toBe('audio/wav');
+    expect(new Uint8Array(await audioPart.arrayBuffer())).toStrictEqual(
+      new Uint8Array(audioData),
+    );
+
+    expect(result.text).toBe('Patient presents with a persistent cough.');
+    expect(result.segments).toStrictEqual([]);
+    expect(result.language).toBeUndefined();
+    expect(result.durationInSeconds).toBe(5.12);
+    expect(result.warnings).toStrictEqual([]);
+    expect(result.providerMetadata).toStrictEqual({
+      assemblyai: {
+        text: 'Um, patient presents with, uh, a persistent cough.',
+        words: [
+          { text: 'Um,', confidence: 0.82 },
+          { text: 'patient', confidence: 0.97 },
+        ],
+        confidence: 0.94,
+        llmResponse: 'Patient presents with a persistent cough.',
+        sessionId: 'eb92c4ff-4bbb-429f-9b99-7279d7fe738f',
+        audioDurationMs: 5120,
+        requestTimeMs: 812.4,
+        syncTimeMs: 430.1,
+        authTimeMs: 24.6,
+      },
+    });
+    expect(result.response.modelId).toBe('dictation');
+    expect(result.response.headers).toMatchObject({
+      'x-request-id': 'req-123',
+    });
+  });
+
+  it('sends an empty config object when no dictation options are given and decodes base64 audio', async () => {
+    prepareDictationResponse();
+
+    await dictationModel.doGenerate({
+      audio: Buffer.from(audioData).toString('base64'),
+      mediaType: 'audio/wav',
+    });
+
+    const multipart = await server.calls[0].requestBodyMultipart;
+    expect(Object.keys(multipart ?? {})).toStrictEqual(['config', 'audio']);
+    expect(JSON.parse(await (multipart!.config as Blob).text())).toStrictEqual(
+      {},
+    );
+    const audioPart = multipart!.audio as File;
+    expect(new Uint8Array(await audioPart.arrayBuffer())).toStrictEqual(
+      new Uint8Array(audioData),
+    );
+  });
+
+  it('falls back to verbatim text when llm_response is null and preserves llmError in metadata', async () => {
+    prepareDictationResponse({
+      body: {
+        text: 'um hello world',
+        llm_response: null,
+        llm_error: 'timeout',
+      },
+    });
+
+    const result = await dictationModel.doGenerate({
+      audio: audioData,
+      mediaType: 'audio/wav',
+    });
+
+    expect(result.text).toBe('um hello world');
+    expect(result.providerMetadata).toMatchObject({
+      assemblyai: {
+        text: 'um hello world',
+        llmError: 'timeout',
+      },
+    });
+  });
+
+  it('supports raw PCM sampleRate and channels and defaults empty mediaType to audio/pcm', async () => {
+    prepareDictationResponse();
+
+    await dictationModel.doGenerate({
+      audio: new Uint8Array([1, 2, 3, 4]),
+      mediaType: '',
+      providerOptions: {
+        assemblyai: {
+          dictation: {
+            sampleRate: 16000,
+            channels: 1,
+          },
+        },
+      },
+    });
+
+    const multipart = await server.calls[0].requestBodyMultipart;
+    expect(JSON.parse(await (multipart!.config as Blob).text())).toStrictEqual({
+      sample_rate: 16000,
+      channels: 1,
+    });
+    const audioPart = multipart!.audio as File;
+    expect(audioPart.type).toBe('audio/pcm');
+  });
+
+  it('rejects partial PCM configuration when only one of sampleRate or channels is set', async () => {
+    await expect(
+      dictationModel.doGenerate({
+        audio: new Uint8Array([1, 2]),
+        mediaType: 'audio/pcm',
+        providerOptions: {
+          assemblyai: {
+            dictation: { sampleRate: 16000 },
+          },
+        },
+      }),
+    ).rejects.toThrow('sampleRate and channels');
+  });
+
+  it('warns on unsupported pre-recorded or streaming options without echoing unknown keys', async () => {
+    prepareDictationResponse();
+
+    const result = await dictationModel.doGenerate({
+      audio: audioData,
+      mediaType: 'audio/wav',
+      providerOptions: {
+        assemblyai: {
+          'forged\noption': true,
+          speakerLabels: true,
+        },
+      },
+    });
+
+    expect(result.warnings).toStrictEqual([
+      {
+        type: 'unsupported',
+        feature: 'providerOptions.assemblyai.speakerLabels',
+        details:
+          'AssemblyAI dictation transcription does not support speakerLabels; use providerOptions.assemblyai.dictation.',
+      },
+    ]);
+  });
+
+  it('surfaces Dictation API Problem Details errors', async () => {
+    server.urls[
+      'https://dictation.assemblyai.com/v1/transcribe/live'
+    ].response = {
+      type: 'error',
+      status: 415,
+      body: JSON.stringify({
+        status: 415,
+        title: 'Unsupported Media Type',
+        detail: 'Audio must be WAV or PCM',
+      }),
+    };
+
+    await expect(
+      dictationModel.doGenerate({
+        audio: audioData,
+        mediaType: 'audio/mpeg',
+      }),
+    ).rejects.toThrow('Audio must be WAV or PCM');
+  });
+
+  it('rejects streaming calls on the dictation model', async () => {
+    await expect(
+      dictationModel.doStream!({
+        audio: convertArrayToReadableStream([]),
+        inputAudioFormat: { type: 'audio/pcm' },
+      }),
+    ).rejects.toThrow(UnsupportedFunctionalityError);
+  });
+
+  it('declares dictation capabilities and provider options in the model catalog', () => {
+    const caps = assemblyaiModelCapabilities('dictation');
+    expect(caps?.endpoints.transcription?.capabilities).toStrictEqual({
+      transcription: true,
+      streaming: false,
+      duration: true,
+      segments: false,
+      language: false,
+    });
+    expect(
+      caps?.endpoints.transcription?.providerOptions?.dictation.support,
+    ).toBe(true);
+    expect(
+      caps?.endpoints.transcription?.providerOptions?.speakerLabels.support,
+    ).toBe(false);
+  });
+
+  it('warns when dictation options are passed to a pre-recorded model', async () => {
+    server.urls['https://api.assemblyai.com/v2/transcript'].response = {
+      type: 'json-value',
+      body: {
+        id: '9ea68fd3-f953-42c1-9742-976c447fb463',
+        status: 'queued',
+      },
+    };
+    server.urls[
+      'https://api.assemblyai.com/v2/transcript/9ea68fd3-f953-42c1-9742-976c447fb463'
+    ].response = {
+      type: 'json-value',
+      body: {
+        id: '9ea68fd3-f953-42c1-9742-976c447fb463',
+        status: 'completed',
+        text: 'Hello, world!',
+      },
+    };
+
+    const result = await model.doGenerate({
+      audio: audioData,
+      mediaType: 'audio/mp3',
+      providerOptions: {
+        assemblyai: {
+          dictation: {
+            llmInstruction: 'Clean up filler words.',
+          },
+        },
+      },
+    });
+
+    expect(result.warnings).toContainEqual({
+      type: 'unsupported',
+      feature: 'providerOptions.assemblyai.dictation',
+      details:
+        'AssemblyAI pre-recorded transcription does not support dictation options.',
+    });
   });
 });

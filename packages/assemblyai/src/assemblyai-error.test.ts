@@ -162,4 +162,32 @@ describe('assemblyaiFailedResponseHandler', () => {
     expect(error.statusCode).toBe(502);
     expect(error.responseBody).toBe('not json');
   });
+
+  it('should parse Dictation API Problem Details error responses', async () => {
+    const body = {
+      status: 400,
+      title: 'Bad Request',
+      detail: 'Unsupported language code',
+    };
+
+    const error = await handleErrorResponse(body, 400);
+
+    expect(error.message).toBe('Unsupported language code');
+    expect(error.statusCode).toBe(400);
+    expect(error.data).toStrictEqual(body);
+  });
+
+  it('should parse Dictation API request-parsing error responses', async () => {
+    const body = {
+      error:
+        'request must be multipart/form-data with a `config` part followed by an `audio` part',
+      error_code: 'bad_request',
+    };
+
+    const error = await handleErrorResponse(body, 400);
+
+    expect(error.message).toBe(body.error);
+    expect(error.statusCode).toBe(400);
+    expect(error.data).toStrictEqual({ error: body.error });
+  });
 });

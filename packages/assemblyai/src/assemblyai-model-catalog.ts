@@ -52,6 +52,10 @@ export const assemblyaiProviderOptions = {
     customSpelling: {
       description: 'Custom spelling rules for the transcription.',
     },
+    dictation: {
+      description:
+        'Dictation API settings for the `dictation` model (language codes, keyterms, prompt, rewrite instruction, and raw PCM parameters).',
+    },
     disfluencies: {
       description:
         'Whether to include filler words (um, uh, etc.) in the transcription.',
@@ -158,6 +162,7 @@ export const assemblyaiTranscriptionModelIds = [
   'assemblyai-stt-3-7',
   'assemblyai-stt-3-7-realtime',
   'assemblyai-stt-3-7-realtime-agent',
+  'dictation',
   'universal-2',
   'universal-3-5-pro',
   'universal-3-6-pro',
@@ -167,6 +172,7 @@ const modelPolicies: Record<
   string,
   {
     deprecated?: boolean;
+    dictation?: boolean;
     replacementWarning?: string;
     prompted?: boolean;
     streaming?: boolean;
@@ -175,6 +181,7 @@ const modelPolicies: Record<
   'assemblyai-stt-3-7': { prompted: true },
   'assemblyai-stt-3-7-realtime': { streaming: true },
   'assemblyai-stt-3-7-realtime-agent': { streaming: true },
+  dictation: { dictation: true },
   'universal-2': {
     replacementWarning:
       "'assemblyai-stt-3-7' is AssemblyAI's latest flagship model; 'universal-2' remains available for languages it does not support.",
@@ -191,57 +198,63 @@ export function getAssemblyAITranscriptionModelEntry(modelId: string) {
   const known = policy != null;
   const prompted = policy?.prompted ?? false;
   const streaming = policy?.streaming ?? false;
+  const dictation = policy?.dictation ?? false;
   return {
     capabilities: {
       transcription: {
         transcription: !streaming,
         streaming,
         duration: true,
-        segments: true,
-        language: true,
+        segments: !dictation,
+        language: !dictation,
       },
     },
     providerOptions: {
       transcription: {
         ...Object.fromEntries(
           Object.keys(assemblyaiProviderOptions.transcription).map(
-            key => [key, known ? !streaming : 'unknown'] as const,
+            key => [key, known ? !streaming && !dictation : 'unknown'] as const,
           ),
         ),
+        dictation: known ? dictation : 'unknown',
         streaming: known ? streaming : 'unknown',
-        // Streaming models accept only `streaming`; the pre-recorded options
-        // keep their model-specific support below.
-        ...(!streaming && {
-          prompt: known ? prompted : 'unknown',
-          temperature: known ? prompted : 'unknown',
-          removeAudioTags: known ? prompted : 'unknown',
-          wordBoost: known ? !prompted : 'unknown',
-          boostParam: known ? !prompted : 'unknown',
-          keytermsPrompt: prompted
-            ? true
-            : {
-                condition:
-                  'Supported by Universal-2 when enabled for the account; use AssemblyAI-STT-3.7 otherwise.',
-              },
-          domain: {
-            condition:
-              'Requires a model and account with Medical Mode enabled.',
-          },
-          redactPiiReturnUnredacted: { condition: 'Requires redactPii.' },
-          redactStaticEntities: { condition: 'Requires redactPii.' },
-          redactPiiAudioOptions: { condition: 'Requires redactPiiAudio.' },
-        }),
+        // Streaming and dictation models accept only their own nested option
+        // blocks; the pre-recorded options keep their model-specific support
+        // below.
+        ...(!streaming &&
+          !dictation && {
+            prompt: known ? prompted : 'unknown',
+            temperature: known ? prompted : 'unknown',
+            removeAudioTags: known ? prompted : 'unknown',
+            wordBoost: known ? !prompted : 'unknown',
+            boostParam: known ? !prompted : 'unknown',
+            keytermsPrompt: prompted
+              ? true
+              : {
+                  condition:
+                    'Supported by Universal-2 when enabled for the account; use AssemblyAI-STT-3.7 otherwise.',
+                },
+            domain: {
+              condition:
+                'Requires a model and account with Medical Mode enabled.',
+            },
+            redactPiiReturnUnredacted: { condition: 'Requires redactPii.' },
+            redactStaticEntities: { condition: 'Requires redactPii.' },
+            redactPiiAudioOptions: { condition: 'Requires redactPiiAudio.' },
+          }),
       },
     },
     requestConfig: {
       transcription: {
         deprecated: policy?.deprecated ?? false,
+        dictation,
         replacementWarning: policy?.replacementWarning,
       },
     },
   } as const satisfies ModelEntry<{
     transcription: {
       deprecated: boolean;
+      dictation: boolean;
       replacementWarning?: string;
     };
   }>;
