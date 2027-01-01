@@ -326,6 +326,49 @@ describe('streamText first chunk timeout', () => {
     expect(receivedAbortSignal?.aborted).toBe(false);
   });
 
+  it('should keep firstChunkMs armed after an error part leaves the stream open', async () => {
+    let receivedAbortSignal: AbortSignal | undefined;
+    const errors: unknown[] = [];
+
+    const result = streamText({
+      model: new MockLanguageModelV4({
+        doStream: async ({ abortSignal }) => {
+          receivedAbortSignal = abortSignal;
+
+          return {
+            stream: new ReadableStream({
+              start(controller) {
+                controller.enqueue({
+                  type: 'error',
+                  error: new Error('provider error part'),
+                });
+                abortSignal?.addEventListener(
+                  'abort',
+                  () => controller.error(abortSignal.reason),
+                  { once: true },
+                );
+              },
+            }),
+          };
+        },
+      }),
+      prompt: 'test-input',
+      timeout: { firstChunkMs: 50 },
+      onError: ({ error }) => errors.push(error),
+    });
+
+    const consumePromise = result.consumeStream();
+    await vi.advanceTimersByTimeAsync(100);
+    await consumePromise;
+
+    expect(errors).toHaveLength(1);
+    expect(receivedAbortSignal?.aborted).toBe(true);
+    expect((receivedAbortSignal?.reason as Error)?.name).toBe('TimeoutError');
+    expect((receivedAbortSignal?.reason as Error)?.message).toBe(
+      'First chunk timeout of 50ms exceeded',
+    );
+  });
+
   it('should clear firstChunkMs when the registered step stream is cancelled', async () => {
     let receivedAbortSignal: AbortSignal | undefined;
 
@@ -439,6 +482,55 @@ describe('streamText chunk timeout', () => {
       await consumePromise;
     },
   );
+
+  it('should keep chunkMs armed after an error part leaves the stream open', async () => {
+    let receivedAbortSignal: AbortSignal | undefined;
+    const errors: unknown[] = [];
+
+    const result = streamText({
+      model: new MockLanguageModelV4({
+        doStream: async ({ abortSignal }) => {
+          receivedAbortSignal = abortSignal;
+
+          return {
+            stream: new ReadableStream({
+              start(controller) {
+                controller.enqueue({ type: 'text-start', id: '1' });
+                controller.enqueue({
+                  type: 'text-delta',
+                  id: '1',
+                  delta: 'Hello',
+                });
+                controller.enqueue({
+                  type: 'error',
+                  error: new Error('provider error part'),
+                });
+                abortSignal?.addEventListener(
+                  'abort',
+                  () => controller.error(abortSignal.reason),
+                  { once: true },
+                );
+              },
+            }),
+          };
+        },
+      }),
+      prompt: 'test-input',
+      timeout: { chunkMs: 50 },
+      onError: ({ error }) => errors.push(error),
+    });
+
+    const consumePromise = result.consumeStream();
+    await vi.advanceTimersByTimeAsync(100);
+    await consumePromise;
+
+    expect(errors).toHaveLength(1);
+    expect(receivedAbortSignal?.aborted).toBe(true);
+    expect((receivedAbortSignal?.reason as Error)?.name).toBe('TimeoutError');
+    expect((receivedAbortSignal?.reason as Error)?.message).toBe(
+      'Chunk timeout of 50ms exceeded',
+    );
+  });
 });
 
 describe('streamText model output timeout boundaries', () => {
