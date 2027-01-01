@@ -1795,13 +1795,6 @@ class DefaultStreamTextResult<
               steeringMessages: currentStepSteeringMessages,
             });
 
-          openStep = undefined;
-
-          await notify({
-            event: currentStepResult,
-            callbacks: [onStepFinish, telemetryDispatcher.onStepEnd],
-          });
-
           logCallWarnings({
             warnings: recordedWarnings.filter(
               warning => !recordedPromptWarnings.includes(warning),
@@ -1815,6 +1808,13 @@ class DefaultStreamTextResult<
             ...currentStepMessages,
             ...stepResponseMessages,
           ];
+
+          openStep = undefined;
+
+          await notify({
+            event: currentStepResult,
+            callbacks: [onStepFinish, telemetryDispatcher.onStepEnd],
+          });
 
           // resolve the promise to signal that the step has been fully processed
           // by the event processor:
@@ -1846,16 +1846,20 @@ class DefaultStreamTextResult<
           // a step that started without producing a result has failed:
           await notifyStepError(openStep?.error ?? noOutputError);
 
+          if (isAborted || abortSignal?.aborted) {
+            self.rejectResultPromises(abortSignal?.reason);
+            self.isStreamSettled = true;
+            return;
+          }
+
           // reject when no output was generated or an incomplete model stream
           // ended a continuation step:
           if (recordedSteps.length === 0 || recordedNoOutputError != null) {
-            const error = abortSignal?.aborted
-              ? abortSignal.reason
-              : (recordedNoOutputError ?? noOutputError);
+            const error = recordedNoOutputError ?? noOutputError;
 
             // an incomplete model stream is not reported to telemetry by the
             // stream itself, so report it here to close open spans:
-            if (recordedNoOutputError != null && !abortSignal?.aborted) {
+            if (recordedNoOutputError != null) {
               await telemetryDispatcher.onError?.({
                 callId,
                 error: recordedNoOutputError,
@@ -1882,10 +1886,6 @@ class DefaultStreamTextResult<
           // aggregate results:
           self._steps.resolve(retention.replay ? recordedSteps : []);
           self.isStreamSettled = true;
-
-          if (isAborted) {
-            return;
-          }
 
           if (onEnd == null && !hasTelemetryOnEnd) {
             return;
@@ -2035,7 +2035,7 @@ class DefaultStreamTextResult<
           await notify({
             event: {
               callId,
-              steps: recordedSteps,
+              steps: [...recordedSteps],
               ...(abortSignal?.reason !== undefined
                 ? { reason: abortSignal.reason }
                 : {}),
@@ -2212,6 +2212,17 @@ class DefaultStreamTextResult<
         callbacks: [onStart, telemetryDispatcher.onStart],
       });
 
+      const abortStreamExecution = () => {
+        steeringRun?.end('aborted');
+        self.rejectResultPromises(abortSignal?.reason);
+        self.closeStream();
+      };
+
+      if (abortSignal?.aborted) {
+        abortStreamExecution();
+        return;
+      }
+
       const initialMessages = initialPrompt.messages;
       let instructionsForNextStep = initialPrompt.instructions;
 
@@ -2220,17 +2231,6 @@ class DefaultStreamTextResult<
 
       // initial tool execution step stream
       if (deniedToolApprovals.length > 0 || approvedToolApprovals.length > 0) {
-        const abortPreStepToolExecution = () => {
-          steeringRun?.end('aborted');
-          self.rejectResultPromises(abortSignal?.reason);
-          self.closeStream();
-        };
-
-        if (abortSignal?.aborted) {
-          abortPreStepToolExecution();
-          return;
-        }
-
         const {
           approvedToolApprovals: localApprovedToolApprovals,
           deniedToolApprovals: revalidationDeniedToolApprovals,
@@ -2250,7 +2250,7 @@ class DefaultStreamTextResult<
         });
 
         if (abortSignal?.aborted) {
-          abortPreStepToolExecution();
+          abortStreamExecution();
           return;
         }
 
@@ -2417,7 +2417,7 @@ class DefaultStreamTextResult<
         }
 
         if (abortSignal?.aborted) {
-          abortPreStepToolExecution();
+          abortStreamExecution();
           return;
         }
       }
@@ -2448,6 +2448,17 @@ class DefaultStreamTextResult<
           };
         };
       }) {
+        if (abortSignal?.aborted) {
+          if (redo?.stepTimeoutId != null) {
+            clearTimeout(redo.stepTimeoutId);
+          }
+          if (stepFinish?.isPending()) {
+            stepFinish.reject(abortSignal.reason);
+            markPromiseAsHandled(stepFinish.promise);
+          }
+          abortStreamExecution();
+          return;
+        }
         // Set up step timeout if configured
         const stepTimeoutId =
           redo != null
@@ -2539,6 +2550,14 @@ class DefaultStreamTextResult<
           if (redo == null) {
             stepFinish = new DelayedPromise<void>();
           }
+          const abortCurrentStep = () => {
+            cleanupStepTimeouts();
+            if (stepFinish.isPending()) {
+              stepFinish.reject(abortSignal?.reason);
+              markPromiseAsHandled(stepFinish.promise);
+            }
+            abortStreamExecution();
+          };
           const stepTracingChannelContext =
             redo != null
               ? redo.stepTracingChannelContext
@@ -2600,6 +2619,11 @@ class DefaultStreamTextResult<
             experimental_sandbox: sandbox,
           });
 
+          if (abortSignal?.aborted) {
+            abortCurrentStep();
+            return;
+          }
+
           const stepSandbox =
             prepareStepResult?.experimental_sandbox ?? sandbox;
 
@@ -2630,6 +2654,11 @@ class DefaultStreamTextResult<
             toolsContext,
             experimental_sandbox: stepSandbox,
           });
+
+          if (abortSignal?.aborted) {
+            abortCurrentStep();
+            return;
+          }
 
           // The messages array of a step is created for that step.
           // `prepareStep` can return the same array for several steps or
@@ -2785,12 +2814,29 @@ class DefaultStreamTextResult<
                   download,
                   output,
                   callId,
-                  executeLanguageModelCallInTelemetryContext:
-                    telemetryDispatcher.executeLanguageModelCall,
-                  onLanguageModelCallStart: filterNullable(
-                    onLanguageModelCallStart,
-                    telemetryDispatcher.onLanguageModelCallStart,
-                  ),
+                  executeLanguageModelCallInTelemetryContext: options => {
+                    modelCallAbortSignal?.throwIfAborted();
+                    return (
+                      telemetryDispatcher.executeLanguageModelCall?.(options) ??
+                      options.execute()
+                    );
+                  },
+                  onLanguageModelCallStart:
+                    onLanguageModelCallStart == null &&
+                    telemetryDispatcher.onLanguageModelCallStart == null
+                      ? undefined
+                      : event => {
+                          if (modelCallAbortSignal?.aborted) {
+                            return;
+                          }
+                          return notify({
+                            event,
+                            callbacks: [
+                              onLanguageModelCallStart,
+                              telemetryDispatcher.onLanguageModelCallStart,
+                            ],
+                          });
+                        },
                   onLanguageModelCallEnd: filterNullable(
                     onLanguageModelCallEnd,
                     telemetryDispatcher.onLanguageModelCallEnd as
@@ -2834,7 +2880,9 @@ class DefaultStreamTextResult<
                       callbacks: [onStepStart, telemetryDispatcher.onStepStart],
                     });
 
-                    openStep = { event: stepStartEvent };
+                    if (!abortSignal?.aborted) {
+                      openStep = { event: stepStartEvent };
+                    }
                   },
                   _internal: {
                     preparedTools: stepTools,
@@ -2852,6 +2900,11 @@ class DefaultStreamTextResult<
           try {
             initialLanguageModelCall = await callLanguageModel();
           } catch (error) {
+            if (abortSignal?.aborted) {
+              stopWatchingInterrupt();
+              abortCurrentStep();
+              return;
+            }
             if (!isInterrupted()) {
               stopWatchingInterrupt();
               throw error;
@@ -3534,6 +3587,12 @@ class DefaultStreamTextResult<
                 async flush(controller) {
                   stopWatchingInterrupt();
 
+                  if (abortSignal?.aborted) {
+                    cleanupStepTimeouts();
+                    abortStreamExecution();
+                    return;
+                  }
+
                   // starts the stream that follows this one: the redo of the
                   // step or the next step
                   const startFollowingStream = async (
@@ -3612,6 +3671,14 @@ class DefaultStreamTextResult<
                   // to ensure that the recorded steps are complete:
                   await stepFinish.promise;
 
+                  // Clear this step's timeouts before the next step is started.
+                  cleanupStepTimeouts();
+
+                  if (abortSignal?.aborted) {
+                    abortStreamExecution();
+                    return;
+                  }
+
                   const clientToolCalls = stepToolCalls.filter(
                     toolCall => toolCall.providerExecuted !== true,
                   );
@@ -3631,9 +3698,6 @@ class DefaultStreamTextResult<
                     stepToolOutputs,
                   );
 
-                  // Clear this step's timeouts before the next step is started.
-                  cleanupStepTimeouts();
-
                   const stop = await decideNextStep(
                     recordedSteps,
                     clientToolCalls,
@@ -3644,6 +3708,11 @@ class DefaultStreamTextResult<
                     steeringRun,
                     stopConditions,
                   );
+
+                  if (abortSignal?.aborted) {
+                    abortStreamExecution();
+                    return;
+                  }
 
                   if (stop == null) {
                     await startFollowingStream(() =>

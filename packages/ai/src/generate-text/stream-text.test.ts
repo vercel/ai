@@ -28411,6 +28411,594 @@ describe('streamText', () => {
           `);
       });
     });
+
+    describe('abort at step lifecycle boundaries', () => {
+      const createTwoStepToolModel = (
+        onDoStream?: (callIndex: number) => void,
+      ) => {
+        let callCount = 0;
+
+        return {
+          getCallCount: () => callCount,
+          model: new MockLanguageModelV4({
+            doStream: async () => {
+              const currentCall = callCount++;
+              onDoStream?.(currentCall);
+
+              if (currentCall === 0) {
+                return {
+                  stream: convertArrayToReadableStream([
+                    { type: 'stream-start', warnings: [] },
+                    {
+                      type: 'tool-call',
+                      toolCallId: 'call-1',
+                      toolName: 'toolA',
+                      input: '{"x":"1"}',
+                    },
+                    {
+                      type: 'finish',
+                      finishReason: {
+                        unified: 'tool-calls',
+                        raw: 'tool_calls',
+                      },
+                      usage: testUsage,
+                    },
+                  ]),
+                };
+              }
+
+              return {
+                stream: convertArrayToReadableStream([
+                  { type: 'stream-start', warnings: [] },
+                  { type: 'text-start', id: '1' },
+                  { type: 'text-delta', id: '1', delta: 'SHOULD_NOT_RUN' },
+                  { type: 'text-end', id: '1' },
+                  {
+                    type: 'finish',
+                    finishReason: { unified: 'stop', raw: 'stop' },
+                    usage: testUsage,
+                  },
+                ]),
+              };
+            },
+          }),
+        };
+      };
+
+      it('should record completed step in onAbort and not start next step on sync abort in onStepFinish', async () => {
+        const ac = new AbortController();
+        const abortReason = new Error('stop_after_step0');
+        const trace: string[] = [];
+        const onAbortCalls: Array<{
+          steps: StepResult<ToolSet, any>[];
+          reason?: unknown;
+        }> = [];
+        const telemetryOnAbort = vi.fn();
+        const onStepError = vi.fn();
+        const onError = vi.fn();
+        const onEnd = vi.fn();
+        const stopCondition = vi.fn(() => false);
+        const { model, getCallCount } = createTwoStepToolModel(callIndex => {
+          trace.push(`doStream(${callIndex})`);
+        });
+
+        const result = streamText({
+          ...defaultSettings(),
+          model,
+          abortSignal: ac.signal,
+          stopWhen: stopCondition,
+          maxRetries: 0,
+          prepareStep: ({ stepNumber }) => {
+            trace.push(`prepareStep(${stepNumber})`);
+          },
+          onStepStart: ({ stepNumber }) => {
+            trace.push(`onStepStart(${stepNumber})`);
+          },
+          onLanguageModelCallStart: () => {
+            trace.push('onLanguageModelCallStart');
+          },
+          onStepFinish: ({ stepNumber }) => {
+            trace.push(`onStepFinish(${stepNumber})`);
+            if (stepNumber === 0) {
+              trace.push('ABORT_CALLED');
+              ac.abort(abortReason);
+            }
+          },
+          onAbort: event => {
+            onAbortCalls.push(event);
+            trace.push(`onAbort(steps=${event.steps.length})`);
+          },
+          onStepError,
+          onError,
+          onEnd,
+          telemetry: {
+            integrations: {
+              onAbort: telemetryOnAbort,
+            },
+          },
+          tools: {
+            toolA: tool({
+              inputSchema: z.object({ x: z.string() }),
+              execute: async () => 'A_ok',
+            }),
+          },
+        });
+
+        const uiChunksPromise = convertAsyncIterableToArray(
+          result.toUIMessageStream(),
+        );
+        const textChunksPromise = convertAsyncIterableToArray(
+          result.textStream,
+        );
+        const fullStreamParts: TextStreamPart<any>[] = [];
+        for await (const part of result.fullStream) {
+          fullStreamParts.push(part);
+          if (part.type === 'abort') {
+            trace.push('chunk:abort');
+          }
+        }
+        const [uiChunks, textChunks] = await Promise.all([
+          uiChunksPromise,
+          textChunksPromise,
+        ]);
+        await delay(20);
+
+        expect(getCallCount()).toBe(1);
+        expect(onAbortCalls).toHaveLength(1);
+        expect(onAbortCalls[0].reason).toBe(abortReason);
+        expect(onAbortCalls[0].steps).toHaveLength(1);
+        expect(onAbortCalls[0].steps[0].stepNumber).toBe(0);
+        expect(onAbortCalls[0].steps[0].toolResults).toHaveLength(1);
+        expect(telemetryOnAbort).toHaveBeenCalledOnce();
+        expect(telemetryOnAbort.mock.calls[0][0].steps).toHaveLength(1);
+        expect(trace).toEqual([
+          'prepareStep(0)',
+          'onStepStart(0)',
+          'onLanguageModelCallStart',
+          'doStream(0)',
+          'onStepFinish(0)',
+          'ABORT_CALLED',
+          'onAbort(steps=1)',
+          'chunk:abort',
+        ]);
+        expect(stopCondition).not.toHaveBeenCalled();
+        expect(onStepError).not.toHaveBeenCalled();
+        expect(onError).not.toHaveBeenCalled();
+        expect(onEnd).not.toHaveBeenCalled();
+        expect(fullStreamParts.at(-1)).toEqual({
+          type: 'abort',
+          reason: 'Error: stop_after_step0',
+        });
+        expect(
+          fullStreamParts.filter(part => part.type === 'finish'),
+        ).toHaveLength(0);
+        expect(uiChunks.at(-1)).toEqual({
+          type: 'abort',
+          reason: 'Error: stop_after_step0',
+        });
+        expect(textChunks).toEqual([]);
+
+        const settledGetters = await Promise.allSettled([
+          result.steps,
+          result.text,
+          result.totalUsage,
+          result.response,
+        ]);
+        expect(settledGetters).toEqual(
+          Array.from({ length: 4 }, () => ({
+            status: 'rejected',
+            reason: abortReason,
+          })),
+        );
+      });
+
+      it('should record completed step in onAbort and not start next step on async abort in onStepFinish', async () => {
+        const ac = new AbortController();
+        const abortReason = new Error('async_stop_after_step0');
+        const trace: string[] = [];
+        const onAbortCalls: Array<{
+          steps: StepResult<ToolSet, any>[];
+          reason?: unknown;
+        }> = [];
+        const { model, getCallCount } = createTwoStepToolModel(callIndex => {
+          trace.push(`doStream(${callIndex})`);
+        });
+
+        const result = streamText({
+          ...defaultSettings(),
+          model,
+          abortSignal: ac.signal,
+          stopWhen: isStepCount(5),
+          maxRetries: 0,
+          prepareStep: ({ stepNumber }) => {
+            trace.push(`prepareStep(${stepNumber})`);
+          },
+          onStepStart: ({ stepNumber }) => {
+            trace.push(`onStepStart(${stepNumber})`);
+          },
+          onStepFinish: async ({ stepNumber }) => {
+            trace.push(`onStepFinish:start(${stepNumber})`);
+            await delay(10);
+            if (stepNumber === 0) {
+              trace.push('ABORT_CALLED');
+              ac.abort(abortReason);
+            }
+            trace.push(`onStepFinish:end(${stepNumber})`);
+          },
+          onAbort: event => {
+            onAbortCalls.push(event);
+            trace.push(`onAbort(steps=${event.steps.length})`);
+          },
+          tools: {
+            toolA: tool({
+              inputSchema: z.object({ x: z.string() }),
+              execute: async () => 'A_ok',
+            }),
+          },
+        });
+
+        const parts = await convertAsyncIterableToArray(result.fullStream);
+        await delay(20);
+
+        expect(getCallCount()).toBe(1);
+        expect(onAbortCalls).toHaveLength(1);
+        expect(onAbortCalls[0].reason).toBe(abortReason);
+        expect(onAbortCalls[0].steps).toHaveLength(1);
+        expect(onAbortCalls[0].steps[0].stepNumber).toBe(0);
+        expect(trace).not.toContain('prepareStep(1)');
+        expect(trace).not.toContain('onStepStart(1)');
+        expect(trace).not.toContain('doStream(1)');
+        expect(parts.at(-1)).toEqual({
+          type: 'abort',
+          reason: 'Error: async_stop_after_step0',
+        });
+        await expect(result.steps).rejects.toBe(abortReason);
+      });
+
+      it('should record completed step in onAbort and not start next step when aborting inside stopWhen', async () => {
+        const ac = new AbortController();
+        const abortReason = new Error('stop_in_stopWhen');
+        const trace: string[] = [];
+        const onAbortCalls: Array<{
+          steps: StepResult<ToolSet, any>[];
+          reason?: unknown;
+        }> = [];
+        const onEnd = vi.fn();
+        const { model, getCallCount } = createTwoStepToolModel(callIndex => {
+          trace.push(`doStream(${callIndex})`);
+        });
+
+        const result = streamText({
+          ...defaultSettings(),
+          model,
+          abortSignal: ac.signal,
+          stopWhen: ({ steps }) => {
+            trace.push(`stopWhen(steps=${steps.length})`);
+            ac.abort(abortReason);
+            return false;
+          },
+          maxRetries: 0,
+          prepareStep: ({ stepNumber }) => {
+            trace.push(`prepareStep(${stepNumber})`);
+          },
+          onStepStart: ({ stepNumber }) => {
+            trace.push(`onStepStart(${stepNumber})`);
+          },
+          onStepFinish: ({ stepNumber }) => {
+            trace.push(`onStepFinish(${stepNumber})`);
+          },
+          onAbort: event => {
+            onAbortCalls.push(event);
+            trace.push(`onAbort(steps=${event.steps.length})`);
+          },
+          onEnd,
+          tools: {
+            toolA: tool({
+              inputSchema: z.object({ x: z.string() }),
+              execute: async () => 'A_ok',
+            }),
+          },
+        });
+
+        const parts = await convertAsyncIterableToArray(result.fullStream);
+        await delay(20);
+
+        expect(getCallCount()).toBe(1);
+        expect(onAbortCalls).toHaveLength(1);
+        expect(onAbortCalls[0].steps).toHaveLength(1);
+        expect(onAbortCalls[0].steps[0].stepNumber).toBe(0);
+        expect(onEnd).not.toHaveBeenCalled();
+        expect(trace).toContain('stopWhen(steps=1)');
+        expect(trace).not.toContain('prepareStep(1)');
+        expect(trace).not.toContain('onStepStart(1)');
+        expect(trace).not.toContain('doStream(1)');
+        expect(parts.filter(part => part.type === 'finish')).toHaveLength(0);
+        expect(parts.at(-1)).toEqual({
+          type: 'abort',
+          reason: 'Error: stop_in_stopWhen',
+        });
+        await expect(result.steps).rejects.toBe(abortReason);
+      });
+
+      it.each([0, 1] as const)(
+        'should not invoke onStepStart or doStream when aborting inside prepareStep(%i)',
+        async targetStep => {
+          const ac = new AbortController();
+          const abortReason = new Error(`abort_in_prepareStep_${targetStep}`);
+          const trace: string[] = [];
+          const onAbortCalls: Array<{
+            steps: StepResult<ToolSet, any>[];
+            reason?: unknown;
+          }> = [];
+          const onStepError = vi.fn();
+          const { model, getCallCount } = createTwoStepToolModel(callIndex => {
+            trace.push(`doStream(${callIndex})`);
+          });
+
+          const result = streamText({
+            ...defaultSettings(),
+            model,
+            abortSignal: ac.signal,
+            stopWhen: isStepCount(5),
+            maxRetries: 0,
+            prepareStep: async ({ stepNumber }) => {
+              trace.push(`prepareStep(${stepNumber})`);
+              if (stepNumber === targetStep) {
+                await Promise.resolve();
+                ac.abort(abortReason);
+              }
+            },
+            onStepStart: ({ stepNumber }) => {
+              trace.push(`onStepStart(${stepNumber})`);
+            },
+            onLanguageModelCallStart: () => {
+              trace.push('onLanguageModelCallStart');
+            },
+            onStepFinish: ({ stepNumber }) => {
+              trace.push(`onStepFinish(${stepNumber})`);
+            },
+            onAbort: event => {
+              onAbortCalls.push(event);
+              trace.push(`onAbort(steps=${event.steps.length})`);
+            },
+            onStepError,
+            tools: {
+              toolA: tool({
+                inputSchema: z.object({ x: z.string() }),
+                execute: async () => 'A_ok',
+              }),
+            },
+          });
+
+          const parts = await convertAsyncIterableToArray(result.fullStream);
+          await delay(20);
+
+          expect(getCallCount()).toBe(targetStep);
+          expect(onAbortCalls).toHaveLength(1);
+          expect(onAbortCalls[0].reason).toBe(abortReason);
+          expect(onAbortCalls[0].steps).toHaveLength(targetStep);
+          expect(trace).not.toContain(`onStepStart(${targetStep})`);
+          expect(trace).not.toContain(`doStream(${targetStep})`);
+          expect(
+            trace.filter(entry => entry === 'onLanguageModelCallStart'),
+          ).toHaveLength(targetStep);
+          expect(onStepError).not.toHaveBeenCalled();
+          expect(parts.at(-1)).toEqual({
+            type: 'abort',
+            reason: `Error: abort_in_prepareStep_${targetStep}`,
+          });
+          await expect(result.steps).rejects.toBe(abortReason);
+        },
+      );
+
+      it.each([0, 1] as const)(
+        'should not invoke onLanguageModelCallStart or doStream when aborting inside onStepStart(%i)',
+        async targetStep => {
+          const ac = new AbortController();
+          const abortReason = new Error(`abort_in_onStepStart_${targetStep}`);
+          const trace: string[] = [];
+          const onAbortCalls: Array<{
+            steps: StepResult<ToolSet, any>[];
+            reason?: unknown;
+          }> = [];
+          const onStepError = vi.fn();
+          const onError = vi.fn();
+          const { model, getCallCount } = createTwoStepToolModel(callIndex => {
+            trace.push(`doStream(${callIndex})`);
+          });
+
+          const result = streamText({
+            ...defaultSettings(),
+            model,
+            abortSignal: ac.signal,
+            stopWhen: isStepCount(5),
+            maxRetries: 0,
+            prepareStep: ({ stepNumber }) => {
+              trace.push(`prepareStep(${stepNumber})`);
+            },
+            onStepStart: async ({ stepNumber }) => {
+              trace.push(`onStepStart(${stepNumber})`);
+              if (stepNumber === targetStep) {
+                await Promise.resolve();
+                ac.abort(abortReason);
+              }
+            },
+            onLanguageModelCallStart: () => {
+              trace.push('onLanguageModelCallStart');
+            },
+            onStepFinish: ({ stepNumber }) => {
+              trace.push(`onStepFinish(${stepNumber})`);
+            },
+            onAbort: event => {
+              onAbortCalls.push(event);
+              trace.push(`onAbort(steps=${event.steps.length})`);
+            },
+            onStepError,
+            onError,
+            tools: {
+              toolA: tool({
+                inputSchema: z.object({ x: z.string() }),
+                execute: async () => 'A_ok',
+              }),
+            },
+          });
+
+          const parts = await convertAsyncIterableToArray(result.fullStream);
+          await delay(20);
+
+          expect(getCallCount()).toBe(targetStep);
+          expect(onAbortCalls).toHaveLength(1);
+          expect(onAbortCalls[0].reason).toBe(abortReason);
+          expect(onAbortCalls[0].steps).toHaveLength(targetStep);
+          expect(trace).toContain(`onStepStart(${targetStep})`);
+          expect(trace).not.toContain(`doStream(${targetStep})`);
+          expect(
+            trace.filter(entry => entry === 'onLanguageModelCallStart'),
+          ).toHaveLength(targetStep);
+          expect(onStepError).not.toHaveBeenCalled();
+          expect(onError).not.toHaveBeenCalled();
+          expect(parts.at(-1)).toEqual({
+            type: 'abort',
+            reason: `Error: abort_in_onStepStart_${targetStep}`,
+          });
+          await expect(result.steps).rejects.toBe(abortReason);
+        },
+      );
+
+      it('should not start Step 0 when passed a pre-aborted abortSignal', async () => {
+        const ac = new AbortController();
+        const abortReason = new Error('pre_aborted');
+        ac.abort(abortReason);
+
+        const prepareStep = vi.fn();
+        const onStepStart = vi.fn();
+        const onLanguageModelCallStart = vi.fn();
+        const onAbort = vi.fn();
+        const onError = vi.fn();
+        const onEnd = vi.fn();
+        const { model, getCallCount } = createTwoStepToolModel();
+
+        const result = streamText({
+          ...defaultSettings(),
+          model,
+          abortSignal: ac.signal,
+          prepareStep,
+          onStepStart,
+          onLanguageModelCallStart,
+          onAbort,
+          onError,
+          onEnd,
+        });
+
+        const parts = await convertAsyncIterableToArray(result.fullStream);
+        await delay(20);
+
+        expect(getCallCount()).toBe(0);
+        expect(prepareStep).not.toHaveBeenCalled();
+        expect(onStepStart).not.toHaveBeenCalled();
+        expect(onLanguageModelCallStart).not.toHaveBeenCalled();
+        expect(onAbort).toHaveBeenCalledOnce();
+        expect(onAbort.mock.calls[0][0].steps).toEqual([]);
+        expect(onAbort.mock.calls[0][0].reason).toBe(abortReason);
+        expect(onError).not.toHaveBeenCalled();
+        expect(onEnd).not.toHaveBeenCalled();
+        expect(parts).toEqual([
+          { type: 'start' },
+          { type: 'abort', reason: 'Error: pre_aborted' },
+        ]);
+        await expect(result.steps).rejects.toBe(abortReason);
+      });
+
+      it('should pass [step0] without duplication when aborting mid-stream during Step 1', async () => {
+        const ac = new AbortController();
+        const abortReason = new Error('mid_step1_abort');
+        const onAbortCalls: Array<{
+          steps: StepResult<ToolSet, any>[];
+          reason?: unknown;
+        }> = [];
+        let callCount = 0;
+
+        const result = streamText({
+          ...defaultSettings(),
+          abortSignal: ac.signal,
+          stopWhen: isStepCount(5),
+          maxRetries: 0,
+          model: new MockLanguageModelV4({
+            doStream: async () => {
+              const currentCall = callCount++;
+              if (currentCall === 0) {
+                return {
+                  stream: convertArrayToReadableStream([
+                    { type: 'stream-start', warnings: [] },
+                    {
+                      type: 'tool-call',
+                      toolCallId: 'call-1',
+                      toolName: 'toolA',
+                      input: '{"x":"1"}',
+                    },
+                    {
+                      type: 'finish',
+                      finishReason: {
+                        unified: 'tool-calls',
+                        raw: 'tool_calls',
+                      },
+                      usage: testUsage,
+                    },
+                  ]),
+                };
+              }
+
+              let step1Pull = 0;
+              return {
+                stream: new ReadableStream({
+                  pull(controller) {
+                    switch (step1Pull++) {
+                      case 0:
+                        controller.enqueue({
+                          type: 'stream-start',
+                          warnings: [],
+                        });
+                        break;
+                      case 1:
+                        controller.enqueue({ type: 'text-start', id: '1' });
+                        controller.enqueue({
+                          type: 'text-delta',
+                          id: '1',
+                          delta: 'partial',
+                        });
+                        break;
+                      case 2:
+                        ac.abort(abortReason);
+                        controller.error(
+                          new DOMException('aborted', 'AbortError'),
+                        );
+                        break;
+                    }
+                  },
+                }),
+              };
+            },
+          }),
+          onAbort: event => {
+            onAbortCalls.push(event);
+          },
+          tools: {
+            toolA: tool({
+              inputSchema: z.object({ x: z.string() }),
+              execute: async () => 'A_ok',
+            }),
+          },
+        });
+
+        await result.consumeStream();
+
+        expect(callCount).toBe(2);
+        expect(onAbortCalls).toHaveLength(1);
+        expect(onAbortCalls[0].reason).toBe(abortReason);
+        expect(onAbortCalls[0].steps).toHaveLength(1);
+        expect(onAbortCalls[0].steps[0].stepNumber).toBe(0);
+      });
+    });
   });
 
   describe('context', () => {
