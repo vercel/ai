@@ -121,7 +121,8 @@ export default function Page() {
       name: 'onFinish',
       type: '(result: OnFinishResult) => void',
       isOptional: true,
-      description: 'Called when the streaming response has finished.',
+      description:
+        'Called when the streaming response has finished. The accumulated response text is parsed strictly and validated against the schema; incomplete or invalid JSON returns an error instead of a repaired partial object.',
       properties: [
         {
           type: 'OnFinishResult',

@@ -2,7 +2,7 @@ import {
   generateId,
   isAbortError,
   normalizeHeaders,
-  safeValidateTypes,
+  safeParseJSON,
   type FetchFunction,
   type FlexibleSchema,
   type InferSchema,
@@ -193,8 +193,8 @@ export class StructuredObject<
             this.#abortController = undefined;
 
             if (this.options.onFinish != null) {
-              const validationResult = await safeValidateTypes({
-                value: latestObject,
+              const validationResult = await safeParseJSON({
+                text: accumulatedText,
                 schema: asSchema(this.options.schema),
               });
 

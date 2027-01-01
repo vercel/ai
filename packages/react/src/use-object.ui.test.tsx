@@ -413,6 +413,22 @@ describe('text stream', () => {
         ]);
       });
 
+      it('should be called with an error when the stream ends before the JSON object is complete', async () => {
+        server.urls['/api/use-object'].response = {
+          type: 'stream-chunks',
+          chunks: ['{ ', '"content": "Hello, ', 'wor'],
+        };
+
+        await userEvent.click(screen.getByTestId('submit-button'));
+
+        await waitFor(() => {
+          expect(onFinishCalls).toHaveLength(1);
+        });
+        expect(onFinishCalls).toStrictEqual([
+          { object: undefined, error: expect.any(Error) },
+        ]);
+      });
+
       it('should be called with an error when the stream finishes and the object does not match the schema', async () => {
         server.urls['/api/use-object'].response = {
           type: 'stream-chunks',

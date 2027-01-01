@@ -287,7 +287,7 @@ export default function Page() {
 
 `useObject` provides optional event callbacks that you can use to handle life-cycle events.
 
-- `onFinish`: Called when the object generation is completed.
+- `onFinish`: Called when the object generation is completed. The accumulated response text is parsed strictly and validated against the schema. Incomplete or invalid JSON produces an error rather than a repaired partial object.
 - `onError`: Called when an error occurs during the fetch request.
 
 These callbacks can be used to trigger additional actions, such as logging, analytics, or custom UI updates.
