@@ -754,6 +754,120 @@ describe('doGenerate', () => {
     expect(result.response.timestamp.getTime()).toEqual(testDate.getTime());
     expect(result.response.modelId).toBe('assemblyai-stt-3-7');
   });
+
+  describe('doGenerateFromUrl', () => {
+    const transcriptUrl =
+      'https://api.assemblyai.com/v2/transcript/9ea68fd3-f953-42c1-9742-976c447fb463';
+
+    function prepareErrorTranscript(error: string) {
+      prepareJsonResponse();
+      server.urls[transcriptUrl].response = {
+        type: 'json-value',
+        body: {
+          id: '9ea68fd3-f953-42c1-9742-976c447fb463',
+          status: 'error',
+          error,
+        },
+      };
+    }
+
+    it('sends the URL as audio_url without uploading it', async () => {
+      prepareJsonResponse();
+      const audio = new URL('https://storage.example.com/call.mp3');
+
+      const result = await model.doGenerateFromUrl!({
+        audio,
+        providerOptions: {
+          assemblyai: { languageCode: 'en', multichannel: true },
+        },
+      });
+
+      expect(result?.text).toBe('Hello, world!');
+      expect(server.calls.map(call => call.requestUrl)).toEqual([
+        'https://api.assemblyai.com/v2/transcript',
+        transcriptUrl,
+      ]);
+      expect(await server.calls[0].requestBodyJson).toMatchObject({
+        audio_url: audio.href,
+        speech_models: ['assemblyai-stt-3-7'],
+        language_code: 'en',
+        multichannel: true,
+      });
+    });
+
+    it('declines URLs AssemblyAI cannot download so core falls back', async () => {
+      prepareErrorTranscript(
+        'Download error, got HTTP 404, Not Found, unable to download https://example.com/missing.mp3. Please make sure the file exists and is accessible from the internet.',
+      );
+
+      expect(
+        await model.doGenerateFromUrl!({
+          audio: new URL('https://example.com/missing.mp3'),
+        }),
+      ).toBeUndefined();
+    });
+
+    it('throws other transcript errors', async () => {
+      prepareErrorTranscript('File does not appear to contain audio.');
+
+      await expect(
+        model.doGenerateFromUrl!({
+          audio: new URL('https://example.com/audio.mp3'),
+        }),
+      ).rejects.toThrow(
+        'Transcription failed: File does not appear to contain audio.',
+      );
+    });
+
+    it('throws submit errors', async () => {
+      prepareJsonResponse();
+      server.urls['https://api.assemblyai.com/v2/transcript'].response = {
+        type: 'error',
+        status: 401,
+        body: JSON.stringify({ error: 'Invalid API key' }),
+      };
+
+      await expect(
+        model.doGenerateFromUrl!({
+          audio: new URL('https://example.com/audio.mp3'),
+        }),
+      ).rejects.toMatchObject({ message: 'Invalid API key', statusCode: 401 });
+    });
+
+    it('strips media fragments without mutating the input URL', async () => {
+      prepareJsonResponse();
+      const audio = new URL('https://example.com/audio.mp3#t=0');
+
+      await model.doGenerateFromUrl!({ audio });
+
+      expect(await server.calls[0].requestBodyJson).toMatchObject({
+        audio_url: 'https://example.com/audio.mp3',
+      });
+      expect(audio.hash).toBe('#t=0');
+    });
+
+    it.each([
+      'ftp://example.com/audio.mp3',
+      'https://user:secret@example.com/audio.mp3',
+    ])('rejects unsupported URL forms before HTTP: %s', async value => {
+      await expect(
+        model.doGenerateFromUrl!({ audio: new URL(value) }),
+      ).rejects.toThrow(
+        'AssemblyAI URL transcription requires an HTTP(S) URL without userinfo.',
+      );
+      expect(server.calls).toHaveLength(0);
+    });
+
+    it('rejects streaming models', async () => {
+      await expect(
+        provider.transcription('assemblyai-stt-3-7-realtime')
+          .doGenerateFromUrl!({
+          audio: new URL('https://example.com/audio.mp3'),
+        }),
+      ).rejects.toThrow(UnsupportedFunctionalityError);
+      expect(server.calls).toHaveLength(0);
+    });
+  });
 });
 
 class MockWebSocket {
