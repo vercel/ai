@@ -1,5 +1,11 @@
 # @ai-sdk/moonshotai
 
+## 3.0.112
+
+### Patch Changes
+
+- e41be63: feat(moonshotai): add Kimi K3.2 Flash and the `medium` and `xhigh` reasoning efforts
+
 ## 3.0.111
 
 ### Patch Changes
