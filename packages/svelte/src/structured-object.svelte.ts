@@ -2,7 +2,7 @@ import {
   generateId,
   isAbortError,
   normalizeHeaders,
-  safeValidateTypes,
+  safeParseJSON,
   type FetchFunction,
 } from '@ai-sdk/provider-utils';
 import {
@@ -205,15 +205,15 @@ export class StructuredObject<
             this.#abortController = undefined;
 
             if (this.#options.onFinish != null) {
-              const validationResult = await safeValidateTypes({
-                value: latestObject,
+              const parseResult = await safeParseJSON({
+                text: accumulatedText,
                 schema: asSchema(this.#options.schema),
               });
 
               this.#options.onFinish(
-                validationResult.success
-                  ? { object: validationResult.value, error: undefined }
-                  : { object: undefined, error: validationResult.error },
+                parseResult.success
+                  ? { object: parseResult.value, error: undefined }
+                  : { object: undefined, error: parseResult.error },
               );
             }
           },

@@ -188,6 +188,26 @@ describe('text stream', () => {
       });
     });
 
+    it('should be called with an error when the stream ends before the JSON object is complete', async () => {
+      server.urls['/api/object'].response = {
+        type: 'stream-chunks',
+        chunks: ['{ ', '"content": "Hello, ', 'wor'],
+      };
+
+      const onFinish = vi.fn();
+      const structuredObjectWithOnFinish = new StructuredObject({
+        api: '/api/object',
+        schema: z.object({ content: z.string() }),
+        onFinish,
+      });
+      await structuredObjectWithOnFinish.submit('test-input');
+
+      expect(onFinish).toHaveBeenCalledExactlyOnceWith({
+        object: undefined,
+        error: expect.any(Error),
+      });
+    });
+
     it('should be called with an error when the stream finishes and the object does not match the schema', async () => {
       server.urls['/api/object'].response = {
         type: 'stream-chunks',
