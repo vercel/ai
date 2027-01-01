@@ -1171,4 +1171,40 @@ console.log(text);`,
     websiteUrl: 'https://clawfetch.ai',
     npmUrl: 'https://www.npmjs.com/package/@clawfetch/ai-sdk',
   },
+  {
+    slug: 'chartreuse',
+    name: 'Chartreuse',
+    description:
+      'Pick the right chart for your data from 218 animated chart types. Profiles your rows, suggests charts by data type, and returns each chart\'s MIT-licensed source to install. No API key; reads the public catalogue at chartreuse.dev.',
+    packageName: 'chartreuse',
+    tags: ['charts', 'data-visualization', 'code-generation'],
+    installCommand: {
+      pnpm: 'pnpm add chartreuse',
+      npm: 'npm install chartreuse',
+      yarn: 'yarn add chartreuse',
+      bun: 'bun add chartreuse',
+    },
+    codeExample: `import { generateText, isStepCount } from 'ai';
+import { chartreuseTools, chartreuseInstructions } from 'chartreuse/ai-sdk';
+
+const csv = \`plan,month,signups
+Free,2025-01,1200
+Free,2025-06,2100
+Pro,2025-01,300
+Pro,2025-06,900\`;
+
+const { text } = await generateText({
+  model: 'anthropic/claude-sonnet-5.5',
+  system: chartreuseInstructions,
+  prompt: \`Which chart shows how each plan's signups changed from January to June?\\n\${csv}\`,
+  tools: chartreuseTools({ only: ['profileData', 'suggestCharts', 'getChart', 'getCode'] }),
+  stopWhen: isStepCount(6),
+});
+
+console.log(text);`,
+    docsUrl:
+      'https://chartreuse.dev/docs/agents/recipes/vercel-ai-sdk/?utm_source=recipe-vercel',
+    websiteUrl: 'https://chartreuse.dev/?utm_source=recipe-vercel',
+    npmUrl: 'https://www.npmjs.com/package/chartreuse',
+  },
 ];
