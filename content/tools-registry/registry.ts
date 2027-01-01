@@ -1171,4 +1171,34 @@ console.log(text);`,
     websiteUrl: 'https://clawfetch.ai',
     npmUrl: 'https://www.npmjs.com/package/@clawfetch/ai-sdk',
   },
+  {
+    slug: 'extella',
+    name: 'Extella',
+    description:
+      'Extella is an extensible software environment that connects AI models, software tools and devices into working systems. These tools let an agent search the programs saved in an Extella account, read one, run it by name, or save a new one (saving asks for approval). The saved program computes the result, so the same input gives the same answer on every run.',
+    packageName: 'extella-ai-sdk',
+    tags: ['code-execution', 'automation', 'agents'],
+    apiKeyEnvName: 'EXTELLA_API_TOKEN',
+    installCommand: {
+      pnpm: 'pnpm add extella-ai-sdk',
+      npm: 'npm install extella-ai-sdk',
+      yarn: 'yarn add extella-ai-sdk',
+      bun: 'bun add extella-ai-sdk',
+    },
+    codeExample: `import { generateText, isStepCount } from 'ai';
+import { extellaTools } from 'extella-ai-sdk';
+
+const { text } = await generateText({
+  model: 'openai/gpt-5-mini',
+  prompt: 'Check order o1 against our approval rules.',
+  tools: extellaTools(),
+  stopWhen: isStepCount(5),
+});
+
+console.log(text);`,
+    docsUrl:
+      'https://github.com/extella-ai/extella-mcp/tree/main/examples/vercel#readme',
+    websiteUrl: 'https://extella.ai',
+    npmUrl: 'https://www.npmjs.com/package/extella-ai-sdk',
+  },
 ];
