@@ -172,11 +172,15 @@ class ProtocolDiscoveryTransport implements MCPTransport {
     }
 
     if (message.method === 'initialize') {
+      const requestedVersion =
+        typeof message.params?.protocolVersion === 'string'
+          ? message.params.protocolVersion
+          : LATEST_LEGACY_PROTOCOL_VERSION;
       this.onmessage?.({
         jsonrpc: '2.0',
         id: message.id,
         result: {
-          protocolVersion: LATEST_LEGACY_PROTOCOL_VERSION,
+          protocolVersion: requestedVersion,
           serverInfo: { name: 'legacy-test-server', version: '1.0.0' },
           capabilities: { tools: {} },
         },
@@ -3833,11 +3837,21 @@ describe('MCPClient', () => {
     });
 
     it.each([
-      { supported: [LATEST_LEGACY_PROTOCOL_VERSION, '2025-06-18'] },
-      { supported: ['2025-06-18'] },
+      {
+        supported: [LATEST_LEGACY_PROTOCOL_VERSION, '2025-06-18'],
+        expectedVersion: LATEST_LEGACY_PROTOCOL_VERSION,
+      },
+      {
+        supported: ['2024-11-05', '2025-06-18'],
+        expectedVersion: '2025-06-18',
+      },
+      {
+        supported: ['2025-06-18'],
+        expectedVersion: '2025-06-18',
+      },
     ])(
-      'should explain how to opt into legacy initialization for advertised versions $supported',
-      async ({ supported }) => {
+      'should fall back to legacy initialization with $expectedVersion for advertised versions $supported',
+      async ({ supported, expectedVersion }) => {
         const discoveryError = {
           code: -32022,
           message: 'Unsupported protocol version',
@@ -3845,33 +3859,58 @@ describe('MCPClient', () => {
         };
         const transport = new ProtocolDiscoveryTransport(
           'unsupported',
-          true,
+          false,
           discoveryError,
         );
+        const versionsOnSend: Array<{
+          method?: string;
+          protocolVersion?: string;
+        }> = [];
+        const originalSend = transport.send.bind(transport);
+        transport.send = async (message, options) => {
+          if ('method' in message) {
+            versionsOnSend.push({
+              method: message.method,
+              protocolVersion: transport.protocolVersion,
+            });
+          }
+          return originalSend(message, options);
+        };
 
-        const error = await createMCPClient({ transport }).catch(
-          error => error,
-        );
+        client = await createMCPClient({ transport });
+        await expect(client.listTools()).resolves.toEqual({ tools: [] });
 
-        expect(error).toBeInstanceOf(MCPClientError);
-        expect(error.message).toContain(
-          `rejected protocol version ${LATEST_PROTOCOL_VERSION}`,
-        );
-        for (const version of supported) {
-          expect(error.message).toContain(version);
-        }
-        expect(error.message).toContain('protocolVersionDiscovery: false');
-        expect(error.message).toContain('legacy');
-        expect(error.code).toBe(discoveryError.code);
-        expect(error.data).toBe(discoveryError.data);
-        expect(error.cause).toBeInstanceOf(MCPClientError);
-        expect(error.cause).toMatchObject(discoveryError);
-        expect(error.cause.cause).toBe(discoveryError);
+        expect(transport.protocolVersion).toBe(expectedVersion);
         expect(
           transport.sentMessages.map(message =>
             'method' in message ? message.method : undefined,
           ),
-        ).toEqual(['server/discover']);
+        ).toEqual([
+          'server/discover',
+          'initialize',
+          'notifications/initialized',
+          'tools/list',
+        ]);
+        const initializeRequest = transport.sentMessages.find(
+          message => 'method' in message && message.method === 'initialize',
+        );
+        expect(
+          initializeRequest != null && 'params' in initializeRequest
+            ? initializeRequest.params?.protocolVersion
+            : undefined,
+        ).toBe(expectedVersion);
+        expect(versionsOnSend).toEqual([
+          {
+            method: 'server/discover',
+            protocolVersion: LATEST_PROTOCOL_VERSION,
+          },
+          { method: 'initialize', protocolVersion: expectedVersion },
+          {
+            method: 'notifications/initialized',
+            protocolVersion: expectedVersion,
+          },
+          { method: 'tools/list', protocolVersion: expectedVersion },
+        ]);
       },
     );
 

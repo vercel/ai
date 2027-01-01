@@ -731,14 +731,16 @@ class DefaultMCPClient implements Omit<MCPClient, 'experimental_events'> {
       }
 
       this.protocolEra = 'legacy';
-      this.protocolVersion = LATEST_LEGACY_PROTOCOL_VERSION;
+      if (this.protocolVersion === LATEST_PROTOCOL_VERSION) {
+        this.protocolVersion = LATEST_LEGACY_PROTOCOL_VERSION;
+      }
       this.setTransportProtocolVersion(this.protocolVersion);
 
       const result = await this.request({
         request: {
           method: 'initialize',
           params: {
-            protocolVersion: LATEST_LEGACY_PROTOCOL_VERSION,
+            protocolVersion: this.protocolVersion,
             capabilities: this.clientCapabilities,
             clientInfo: this.clientInfo,
           },
@@ -825,27 +827,16 @@ class DefaultMCPClient implements Omit<MCPClient, 'experimental_events'> {
           error.data.supported.every(version => typeof version === 'string')
         ) {
           const supportedVersions = error.data.supported;
-          if (
-            !supportedVersions.includes(this.protocolVersion) &&
-            supportedVersions.some(
+          if (!supportedVersions.includes(this.protocolVersion)) {
+            const protocolVersion = SUPPORTED_PROTOCOL_VERSIONS.find(
               version =>
-                version <= LATEST_LEGACY_PROTOCOL_VERSION &&
-                SUPPORTED_PROTOCOL_VERSIONS.includes(version),
-            )
-          ) {
-            throw new MCPClientError({
-              message:
-                `MCP server rejected protocol version ${this.protocolVersion} during discovery. ` +
-                `Server-supported versions: ${supportedVersions.join(', ')}. ` +
-                'The client does not automatically switch to legacy initialization after this error. ' +
-                'If this is a known legacy server, set protocolVersionDiscovery: false to use initialize.',
-              code: error.code,
-              data: error.data,
-              statusCode: error.statusCode,
-              url: error.url,
-              responseBody: error.responseBody,
-              cause: error,
-            });
+                version !== LATEST_PROTOCOL_VERSION &&
+                supportedVersions.includes(version),
+            );
+            if (protocolVersion !== undefined) {
+              this.protocolVersion = protocolVersion;
+              return false;
+            }
           }
         }
 

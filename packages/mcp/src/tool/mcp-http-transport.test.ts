@@ -153,15 +153,15 @@ describe('HttpMCPTransport', () => {
     server.urls['http://localhost:4000/stream'].response = ({ callNumber }) => {
       switch (callNumber) {
         case 0:
-          return { type: 'error', status: 405 };
-        case 1:
           return {
             type: 'controlled-stream',
             controller,
             headers: { 'content-type': 'text/event-stream' },
           };
-        case 2:
+        case 1:
           return { type: 'empty', status: 202 };
+        case 2:
+          return { type: 'error', status: 405 };
         default:
           return { type: 'empty', status: 200 };
       }
@@ -176,7 +176,7 @@ describe('HttpMCPTransport', () => {
     });
 
     await vi.waitFor(() => {
-      expect(server.calls[1]?.requestMethod).toBe('POST');
+      expect(server.calls[0]?.requestMethod).toBe('POST');
     });
 
     controller.write(
@@ -357,11 +357,103 @@ describe('HttpMCPTransport', () => {
     await client.close();
   });
 
-  it('should explain legacy discovery incompatibility from an HTTP 400 without falling back', async () => {
+  it('should fall back to legacy initialize with negotiated version on HTTP 400 -32022', async () => {
+    const requests: Array<{
+      method: string;
+      headerVersion: string | null;
+      paramVersion?: string;
+    }> = [];
+    const fetch = vi.fn(
+      async (_input: RequestInfo | URL, init?: RequestInit) => {
+        if (init?.method !== 'POST') {
+          return new Response(null, { status: 405 });
+        }
+
+        const headers = new Headers(init.headers);
+        const message = JSON.parse(String(init.body));
+        requests.push({
+          method: message.method,
+          headerVersion: headers.get('mcp-protocol-version'),
+          paramVersion: message.params?.protocolVersion,
+        });
+
+        if (message.method === 'server/discover') {
+          return Response.json(
+            {
+              jsonrpc: '2.0',
+              id: message.id,
+              error: {
+                code: -32022,
+                message: 'Unsupported protocol version',
+                data: {
+                  requested: LATEST_PROTOCOL_VERSION,
+                  supported: ['2025-06-18'],
+                },
+              },
+            },
+            { status: 400 },
+          );
+        }
+
+        if (message.method === 'initialize') {
+          return Response.json({
+            jsonrpc: '2.0',
+            id: message.id,
+            result: {
+              protocolVersion: message.params.protocolVersion,
+              capabilities: { tools: {} },
+              serverInfo: { name: 'legacy-server', version: '1.0.0' },
+            },
+          });
+        }
+
+        if (message.method === 'notifications/initialized') {
+          return new Response(null, { status: 202 });
+        }
+
+        return Response.json({
+          jsonrpc: '2.0',
+          id: message.id,
+          result: { tools: [] },
+        });
+      },
+    );
+
+    const client = await createMCPClient({
+      transport: { type: 'http', url: 'http://localhost:4000/mcp', fetch },
+    });
+
+    await expect(client.listTools()).resolves.toEqual({ tools: [] });
+    expect(requests).toEqual([
+      {
+        method: 'server/discover',
+        headerVersion: LATEST_PROTOCOL_VERSION,
+        paramVersion: undefined,
+      },
+      {
+        method: 'initialize',
+        headerVersion: '2025-06-18',
+        paramVersion: '2025-06-18',
+      },
+      {
+        method: 'notifications/initialized',
+        headerVersion: '2025-06-18',
+        paramVersion: undefined,
+      },
+      {
+        method: 'tools/list',
+        headerVersion: '2025-06-18',
+        paramVersion: undefined,
+      },
+    ]);
+    await client.close();
+  });
+
+  it('should reject HTTP 400 -32022 when no mutually supported legacy version is advertised', async () => {
     const methods: string[] = [];
     const data = {
       requested: LATEST_PROTOCOL_VERSION,
-      supported: ['2025-06-18'],
+      supported: ['2099-01-01'],
     };
     const fetch = vi.fn(
       async (_input: RequestInfo | URL, init?: RequestInit) => {
@@ -387,12 +479,11 @@ describe('HttpMCPTransport', () => {
         transport: { type: 'http', url: 'http://localhost:4000/mcp', fetch },
       }),
     ).rejects.toMatchObject({
-      message: expect.stringContaining('protocolVersionDiscovery: false'),
+      message: 'Unsupported protocol version',
       code: -32022,
       data,
       statusCode: 400,
       url: 'http://localhost:4000/mcp',
-      cause: expect.any(MCPClientError),
     });
     expect(methods).toEqual(['server/discover']);
   });
@@ -588,6 +679,158 @@ describe('HttpMCPTransport', () => {
     expect(server.calls[2].requestHeaders.accept).toBe('text/event-stream');
   });
 
+  it('should open at most one inbound SSE GET during legacy HTTP initialization even while GET is in flight', async () => {
+    const getSessionIds: Array<string | null> = [];
+    let releaseGetResponse: ((response: Response) => void) | undefined;
+    let resolveGetStarted: (() => void) | undefined;
+    const getStarted = new Promise<void>(resolve => {
+      resolveGetStarted = resolve;
+    });
+
+    const fetch = vi.fn(
+      async (_input: RequestInfo | URL, init?: RequestInit) => {
+        const headers = new Headers(init?.headers);
+        if (init?.method === 'GET') {
+          getSessionIds.push(headers.get('mcp-session-id'));
+          resolveGetStarted?.();
+          return new Promise<Response>(resolve => {
+            releaseGetResponse = resolve;
+          });
+        }
+
+        if (init?.method === 'DELETE') {
+          return new Response(null, { status: 200 });
+        }
+
+        const message = JSON.parse(String(init?.body));
+        if (message.method === 'server/discover') {
+          return Response.json({
+            jsonrpc: '2.0',
+            id: message.id,
+            error: { code: -32601, message: 'Method not found' },
+          });
+        }
+
+        if (message.method === 'initialize') {
+          return Response.json(
+            {
+              jsonrpc: '2.0',
+              id: message.id,
+              result: {
+                protocolVersion: LATEST_LEGACY_PROTOCOL_VERSION,
+                capabilities: { tools: {} },
+                serverInfo: { name: 'stateful-legacy', version: '1.0.0' },
+              },
+            },
+            { headers: { 'mcp-session-id': 'sess-1' } },
+          );
+        }
+
+        if (message.method === 'notifications/initialized') {
+          return new Response(null, { status: 202 });
+        }
+
+        return Response.json({
+          jsonrpc: '2.0',
+          id: message.id,
+          result: { tools: [] },
+        });
+      },
+    );
+
+    const client = await createMCPClient({
+      transport: { type: 'http', url: 'http://localhost:4000/mcp', fetch },
+    });
+
+    await getStarted;
+    expect(getSessionIds).toEqual(['sess-1']);
+
+    releaseGetResponse?.(
+      new Response(new ReadableStream<Uint8Array>({}), {
+        headers: { 'content-type': 'text/event-stream' },
+      }),
+    );
+
+    await client.close();
+    expect(getSessionIds).toEqual(['sess-1']);
+  });
+
+  it('should not open inbound SSE GET on setProtocolVersion without a session id', async () => {
+    const fetch = vi.fn(async () => new Response(null, { status: 405 }));
+    transport = new HttpMCPTransport({
+      url: 'http://localhost:4000/mcp',
+      initialProtocolVersion: LATEST_PROTOCOL_VERSION,
+      fetch,
+    });
+
+    await transport.start();
+    transport.setProtocolVersion(LATEST_LEGACY_PROTOCOL_VERSION);
+
+    await Promise.resolve();
+    expect(fetch).not.toHaveBeenCalled();
+
+    await transport.close();
+  });
+
+  it('should deduplicate concurrent inbound SSE opens while in flight and allow retry after 405', async () => {
+    let getCount = 0;
+    let releaseFirstGet: ((response: Response) => void) | undefined;
+    let resolveFirstGetStarted: (() => void) | undefined;
+    const firstGetStarted = new Promise<void>(resolve => {
+      resolveFirstGetStarted = resolve;
+    });
+
+    const fetch = vi.fn(
+      async (_input: RequestInfo | URL, init?: RequestInit) => {
+        if (init?.method === 'GET') {
+          getCount += 1;
+          if (getCount === 1) {
+            resolveFirstGetStarted?.();
+            return new Promise<Response>(resolve => {
+              releaseFirstGet = resolve;
+            });
+          }
+          return new Response(new ReadableStream<Uint8Array>({}), {
+            headers: { 'content-type': 'text/event-stream' },
+          });
+        }
+
+        return new Response(null, { status: 202 });
+      },
+    );
+
+    transport = createLegacyHttpTransport({
+      url: 'http://localhost:4000/mcp',
+      fetch,
+    });
+
+    await transport.start();
+    await firstGetStarted;
+
+    // 202 while the first GET is still in flight must not open a second GET
+    await transport.send({
+      jsonrpc: '2.0' as const,
+      method: 'notifications/initialized',
+    });
+    expect(getCount).toBe(1);
+
+    // Once the first GET settles with 405, the pending slot is released
+    releaseFirstGet?.(new Response(null, { status: 405 }));
+    await Promise.resolve();
+    await Promise.resolve();
+
+    // A later 202 can now open a fresh inbound SSE stream
+    await transport.send({
+      jsonrpc: '2.0' as const,
+      method: 'notifications/initialized',
+    });
+    await vi.waitFor(() => {
+      expect(getCount).toBe(2);
+    });
+
+    await transport.close();
+  });
+
   it('should DELETE to terminate session on close when session exists', async () => {
     // Call 0: GET from start returns 405 (skip SSE)
     // Call 1: POST returns JSON and sets mcp-session-id header
@@ -623,6 +866,106 @@ describe('HttpMCPTransport', () => {
     expect(server.calls[2].requestHeaders['mcp-session-id']).toBe(
       'xyz-session',
     );
+  });
+
+  it('should abort unresponsive DELETE on close() after 5 seconds when no signal is provided', async () => {
+    let deleteAborted = false;
+    let resolveDeleteStarted: (() => void) | undefined;
+    const deleteStarted = new Promise<void>(resolve => {
+      resolveDeleteStarted = resolve;
+    });
+
+    const fetch = vi.fn(
+      async (_input: RequestInfo | URL, init?: RequestInit) => {
+        if (init?.method === 'GET') {
+          return new Response(null, { status: 405 });
+        }
+
+        if (init?.method === 'DELETE') {
+          resolveDeleteStarted?.();
+          return new Promise<Response>((_, reject) => {
+            const signal = init.signal as AbortSignal;
+            signal.addEventListener(
+              'abort',
+              () => {
+                deleteAborted = true;
+                reject(signal.reason);
+              },
+              { once: true },
+            );
+          });
+        }
+
+        return Response.json(
+          { jsonrpc: '2.0', id: 1, result: { ok: true } },
+          { headers: { 'mcp-session-id': 'hung-session' } },
+        );
+      },
+    );
+
+    transport = createLegacyHttpTransport({
+      url: 'http://localhost:4000/mcp',
+      fetch,
+    });
+
+    const onclose = vi.fn();
+    transport.onclose = onclose;
+
+    await transport.start();
+    await transport.send({
+      jsonrpc: '2.0' as const,
+      method: 'initialize',
+      id: 1,
+      params: {},
+    });
+
+    const closePromise = transport.close();
+    await deleteStarted;
+
+    await vi.advanceTimersByTimeAsync(4_999);
+    expect(deleteAborted).toBe(false);
+    expect(onclose).not.toHaveBeenCalled();
+
+    await vi.advanceTimersByTimeAsync(1);
+    await closePromise;
+
+    expect(deleteAborted).toBe(true);
+    expect(onclose).toHaveBeenCalledTimes(1);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('should clear the DELETE timeout timer when close() completes before the deadline', async () => {
+    const fetch = vi.fn(
+      async (_input: RequestInfo | URL, init?: RequestInit) => {
+        if (init?.method === 'GET') {
+          return new Response(null, { status: 405 });
+        }
+        if (init?.method === 'DELETE') {
+          expect(init.signal).toBeInstanceOf(AbortSignal);
+          return new Response(null, { status: 200 });
+        }
+        return Response.json(
+          { jsonrpc: '2.0', id: 1, result: { ok: true } },
+          { headers: { 'mcp-session-id': 'fast-session' } },
+        );
+      },
+    );
+
+    transport = createLegacyHttpTransport({
+      url: 'http://localhost:4000/mcp',
+      fetch,
+    });
+
+    await transport.start();
+    await transport.send({
+      jsonrpc: '2.0' as const,
+      method: 'initialize',
+      id: 1,
+      params: {},
+    });
+
+    await transport.close();
+    expect(vi.getTimerCount()).toBe(0);
   });
 
   it('should not DELETE to terminate session on close when disabled', async () => {
@@ -1059,7 +1402,57 @@ describe('HttpMCPTransport', () => {
     expect((error as Error).message).toContain('Failed to parse message');
   });
 
-  it('should handle rejected inbound SSE cancel after stream errors', async () => {
+  it('should release inbound SSE connection on stream error so reconnects succeed and close does not double-report', async () => {
+    const streamError = new TypeError('terminated');
+    const controllers: Array<ReadableStreamDefaultController<Uint8Array>> = [];
+
+    const fetch = vi.fn(async () => {
+      return new Response(
+        new ReadableStream<Uint8Array>({
+          start(controller) {
+            controllers.push(controller);
+          },
+        }),
+        {
+          headers: { 'content-type': 'text/event-stream' },
+        },
+      );
+    });
+
+    transport = new HttpMCPTransport({
+      url: 'http://localhost:4000/mcp',
+      fetch,
+    });
+
+    const errors: unknown[] = [];
+    transport.onerror = error => {
+      errors.push(error);
+    };
+
+    await transport.start();
+
+    await vi.waitFor(() => {
+      expect(controllers).toHaveLength(1);
+    });
+
+    controllers[0].error(streamError);
+
+    await vi.waitFor(() => {
+      expect(errors).toEqual([streamError]);
+    });
+
+    await vi.advanceTimersByTimeAsync(1000);
+
+    await vi.waitFor(() => {
+      expect(controllers).toHaveLength(2);
+    });
+
+    await transport.close();
+
+    expect(errors.filter(error => error === streamError)).toHaveLength(1);
+  });
+
+  it('should handle rejected inbound SSE cancel when close is called from onerror', async () => {
     const streamError = new TypeError('terminated');
     let streamController:
       | ReadableStreamDefaultController<Uint8Array>
@@ -1084,8 +1477,12 @@ describe('HttpMCPTransport', () => {
     });
 
     const errors: unknown[] = [];
+    let closePromise: Promise<void> | undefined;
     transport.onerror = error => {
       errors.push(error);
+      if (!closePromise) {
+        closePromise = transport.close();
+      }
     };
 
     await transport.start();
@@ -1097,10 +1494,9 @@ describe('HttpMCPTransport', () => {
     streamController!.error(streamError);
 
     await vi.waitFor(() => {
-      expect(errors).toContain(streamError);
+      expect(closePromise).toBeDefined();
     });
-
-    await transport.close();
+    await closePromise;
 
     await vi.waitFor(() => {
       expect(errors.filter(error => error === streamError)).toHaveLength(2);
@@ -1342,6 +1738,7 @@ describe('HttpMCPTransport', () => {
       transport: {
         type: 'http',
         url: 'http://localhost:4000/mcp',
+        initialSessionId: 'existing-session',
         authProvider,
         fetch: fetchFn,
       },

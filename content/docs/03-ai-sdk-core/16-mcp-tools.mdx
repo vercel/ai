@@ -34,12 +34,14 @@ with `server/discover` and automatically falls back to the legacy
 `initialize` handshake for older servers. Custom transports can opt into this
 negotiation with `supportsProtocolVersionDiscovery: true`.
 
-Recognized modern protocol errors, including `-32022` (unsupported protocol
-version), do not trigger automatic fallback to `initialize`. If you know an
-endpoint requires legacy initialization, set `protocolVersionDiscovery: false`
-on `createMCPClient` to skip discovery and start with the legacy handshake.
-The server can then negotiate an older supported version in its `initialize`
-response.
+When `server/discover` returns `-32022` (unsupported protocol version) with a
+`data.supported` list containing a mutually supported legacy protocol version,
+the client falls back to `initialize` using the highest overlapping legacy
+version. Other recognized modern protocol errors (`-32020`, `-32021`), or
+`-32022` without a mutually supported legacy version, fail without falling back.
+If you know an endpoint requires legacy initialization, you can also set
+`protocolVersionDiscovery: false` on `createMCPClient` to skip discovery and
+start with the legacy handshake directly.
 
 ### Securing remote server URLs
 

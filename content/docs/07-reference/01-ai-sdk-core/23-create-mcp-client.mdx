@@ -206,7 +206,7 @@ For experimental webhook delivery, see the [MCP Events guide](/docs/ai-sdk-core/
               type: 'boolean',
               isOptional: true,
               description:
-                'Whether transports that support protocol discovery probe with server/discover before legacy initialization. Defaults to true. Set to false for a known legacy server to start with initialize. Recognized modern protocol errors do not trigger automatic legacy fallback.',
+                'Whether transports that support protocol discovery probe with server/discover before legacy initialization. Defaults to true. Set to false for a known legacy server to start with initialize. On -32022 with a mutually supported legacy version in data.supported, the client falls back to initialize with the highest overlapping legacy version; other recognized modern protocol errors do not trigger fallback.',
             },
             {
               name: 'initializationOptions',
