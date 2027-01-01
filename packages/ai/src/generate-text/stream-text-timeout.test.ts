@@ -5,7 +5,15 @@ import {
 } from '@ai-sdk/provider';
 import { delay, DelayedPromise } from '@ai-sdk/provider-utils';
 import { convertArrayToReadableStream } from '@ai-sdk/provider-utils/test';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import {
+  afterEach,
+  assert,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from 'vitest';
 import { z } from 'zod/v4';
 import { MockLanguageModelV4 } from '../test/mock-language-model-v4';
 import { isStepCount } from './stop-condition';
@@ -614,6 +622,89 @@ describe('streamText model output timeout boundaries', () => {
       await vi.advanceTimersByTimeAsync(250);
       await consuming;
       expect(signal?.aborted).toBe(false);
+    });
+  }
+
+  for (const budget of ['firstChunkMs', 'chunkMs'] as const) {
+    it(`should terminate with ${budget} when the provider sends an error part and stays open`, async () => {
+      const abortController = new AbortController();
+      const providerError = new Error('provider error');
+      const onError = vi.fn();
+      const cancel = vi.fn();
+      let providerSignal: AbortSignal | undefined;
+      const result = streamText({
+        model: new MockLanguageModelV4({
+          doStream: async ({ abortSignal }) => ({
+            stream: new ReadableStream({
+              start(controller) {
+                providerSignal = abortSignal;
+                if (budget === 'chunkMs') {
+                  for (const chunk of textChunks.slice(0, -1)) {
+                    controller.enqueue(chunk);
+                  }
+                }
+                controller.enqueue({ type: 'error', error: providerError });
+                abortSignal?.addEventListener(
+                  'abort',
+                  () => controller.error(abortSignal.reason),
+                  { once: true },
+                );
+              },
+              cancel,
+            }),
+          }),
+        }),
+        prompt: 'test',
+        timeout: { [budget]: 50 },
+        maxRetries: 0,
+        streamRetries: 0,
+        abortSignal: abortController.signal,
+        onError,
+      });
+
+      const text: string[] = [];
+      const completion = Promise.allSettled([
+        result.textStream.pipeTo(
+          new WritableStream({
+            write(chunk) {
+              text.push(chunk);
+            },
+          }),
+        ),
+        result.finishReason,
+      ]);
+
+      try {
+        await vi.advanceTimersByTimeAsync(0);
+        expect(onError).toHaveBeenCalledWith({ error: providerError });
+        expect(text.join('')).toBe(budget === 'chunkMs' ? 'Hello' : '');
+        const bounded = Promise.race([
+          completion,
+          delay(100).then(() => undefined),
+        ]);
+        await vi.advanceTimersByTimeAsync(100);
+        const outcomes = await bounded;
+        assert.isDefined(
+          outcomes,
+          'stream and finishReason must settle within 100ms',
+        );
+        for (const outcome of outcomes) {
+          if (
+            outcome.status === 'rejected' &&
+            outcome.reason !== providerError
+          ) {
+            expect(outcome.reason).toHaveProperty('name', 'TimeoutError');
+          }
+        }
+        const finish = outcomes[1];
+        if (finish.status === 'fulfilled') expect(finish.value).toBe('error');
+        expect(providerSignal?.aborted || cancel.mock.calls.length > 0).toBe(
+          true,
+        );
+      } finally {
+        abortController.abort();
+        await completion;
+      }
     });
   }
 
