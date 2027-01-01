@@ -132,6 +132,24 @@ describe('mapOperationName', () => {
     expect(mapOperationName('ai.rerank')).toMatchInlineSnapshot(`"rerank"`);
   });
 
+  it('should map batch operations to their custom operation names', () => {
+    expect({
+      startBatch: mapOperationName('ai.startBatch'),
+      getBatchStatus: mapOperationName('ai.getBatchStatus'),
+      cancelBatch: mapOperationName('ai.cancelBatch'),
+      listBatches: mapOperationName('ai.listBatches'),
+      getBatchResults: mapOperationName('ai.getBatchResults'),
+    }).toMatchInlineSnapshot(`
+      {
+        "cancelBatch": "ai.cancelBatch",
+        "getBatchResults": "ai.getBatchResults",
+        "getBatchStatus": "ai.getBatchStatus",
+        "listBatches": "ai.listBatches",
+        "startBatch": "ai.startBatch",
+      }
+    `);
+  });
+
   it('should return the original string for unknown operations', () => {
     expect(mapOperationName('ai.unknown')).toMatchInlineSnapshot(
       `"ai.unknown"`,

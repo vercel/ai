@@ -44,6 +44,8 @@ describe('createTelemetryDispatcher', () => {
     expect(telemetry.experimental_onExtractionModelCallStart).toBeUndefined();
     expect(telemetry.experimental_onExtractionModelCallEnd).toBeUndefined();
     expect(telemetry.experimental_onExtractEnd).toBeUndefined();
+    expect(telemetry.experimental_onBatchStart).toBeUndefined();
+    expect(telemetry.experimental_onBatchEnd).toBeUndefined();
     expect(telemetry.experimental_onStreamTranscriptionStart).toBeUndefined();
     expect(telemetry.experimental_onStreamTranscriptionEnd).toBeUndefined();
     expect(telemetry.onEnd).toBeUndefined();
@@ -216,6 +218,8 @@ describe('createTelemetryDispatcher', () => {
       experimental_onExtractionModelCallStart: vi.fn(),
       experimental_onExtractionModelCallEnd: vi.fn(),
       experimental_onExtractEnd: vi.fn(),
+      experimental_onBatchStart: vi.fn(),
+      experimental_onBatchEnd: vi.fn(),
       experimental_onStreamTranscriptionStart: vi.fn(),
       experimental_onStreamTranscriptionEnd: vi.fn(),
       onEnd: vi.fn(),
@@ -248,6 +252,8 @@ describe('createTelemetryDispatcher', () => {
     await telemetry.experimental_onExtractionModelCallStart!(dummyEvent);
     await telemetry.experimental_onExtractionModelCallEnd!(dummyEvent);
     await telemetry.experimental_onExtractEnd!(dummyEvent);
+    await telemetry.experimental_onBatchStart!(dummyEvent);
+    await telemetry.experimental_onBatchEnd!(dummyEvent);
     await telemetry.experimental_onStreamTranscriptionStart!(dummyEvent);
     await telemetry.experimental_onStreamTranscriptionEnd!(dummyEvent);
     await telemetry.onEnd!(dummyEvent);
@@ -283,6 +289,8 @@ describe('createTelemetryDispatcher', () => {
       integration.experimental_onExtractionModelCallEnd,
     ).toHaveBeenCalledOnce();
     expect(integration.experimental_onExtractEnd).toHaveBeenCalledOnce();
+    expect(integration.experimental_onBatchStart).toHaveBeenCalledOnce();
+    expect(integration.experimental_onBatchEnd).toHaveBeenCalledOnce();
     expect(
       integration.experimental_onStreamTranscriptionStart,
     ).toHaveBeenCalledOnce();
@@ -325,6 +333,8 @@ describe('createTelemetryDispatcher', () => {
         experimental_onExtractionModelCallStart: vi.fn(),
         experimental_onExtractionModelCallEnd: vi.fn(),
         experimental_onExtractEnd: vi.fn(),
+        experimental_onBatchStart: vi.fn(),
+        experimental_onBatchEnd: vi.fn(),
         experimental_onStreamTranscriptionStart: vi.fn(),
         experimental_onStreamTranscriptionEnd: vi.fn(),
         onEnd: vi.fn(),
@@ -357,6 +367,8 @@ describe('createTelemetryDispatcher', () => {
       expect(telemetry.experimental_onExtractionModelCallStart).toBeUndefined();
       expect(telemetry.experimental_onExtractionModelCallEnd).toBeUndefined();
       expect(telemetry.experimental_onExtractEnd).toBeUndefined();
+      expect(telemetry.experimental_onBatchStart).toBeUndefined();
+      expect(telemetry.experimental_onBatchEnd).toBeUndefined();
       expect(telemetry.experimental_onStreamTranscriptionStart).toBeUndefined();
       expect(telemetry.experimental_onStreamTranscriptionEnd).toBeUndefined();
       expect(telemetry.onEnd).toBeUndefined();

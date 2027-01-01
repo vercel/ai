@@ -1,12 +1,12 @@
 ---
 title: Lifecycle Callbacks
-description: Observe AI SDK lifecycle events in generateText, streamText, embed, embedMany, rerank, experimental_decide, and experimental_extract calls
+description: Observe AI SDK lifecycle events in generateText, streamText, embed, embedMany, rerank, experimental_decide, experimental_extract, and batch calls
 ---
 
 # Lifecycle Callbacks
 
 Event callbacks let you run your own code at important points in an AI SDK call.
-You can attach them directly to `generateText`, `streamText`, `embed`, `embedMany`, `rerank`, `experimental_decide`, and `experimental_extract` calls to observe what happened, record usage, debug multi-step generations, and monitor tool execution.
+You can attach them directly to `generateText`, `streamText`, `embed`, `embedMany`, `rerank`, `experimental_decide`, `experimental_extract`, and [batch](#batch-operations) calls to observe what happened, record usage, debug multi-step generations, and monitor tool execution.
 
 They are especially useful when you want application-specific logic close to the call site:
 
@@ -498,6 +498,24 @@ const result = await generateText({
     },
   ]}
 />
+
+### Batch operations
+
+All five [batch functions](/docs/ai-sdk-core/batch#telemetry) accept `onStart`
+(`Experimental_BatchStartEvent`) and `onEnd` (`Experimental_BatchEndEvent`).
+Both events include `callId`, `operationId`, `provider`, and `runtimeContext`.
+Use `operationId` to access the fields for each operation.
+
+| Operation            | Additional start fields                                                         | Fields added on success                                               |
+| -------------------- | ------------------------------------------------------------------------------- | --------------------------------------------------------------------- |
+| `ai.startBatch`      | `requestCount`, `models` (one `modelId` and `requestCount` per requested model) | `batchId`, `status`, optional `requestCounts`                         |
+| `ai.getBatchStatus`  | `batchId`                                                                       | `status`, optional `requestCounts`                                    |
+| `ai.getBatchResults` | `batchId`                                                                       | `resultCounts` with `succeeded`, `failed`, `cancelled`, and `expired` |
+| `ai.cancelBatch`     | `batchId`                                                                       | None                                                                  |
+| `ai.listBatches`     | Optional `limit`                                                                | `batchCount`, `hasMore`                                               |
+
+A successful status check fires `onEnd` even when the batch status is
+`failed`. Result retrieval fires `onEnd` once the stream finishes successfully.
 
 ## Event Data Reference
 

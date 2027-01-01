@@ -423,3 +423,31 @@ and `abortSignal` for the current operation. `getBatchStatus`,
 These controls affect communication with the provider. They do not change the
 provider's processing deadline or cancel a batch that has already been
 submitted.
+
+## Telemetry
+
+[OpenTelemetry](/docs/ai-sdk-core/telemetry#experimental-batch-apis) records one
+span per SDK call. These spans exclude the time the provider spends processing
+the batch between calls.
+
+Use `provider` and `batchId` to group [events](/docs/ai-sdk-core/lifecycle-callbacks#batch-operations)
+for the same batch. The SDK reports request counts by model on submission and
+aggregate outcomes when the result stream finishes. It emits no events for
+individual requests.
+
+```ts
+import { registerTelemetry } from 'ai';
+
+registerTelemetry({
+  experimental_onBatchEnd(event) {
+    switch (event.operationId) {
+      case 'ai.startBatch':
+        console.log(event.batchId, event.models);
+        break;
+      case 'ai.getBatchResults':
+        console.log(event.batchId, event.resultCounts);
+        break;
+    }
+  },
+});
+```

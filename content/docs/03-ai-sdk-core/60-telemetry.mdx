@@ -55,8 +55,9 @@ For Node.js applications (without Next.js), register the integration at the top 
 
 Once a telemetry integration is registered, supported AI SDK calls emit
 telemetry events by default. This includes text and object generation,
-embeddings, reranking, speech generation, and both non-streaming and streaming
-transcription.
+embeddings, reranking, speech generation, non-streaming and streaming
+transcription, and [batch operations](#experimental-batch-apis).
+
 You can still pass `telemetry` to attach metadata (like `functionId`) or to opt out of a specific call:
 
 ```ts highlight="4-6"
@@ -78,7 +79,11 @@ These settings filter content before lifecycle events reach telemetry integratio
 and Node.js `ai:telemetry` subscribers. Raw provider bodies and provider metadata
 are omitted when either recording option is disabled. Raw tracing span results
 are also omitted in that case because they can contain both inputs and outputs.
-Tracing span errors use a generic failure message.
+
+Provider errors can include request or response data. When either recording
+option is disabled, telemetry reports a generic error instead. Your application
+still receives the original error.
+
 File download errors are always sent with the file URL redacted, because the URL
 can be a signed link to a private file.
 Application lifecycle callbacks and returned results retain their full content.
@@ -192,7 +197,7 @@ const result = await generateText({
 });
 ```
 
-In this example, telemetry integrations receive `runtimeContext` as `{ requestId: 'req_abc' }`. Properties set to `false` or omitted are excluded. If `telemetry.includeRuntimeContext` is omitted, no runtime context properties are included. `telemetry.includeRuntimeContext` is supported by `generateText`, `streamText`, `ToolLoopAgent`, `embed`, `embedMany`, `rerank`, and `experimental_decide`.
+In this example, telemetry integrations receive `runtimeContext` as `{ requestId: 'req_abc' }`. Properties set to `false` or omitted are excluded. If `telemetry.includeRuntimeContext` is omitted, no runtime context properties are included. `telemetry.includeRuntimeContext` is supported by `generateText`, `streamText`, `ToolLoopAgent`, `embed`, `embedMany`, `rerank`, `experimental_decide`, and all five [batch functions](/docs/ai-sdk-core/batch#telemetry).
 
 <Note>
   `telemetry.includeRuntimeContext` only filters telemetry integrations,
@@ -562,6 +567,17 @@ integration.
       description: 'Called when an experimental decision operation completes.',
     },
     {
+      name: 'experimental_onBatchStart',
+      type: '(event: Experimental_BatchStartEvent) => void | PromiseLike<void>',
+      description: 'Called once before a batch operation.',
+    },
+    {
+      name: 'experimental_onBatchEnd',
+      type: '(event: Experimental_BatchEndEvent) => void | PromiseLike<void>',
+      description:
+        'Called when a batch operation succeeds, after the stream finishes for result retrieval.',
+    },
+    {
       name: 'experimental_onExtractStart',
       type: '(event: Experimental_ExtractStartEvent) => void | PromiseLike<void>',
       description: 'Called when an experimental extraction operation begins.',
@@ -605,7 +621,7 @@ integration.
   ]}
 />
 
-Experimental decision and extraction events use the `experimental_*` callbacks
+Experimental batch, decision, and extraction events use the `experimental_*` callbacks
 above. They are not included in the stable `onStart` and `onEnd` event unions.
 
 The event types for each method are the same as the corresponding [lifecycle callbacks](/docs/ai-sdk-core/lifecycle-callbacks). See the lifecycle callbacks documentation for the full property reference of each event.
@@ -790,6 +806,22 @@ Audio byte length, media type, and output format remain in the
 corresponding input/output recording controls. Raw audio is not captured, so
 transcription input and speech output do not populate message attributes with
 audio content or placeholder audio parts.
+
+#### Experimental batch APIs
+
+Each [batch operation](/docs/ai-sdk-core/batch#telemetry) creates one `CLIENT`
+span named for its operation ID, including any retries. The span includes
+`gen_ai.operation.name`, `gen_ai.provider.name`, and `ai.batch.id` when available.
+Additional attributes depend on the operation.
+
+- `gen_ai.request.model` on submission when all requests use the same model.
+- `ai.batch.request_count`, `ai.batch.models`, and `ai.batch.model_request_counts` on submission. The last attribute is a JSON array of `{ modelId, requestCount }` entries.
+- `ai.batch.status` and, when provided, `ai.batch.request_counts.total`, `.pending`, `.completed`, and `.failed` on submission and status checks.
+- `ai.batch.result_counts.succeeded`, `.failed`, `.cancelled`, and `.expired` on result retrieval.
+- `ai.batch.limit`, `ai.batch.count`, and `ai.batch.has_more` on listing.
+
+Failed requests contribute to the result counts. A failed SDK call or
+interrupted result stream triggers `onError`.
 
 #### experimental_decide
 

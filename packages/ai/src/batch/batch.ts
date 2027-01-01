@@ -8,7 +8,12 @@ import {
   type ProviderV4,
 } from '@ai-sdk/provider';
 import { gateway } from '@ai-sdk/gateway';
-import { type ToolSet, withUserAgentSuffix } from '@ai-sdk/provider-utils';
+import {
+  type Context,
+  createIdGenerator,
+  type ToolSet,
+  withUserAgentSuffix,
+} from '@ai-sdk/provider-utils';
 import { InvalidArgumentError } from '../error/invalid-argument-error';
 import { convertLanguageModelContent } from '../generate-text/convert-language-model-content';
 import {
@@ -27,7 +32,6 @@ import { convertToLanguageModelPrompt } from '../prompt/convert-to-language-mode
 import { prepareLanguageModelCallOptions } from '../prompt/prepare-language-model-call-options';
 import { getTotalTimeoutMs } from '../prompt/request-options';
 import { standardizePrompt } from '../prompt/standardize-prompt';
-import { wrapGatewayError } from '../prompt/wrap-gateway-error';
 import { asLanguageModelUsage } from '../types/usage';
 import { asAsyncIterableStream } from '../util/async-iterable-stream';
 import { mergeAbortSignals } from '../util/merge-abort-signals';
@@ -35,6 +39,11 @@ import { isDeepEqualData } from '../util/is-deep-equal-data';
 import { prepareRetries } from '../util/prepare-retries';
 import { VERSION } from '../version';
 import { asProviderV4 } from '../model/as-provider-v4';
+import {
+  pickBatchStatusSummary,
+  runTracedBatchOperation,
+  summarizeBatchModels,
+} from './batch-telemetry';
 import type {
   BatchItemResult,
   BatchProvider,
@@ -52,21 +61,31 @@ import type {
   ImageBatchGenerationResult,
 } from './batch-types';
 
+const generateCallId = createIdGenerator({
+  prefix: 'call',
+  size: 24,
+});
+
 /**
  * Requests cancellation of a batch.
  */
-export async function cancelBatch({
+export async function cancelBatch<RUNTIME_CONTEXT extends Context = Context>({
   provider,
   batch,
   providerOptions,
   abortSignal,
   headers,
   timeout,
-}: CancelBatchOptions): Promise<CancelBatchResult> {
+  telemetry,
+  runtimeContext = {} as RUNTIME_CONTEXT,
+  onStart,
+  onEnd,
+}: CancelBatchOptions<RUNTIME_CONTEXT>): Promise<CancelBatchResult> {
   const batchApi = resolveBatchApi(provider);
   validateBatchReference({ batchApi, batch });
 
-  if (batchApi.doCancelBatch == null) {
+  const doCancelBatch = batchApi.doCancelBatch?.bind(batchApi);
+  if (doCancelBatch == null) {
     throw new UnsupportedFunctionalityError({
       functionality: 'batch cancellation',
       message: 'The provider does not support batch cancellation.',
@@ -78,22 +97,33 @@ export async function cancelBatch({
     getTotalTimeoutMs(timeout),
   );
 
-  try {
-    return await batchApi.doCancelBatch({
+  return await runTracedBatchOperation({
+    type: 'experimental_cancelBatch',
+    telemetry,
+    createStartEvent: () => ({
+      callId: generateCallId(),
+      operationId: 'ai.cancelBatch' as const,
+      provider: batchApi.provider,
+      runtimeContext,
       batchId: batch.id,
-      providerOptions,
-      abortSignal: operationAbortSignal,
-      headers: withUserAgentSuffix(headers ?? {}, `ai/${VERSION}`),
-    });
-  } catch (error) {
-    throw wrapGatewayError(error);
-  }
+    }),
+    onStart,
+    onEnd,
+    execute: () =>
+      doCancelBatch({
+        batchId: batch.id,
+        providerOptions,
+        abortSignal: operationAbortSignal,
+        headers: withUserAgentSuffix(headers ?? {}, `ai/${VERSION}`),
+      }),
+    createEndEvent: startEvent => startEvent,
+  });
 }
 
 /**
  * Lists a page of batches.
  */
-export async function listBatches({
+export async function listBatches<RUNTIME_CONTEXT extends Context = Context>({
   provider,
   providerOptions,
   limit,
@@ -102,7 +132,11 @@ export async function listBatches({
   abortSignal,
   headers,
   timeout,
-}: ListBatchesOptions = {}): Promise<ListBatchesResult> {
+  telemetry,
+  runtimeContext = {} as RUNTIME_CONTEXT,
+  onStart,
+  onEnd,
+}: ListBatchesOptions<RUNTIME_CONTEXT> = {}): Promise<ListBatchesResult> {
   const batchApi = resolveBatchApi(provider);
 
   const doListBatches = batchApi.doListBatches?.bind(batchApi);
@@ -122,30 +156,46 @@ export async function listBatches({
     abortSignal: operationAbortSignal,
   });
 
-  try {
-    const { batches, nextCursor, providerMetadata } = await retry(() =>
-      doListBatches({
-        providerOptions,
-        abortSignal: operationAbortSignal,
-        headers: withUserAgentSuffix(headers ?? {}, `ai/${VERSION}`),
-        ...(limit != null && { limit }),
-        ...(cursor != null && { cursor }),
-      }),
-    );
+  return await runTracedBatchOperation({
+    type: 'experimental_listBatches',
+    telemetry,
+    createStartEvent: () => ({
+      callId: generateCallId(),
+      operationId: 'ai.listBatches' as const,
+      provider: batchApi.provider,
+      runtimeContext,
+      ...(limit != null && { limit }),
+    }),
+    onStart,
+    onEnd,
+    execute: async (): Promise<ListBatchesResult> => {
+      const { batches, nextCursor, providerMetadata } = await retry(() =>
+        doListBatches({
+          providerOptions,
+          abortSignal: operationAbortSignal,
+          headers: withUserAgentSuffix(headers ?? {}, `ai/${VERSION}`),
+          ...(limit != null && { limit }),
+          ...(cursor != null && { cursor }),
+        }),
+      );
 
-    return {
-      batches: batches.map(({ batchId, ...status }) => ({
-        version: 2,
-        id: batchId,
-        provider: batchApi.provider,
-        ...status,
-      })),
-      ...(nextCursor != null && { nextCursor }),
-      ...(providerMetadata != null && { providerMetadata }),
-    };
-  } catch (error) {
-    throw wrapGatewayError(error);
-  }
+      return {
+        batches: batches.map(({ batchId, ...status }) => ({
+          version: 2,
+          id: batchId,
+          provider: batchApi.provider,
+          ...status,
+        })),
+        ...(nextCursor != null && { nextCursor }),
+        ...(providerMetadata != null && { providerMetadata }),
+      };
+    },
+    createEndEvent: (startEvent, result) => ({
+      ...startEvent,
+      batchCount: result.batches.length,
+      hasMore: result.nextCursor != null,
+    }),
+  });
 }
 
 /**
@@ -154,6 +204,7 @@ export async function listBatches({
 export async function startBatch<
   TOOLS extends ToolSet,
   PROVIDER extends BatchProvider,
+  RUNTIME_CONTEXT extends Context = Context,
 >({
   provider,
   requests,
@@ -163,7 +214,15 @@ export async function startBatch<
   abortSignal,
   headers,
   timeout,
-}: StartBatchOptions<TOOLS, PROVIDER>): Promise<StartBatchResult> {
+  telemetry,
+  runtimeContext = {} as RUNTIME_CONTEXT,
+  onStart,
+  onEnd,
+}: StartBatchOptions<
+  TOOLS,
+  PROVIDER,
+  RUNTIME_CONTEXT
+>): Promise<StartBatchResult> {
   validateRequests(requests);
 
   const batchApi = resolveBatchApi(provider);
@@ -171,115 +230,138 @@ export async function startBatch<
     abortSignal,
     getTotalTimeoutMs(timeout),
   );
-  const supportedUrls = await batchApi.supportedUrls;
-  operationAbortSignal?.throwIfAborted();
-  const responseFormat = await output?.responseFormat;
-  const normalizedRequests = [];
-  const toolsByName = new Map<string, unknown>();
 
-  for (const request of requests) {
-    const requestType = request.type;
-    switch (requestType) {
-      case 'text': {
-        const standardizedPrompt = await standardizePrompt(request);
-        const preparedTools = await prepareTools({
-          tools: request.tools,
-          toolOrder: request.toolOrder,
-          toolsContext: request.toolsContext,
-        });
-        validateCompatibleTools({
-          requestId: request.id,
-          tools: preparedTools,
-          toolsByName,
-        });
-
-        normalizedRequests.push({
-          id: request.id,
-          type: request.type,
-          modelId: request.model,
-          options: {
-            ...prepareLanguageModelCallOptions(request),
-            responseFormat,
-            prompt: await convertToLanguageModelPrompt({
-              prompt: standardizedPrompt,
-              supportedUrls,
-              download: undefined,
-              abortSignal: operationAbortSignal,
-              provider: batchApi.provider.split('.')[0],
-            }),
-            tools: preparedTools,
-            toolChoice: prepareToolChoice({ toolChoice: request.toolChoice }),
-            providerOptions: request.providerOptions,
-          },
-        });
-        break;
-      }
-      case 'image': {
-        const { prompt, files, mask } = normalizeImagePrompt(request.prompt);
-        normalizedRequests.push({
-          id: request.id,
-          type: request.type,
-          modelId: request.model,
-          options: {
-            prompt,
-            n: request.n ?? 1,
-            size: request.size,
-            aspectRatio: request.aspectRatio,
-            seed: request.seed,
-            files,
-            mask,
-            providerOptions: request.providerOptions ?? {},
-          },
-        });
-        break;
-      }
-      default: {
-        const _exhaustiveCheck: never = requestType;
-        throw new InvalidArgumentError({
-          parameter: 'requests',
-          value: _exhaustiveCheck,
-          message: `Unsupported batch request type "${_exhaustiveCheck}".`,
-        });
-      }
-    }
-    operationAbortSignal?.throwIfAborted();
-  }
-
-  const headersWithUserAgent = withUserAgentSuffix(
-    headers ?? {},
-    `ai/${VERSION}`,
-  );
-  try {
-    const result = await batchApi.doStartBatch({
-      requests: normalizedRequests,
-      providerOptions,
-      abortSignal: operationAbortSignal,
-      headers: headersWithUserAgent,
-      ...(webhookUrl != null && { webhookUrl }),
-    });
-    const { batchId, warnings, ...status } = result;
-
-    const modelByRequestId = new Map(
-      normalizedRequests.map(request => [request.id, request.modelId]),
-    );
-    for (const { requestId, warning } of warnings) {
-      logWarnings({
-        warnings: [warning],
-        provider: batchApi.provider,
-        model: requestId == null ? undefined : modelByRequestId.get(requestId),
-      });
-    }
-
-    return {
-      version: 2,
-      id: batchId,
+  return await runTracedBatchOperation({
+    type: 'experimental_startBatch',
+    telemetry,
+    createStartEvent: () => ({
+      callId: generateCallId(),
+      operationId: 'ai.startBatch' as const,
       provider: batchApi.provider,
-      ...status,
-      warnings,
-    };
-  } catch (error) {
-    throw wrapGatewayError(error);
-  }
+      runtimeContext,
+      requestCount: requests.length,
+      models: summarizeBatchModels(requests),
+    }),
+    onStart,
+    onEnd,
+    execute: async (): Promise<StartBatchResult> => {
+      const supportedUrls = await batchApi.supportedUrls;
+      operationAbortSignal?.throwIfAborted();
+      const responseFormat = await output?.responseFormat;
+      const normalizedRequests = [];
+      const toolsByName = new Map<string, unknown>();
+
+      for (const request of requests) {
+        const requestType = request.type;
+        switch (requestType) {
+          case 'text': {
+            const standardizedPrompt = await standardizePrompt(request);
+            const preparedTools = await prepareTools({
+              tools: request.tools,
+              toolOrder: request.toolOrder,
+              toolsContext: request.toolsContext,
+            });
+            validateCompatibleTools({
+              requestId: request.id,
+              tools: preparedTools,
+              toolsByName,
+            });
+
+            normalizedRequests.push({
+              id: request.id,
+              type: request.type,
+              modelId: request.model,
+              options: {
+                ...prepareLanguageModelCallOptions(request),
+                responseFormat,
+                prompt: await convertToLanguageModelPrompt({
+                  prompt: standardizedPrompt,
+                  supportedUrls,
+                  download: undefined,
+                  abortSignal: operationAbortSignal,
+                  provider: batchApi.provider.split('.')[0],
+                }),
+                tools: preparedTools,
+                toolChoice: prepareToolChoice({
+                  toolChoice: request.toolChoice,
+                }),
+                providerOptions: request.providerOptions,
+              },
+            });
+            break;
+          }
+          case 'image': {
+            const { prompt, files, mask } = normalizeImagePrompt(
+              request.prompt,
+            );
+            normalizedRequests.push({
+              id: request.id,
+              type: request.type,
+              modelId: request.model,
+              options: {
+                prompt,
+                n: request.n ?? 1,
+                size: request.size,
+                aspectRatio: request.aspectRatio,
+                seed: request.seed,
+                files,
+                mask,
+                providerOptions: request.providerOptions ?? {},
+              },
+            });
+            break;
+          }
+          default: {
+            const _exhaustiveCheck: never = requestType;
+            throw new InvalidArgumentError({
+              parameter: 'requests',
+              value: _exhaustiveCheck,
+              message: `Unsupported batch request type "${_exhaustiveCheck}".`,
+            });
+          }
+        }
+        operationAbortSignal?.throwIfAborted();
+      }
+
+      const headersWithUserAgent = withUserAgentSuffix(
+        headers ?? {},
+        `ai/${VERSION}`,
+      );
+      const result = await batchApi.doStartBatch({
+        requests: normalizedRequests,
+        providerOptions,
+        abortSignal: operationAbortSignal,
+        headers: headersWithUserAgent,
+        ...(webhookUrl != null && { webhookUrl }),
+      });
+      const { batchId, warnings, ...status } = result;
+
+      const modelByRequestId = new Map(
+        normalizedRequests.map(request => [request.id, request.modelId]),
+      );
+      for (const { requestId, warning } of warnings) {
+        logWarnings({
+          warnings: [warning],
+          provider: batchApi.provider,
+          model:
+            requestId == null ? undefined : modelByRequestId.get(requestId),
+        });
+      }
+
+      return {
+        version: 2,
+        id: batchId,
+        provider: batchApi.provider,
+        ...status,
+        warnings,
+      };
+    },
+    createEndEvent: (startEvent, result) => ({
+      ...startEvent,
+      batchId: result.id,
+      ...pickBatchStatusSummary(result),
+    }),
+  });
 }
 
 function validateCompatibleTools({
@@ -309,7 +391,9 @@ function validateCompatibleTools({
 /**
  * Retrieves the latest normalized status for a batch.
  */
-export async function getBatchStatus({
+export async function getBatchStatus<
+  RUNTIME_CONTEXT extends Context = Context,
+>({
   provider,
   batch,
   providerOptions,
@@ -317,7 +401,11 @@ export async function getBatchStatus({
   abortSignal,
   headers,
   timeout,
-}: GetBatchStatusOptions): Promise<BatchStatus> {
+  telemetry,
+  runtimeContext = {} as RUNTIME_CONTEXT,
+  onStart,
+  onEnd,
+}: GetBatchStatusOptions<RUNTIME_CONTEXT>): Promise<BatchStatus> {
   const batchApi = resolveBatchApi(provider);
   validateBatchReference({ batchApi, batch });
 
@@ -330,20 +418,32 @@ export async function getBatchStatus({
     abortSignal: operationAbortSignal,
   });
 
-  try {
-    const status = await retry(() =>
-      batchApi.doGetBatchStatus({
-        batchId: batch.id,
-        providerOptions,
-        abortSignal: operationAbortSignal,
-        headers: withUserAgentSuffix(headers ?? {}, `ai/${VERSION}`),
-      }),
-    );
-
-    return status;
-  } catch (error) {
-    throw wrapGatewayError(error);
-  }
+  return await runTracedBatchOperation({
+    type: 'experimental_getBatchStatus',
+    telemetry,
+    createStartEvent: () => ({
+      callId: generateCallId(),
+      operationId: 'ai.getBatchStatus' as const,
+      provider: batchApi.provider,
+      runtimeContext,
+      batchId: batch.id,
+    }),
+    onStart,
+    onEnd,
+    execute: () =>
+      retry(() =>
+        batchApi.doGetBatchStatus({
+          batchId: batch.id,
+          providerOptions,
+          abortSignal: operationAbortSignal,
+          headers: withUserAgentSuffix(headers ?? {}, `ai/${VERSION}`),
+        }),
+      ),
+    createEndEvent: (startEvent, status) => ({
+      ...startEvent,
+      ...pickBatchStatusSummary(status),
+    }),
+  });
 }
 
 /**
@@ -352,6 +452,7 @@ export async function getBatchStatus({
 export function getBatchResults<
   TOOLS extends ToolSet,
   OUTPUT extends Output | undefined = undefined,
+  RUNTIME_CONTEXT extends Context = Context,
 >({
   provider,
   batch,
@@ -362,7 +463,11 @@ export function getBatchResults<
   abortSignal,
   headers,
   timeout,
-}: GetBatchResultsOptions<TOOLS, OUTPUT>) {
+  telemetry,
+  runtimeContext = {} as RUNTIME_CONTEXT,
+  onStart,
+  onEnd,
+}: GetBatchResultsOptions<TOOLS, OUTPUT, RUNTIME_CONTEXT>) {
   const batchApi = resolveBatchApi(provider);
   validateBatchReference({ batchApi, batch });
 
@@ -376,6 +481,13 @@ export function getBatchResults<
     maxRetries,
     abortSignal: operationAbortSignal,
   });
+  const countResults = telemetry?.isEnabled !== false || onEnd != null;
+  const resultCounts = {
+    succeeded: 0,
+    failed: 0,
+    cancelled: 0,
+    expired: 0,
+  };
   const transformer: Transformer<
     BatchV4ItemResult,
     BatchItemResult<TOOLS, OUTPUT>
@@ -383,14 +495,16 @@ export function getBatchResults<
     cancel?: (reason?: unknown) => void;
   } = {
     async transform(item, controller) {
-      controller.enqueue(
-        await convertBatchItemResult({
-          item,
-          tools,
-          output,
-          abortSignal: operationAbortSignal,
-        }),
-      );
+      const convertedItem = await convertBatchItemResult({
+        item,
+        tools,
+        output,
+        abortSignal: operationAbortSignal,
+      });
+      if (countResults) {
+        resultCounts[convertedItem.status] += 1;
+      }
+      controller.enqueue(convertedItem);
     },
 
     cancel(reason) {
@@ -404,8 +518,19 @@ export function getBatchResults<
     BatchItemResult<TOOLS, OUTPUT>
   >(transformer);
 
-  void (async () => {
-    try {
+  void runTracedBatchOperation({
+    type: 'experimental_getBatchResults',
+    telemetry,
+    createStartEvent: () => ({
+      callId: generateCallId(),
+      operationId: 'ai.getBatchResults' as const,
+      provider: batchApi.provider,
+      runtimeContext,
+      batchId: batch.id,
+    }),
+    onStart,
+    onEnd,
+    execute: async () => {
       const stream = await retry(() =>
         batchApi.doGetBatchResults({
           batchId: batch.id,
@@ -415,13 +540,16 @@ export function getBatchResults<
         }),
       );
 
+      // Finish telemetry before the consumer observes the end of the stream.
       await stream.pipeTo(transform.writable, {
         signal: operationAbortSignal,
+        preventClose: true,
       });
-    } catch (error) {
-      await transform.writable.abort(wrapGatewayError(error)).catch(() => {});
-    }
-  })();
+    },
+    createEndEvent: startEvent => ({ ...startEvent, resultCounts }),
+  })
+    .then(() => transform.writable.close())
+    .catch(error => transform.writable.abort(error).catch(() => {}));
 
   return asAsyncIterableStream(transform.readable);
 }
