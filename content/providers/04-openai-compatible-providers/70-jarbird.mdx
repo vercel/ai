@@ -1,0 +1,135 @@
+---
+title: Jarbird
+description: Use the Jarbird OpenAI-compatible API with the AI SDK.
+---
+
+# Jarbird Provider
+
+[Jarbird](https://jarbird.com/) is an OpenRouter-compatible, cache-aware API router that serves synchronous Claude, GPT, and Gemini text models through one OpenAI-compatible Chat Completions endpoint (`https://jarbird.com/api/v1`), billed at `0%` beta markup and capped at OpenRouter list prices. You can use it with the AI SDK through the `@ai-sdk/openai-compatible` module.
+
+## Setup
+
+Install the OpenAI Compatible provider:
+
+<InstallPackages packages="@ai-sdk/openai-compatible" />
+
+[Create a Jarbird account](https://jarbird.com/app/signup) (free starter credits are claimable in the dashboard within 7 days of signup, subject to review and a daily pool cap; accounts fund with prepaid USDC/USDT top-ups from `$1` minimum on Base, Polygon, or Arbitrum at `0%` deposit fee), create an API key, and set it as a server-side environment variable:
+
+```bash
+export JARBIRD_API_KEY=your-api-key
+```
+
+## Provider Instance
+
+Create a Jarbird provider instance with `createOpenAICompatible`:
+
+```ts
+import { createOpenAICompatible } from '@ai-sdk/openai-compatible';
+
+const jarbird = createOpenAICompatible({
+  name: 'jarbird',
+  apiKey: process.env.JARBIRD_API_KEY,
+  baseURL: 'https://jarbird.com/api/v1',
+  includeUsage: true,
+});
+```
+
+The `apiKey` setting sends your key as a Bearer token in the `Authorization` header.
+
+## Language Models
+
+Create a language model by passing an OpenRouter-style model ID to the provider instance:
+
+```ts
+const model = jarbird('anthropic/claude-sonnet-5.6');
+```
+
+### Generate Text
+
+Use `generateText` to generate text with the model:
+
+```ts
+import { createOpenAICompatible } from '@ai-sdk/openai-compatible';
+import { generateText } from 'ai';
+
+const jarbird = createOpenAICompatible({
+  name: 'jarbird',
+  apiKey: process.env.JARBIRD_API_KEY,
+  baseURL: 'https://jarbird.com/api/v1',
+  includeUsage: true,
+});
+
+const { text } = await generateText({
+  model: jarbird('anthropic/claude-sonnet-5.6'),
+  prompt: 'Explain what an API router does in one sentence.',
+});
+
+console.log(text);
+```
+
+### Stream Text
+
+Use `streamText` to stream text as it is generated:
+
+```ts
+import { createOpenAICompatible } from '@ai-sdk/openai-compatible';
+import { streamText } from 'ai';
+
+const jarbird = createOpenAICompatible({
+  name: 'jarbird',
+  apiKey: process.env.JARBIRD_API_KEY,
+  baseURL: 'https://jarbird.com/api/v1',
+  includeUsage: true,
+});
+
+const result = streamText({
+  model: jarbird('anthropic/claude-sonnet-5.6'),
+  prompt: 'Count from 1 to 5, separated by spaces.',
+});
+
+for await (const textPart of result.textStream) {
+  process.stdout.write(textPart);
+}
+```
+
+### Zero Data Retention (ZDR) Routing
+
+Ordinary discount relays can observe and may log prompts and responses. For sensitive or private traffic, pass `provider: { zdr: true }` in `providerOptions` to bypass discount relays and route via Zero Data Retention at OpenRouter list price:
+
+```ts
+import { createOpenAICompatible } from '@ai-sdk/openai-compatible';
+import { generateText } from 'ai';
+
+const jarbird = createOpenAICompatible({
+  name: 'jarbird',
+  apiKey: process.env.JARBIRD_API_KEY,
+  baseURL: 'https://jarbird.com/api/v1',
+});
+
+const { text } = await generateText({
+  model: jarbird('anthropic/claude-opus-5.6'),
+  prompt: 'Summarize this internal incident note.',
+  providerOptions: {
+    jarbird: {
+      provider: {
+        zdr: true,
+      },
+    },
+  },
+});
+
+console.log(text);
+```
+
+## Supported Models and Capabilities
+
+This integration uses Jarbird's synchronous OpenAI-compatible Chat Completions endpoint (`POST /api/v1/chat/completions`) for text generation, streaming, and tool calling. Automatic relay failover applies before streaming starts. Jarbird does not serve the Anthropic `/v1/messages` or OpenAI `/api/v1/responses` endpoints, and `:batch` SKUs are excluded from synchronous calls.
+
+The model catalog and admitted relay rates change over time. Use the keyless `GET https://jarbird.com/api/v1/models?limit=1000` endpoint to list available model IDs, and see the [Jarbird live comparison page](https://jarbird.com/compare/) and [safety documentation](https://jarbird.com/safety/) for live pricing and relay policies.
+
+## Resources
+
+- [Jarbird documentation](https://jarbird.com/docs/)
+- [Jarbird live model comparison](https://jarbird.com/compare/)
+- [Jarbird safety and ZDR policy](https://jarbird.com/safety/)
+- [AI SDK OpenAI Compatible provider](/providers/openai-compatible-providers)
