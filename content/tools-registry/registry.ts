@@ -1171,4 +1171,38 @@ console.log(text);`,
     websiteUrl: 'https://clawfetch.ai',
     npmUrl: 'https://www.npmjs.com/package/@clawfetch/ai-sdk',
   },
+  {
+    slug: 'scrapebeaver',
+    name: 'ScrapeBeaver',
+    description:
+      'Live Google results and the answers AI assistants give, as compact JSON. Six tools: Google Search, News, Images, Videos and AI Overview, and askAiAssistant, which asks ChatGPT, Gemini or Meta AI and returns the answer with the sources it used. Set the default country, language and number of results on each tool.',
+    packageName: '@scrapebeaver/ai-sdk',
+    tags: ['search', 'web', 'google', 'news', 'ai-overview'],
+    apiKeyEnvName: 'SCRAPEBEAVER_API_KEY',
+    installCommand: {
+      pnpm: 'pnpm add @scrapebeaver/ai-sdk',
+      npm: 'npm install @scrapebeaver/ai-sdk',
+      yarn: 'yarn add @scrapebeaver/ai-sdk',
+      bun: 'bun add @scrapebeaver/ai-sdk',
+    },
+    codeExample: `import { generateText, isStepCount } from 'ai';
+import { askAiAssistant, googleSearch } from '@scrapebeaver/ai-sdk';
+
+const { text } = await generateText({
+  model: 'openai/gpt-5-mini',
+  prompt:
+    'Which CRM do Google and ChatGPT recommend for a small sales team? Cite sources.',
+  tools: {
+    googleSearch: googleSearch(),
+    askAiAssistant: askAiAssistant(),
+  },
+  stopWhen: isStepCount(6),
+});
+
+console.log(text);`,
+    docsUrl: 'https://scrapebeaver.com/docs/integrations/vercel-ai-sdk',
+    apiKeyUrl: 'https://scrapebeaver.com/account/keys',
+    websiteUrl: 'https://scrapebeaver.com',
+    npmUrl: 'https://www.npmjs.com/package/@scrapebeaver/ai-sdk',
+  },
 ];
