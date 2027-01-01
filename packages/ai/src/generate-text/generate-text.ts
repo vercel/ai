@@ -1083,6 +1083,8 @@ async function generateTextInternal<
                     experimental_sandbox: sandbox,
                   });
 
+                  mergedAbortSignal?.throwIfAborted();
+
                   const stepSandbox =
                     prepareStepResult?.experimental_sandbox ?? sandbox;
 
@@ -1594,6 +1596,8 @@ async function generateTextInternal<
                       clientToolOutputs.push(result.output);
                     }
                   }
+
+                  mergedAbortSignal?.throwIfAborted();
 
                   const stepTimeMs = now() - stepStartTimestampMs;
                   const stepPerformance: StepResultPerformance = {
