@@ -173,7 +173,7 @@ console.log(videos);
       type: 'object',
       isOptional: true,
       description:
-        'Polling configuration for the asynchronous start/status flow.',
+        'Polling configuration for the asynchronous start/status flow. Used automatically when the model supports it. Retryable status-check failures retry only the status request, not the initial generation request.',
       properties: [
         {
           type: 'object',

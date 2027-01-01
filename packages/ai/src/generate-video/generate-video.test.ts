@@ -1110,6 +1110,66 @@ describe('experimental_generateVideo', () => {
   });
 
   describe('doStart/doStatus flow', () => {
+    it('should retry status without restarting the operation when poll is omitted', async () => {
+      let startCallCount = 0;
+      let statusCallCount = 0;
+
+      vi.useFakeTimers();
+
+      try {
+        const resultPromise = experimental_generateVideo({
+          model: new MockVideoModelV4({
+            doGenerate: async () => {
+              throw new Error('doGenerate should not be called');
+            },
+            doStart: async () => {
+              startCallCount++;
+              return {
+                operation: 'op-1',
+                warnings: [],
+                response: {
+                  timestamp: new Date(),
+                  modelId: 'test-model-id',
+                  headers: {},
+                },
+              };
+            },
+            doStatus: async () => {
+              if (++statusCallCount === 1) {
+                throw new APICallError({
+                  message: 'temporary status failure',
+                  url: 'https://example.com/status',
+                  requestBodyValues: {},
+                  statusCode: 500,
+                  responseHeaders: { 'retry-after-ms': '0' },
+                });
+              }
+
+              return {
+                status: 'completed' as const,
+                ...createMockResponse({
+                  videos: [
+                    { type: 'base64', data: mp4Base64, mediaType: 'video/mp4' },
+                  ],
+                }),
+              };
+            },
+          }),
+          prompt,
+          maxRetries: 1,
+        });
+
+        await vi.runAllTimersAsync();
+        const result = await resultPromise;
+
+        expect(startCallCount).toBe(1);
+        expect(statusCallCount).toBe(2);
+        expect(result.videos).toHaveLength(1);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
     it('should use doStart/doStatus when poll is provided and model supports it', async () => {
       let startCalled = false;
       let statusCallCount = 0;

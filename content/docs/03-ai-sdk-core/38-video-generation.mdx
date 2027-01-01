@@ -315,6 +315,7 @@ const { video } = await generateVideo({
 ### Polling
 
 For models that support asynchronous generation, the SDK polls the provider until the video is ready.
+Retryable status-check failures retry the status request without submitting another generation.
 If you're updating an older fal example, move `providerOptions.fal.pollTimeoutMs` to `poll.timeoutMs`.
 Set `poll.intervalMs` to control how often the SDK checks the status:
 

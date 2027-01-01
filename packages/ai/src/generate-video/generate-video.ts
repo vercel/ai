@@ -267,8 +267,8 @@ export async function experimental_generateVideo<
 
   /**
    * Polling configuration for models that support the asynchronous
-   * start/status flow. When provided and the model implements `doStart`
-   * and `doStatus`, the SDK will orchestrate polling automatically.
+   * start/status flow. The SDK orchestrates polling automatically when the
+   * model implements `doStart` and `doStatus`.
    *
    * This option can be combined with `webhook`: `timeoutMs` limits the webhook
    * wait, and the polling settings apply if the model does not support
@@ -312,11 +312,10 @@ export async function experimental_generateVideo<
   const maxVideosPerCallWithDefault =
     maxVideosPerCall ?? (await invokeModelMaxVideosPerCall(model)) ?? 1;
 
-  // Determine whether to use the start/status flow:
+  // Prefer start/status whenever available so status retries do not repeat the
+  // billable start request.
   const hasStartStatus = model.doStart != null && model.doStatus != null;
-  const useStartStatus =
-    hasStartStatus &&
-    (poll != null || webhook != null || model.doGenerate == null);
+  const useStartStatus = hasStartStatus;
 
   // Validate model capabilities
   if (model.doGenerate == null && !hasStartStatus) {
