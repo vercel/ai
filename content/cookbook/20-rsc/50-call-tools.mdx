@@ -123,7 +123,7 @@ export async function continueConversation(history: Message[]) {
       {
         role: 'assistant' as const,
         content:
-          text || toolResults.map(toolResult => toolResult.result).join('\n'),
+          text || toolResults.map(toolResult => toolResult.output).join('\n'),
       },
     ],
   };
