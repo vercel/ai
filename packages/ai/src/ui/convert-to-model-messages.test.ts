@@ -1,15 +1,21 @@
+import type { LanguageModelV4Usage } from '@ai-sdk/provider';
 import { tool, type ModelMessage } from '@ai-sdk/provider-utils';
 import { convertArrayToReadableStream } from '@ai-sdk/provider-utils/test';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import z from 'zod/v4';
+import { streamText } from '../generate-text/stream-text';
+import { convertToLanguageModelPrompt } from '../prompt/convert-to-language-model-prompt';
+import { MockLanguageModelV4 } from '../test/mock-language-model-v4';
 import type { UIMessageChunk } from '../ui-message-stream/ui-message-chunks';
 import { consumeStream } from '../util/consume-stream';
+import { AbstractChat } from './chat';
 import { convertToModelMessages } from './convert-to-model-messages';
+import { lastAssistantMessageIsCompleteWithApprovalResponses } from './last-assistant-message-is-complete-with-approval-responses';
 import {
   createStreamingUIMessageState,
   processUIMessageStream,
 } from './process-ui-message-stream';
-import type { UIMessage } from './ui-messages';
+import { isToolUIPart, type UIMessage } from './ui-messages';
 import { validateUIMessages } from './validate-ui-messages';
 
 async function recordAssistantMessageFromChunks<
@@ -1860,6 +1866,38 @@ describe('convertToModelMessages', () => {
   });
 
   describe('pending tool approvals', () => {
+    const testUsage: LanguageModelV4Usage = {
+      inputTokens: {
+        total: 10,
+        noCache: 10,
+        cacheRead: undefined,
+        cacheWrite: undefined,
+      },
+      outputTokens: {
+        total: 10,
+        text: 10,
+        reasoning: undefined,
+      },
+    };
+
+    function createReplyModel(replyText = 'tc-1 transfers $200.') {
+      return new MockLanguageModelV4({
+        doStream: async () => ({
+          stream: convertArrayToReadableStream([
+            { type: 'stream-start', warnings: [] },
+            { type: 'text-start', id: 't1' },
+            { type: 'text-delta', id: 't1', delta: replyText },
+            { type: 'text-end', id: 't1' },
+            {
+              type: 'finish',
+              finishReason: { unified: 'stop', raw: 'stop' },
+              usage: testUsage,
+            },
+          ]),
+        }),
+      });
+    }
+
     it('should ignore a pending approval when followed by a user message', async () => {
       const result = await convertToModelMessages([
         {
@@ -1886,6 +1924,665 @@ describe('convertToModelMessages', () => {
           content: [{ type: 'text', text: 'Use a different city instead.' }],
         },
       ]);
+    });
+
+    it.each([
+      undefined,
+      { ignoreIncompleteToolCalls: false },
+      { ignoreIncompleteToolCalls: true },
+    ])(
+      'should omit unexecuted approved tool calls in a partial approval step followed by a user message without emitting empty messages (options: %j)',
+      async options => {
+        const execute = vi.fn(async () => 'ok');
+        const tools = {
+          transferFunds: tool({
+            inputSchema: z.object({ amount: z.number() }),
+            needsApproval: true,
+            execute,
+          }),
+        };
+
+        const modelMessages = await convertToModelMessages(
+          [
+            {
+              role: 'user',
+              parts: [{ type: 'text', text: 'Run both transfers' }],
+            },
+            {
+              role: 'assistant',
+              parts: [
+                { type: 'step-start' },
+                {
+                  type: 'tool-transferFunds',
+                  state: 'approval-responded',
+                  toolCallId: 'tc-0',
+                  input: { amount: 100 },
+                  approval: { id: 'approval-0', approved: true },
+                },
+                {
+                  type: 'tool-transferFunds',
+                  state: 'approval-requested',
+                  toolCallId: 'tc-1',
+                  input: { amount: 200 },
+                  approval: { id: 'approval-1' },
+                },
+              ],
+            },
+            {
+              role: 'user',
+              parts: [{ type: 'text', text: 'What does tc-1 do?' }],
+            },
+          ],
+          options == null ? { tools } : { tools, ...options },
+        );
+
+        expect(modelMessages).toEqual([
+          {
+            role: 'user',
+            content: [{ type: 'text', text: 'Run both transfers' }],
+          },
+          {
+            role: 'user',
+            content: [{ type: 'text', text: 'What does tc-1 do?' }],
+          },
+        ]);
+
+        const prompt = await convertToLanguageModelPrompt({
+          prompt: { instructions: undefined, messages: modelMessages },
+          supportedUrls: {},
+          download: undefined,
+        });
+        expect(prompt).toHaveLength(2);
+
+        const onError = vi.fn();
+        const result = streamText({
+          model: createReplyModel(),
+          tools,
+          messages: modelMessages,
+          onError,
+        });
+
+        expect(await result.text).toBe('tc-1 transfers $200.');
+        expect(onError).not.toHaveBeenCalled();
+        expect(execute).not.toHaveBeenCalled();
+      },
+    );
+
+    it.each([false, true])(
+      'should keep denied approvals with execution-denied output while omitting approved and pending approvals in a partial approval step (ignoreIncompleteToolCalls: %s)',
+      async ignoreIncompleteToolCalls => {
+        const execute = vi.fn(async () => 'ok');
+        const tools = {
+          transferFunds: tool({
+            inputSchema: z.object({ amount: z.number() }),
+            needsApproval: true,
+            execute,
+          }),
+        };
+
+        const modelMessages = await convertToModelMessages(
+          [
+            {
+              role: 'user',
+              parts: [{ type: 'text', text: 'Run three transfers' }],
+            },
+            {
+              role: 'assistant',
+              parts: [
+                { type: 'step-start' },
+                {
+                  type: 'tool-transferFunds',
+                  state: 'approval-responded',
+                  toolCallId: 'tc-0',
+                  input: { amount: 50 },
+                  approval: {
+                    id: 'approval-0',
+                    approved: false,
+                    reason: 'User rejected transfer',
+                  },
+                },
+                {
+                  type: 'tool-transferFunds',
+                  state: 'approval-responded',
+                  toolCallId: 'tc-1',
+                  input: { amount: 100 },
+                  approval: { id: 'approval-1', approved: true },
+                },
+                {
+                  type: 'tool-transferFunds',
+                  state: 'approval-requested',
+                  toolCallId: 'tc-2',
+                  input: { amount: 200 },
+                  approval: { id: 'approval-2' },
+                },
+              ],
+            },
+            {
+              role: 'user',
+              parts: [{ type: 'text', text: 'What is tc-2 for?' }],
+            },
+          ],
+          { tools, ignoreIncompleteToolCalls },
+        );
+
+        expect(modelMessages).toEqual([
+          {
+            role: 'user',
+            content: [{ type: 'text', text: 'Run three transfers' }],
+          },
+          {
+            role: 'assistant',
+            content: [
+              {
+                type: 'tool-call',
+                toolCallId: 'tc-0',
+                toolName: 'transferFunds',
+                input: { amount: 50 },
+                providerExecuted: undefined,
+              },
+              {
+                type: 'tool-approval-request',
+                approvalId: 'approval-0',
+                toolCallId: 'tc-0',
+                isAutomatic: undefined,
+              },
+            ],
+          },
+          {
+            role: 'tool',
+            content: [
+              {
+                type: 'tool-approval-response',
+                approvalId: 'approval-0',
+                approved: false,
+                reason: 'User rejected transfer',
+                providerExecuted: undefined,
+              },
+              {
+                type: 'tool-result',
+                toolCallId: 'tc-0',
+                toolName: 'transferFunds',
+                output: {
+                  type: 'execution-denied',
+                  reason: 'User rejected transfer',
+                },
+              },
+            ],
+          },
+          {
+            role: 'user',
+            content: [{ type: 'text', text: 'What is tc-2 for?' }],
+          },
+        ]);
+
+        const onError = vi.fn();
+        const result = streamText({
+          model: createReplyModel('tc-2 is for savings.'),
+          tools,
+          messages: modelMessages,
+          onError,
+        });
+
+        expect(await result.text).toBe('tc-2 is for savings.');
+        expect(onError).not.toHaveBeenCalled();
+        expect(execute).not.toHaveBeenCalled();
+      },
+    );
+
+    it('should preserve assistant text and completed earlier steps while omitting partial approval parts followed by a user message', async () => {
+      const tools = {
+        getBalance: tool({
+          inputSchema: z.object({}),
+          execute: async () => ({ balance: 500 }),
+        }),
+        transferFunds: tool({
+          inputSchema: z.object({ amount: z.number() }),
+          needsApproval: true,
+          execute: async () => 'ok',
+        }),
+      };
+
+      const modelMessages = await convertToModelMessages(
+        [
+          {
+            role: 'user',
+            parts: [{ type: 'text', text: 'Check balance and transfer' }],
+          },
+          {
+            role: 'assistant',
+            parts: [
+              { type: 'step-start' },
+              {
+                type: 'tool-getBalance',
+                state: 'output-available',
+                toolCallId: 'tc-balance',
+                input: {},
+                output: { balance: 500 },
+              },
+              { type: 'step-start' },
+              {
+                type: 'text',
+                text: 'Please review these two transfers.',
+                state: 'done',
+              },
+              {
+                type: 'tool-transferFunds',
+                state: 'approval-responded',
+                toolCallId: 'tc-0',
+                input: { amount: 100 },
+                approval: { id: 'approval-0', approved: true },
+              },
+              {
+                type: 'tool-transferFunds',
+                state: 'approval-requested',
+                toolCallId: 'tc-1',
+                input: { amount: 200 },
+                approval: { id: 'approval-1' },
+              },
+            ],
+          },
+          {
+            role: 'user',
+            parts: [{ type: 'text', text: 'What does tc-1 do?' }],
+          },
+        ],
+        { tools, ignoreIncompleteToolCalls: true },
+      );
+
+      expect(modelMessages).toEqual([
+        {
+          role: 'user',
+          content: [{ type: 'text', text: 'Check balance and transfer' }],
+        },
+        {
+          role: 'assistant',
+          content: [
+            {
+              type: 'tool-call',
+              toolCallId: 'tc-balance',
+              toolName: 'getBalance',
+              input: {},
+              providerExecuted: undefined,
+            },
+          ],
+        },
+        {
+          role: 'tool',
+          content: [
+            {
+              type: 'tool-result',
+              toolCallId: 'tc-balance',
+              toolName: 'getBalance',
+              output: { type: 'json', value: { balance: 500 } },
+            },
+          ],
+        },
+        {
+          role: 'assistant',
+          content: [
+            {
+              type: 'text',
+              text: 'Please review these two transfers.',
+            },
+          ],
+        },
+        {
+          role: 'user',
+          content: [{ type: 'text', text: 'What does tc-1 do?' }],
+        },
+      ]);
+
+      const onError = vi.fn();
+      const result = streamText({
+        model: createReplyModel(),
+        tools,
+        messages: modelMessages,
+        onError,
+      });
+
+      expect(await result.text).toBe('tc-1 transfers $200.');
+      expect(onError).not.toHaveBeenCalled();
+    });
+
+    it('should omit unexecuted approved tool calls when a sibling tool call in the step is incomplete under ignoreIncompleteToolCalls', async () => {
+      const modelMessages = await convertToModelMessages(
+        [
+          {
+            role: 'user',
+            parts: [{ type: 'text', text: 'Run both transfers' }],
+          },
+          {
+            role: 'assistant',
+            parts: [
+              { type: 'step-start' },
+              {
+                type: 'tool-transferFunds',
+                state: 'approval-responded',
+                toolCallId: 'tc-0',
+                input: { amount: 100 },
+                approval: { id: 'approval-0', approved: true },
+              },
+              {
+                type: 'tool-transferFunds',
+                state: 'input-streaming',
+                toolCallId: 'tc-1',
+                input: { amount: 200 },
+              },
+            ],
+          },
+          {
+            role: 'user',
+            parts: [{ type: 'text', text: 'Wait, cancel that.' }],
+          },
+        ],
+        { ignoreIncompleteToolCalls: true },
+      );
+
+      expect(modelMessages).toEqual([
+        {
+          role: 'user',
+          content: [{ type: 'text', text: 'Run both transfers' }],
+        },
+        {
+          role: 'user',
+          content: [{ type: 'text', text: 'Wait, cancel that.' }],
+        },
+      ]);
+    });
+
+    it('should preserve and execute approved tool calls on the latest assistant message when no user message follows', async () => {
+      const execute = vi.fn(async ({ amount }: { amount: number }) => ({
+        transferred: amount,
+      }));
+      const tools = {
+        transferFunds: tool({
+          inputSchema: z.object({ amount: z.number() }),
+          needsApproval: true,
+          execute,
+        }),
+      };
+
+      const modelMessages = await convertToModelMessages(
+        [
+          {
+            role: 'user',
+            parts: [{ type: 'text', text: 'Transfer $100' }],
+          },
+          {
+            role: 'assistant',
+            parts: [
+              { type: 'step-start' },
+              {
+                type: 'tool-transferFunds',
+                state: 'approval-responded',
+                toolCallId: 'tc-0',
+                input: { amount: 100 },
+                approval: { id: 'approval-0', approved: true },
+              },
+            ],
+          },
+        ],
+        { tools, ignoreIncompleteToolCalls: true },
+      );
+
+      const onError = vi.fn();
+      const result = streamText({
+        model: createReplyModel('Transfer complete.'),
+        tools,
+        messages: modelMessages,
+        onError,
+      });
+
+      expect(await result.text).toBe('Transfer complete.');
+      expect(onError).not.toHaveBeenCalled();
+      expect(execute).toHaveBeenCalledExactlyOnceWith(
+        { amount: 100 },
+        expect.anything(),
+      );
+    });
+
+    it('should omit partial provider-executed tool approvals followed by a user message while preserving completed earlier provider-executed approval steps', async () => {
+      const partialProviderMessages = await convertToModelMessages(
+        [
+          {
+            role: 'user',
+            parts: [{ type: 'text', text: 'Shorten both URLs' }],
+          },
+          {
+            role: 'assistant',
+            parts: [
+              { type: 'step-start' },
+              {
+                type: 'dynamic-tool',
+                toolName: 'mcp.shorten',
+                state: 'approval-responded',
+                toolCallId: 'mcp-0',
+                input: { url: 'https://a.example' },
+                providerExecuted: true,
+                approval: { id: 'mcpr-0', approved: true },
+              },
+              {
+                type: 'dynamic-tool',
+                toolName: 'mcp.shorten',
+                state: 'approval-requested',
+                toolCallId: 'mcp-1',
+                input: { url: 'https://b.example' },
+                providerExecuted: true,
+                approval: { id: 'mcpr-1' },
+              },
+            ],
+          },
+          {
+            role: 'user',
+            parts: [{ type: 'text', text: 'What is the second URL?' }],
+          },
+        ],
+        { ignoreIncompleteToolCalls: true },
+      );
+
+      expect(partialProviderMessages).toEqual([
+        {
+          role: 'user',
+          content: [{ type: 'text', text: 'Shorten both URLs' }],
+        },
+        {
+          role: 'user',
+          content: [{ type: 'text', text: 'What is the second URL?' }],
+        },
+      ]);
+
+      const completedProviderMessages = await convertToModelMessages(
+        [
+          {
+            role: 'user',
+            parts: [{ type: 'text', text: 'Shorten a.example' }],
+          },
+          {
+            role: 'assistant',
+            parts: [
+              { type: 'step-start' },
+              {
+                type: 'dynamic-tool',
+                toolName: 'mcp.shorten',
+                state: 'approval-responded',
+                toolCallId: 'mcp-approval-call',
+                input: { url: 'https://a.example' },
+                providerExecuted: true,
+                approval: { id: 'mcpr-0', approved: true },
+              },
+              { type: 'step-start' },
+              {
+                type: 'dynamic-tool',
+                toolName: 'mcp.shorten',
+                state: 'output-available',
+                toolCallId: 'mcp-result-call',
+                input: { url: 'https://a.example' },
+                output: { shortUrl: 'https://short.example/a' },
+                providerExecuted: true,
+              },
+              {
+                type: 'text',
+                text: 'Shortened!',
+                state: 'done',
+              },
+            ],
+          },
+          {
+            role: 'user',
+            parts: [{ type: 'text', text: 'Now shorten b.example' }],
+          },
+        ],
+        { ignoreIncompleteToolCalls: true },
+      );
+
+      expect(completedProviderMessages).toContainEqual({
+        role: 'tool',
+        content: [
+          {
+            type: 'tool-approval-response',
+            approvalId: 'mcpr-0',
+            approved: true,
+            reason: undefined,
+            providerExecuted: true,
+          },
+        ],
+      });
+
+      const prompt = await convertToLanguageModelPrompt({
+        prompt: {
+          instructions: undefined,
+          messages: completedProviderMessages,
+        },
+        supportedUrls: {},
+        download: undefined,
+      });
+      expect(prompt.some(message => message.role === 'tool')).toBe(true);
+    });
+
+    it('should allow follow-up chat messages after partial approval in AbstractChat without throwing MissingToolResultsError', async () => {
+      class InMemoryChatState {
+        status: 'submitted' | 'streaming' | 'ready' | 'error' = 'ready';
+        error: Error | undefined = undefined;
+        messages: UIMessage[] = [];
+        queuedMessages: UIMessage[] = [];
+        pushMessage = (message: UIMessage) => {
+          this.messages = [...this.messages, message];
+        };
+        popMessage = () => {
+          this.messages = this.messages.slice(0, -1);
+        };
+        replaceMessage = (index: number, message: UIMessage) => {
+          this.messages = [
+            ...this.messages.slice(0, index),
+            message,
+            ...this.messages.slice(index + 1),
+          ];
+        };
+        snapshot = <T>(value: T): T => structuredClone(value);
+      }
+      class TestChat extends AbstractChat<UIMessage> {}
+
+      const state = new InMemoryChatState();
+      let serverError: unknown;
+      const tools = {
+        transferFunds: tool({
+          description: 'Transfer funds',
+          inputSchema: z.object({ amount: z.number() }),
+          needsApproval: true,
+          execute: async () => 'ok',
+        }),
+      };
+
+      let callIndex = 0;
+      const model = new MockLanguageModelV4({
+        doStream: async () => {
+          callIndex += 1;
+          if (callIndex === 1) {
+            return {
+              stream: convertArrayToReadableStream([
+                { type: 'stream-start', warnings: [] },
+                {
+                  type: 'tool-call',
+                  toolCallId: 'tc-0',
+                  toolName: 'transferFunds',
+                  input: JSON.stringify({ amount: 100 }),
+                },
+                {
+                  type: 'tool-call',
+                  toolCallId: 'tc-1',
+                  toolName: 'transferFunds',
+                  input: JSON.stringify({ amount: 200 }),
+                },
+                {
+                  type: 'finish',
+                  finishReason: { unified: 'tool-calls', raw: 'tool_calls' },
+                  usage: testUsage,
+                },
+              ]),
+            };
+          }
+          return {
+            stream: convertArrayToReadableStream([
+              { type: 'stream-start', warnings: [] },
+              { type: 'text-start', id: 't1' },
+              { type: 'text-delta', id: 't1', delta: 'tc-1 transfers $200.' },
+              { type: 'text-end', id: 't1' },
+              {
+                type: 'finish',
+                finishReason: { unified: 'stop', raw: 'stop' },
+                usage: testUsage,
+              },
+            ]),
+          };
+        },
+      });
+
+      const chat = new TestChat({
+        state,
+        sendAutomaticallyWhen:
+          lastAssistantMessageIsCompleteWithApprovalResponses,
+        transport: {
+          sendMessages: async ({ messages }) => {
+            const modelMessages = await convertToModelMessages(messages, {
+              tools,
+              ignoreIncompleteToolCalls: true,
+            });
+            const result = streamText({
+              model,
+              tools,
+              messages: modelMessages,
+              onError: ({ error }) => {
+                serverError = error;
+              },
+            });
+            return result.toUIMessageStream({ originalMessages: messages });
+          },
+          reconnectToStream: async () => null,
+        },
+      });
+
+      await chat.sendMessage({ text: 'Run both transfers' });
+      const [part0] = state.messages[1].parts.filter(isToolUIPart);
+
+      await chat.addToolApprovalResponse({
+        id: part0.approval!.id,
+        approved: true,
+      });
+      await chat.sendMessage({ text: 'What does tc-1 do?' });
+
+      expect(chat.status).toBe('ready');
+      expect(serverError).toBeUndefined();
+      expect(state.messages.at(-1)?.parts).toContainEqual(
+        expect.objectContaining({
+          type: 'text',
+          text: 'tc-1 transfers $200.',
+        }),
+      );
+
+      // Subsequent turns continue to succeed without bricking the thread:
+      await chat.sendMessage({ text: 'Thanks for clarifying.' });
+      expect(chat.status).toBe('ready');
+      expect(serverError).toBeUndefined();
     });
   });
 
