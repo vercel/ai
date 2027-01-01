@@ -62,6 +62,7 @@ const createMockResponse = (options: {
   timestamp?: Date;
   modelId?: string;
   headers?: Record<string, string>;
+  body?: unknown;
   providerMetadata?: Record<string, JSONObject>;
 }) => ({
   text: options.text,
@@ -73,6 +74,7 @@ const createMockResponse = (options: {
     timestamp: options.timestamp ?? new Date(),
     modelId: options.modelId ?? 'test-model-id',
     headers: options.headers ?? {},
+    ...(options.body !== undefined ? { body: options.body } : {}),
   },
   providerMetadata: options.providerMetadata ?? {},
 });
@@ -895,6 +897,7 @@ describe('transcribe', () => {
 
   it('should return response metadata', async () => {
     const testHeaders = { 'x-test': 'value' };
+    const testBody = { id: 'transcript-123', status: 'completed' };
 
     const result = await transcribe({
       model: new MockTranscriptionModelV4({
@@ -904,6 +907,7 @@ describe('transcribe', () => {
             timestamp: testDate,
             modelId: 'test-model',
             headers: testHeaders,
+            body: testBody,
           }),
       }),
       audio: audioData,
@@ -914,6 +918,7 @@ describe('transcribe', () => {
         timestamp: testDate,
         modelId: 'test-model',
         headers: testHeaders,
+        body: testBody,
       },
     ]);
   });

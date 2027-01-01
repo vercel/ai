@@ -161,6 +161,13 @@ console.log(transcript);
               isOptional: true,
               description: 'Response headers.',
             },
+            {
+              name: 'body',
+              type: 'unknown',
+              isOptional: true,
+              description:
+                'Response body (available only for providers that use HTTP requests).',
+            },
           ],
         },
       ],

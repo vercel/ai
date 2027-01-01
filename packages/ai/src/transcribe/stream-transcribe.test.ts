@@ -35,12 +35,14 @@ const testDate = new Date(2024, 0, 1);
 
 const createStreamResponse = (
   parts: TranscriptionModelV4StreamPart[],
+  { body }: { body?: unknown } = {},
 ): Awaited<ReturnType<NonNullable<TranscriptionModelV4['doStream']>>> => ({
   stream: convertArrayToReadableStream(parts),
   response: {
     timestamp: testDate,
     modelId: 'test-model-id',
     headers: { 'x-test': 'value' },
+    ...(body !== undefined ? { body } : {}),
   },
 });
 
@@ -217,6 +219,99 @@ describe('streamTranscription', () => {
       provider: 'mock-provider',
       model: 'mock-model-id',
     });
+  });
+
+  it('should include response body in response metadata', async () => {
+    const testBody = { transcript_id: 'transcript-123' };
+
+    const result = streamTranscription({
+      model: new MockTranscriptionModelV4({
+        doStream: async () =>
+          createStreamResponse(
+            [
+              { type: 'stream-start', warnings: [] },
+              { type: 'finish', text: 'Hello', segments: [] },
+            ],
+            { body: testBody },
+          ),
+      }),
+      audio,
+      inputAudioFormat,
+    });
+
+    await convertAsyncIterableToArray(result.fullStream);
+
+    await expect(result.responses).resolves.toEqual([
+      {
+        timestamp: testDate,
+        modelId: 'test-model-id',
+        headers: { 'x-test': 'value' },
+        body: testBody,
+      },
+    ]);
+  });
+
+  it('should use body from response-metadata stream part', async () => {
+    const initialBody = { stage: 'initial' };
+    const streamBody = { stage: 'stream' };
+
+    const result = streamTranscription({
+      model: new MockTranscriptionModelV4({
+        doStream: async () =>
+          createStreamResponse(
+            [
+              { type: 'stream-start', warnings: [] },
+              { type: 'response-metadata', body: streamBody },
+              { type: 'finish', text: 'Hello', segments: [] },
+            ],
+            { body: initialBody },
+          ),
+      }),
+      audio,
+      inputAudioFormat,
+    });
+
+    await convertAsyncIterableToArray(result.fullStream);
+
+    await expect(result.responses).resolves.toEqual([
+      {
+        timestamp: testDate,
+        modelId: 'test-model-id',
+        headers: { 'x-test': 'value' },
+        body: streamBody,
+      },
+    ]);
+  });
+
+  it('should preserve response body when response-metadata stream part has no body', async () => {
+    const initialBody = { stage: 'initial' };
+
+    const result = streamTranscription({
+      model: new MockTranscriptionModelV4({
+        doStream: async () =>
+          createStreamResponse(
+            [
+              { type: 'stream-start', warnings: [] },
+              { type: 'response-metadata', modelId: 'updated-model-id' },
+              { type: 'finish', text: 'Hello', segments: [] },
+            ],
+            { body: initialBody },
+          ),
+      }),
+      audio,
+      inputAudioFormat,
+    });
+
+    await convertAsyncIterableToArray(result.fullStream);
+
+    await expect(result.responses).resolves.toEqual([
+      {
+        timestamp: testDate,
+        modelId: 'updated-model-id',
+        headers: { 'x-test': 'value' },
+        body: initialBody,
+      },
+    ]);
   });
 
   it('should throw UnsupportedFunctionalityError when doStream is unavailable', () => {
