@@ -2,11 +2,7 @@ import {
   lazySchema,
   zodSchema,
   createJsonResponseHandler,
-  loadOptionalSetting,
-  resolve,
   postJsonToApi,
-  withoutTrailingSlash,
-  withUserAgentSuffix,
   type FetchFunction,
   type Resolvable,
   type WebSocketConstructor,
@@ -14,10 +10,10 @@ import {
 import { z } from './zod';
 import { asGatewayError, GatewayAuthenticationError } from './errors';
 import {
-  GATEWAY_AUTH_METHOD_HEADER,
-  VERCEL_AI_GATEWAY_TEAM_HEADER,
-  VERCEL_OIDC_TOKEN_HEADER,
-} from './gateway-headers';
+  createGatewayContext,
+  getGatewayAuthToken,
+  registerDefaultGateway,
+} from './gateway-context';
 import { parseAuthMethod } from './errors/parse-auth-method';
 import {
   GatewayFetchMetadata,
@@ -64,15 +60,9 @@ import {
 } from './gateway-realtime-model-settings';
 import type { GatewayVideoModelId } from './gateway-video-model-settings';
 import { gatewayTools } from './gateway-tools';
-import {
-  getVercelOidcToken,
-  getVercelRequestId,
-  getVercelRuntimeOidcToken,
-} from './vercel-environment';
 import type { GatewayModelId } from './gateway-language-model-settings';
 import {
   InvalidArgumentError,
-  LoadAPIKeyError,
   type EmbeddingModelV4,
   type Experimental_BatchV4 as BatchV4,
   type ImageModelV4,
@@ -93,7 +83,6 @@ import {
 } from '@ai-sdk/provider';
 import type { GatewayModelOptions } from './gateway-model-options';
 import type { GatewayModelType } from './gateway-model-catalog';
-import { VERSION } from './version';
 import { gatewayFailedResponseHandler } from './gateway-failed-response-handler';
 
 type GatewayTypedModel<
@@ -467,18 +456,6 @@ export interface GatewayProviderSettings {
   };
 }
 
-const AI_GATEWAY_PROTOCOL_VERSION = '0.0.1';
-const DEFAULT_GATEWAY_ORIGIN = 'https://ai-gateway.vercel.sh';
-const DEFAULT_GATEWAY_BASE_URL = `${DEFAULT_GATEWAY_ORIGIN}/v4/ai`;
-
-function isDefaultGatewayOrigin(baseURL: string): boolean {
-  try {
-    return new URL(baseURL).origin === DEFAULT_GATEWAY_ORIGIN;
-  } catch {
-    return false;
-  }
-}
-
 /** Response shape of `POST /v1/realtime/client-secrets`. `expiresAt` is epoch seconds. */
 const gatewayClientSecretResponseSchema = lazySchema(() =>
   zodSchema(
@@ -501,51 +478,13 @@ export function createGateway(
     options.metadataCacheRefreshMillis ?? 1000 * 60 * 5;
   let lastFetchTime = 0;
 
-  const baseURL =
-    withoutTrailingSlash(options.baseURL) ?? DEFAULT_GATEWAY_BASE_URL;
-  const attachVercelOidcHeader = isDefaultGatewayOrigin(baseURL);
-
-  const createAuthHeaders = (auth: {
-    token: string;
-    authMethod: 'api-key' | 'oidc';
-  }) => {
-    const oidcToken = attachVercelOidcHeader
-      ? auth.authMethod === 'oidc'
-        ? auth.token
-        : getVercelRuntimeOidcToken()
-      : undefined;
-
-    return withUserAgentSuffix(
-      {
-        Authorization: `Bearer ${auth.token}`,
-        'ai-gateway-protocol-version': AI_GATEWAY_PROTOCOL_VERSION,
-        [GATEWAY_AUTH_METHOD_HEADER]: auth.authMethod,
-        ...(oidcToken != null ? { [VERCEL_OIDC_TOKEN_HEADER]: oidcToken } : {}),
-        ...(options.teamIdOrSlug != null
-          ? { [VERCEL_AI_GATEWAY_TEAM_HEADER]: options.teamIdOrSlug }
-          : {}),
-        ...options.headers,
-      },
-      `ai-sdk-gateway/${VERSION}`,
-    );
-  };
-
-  const getHeaders = async (
-    onResolved?: (headers: Record<string, string | undefined>) => void,
-  ) => {
-    try {
-      const headers = createAuthHeaders(await getGatewayAuthToken(options));
-      onResolved?.(headers);
-      return headers;
-    } catch (error) {
-      throw GatewayAuthenticationError.createContextualError({
-        apiKeyProvided: false,
-        oidcTokenProvided: false,
-        statusCode: 401,
-        cause: error,
-      });
-    }
-  };
+  const {
+    baseURL,
+    createAuthHeaders,
+    getHeaders,
+    createO11yHeaders,
+    createModelConfig,
+  } = createGatewayContext(options);
 
   const getRealtimeAuthToken = async () => {
     try {
@@ -604,44 +543,8 @@ export function createGateway(
     }
   };
 
-  const createO11yHeaders = () => {
-    const deploymentId = loadOptionalSetting({
-      settingValue: undefined,
-      environmentVariableName: 'VERCEL_DEPLOYMENT_ID',
-    });
-    const environment = loadOptionalSetting({
-      settingValue: undefined,
-      environmentVariableName: 'VERCEL_ENV',
-    });
-    const region = loadOptionalSetting({
-      settingValue: undefined,
-      environmentVariableName: 'VERCEL_REGION',
-    });
-    const projectId = loadOptionalSetting({
-      settingValue: undefined,
-      environmentVariableName: 'VERCEL_PROJECT_ID',
-    });
-
-    return async () => {
-      const requestId = await getVercelRequestId();
-      return {
-        ...(deploymentId && { 'ai-o11y-deployment-id': deploymentId }),
-        ...(environment && { 'ai-o11y-environment': environment }),
-        ...(region && { 'ai-o11y-region': region }),
-        ...(requestId && { 'ai-o11y-request-id': requestId }),
-        ...(projectId && { 'ai-o11y-project-id': projectId }),
-      };
-    };
-  };
-
   const createLanguageModel = (modelId: GatewayModelId) => {
-    return new GatewayLanguageModel(modelId, {
-      provider: 'gateway',
-      baseURL,
-      headers: getHeaders,
-      fetch: options.fetch,
-      o11yHeaders: createO11yHeaders(),
-    });
+    return new GatewayLanguageModel(modelId, createModelConfig());
   };
 
   const createBatch = () =>
@@ -757,78 +660,38 @@ export function createGateway(
   provider.getSpendReport = getSpendReport;
   provider.getGenerationInfo = getGenerationInfo;
   provider.imageModel = (modelId: GatewayImageModelId) => {
-    return new GatewayImageModel(modelId, {
-      provider: 'gateway',
-      baseURL,
-      headers: getHeaders,
-      fetch: options.fetch,
-      o11yHeaders: createO11yHeaders(),
-    });
+    return new GatewayImageModel(modelId, createModelConfig());
   };
   provider.languageModel = createLanguageModel;
   provider.experimental_batch = createBatch;
   const createEmbeddingModel = (modelId: GatewayEmbeddingModelId) => {
-    return new GatewayEmbeddingModel(modelId, {
-      provider: 'gateway',
-      baseURL,
-      headers: getHeaders,
-      fetch: options.fetch,
-      o11yHeaders: createO11yHeaders(),
-    });
+    return new GatewayEmbeddingModel(modelId, createModelConfig());
   };
   provider.embeddingModel = createEmbeddingModel;
   provider.textEmbeddingModel = createEmbeddingModel;
   provider.videoModel = (modelId: GatewayVideoModelId) => {
-    return new GatewayVideoModel(modelId, {
-      provider: 'gateway',
-      baseURL,
-      headers: getHeaders,
-      fetch: options.fetch,
-      o11yHeaders: createO11yHeaders(),
-    });
+    return new GatewayVideoModel(modelId, createModelConfig());
   };
   const createRerankingModel = (modelId: GatewayRerankingModelId) => {
-    return new GatewayRerankingModel(modelId, {
-      provider: 'gateway',
-      baseURL,
-      headers: getHeaders,
-      fetch: options.fetch,
-      o11yHeaders: createO11yHeaders(),
-    });
+    return new GatewayRerankingModel(modelId, createModelConfig());
   };
   provider.rerankingModel = createRerankingModel;
   provider.reranking = createRerankingModel;
   const createDecisionModel = (modelId: GatewayDecisionModelId) => {
-    return new GatewayDecisionModel(modelId, {
-      provider: 'gateway',
-      baseURL,
-      headers: getHeaders,
-      fetch: options.fetch,
-      o11yHeaders: createO11yHeaders(),
-    });
+    return new GatewayDecisionModel(modelId, createModelConfig());
   };
   provider.decisionModel = createDecisionModel;
   provider.decision = createDecisionModel;
   provider.evaluationModel = createDecisionModel;
   provider.evaluation = createDecisionModel;
   const createExtractionModel = (modelId: GatewayExtractionModelId) => {
-    return new GatewayExtractionModel(modelId, {
-      provider: 'gateway',
-      baseURL,
-      headers: getHeaders,
-      fetch: options.fetch,
-      o11yHeaders: createO11yHeaders(),
-    });
+    return new GatewayExtractionModel(modelId, createModelConfig());
   };
   provider.extractionModel = createExtractionModel;
   provider.extraction = createExtractionModel;
   const createSpeechModel = (modelId: GatewaySpeechModelId) => {
     return new GatewaySpeechModel(modelId, {
-      provider: 'gateway',
-      baseURL,
-      headers: getHeaders,
-      fetch: options.fetch,
-      o11yHeaders: createO11yHeaders(),
+      ...createModelConfig(),
       webSocket: options.webSocket,
     });
   };
@@ -860,11 +723,7 @@ export function createGateway(
   ) as GatewaySpeechFactory;
   const createTranscriptionModel = (modelId: GatewayTranscriptionModelId) => {
     return new GatewayTranscriptionModel(modelId, {
-      provider: 'gateway',
-      baseURL,
-      headers: getHeaders,
-      fetch: options.fetch,
-      o11yHeaders: createO11yHeaders(),
+      ...createModelConfig(),
       webSocket: options.webSocket,
     });
   };
@@ -948,57 +807,12 @@ export function createGateway(
   return provider;
 }
 
-export const gateway = createGateway();
+// Deliberately not marked pure: whenever this module is evaluated, the
+// singleton must be registered for `@ai-sdk/gateway/internal`. Bundlers drop
+// the whole module through `"sideEffects": false` when it is unused.
+export const gateway = registerDefaultGateway(createGateway());
 
-/**
- * Resolves the credential for a Gateway request, in this order:
- *
- * 1. The `apiKey` setting (a string, or a callback resolved per request).
- * 2. The `AI_GATEWAY_API_KEY` environment variable.
- * 3. The Vercel OIDC token from `getVercelOidcToken()`. It is available
- *    automatically on Vercel deployments, and locally after `vercel env pull`
- *    or under `vercel dev`.
- *
- * A non-empty configured API key is never replaced by OIDC, even if the key is
- * invalid. An empty string option or environment variable falls through to
- * OIDC; a callback must return a non-empty key. Callers wrap a failure here in a
- * `GatewayAuthenticationError` ("No authentication provided").
- */
-export async function getGatewayAuthToken(
-  options: GatewayProviderSettings,
-): Promise<{ token: string; authMethod: 'api-key' | 'oidc' }> {
-  const resolvedApiKey =
-    typeof options.apiKey === 'string' || options.apiKey == null
-      ? options.apiKey
-      : await resolve(options.apiKey);
-  if (
-    options.apiKey != null &&
-    typeof options.apiKey !== 'string' &&
-    (typeof resolvedApiKey !== 'string' || !resolvedApiKey.trim())
-  ) {
-    throw new LoadAPIKeyError({
-      message: 'AI Gateway API key must be a non-empty string.',
-    });
-  }
-
-  const apiKey = loadOptionalSetting({
-    settingValue: resolvedApiKey,
-    environmentVariableName: 'AI_GATEWAY_API_KEY',
-  });
-
-  if (apiKey) {
-    return {
-      token: apiKey,
-      authMethod: 'api-key',
-    };
-  }
-
-  const oidcToken = await getVercelOidcToken();
-  return {
-    token: oidcToken,
-    authMethod: 'oidc',
-  };
-}
+export { getGatewayAuthToken };
 
 function resolveGatewayRealtimeApi(
   modelId: string,

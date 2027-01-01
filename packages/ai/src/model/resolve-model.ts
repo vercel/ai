@@ -1,4 +1,15 @@
-import { gateway } from '@ai-sdk/gateway';
+import {
+  getGatewayDecisionFallback,
+  getGatewayEmbeddingFallback,
+  getGatewayExtractionFallback,
+  getGatewayImageFallback,
+  getGatewayLanguageFallback,
+  getGatewayRerankingFallback,
+  getGatewaySpeechFallback,
+  getGatewaySpeechTranslationFallback,
+  getGatewayTranscriptionFallback,
+  getGatewayVideoFallback,
+} from '@ai-sdk/gateway/internal';
 import {
   NoSuchModelError,
   type Experimental_DecisionModelV4 as DecisionModelV4,
@@ -41,7 +52,8 @@ export function resolveLanguageModel(
   onWarning?: LogWarningsFunction,
 ): LanguageModelV4 {
   if (typeof model === 'string') {
-    const provider = globalThis.AI_SDK_DEFAULT_PROVIDER ?? gateway;
+    const provider =
+      globalThis.AI_SDK_DEFAULT_PROVIDER ?? getGatewayLanguageFallback();
     return asLanguageModelV4(provider.languageModel(model), onWarning);
   }
 
@@ -59,7 +71,7 @@ export function resolveLanguageModel(
 
 export function resolveEmbeddingModel(model: EmbeddingModel): EmbeddingModelV4 {
   if (typeof model === 'string') {
-    return getGlobalProvider().embeddingModel(model);
+    return getGlobalProvider(getGatewayEmbeddingFallback).embeddingModel(model);
   }
 
   if (!['v4', 'v3', 'v2'].includes(model.specificationVersion)) {
@@ -78,7 +90,9 @@ export function resolveTranscriptionModel(
   model: TranscriptionModel,
 ): TranscriptionModelV4 | undefined {
   if (typeof model === 'string') {
-    return getGlobalProvider().transcriptionModel?.(model);
+    return getGlobalProvider(
+      getGatewayTranscriptionFallback,
+    ).transcriptionModel?.(model);
   }
 
   if (!['v4', 'v3', 'v2'].includes(model.specificationVersion)) {
@@ -99,7 +113,9 @@ export function resolveSpeechTranslationModel(
   if (typeof model === 'string') {
     // Use raw global provider because speechTranslationModel is experimental
     // and not part of the ProviderV4 interface
-    const provider = globalThis.AI_SDK_DEFAULT_PROVIDER ?? gateway;
+    const provider =
+      globalThis.AI_SDK_DEFAULT_PROVIDER ??
+      getGatewaySpeechTranslationFallback();
     // TODO AI SDK v7
     // @ts-expect-error - speechTranslationModel support is experimental
     const speechTranslationModel = provider.speechTranslationModel;
@@ -130,7 +146,7 @@ export function resolveSpeechModel(
   model: SpeechModel,
 ): SpeechModelV4 | undefined {
   if (typeof model === 'string') {
-    return getGlobalProvider().speechModel?.(model);
+    return getGlobalProvider(getGatewaySpeechFallback).speechModel?.(model);
   }
 
   if (!['v4', 'v3', 'v2'].includes(model.specificationVersion)) {
@@ -147,7 +163,7 @@ export function resolveSpeechModel(
 
 export function resolveImageModel(model: ImageModel): ImageModelV4 {
   if (typeof model === 'string') {
-    return getGlobalProvider().imageModel(model);
+    return getGlobalProvider(getGatewayImageFallback).imageModel(model);
   }
 
   if (!['v4', 'v3', 'v2'].includes(model.specificationVersion)) {
@@ -168,7 +184,8 @@ export function resolveVideoModel(
   if (typeof model === 'string') {
     // Use raw global provider because videoModel is experimental
     // and not part of the ProviderV4 interface
-    const provider = globalThis.AI_SDK_DEFAULT_PROVIDER ?? gateway;
+    const provider =
+      globalThis.AI_SDK_DEFAULT_PROVIDER ?? getGatewayVideoFallback();
     // TODO AI SDK v7
     // @ts-expect-error - videoModel support is experimental
     const videoModel = provider.videoModel;
@@ -197,7 +214,7 @@ export function resolveVideoModel(
 
 export function resolveRerankingModel(model: RerankingModel): RerankingModelV4 {
   if (typeof model === 'string') {
-    const provider = getGlobalProvider();
+    const provider = getGlobalProvider(getGatewayRerankingFallback);
     const rerankingModel = provider.rerankingModel;
 
     if (!rerankingModel) {
@@ -229,7 +246,7 @@ export function resolveDecisionModel(model: DecisionModel): DecisionModelV4 {
   if (typeof model === 'string') {
     // Use the original provider so experimental methods and their receiver survive.
     const provider = (globalThis.AI_SDK_DEFAULT_PROVIDER ??
-      gateway) as DecisionProvider;
+      getGatewayDecisionFallback()) as DecisionProvider;
 
     const factory:
       | ((modelId: string) => Exclude<DecisionModel, string>)
@@ -281,7 +298,7 @@ export function resolveExtractionModel(
 ): ExtractionModelV4 {
   if (typeof model === 'string') {
     const provider = (globalThis.AI_SDK_DEFAULT_PROVIDER ??
-      gateway) as ExtractionProvider;
+      getGatewayExtractionFallback()) as ExtractionProvider;
 
     if (typeof provider.extractionModel !== 'function') {
       throw new NoSuchModelError({
@@ -314,8 +331,8 @@ export function resolveExtractionModel(
   return model;
 }
 
-function getGlobalProvider(): ProviderV4 {
-  const provider = globalThis.AI_SDK_DEFAULT_PROVIDER ?? gateway;
+function getGlobalProvider(getFallback: () => ProviderV4): ProviderV4 {
+  const provider = globalThis.AI_SDK_DEFAULT_PROVIDER ?? getFallback();
   return asProviderV4(provider);
 }
 

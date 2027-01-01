@@ -7,7 +7,7 @@ import {
   type ImageModelV4Result,
   type ProviderV4,
 } from '@ai-sdk/provider';
-import { gateway } from '@ai-sdk/gateway';
+import { getGatewayBatchFallback } from '@ai-sdk/gateway/internal';
 import { type ToolSet, withUserAgentSuffix } from '@ai-sdk/provider-utils';
 import { InvalidArgumentError } from '../error/invalid-argument-error';
 import { convertLanguageModelContent } from '../generate-text/convert-language-model-content';
@@ -427,7 +427,9 @@ export function getBatchResults<
 }
 
 function resolveBatchApi(provider?: BatchProvider): BatchV4 {
-  provider ??= asProviderV4(globalThis.AI_SDK_DEFAULT_PROVIDER ?? gateway);
+  provider ??= asProviderV4(
+    globalThis.AI_SDK_DEFAULT_PROVIDER ?? getGatewayBatchFallback(),
+  );
 
   if (isBatchApi(provider)) {
     return provider;
