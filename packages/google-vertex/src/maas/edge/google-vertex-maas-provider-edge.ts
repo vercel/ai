@@ -1,7 +1,7 @@
 import { type FetchFunction, resolve } from '@ai-sdk/provider-utils';
 import {
   type GoogleCredentials,
-  generateAuthToken,
+  generateAuthToken as defaultGenerateAuthToken,
 } from '../../edge/google-vertex-auth-edge';
 import {
   type GoogleVertexMaasProvider,
@@ -18,6 +18,11 @@ export interface GoogleVertexMaasProviderSettings extends GoogleVertexMaasProvid
    * load the credentials.
    */
   googleCredentials?: GoogleCredentials;
+  /**
+   * Optional. Override the Bearer token generator. Defaults to OAuth exchange
+   * with `googleCredentials`.
+   */
+  generateAuthToken?: () => Promise<string>;
 }
 
 /**
@@ -30,9 +35,13 @@ export interface GoogleVertexMaasProviderSettings extends GoogleVertexMaasProvid
 export function createVertexMaas(
   options: GoogleVertexMaasProviderSettings = {},
 ): GoogleVertexMaasProvider {
+  const generateAuthToken =
+    options.generateAuthToken ??
+    (() => defaultGenerateAuthToken(options.googleCredentials));
+
   // Create a custom fetch wrapper that adds auth headers
   const customFetch: FetchFunction = async (url, init) => {
-    const token = await generateAuthToken(options.googleCredentials);
+    const token = await generateAuthToken();
     const resolvedHeaders = await resolve(options.headers);
     const authHeaders = {
       ...resolvedHeaders,
