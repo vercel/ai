@@ -477,6 +477,60 @@ describe('detectMediaType signature matching', () => {
       ).toBe('audio/mpeg');
     });
 
+    it('should detect MP3 with an ID3v2.4 footer from bytes and base64', () => {
+      const mp3WithID3FooterBytes = new Uint8Array([
+        0x49,
+        0x44,
+        0x33, // 'ID3'
+        0x04,
+        0x00, // version 2.4
+        0x10, // flags: footer present
+        0x00,
+        0x00,
+        0x00,
+        0x0a, // size (10 bytes, footer not included)
+        // 10 bytes of ID3 data
+        0x00,
+        0x00,
+        0x00,
+        0x00,
+        0x00,
+        0x00,
+        0x00,
+        0x00,
+        0x00,
+        0x00,
+        // 10-byte footer: '3DI' + version + flags + size
+        0x33,
+        0x44,
+        0x49, // '3DI'
+        0x04,
+        0x00,
+        0x10,
+        0x00,
+        0x00,
+        0x00,
+        0x0a,
+        // MP3 frame header
+        0xff,
+        0xfb,
+        0x00,
+        0x00,
+      ]);
+      expect(
+        detectMediaType({
+          data: mp3WithID3FooterBytes,
+          topLevelType: 'audio',
+        }),
+      ).toBe('audio/mpeg');
+      expect(
+        detectMediaType({
+          data: convertUint8ArrayToBase64(mp3WithID3FooterBytes),
+          topLevelType: 'audio',
+        }),
+      ).toBe('audio/mpeg');
+    });
+
     // Builds an ID3v2-tagged MP3 with a `tagBody`-byte tag and the frame sync
     // placed immediately after the tag.
     const buildID3Mp3 = (tagBody: number): Uint8Array => {
@@ -1061,3 +1115,4 @@ describe('detectMediaType', () => {
     });
   });
 });
+
