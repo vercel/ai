@@ -1171,4 +1171,37 @@ console.log(text);`,
     websiteUrl: 'https://clawfetch.ai',
     npmUrl: 'https://www.npmjs.com/package/@clawfetch/ai-sdk',
   },
+  {
+    slug: 'octen',
+    name: 'Octen',
+    description:
+      'Give a model web search (standard or Premier), news, company and people lookup, place search, official-page lookup, image search, design reference search, page reading by URL and multi-step research with a cited answer, with one function call each.',
+    packageName: '@octen.ai/ai-sdk-tools',
+    tags: ['search', 'web', 'extraction', 'research'],
+    apiKeyEnvName: 'OCTEN_API_KEY',
+    installCommand: {
+      pnpm: 'pnpm add @octen.ai/ai-sdk-tools',
+      npm: 'npm install @octen.ai/ai-sdk-tools',
+      yarn: 'yarn add @octen.ai/ai-sdk-tools',
+      bun: 'bun add @octen.ai/ai-sdk-tools',
+    },
+    codeExample: `import { generateText, isStepCount } from 'ai';
+import { octenNewsSearch, octenWebSearch } from '@octen.ai/ai-sdk-tools';
+
+const { text } = await generateText({
+  model: 'openai/gpt-6.1-terra',
+  prompt: 'What changed in the latest Node.js LTS release? Cite your sources.',
+  tools: {
+    webSearch: octenWebSearch(),
+    newsSearch: octenNewsSearch(),
+  },
+  stopWhen: isStepCount(10),
+});
+
+console.log(text);`,
+    docsUrl: 'https://docs.octen.ai/integrations/vercel-ai-sdk',
+    apiKeyUrl: 'https://octen.ai/platform/api-keys',
+    websiteUrl: 'https://octen.ai',
+    npmUrl: 'https://www.npmjs.com/package/@octen.ai/ai-sdk-tools',
+  },
 ];
