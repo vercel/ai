@@ -1171,4 +1171,36 @@ console.log(text);`,
     websiteUrl: 'https://clawfetch.ai',
     npmUrl: 'https://www.npmjs.com/package/@clawfetch/ai-sdk',
   },
+  {
+    slug: 'biu-x402-payment-evidence',
+    name: 'BIU Payment Evidence',
+    description:
+      'Read-only x402 tools for checking an advertised USDC payment challenge and verifying an existing finalized Circle USDC transfer on Base or Base Sepolia via public RPC quorum. Distinguishes authorization-bound evidence from amount-only matching and never signs or moves funds.',
+    packageName: 'x402-settlement-verifier',
+    tags: ['payments', 'x402', 'verification'],
+    installCommand: {
+      pnpm: 'pnpm add ai x402-settlement-verifier',
+      npm: 'npm install ai x402-settlement-verifier',
+      yarn: 'yarn add ai x402-settlement-verifier',
+      bun: 'bun add ai x402-settlement-verifier',
+    },
+    codeExample: `import { generateText, gateway, isStepCount, tool, jsonSchema } from 'ai';
+import { toVercelAiTools } from 'x402-settlement-verifier/agent-tools';
+
+// Read-only x402 tools using public Base / Base Sepolia RPC quorum (no wallet or BIU API key).
+const tools = toVercelAiTools({ tool, jsonSchema });
+
+const { text } = await generateText({
+  model: gateway('openai/gpt-5-mini'),
+  tools,
+  stopWhen: isStepCount(3),
+  prompt:
+    'Verify the existing Base Sepolia (eip155:84532) Circle USDC settlement for transaction 0x6bfdb4197b545999a38e90e02370c69d85d351f2e6fb558a0cc9a4e3c7336eec paying 1000 atomic USDC from 0x5c2ff2126359b7acdd73b49b744508d4672875af to 0x000000000000000000000000000000000000dEaD with authorizationNonce 0x5407983eab22706a4724b8e9b1eae89225404a3fb2f39eb1b169aa2833502863. Report verdict and boundBy only; never send funds.',
+});
+
+console.log(text);`,
+    docsUrl: 'https://usebiu.com/vercel-ai-sdk.html',
+    websiteUrl: 'https://usebiu.com/',
+    npmUrl: 'https://www.npmjs.com/package/x402-settlement-verifier',
+  },
 ];
