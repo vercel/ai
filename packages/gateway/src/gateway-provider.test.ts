@@ -2016,4 +2016,15 @@ describe('GatewayProvider', () => {
       expect(model).toBeDefined();
     });
   });
+
+  it('should annotate the default gateway singleton as pure for tree-shaking', async () => {
+    const { readFileSync } = await import('node:fs');
+    const source = readFileSync(
+      new URL('./gateway-provider.ts', import.meta.url),
+      'utf8',
+    );
+    expect(source).toMatch(
+      /export const gateway = \/\*\s*(?:@__PURE__|#__PURE__)\s*\*\/ createGateway\(\);/,
+    );
+  });
 });

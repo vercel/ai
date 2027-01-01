@@ -948,7 +948,7 @@ export function createGateway(
   return provider;
 }
 
-export const gateway = createGateway();
+export const gateway = /* @__PURE__ */ createGateway();
 
 /**
  * Resolves the credential for a Gateway request, in this order:
