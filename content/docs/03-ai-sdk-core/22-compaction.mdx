@@ -248,6 +248,42 @@ const agent = new ToolLoopAgent({
 });
 ```
 
+## Keeping a Summary Across Chat Turns
+
+A summary created in `prepareStep` carries over to later steps in the same
+call. It doesn't update the `UIMessage[]` you save for display. Rebuilding
+the next prompt from the full UI history can summarize the same turns again.
+
+Keep a separate `ModelMessage[]` for the agent on the server. Set
+`include: { requestMessages: true }` on the `ToolLoopAgent` above to capture
+each step's input. For a text chat, start with an empty array and pass the
+saved messages and just the new user text on each turn.
+
+```ts
+import type { ModelMessage } from 'ai';
+
+async function runTurn(saved: ModelMessage[], userText: string) {
+  const { text, finalStep } = await agent.generate({
+    messages: [...saved, { role: 'user', content: userText }],
+  });
+
+  const input = finalStep.request.messages;
+  if (!input) throw new Error('Enable include.requestMessages on the agent.');
+
+  return {
+    text,
+    messages: [...input, ...finalStep.response.messages],
+  };
+}
+```
+
+Replace the saved messages for this chat with the returned `messages`. The
+final request already includes the summary and any earlier tool exchanges
+that survived compaction. Appending `result.responseMessages` from all steps
+would add those exchanges twice. If a user edits an earlier turn or
+regenerates a reply, rebuild from the relevant history or restore a snapshot
+from before that turn.
+
 ## Prompt Caching and OpenAI `store: true`
 
 - **Prompt caching:** `tools` and `system`/`instructions` stay cache-warm across
