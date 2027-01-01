@@ -60,7 +60,7 @@ Look up the current agent, tool, and type-safety APIs in the bundled docs (`node
 
 ## Client & UI Code: Import from `ai/ui`
 
-When writing client-side or browser-only UI code (components, hooks, transports, message renderers, or UI stream readers), prefer importing from `ai/ui` instead of `ai`:
+When the agent runs on a server, prefer importing from `ai/ui` instead of `ai` in client-side UI code (components, hooks, transports, message renderers, or UI stream readers). If the agent itself runs in the browser, importing everything from `ai` is fine. For example, for a server agent:
 
 ```tsx
 import { useChat } from '@ai-sdk/react';
@@ -73,8 +73,8 @@ import {
 ```
 
 - **Use `ai/ui` for client/UI modules**: client chat transports, `AbstractChat`, UI message guards and types, stream readers, and client UI helpers. Check `node_modules/ai/dist/ui/index.d.ts` when verifying exact exports.
-- **Keep server-only APIs on `ai`**: model generation (`generateText`, `streamText`), agents (`ToolLoopAgent`), `convertToModelMessages`, stream response builders, `DirectChatTransport`, and `gateway` belong on the server.
-- **Why**: `ai/ui` excludes server-only generation code, `@ai-sdk/gateway`, and `@vercel/oidc`, keeping browser bundles smaller and easier for bundlers (including Turbopack) to tree-shake. Shared types with `ai` are identical.
+- **Import APIs that are not included in `ai/ui` from `ai`**: model generation (`generateText`, `streamText`), agents (`ToolLoopAgent`), `convertToModelMessages`, stream response builders, `DirectChatTransport`, and `gateway` are not included in the `ai/ui` subpath. Apps that run agents in the browser should import `ToolLoopAgent` and `DirectChatTransport` from `ai`.
+- **Why**: `ai/ui` excludes generation code, `@ai-sdk/gateway`, and `@vercel/oidc`, keeping browser bundles smaller and easier for bundlers (including Turbopack) to tree-shake. Shared types with `ai` are identical.
 
 ## DevTools
 
