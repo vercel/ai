@@ -703,15 +703,17 @@ export function buildDiscoveryUrls(
 function assertMetadataIssuerMatches(
   metadata: AuthorizationServerMetadata,
   expectedIssuer: string,
+  exactIssuer?: string,
 ): void {
   const issuerMatches =
     metadata.issuer === expectedIssuer ||
+    (exactIssuer !== undefined && metadata.issuer === exactIssuer) ||
     (expectedIssuer === new URL(expectedIssuer).origin &&
       metadata.issuer === `${expectedIssuer}/`);
 
   if (!issuerMatches) {
     throw new MCPClientOAuthError({
-      message: `OAuth authorization server metadata issuer ${metadata.issuer} does not match expected issuer ${expectedIssuer}`,
+      message: `OAuth authorization server metadata issuer ${metadata.issuer} does not match expected issuer ${exactIssuer ?? expectedIssuer}`,
     });
   }
 }
@@ -730,7 +732,15 @@ export async function discoverAuthorizationServerMetadata(
 ): Promise<AuthorizationServerMetadata | undefined> {
   const headers = { 'MCP-Protocol-Version': protocolVersion };
 
-  const authorizationServerOrigin = new URL(authorizationServerUrl).origin;
+  const parsedAuthorizationServerUrl = new URL(authorizationServerUrl);
+  const authorizationServerOrigin = parsedAuthorizationServerUrl.origin;
+  const exactPathIssuer =
+    parsedAuthorizationServerUrl.pathname !== '/' &&
+    parsedAuthorizationServerUrl.pathname.endsWith('/')
+      ? `${authorizationServerOrigin}${parsedAuthorizationServerUrl.pathname}`
+      : undefined;
+  const strippedPathIssuer =
+    exactPathIssuer !== undefined ? exactPathIssuer.slice(0, -1) : undefined;
   const urlsToTry = buildDiscoveryUrls(authorizationServerUrl);
 
   // Check all candidates before any request so discovery cannot bypass an
@@ -767,17 +777,20 @@ export async function discoverAuthorizationServerMetadata(
       );
     }
 
+    const exactIssuer =
+      expectedIssuer === strippedPathIssuer ? exactPathIssuer : undefined;
+
     if (type === 'oauth') {
       const metadata = OAuthMetadataSchema.parse(
         await parseOAuthResponse(response),
       );
-      assertMetadataIssuerMatches(metadata, expectedIssuer);
+      assertMetadataIssuerMatches(metadata, expectedIssuer, exactIssuer);
       return metadata;
     } else {
       const metadata = OpenIdProviderDiscoveryMetadataSchema.parse(
         await parseOAuthResponse(response),
       );
-      assertMetadataIssuerMatches(metadata, expectedIssuer);
+      assertMetadataIssuerMatches(metadata, expectedIssuer, exactIssuer);
 
       // MCP spec requires OIDC providers to support S256 PKCE
       if (!metadata.code_challenge_methods_supported?.includes('S256')) {
