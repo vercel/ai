@@ -88,6 +88,33 @@ You can use the following optional settings to customize the AssemblyAI provider
   API key that is being sent using the `Authorization` header.
   It defaults to the `ASSEMBLYAI_API_KEY` environment variable.
 
+- **region** _'us' | 'eu'_
+
+  AssemblyAI data residency region. Defaults to `'us'`. Selects the regional
+  hosts for pre-recorded transcription (`api.eu.assemblyai.com`), streaming
+  transcription (`streaming.eu.assemblyai.com`), and text-to-speech
+  (`tts.eu.assemblyai.com`). Explicit `baseURL`, `streamingBaseURL`, or
+  `speechBaseURL` overrides the regional default for that endpoint.
+
+- **baseURL** _string_
+
+  Use a different URL prefix for pre-recorded transcription API calls (such as
+  proxies or the EU endpoint). Defaults to `https://api.assemblyai.com` (or
+  `https://api.eu.assemblyai.com` when `region: 'eu'`), or the
+  `ASSEMBLYAI_BASE_URL` environment variable.
+
+- **streamingBaseURL** _string_
+
+  Use a different WebSocket URL prefix for streaming transcription. Defaults to
+  `wss://streaming.assemblyai.com` (or `wss://streaming.eu.assemblyai.com` when
+  `region: 'eu'`).
+
+- **speechBaseURL** _string_
+
+  Use a different URL prefix for text-to-speech API calls. Defaults to
+  `https://tts.us.assemblyai.com` (or `https://tts.eu.assemblyai.com` when
+  `region: 'eu'`).
+
 - **headers** _Record&lt;string,string&gt;_
 
   Custom headers to include in the requests.
