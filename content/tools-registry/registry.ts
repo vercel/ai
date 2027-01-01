@@ -1171,4 +1171,44 @@ console.log(text);`,
     websiteUrl: 'https://clawfetch.ai',
     npmUrl: 'https://www.npmjs.com/package/@clawfetch/ai-sdk',
   },
+  {
+    slug: 'vernot',
+    name: 'VERNOT',
+    description:
+      "Signs every tool call and result with the agent's own post-quantum key (ML-DSA-44) into a tamper-evident trail anyone can verify offline.",
+    packageName: '@vernotprotocol/sdk',
+    tags: ['security', 'audit', 'agents'],
+    installCommand: {
+      pnpm: 'pnpm add @vernotprotocol/sdk',
+      npm: 'npm install @vernotprotocol/sdk',
+      yarn: 'yarn add @vernotprotocol/sdk',
+      bun: 'bun add @vernotprotocol/sdk',
+    },
+    codeExample: `import { generateText, isStepCount, tool } from 'ai';
+import { z } from 'zod';
+import { Trail, loadOrCreateIdentity, vernotTools } from '@vernotprotocol/sdk';
+
+const identity = await loadOrCreateIdentity();
+const trail = new Trail({ identity, peers: [] });
+
+const getRate = tool({
+  description: 'Freight rate quote between two cities',
+  inputSchema: z.object({ origin: z.string(), destination: z.string() }),
+  execute: async ({ origin, destination }) => ({ origin, destination, rateUsd: 1850 }),
+});
+
+const { text } = await generateText({
+  model: 'openai/gpt-5-mini',
+  prompt: 'Quote Chicago to Dallas',
+  tools: vernotTools({ getRate }, trail), // signs every call and result
+  stopWhen: isStepCount(3),
+});
+
+await trail.output(text);
+await trail.flush();
+console.log(trail.records.length, 'signed records');`,
+    docsUrl: 'https://vernot.dev/vercel-ai-sdk',
+    websiteUrl: 'https://cipherandrow.com',
+    npmUrl: 'https://www.npmjs.com/package/@vernotprotocol/sdk',
+  },
 ];
