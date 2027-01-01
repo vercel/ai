@@ -149,6 +149,23 @@ type MakeRequestOptions = {
   messageId?: string;
 } & ChatRequestOptions;
 
+type ChatMessageInput<UI_MESSAGE extends UIMessage> =
+  | (CreateUIMessage<UI_MESSAGE> & {
+      text?: never;
+      files?: never;
+    })
+  | {
+      text: string;
+      files?: FileList | FileUIPart[];
+      metadata?: InferUIMessageMetadata<UI_MESSAGE>;
+      parts?: never;
+    }
+  | {
+      files: FileList | FileUIPart[];
+      metadata?: InferUIMessageMetadata<UI_MESSAGE>;
+      parts?: never;
+    };
+
 export interface ChatState<UI_MESSAGE extends UIMessage> {
   status: ChatStatus;
 
@@ -165,6 +182,14 @@ export interface ChatState<UI_MESSAGE extends UIMessage> {
    * queue in the chat, without change notifications.
    */
   experimental_queuedMessages?: UI_MESSAGE[];
+
+  /**
+   * Experimental. Messages that were sent with
+   * `experimental_sendSteeringMessage` and wait to be added to the response in
+   * progress. States that don't implement it keep them in the chat, without
+   * change notifications.
+   */
+  experimental_queuedSteeringMessages?: UI_MESSAGE[];
 
   snapshot: <T>(thing: T) => T;
 }
@@ -292,6 +317,10 @@ export abstract class AbstractChat<UI_MESSAGE extends UIMessage> {
   private queueEnabled: boolean;
   private queuedMessagesFallback: UI_MESSAGE[] = [];
   private queuedMessageOptions = new Map<string, ChatRequestOptions>();
+  private queuedSteeringMessagesFallback: UI_MESSAGE[] = [];
+  private queuedSteeringMessageOptions = new Map<string, ChatRequestOptions>();
+  // settles when all steering messages sent so far are delivered or queued:
+  private steeringOutcomes: Promise<unknown> = Promise.resolve();
   // a stop or an error pauses the queue. a paused response is not waiting for
   // the user, so resuming the queue skips that check:
   private isQueuePaused = false;
@@ -405,6 +434,209 @@ export abstract class AbstractChat<UI_MESSAGE extends UIMessage> {
   }
 
   /**
+   * Experimental. Messages that were sent with
+   * `experimental_sendSteeringMessage` and wait to be added to the response in
+   * progress, in the order they were sent.
+   */
+  get experimental_queuedSteeringMessages(): UI_MESSAGE[] {
+    return (
+      this.state.experimental_queuedSteeringMessages ??
+      this.queuedSteeringMessagesFallback
+    );
+  }
+
+  private setQueuedSteeringMessages(
+    experimental_queuedSteeringMessages: UI_MESSAGE[],
+  ) {
+    if ('experimental_queuedSteeringMessages' in this.state) {
+      this.state.experimental_queuedSteeringMessages =
+        experimental_queuedSteeringMessages;
+    } else {
+      this.queuedSteeringMessagesFallback = experimental_queuedSteeringMessages;
+    }
+  }
+
+  /**
+   * Experimental. Adds a user message to the response in progress with
+   * steering, at its next step. The transport sends it with
+   * `experimental_steerMessage`. A message that is not added, e.g. because the
+   * response finished first, is queued and sent after the response like a
+   * queued message. Without a response in progress, the message is sent like
+   * with `sendMessage`.
+   */
+  experimental_sendSteeringMessage = async (
+    message: ChatMessageInput<UI_MESSAGE>,
+    options?: ChatRequestOptions,
+  ): Promise<void> => {
+    if (!this.isRequestInProgress()) {
+      await this.sendMessage(message, options);
+      return;
+    }
+
+    // messages with parts are sent synchronously:
+    const uiMessage =
+      'text' in message || 'files' in message
+        ? await this.createUIMessageFromTextAndFiles(message)
+        : message;
+
+    if (uiMessage == null) {
+      return;
+    }
+
+    const steeringMessage = {
+      ...uiMessage,
+      id: uiMessage.id ?? this.generateId(),
+      role: uiMessage.role ?? 'user',
+      metadata: message.metadata,
+    } as UI_MESSAGE;
+
+    if (options != null) {
+      this.queuedSteeringMessageOptions.set(steeringMessage.id, options);
+    }
+    this.setQueuedSteeringMessages([
+      ...this.experimental_queuedSteeringMessages,
+      steeringMessage,
+    ]);
+
+    const earlierOutcomes = this.steeringOutcomes;
+    const isQueued = this.steerMessage(
+      steeringMessage,
+      options,
+      earlierOutcomes,
+    );
+    this.steeringOutcomes = Promise.all([earlierOutcomes, isQueued]);
+
+    if (await isQueued) {
+      await this.settleQueue();
+    }
+  };
+
+  private async steerMessage(
+    message: UI_MESSAGE,
+    options: ChatRequestOptions | undefined,
+    earlierOutcomes: Promise<unknown>,
+  ): Promise<boolean> {
+    let isDelivered = false;
+    try {
+      const outcome = await this.transport.experimental_steerMessage?.({
+        chatId: this.id,
+        message,
+        ...options,
+      });
+      isDelivered = outcome?.type === 'delivered';
+    } catch (error) {
+      if (this.onError && error instanceof Error) {
+        this.onError(error);
+      }
+    }
+
+    // messages that were not added are queued in the order they were steered,
+    // also when their outcomes arrive in a different order:
+    if (!isDelivered) {
+      await earlierOutcomes;
+    }
+
+    this.queuedSteeringMessageOptions.delete(message.id);
+
+    // removing the message, editing a message or regenerating drops it:
+    if (
+      !this.experimental_queuedSteeringMessages.some(
+        queued => queued.id === message.id,
+      )
+    ) {
+      return false;
+    }
+
+    this.setQueuedSteeringMessages(
+      this.experimental_queuedSteeringMessages.filter(
+        queued => queued.id !== message.id,
+      ),
+    );
+
+    if (isDelivered) {
+      return false;
+    }
+
+    // a message that was not added is sent after the response like a queued
+    // message, so a stop or an error keeps it in the paused queue:
+    if (options != null) {
+      this.queuedMessageOptions.set(message.id, options);
+    }
+    this.setQueuedMessages([...this.experimental_queuedMessages, message]);
+
+    return true;
+  }
+
+  /**
+   * Experimental. Removes a steering message that waits to be added to the
+   * response in progress. The transport removes it with
+   * `experimental_removeSteeringMessage`. A message that was already added to
+   * a step can't be removed and is shown in the response.
+   */
+  experimental_removeQueuedSteeringMessage = async (
+    id: string,
+  ): Promise<void> => {
+    if (
+      !this.experimental_queuedSteeringMessages.some(
+        message => message.id === id,
+      )
+    ) {
+      return;
+    }
+
+    const options = this.queuedSteeringMessageOptions.get(id);
+
+    this.setQueuedSteeringMessages(
+      this.experimental_queuedSteeringMessages.filter(
+        message => message.id !== id,
+      ),
+    );
+
+    try {
+      await this.transport.experimental_removeSteeringMessage?.({
+        chatId: this.id,
+        messageId: id,
+        ...options,
+      });
+    } catch (error) {
+      if (this.onError && error instanceof Error) {
+        this.onError(error);
+      }
+    }
+  };
+
+  /**
+   * Experimental. Adds a steering message that waits for the next step to the
+   * response in progress right away, by interrupting the current model call
+   * when it has not produced any output yet. Otherwise the message is added at
+   * the next step.
+   */
+  experimental_sendQueuedSteeringMessageNow = async (
+    id: string,
+  ): Promise<void> => {
+    const message = this.experimental_queuedSteeringMessages.find(
+      queued => queued.id === id,
+    );
+
+    if (message == null) {
+      return;
+    }
+
+    try {
+      await this.transport.experimental_steerMessage?.({
+        chatId: this.id,
+        message,
+        interrupt: true,
+        ...this.queuedSteeringMessageOptions.get(id),
+      });
+    } catch (error) {
+      if (this.onError && error instanceof Error) {
+        this.onError(error);
+      }
+    }
+  };
+
+  /**
    * Experimental. Removes a queued message so it is not sent.
    */
   experimental_removeQueuedMessage = (id: string): void => {
@@ -475,6 +707,9 @@ export abstract class AbstractChat<UI_MESSAGE extends UIMessage> {
   // messages were sent after, so they are dropped together with the response
   // in progress:
   private clearQueueForHistoryChange(): Promise<void> | undefined {
+    this.queuedSteeringMessageOptions.clear();
+    this.setQueuedSteeringMessages([]);
+
     if (!this.queueEnabled) {
       return;
     }
@@ -586,6 +821,37 @@ export abstract class AbstractChat<UI_MESSAGE extends UIMessage> {
     this.state.messages = messages;
   }
 
+  // a stop while files are converted cancels the message:
+  private async createUIMessageFromTextAndFiles(message: {
+    text?: string;
+    files?: FileList | FileUIPart[];
+  }): Promise<CreateUIMessage<UI_MESSAGE> | undefined> {
+    const abortController = new AbortController();
+    this.pendingMessagePreparations.add(abortController);
+
+    let fileParts: FileUIPart[];
+    try {
+      fileParts = Array.isArray(message.files)
+        ? message.files
+        : await convertFileListToFileUIParts(message.files);
+    } finally {
+      this.pendingMessagePreparations.delete(abortController);
+    }
+
+    if (abortController.signal.aborted) {
+      return undefined;
+    }
+
+    return {
+      parts: [
+        ...fileParts,
+        ...(message.text != null
+          ? [{ type: 'text' as const, text: message.text }]
+          : []),
+      ],
+    } as UI_MESSAGE;
+  }
+
   /**
    * Appends or replaces a user message to the chat list. This triggers the API call to fetch
    * the assistant's response.
@@ -593,25 +859,7 @@ export abstract class AbstractChat<UI_MESSAGE extends UIMessage> {
    * If a messageId is provided, the message will be replaced.
    */
   sendMessage = async (
-    message?:
-      | (CreateUIMessage<UI_MESSAGE> & {
-          text?: never;
-          files?: never;
-          messageId?: string;
-        })
-      | {
-          text: string;
-          files?: FileList | FileUIPart[];
-          metadata?: InferUIMessageMetadata<UI_MESSAGE>;
-          parts?: never;
-          messageId?: string;
-        }
-      | {
-          files: FileList | FileUIPart[];
-          metadata?: InferUIMessageMetadata<UI_MESSAGE>;
-          parts?: never;
-          messageId?: string;
-        },
+    message?: ChatMessageInput<UI_MESSAGE> & { messageId?: string },
     options?: ChatRequestOptions,
   ): Promise<void> => {
     if (message == null) {
@@ -651,35 +899,14 @@ export abstract class AbstractChat<UI_MESSAGE extends UIMessage> {
       return;
     }
 
-    let uiMessage: CreateUIMessage<UI_MESSAGE>;
+    // messages with parts are sent synchronously:
+    const uiMessage =
+      'text' in message || 'files' in message
+        ? await this.createUIMessageFromTextAndFiles(message)
+        : message;
 
-    if ('text' in message || 'files' in message) {
-      const abortController = new AbortController();
-      this.pendingMessagePreparations.add(abortController);
-
-      let fileParts: FileUIPart[];
-      try {
-        fileParts = Array.isArray(message.files)
-          ? message.files
-          : await convertFileListToFileUIParts(message.files);
-      } finally {
-        this.pendingMessagePreparations.delete(abortController);
-      }
-
-      if (abortController.signal.aborted) {
-        return;
-      }
-
-      uiMessage = {
-        parts: [
-          ...fileParts,
-          ...('text' in message && message.text != null
-            ? [{ type: 'text' as const, text: message.text }]
-            : []),
-        ],
-      } as UI_MESSAGE;
-    } else {
-      uiMessage = message;
+    if (uiMessage == null) {
+      return;
     }
 
     if (

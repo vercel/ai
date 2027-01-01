@@ -7173,4 +7173,646 @@ describe('Chat', () => {
       expect(chat.experimental_queuedMessages).toEqual([]);
     });
   });
+
+  describe('experimental_sendSteeringMessage', () => {
+    type SteerCall = {
+      chatId: string;
+      id: string;
+      text: string;
+      interrupt: boolean | undefined;
+      body: unknown;
+      headers: unknown;
+      resolve: (outcome: { type: 'delivered' | 'not-delivered' }) => void;
+      reject: (error: Error) => void;
+    };
+
+    function createSteeringTransport({
+      canSteer = true,
+      removeError,
+    }: { canSteer?: boolean; removeError?: Error } = {}) {
+      const requests: Array<{
+        messages: string[];
+        body: unknown;
+        controller: ReadableStreamDefaultController<UIMessageChunk>;
+      }> = [];
+      const steers: SteerCall[] = [];
+      const removes: Array<{
+        chatId: string;
+        messageId: string;
+        body: unknown;
+        headers: unknown;
+      }> = [];
+
+      const transport: ChatTransport<UIMessage> = {
+        sendMessages: async ({ messages, body }) =>
+          new ReadableStream<UIMessageChunk>({
+            start(controller) {
+              requests.push({
+                messages: messages.map(
+                  message => `${message.role}: ${getMessageText(message)}`,
+                ),
+                body,
+                controller,
+              });
+            },
+          }),
+        reconnectToStream: async () => null,
+        ...(canSteer
+          ? {
+              experimental_steerMessage: ({
+                chatId,
+                message,
+                interrupt,
+                body,
+                headers,
+              }) =>
+                new Promise((resolve, reject) => {
+                  steers.push({
+                    chatId,
+                    id: message.id,
+                    text: getMessageText(message),
+                    interrupt,
+                    body,
+                    headers,
+                    resolve,
+                    reject,
+                  });
+                }),
+              experimental_removeSteeringMessage: async ({
+                chatId,
+                messageId,
+                body,
+                headers,
+              }) => {
+                removes.push({ chatId, messageId, body, headers });
+                if (removeError != null) {
+                  throw removeError;
+                }
+              },
+            }
+          : {}),
+      };
+
+      const startAnswer = (index: number, text: string) => {
+        const { controller } = requests[index];
+        controller.enqueue({ type: 'start' });
+        controller.enqueue({ type: 'start-step' });
+        controller.enqueue({ type: 'text-start', id: `text-${index}` });
+        controller.enqueue({
+          type: 'text-delta',
+          id: `text-${index}`,
+          delta: text,
+        });
+      };
+
+      const finishAnswer = (index: number) => {
+        const { controller } = requests[index];
+        controller.enqueue({ type: 'text-end', id: `text-${index}` });
+        controller.enqueue({ type: 'finish-step' });
+        controller.enqueue({ type: 'finish', finishReason: 'stop' });
+        controller.close();
+      };
+
+      const answer = (index: number, text: string) => {
+        startAnswer(index, text);
+        finishAnswer(index);
+      };
+
+      const waitForRequest = (count: number) =>
+        vi.waitFor(() => expect(requests).toHaveLength(count));
+
+      const waitForSteer = (count: number) =>
+        vi.waitFor(() => expect(steers).toHaveLength(count));
+
+      return {
+        transport,
+        requests,
+        steers,
+        removes,
+        startAnswer,
+        finishAnswer,
+        answer,
+        waitForRequest,
+        waitForSteer,
+      };
+    }
+
+    function createSteeringChat(
+      transport: ChatTransport<UIMessage>,
+      init: Partial<ChatInit<UIMessage>> = {},
+    ) {
+      return new TestChat({
+        id: '123',
+        generateId: mockId(),
+        transport,
+        ...init,
+      });
+    }
+
+    async function startResponse(
+      chat: TestChat,
+      helpers: ReturnType<typeof createSteeringTransport>,
+    ) {
+      const sent = chat.sendMessage({ text: 'weather in paris' });
+      await helpers.waitForRequest(1);
+      helpers.startAnswer(0, 'checking');
+      await vi.waitFor(() => expect(chat.status).toBe('streaming'));
+      return { sent };
+    }
+
+    it('should send the message like sendMessage when no response is in progress', async () => {
+      const helpers = createSteeringTransport();
+      const chat = createSteeringChat(helpers.transport);
+
+      const sent = chat.experimental_sendSteeringMessage({ text: 'hello' });
+      await helpers.waitForRequest(1);
+      helpers.answer(0, 'hi');
+      await sent;
+
+      expect(helpers.steers).toEqual([]);
+      expect(helpers.requests[0].messages).toEqual(['user: hello']);
+      expect(chat.experimental_queuedSteeringMessages).toEqual([]);
+    });
+
+    it('should add a delivered message to the response in progress', async () => {
+      const helpers = createSteeringTransport();
+      const chat = createSteeringChat(helpers.transport);
+      const { sent } = await startResponse(chat, helpers);
+
+      const steered = chat.experimental_sendSteeringMessage({
+        text: 'paris texas',
+      });
+      await helpers.waitForSteer(1);
+
+      const [queued] = chat.experimental_queuedSteeringMessages;
+      expect(chat.experimental_queuedSteeringMessages).toHaveLength(1);
+      expect(queued).toMatchObject({
+        role: 'user',
+        parts: [{ type: 'text', text: 'paris texas' }],
+      });
+      expect(helpers.steers[0]).toMatchObject({
+        chatId: '123',
+        id: queued.id,
+        text: 'paris texas',
+      });
+
+      helpers.requests[0].controller.enqueue({
+        type: 'steering-message',
+        id: queued.id,
+        parts: [{ type: 'text', text: 'paris texas' }],
+      });
+      helpers.steers[0].resolve({ type: 'delivered' });
+      await steered;
+
+      expect(chat.experimental_queuedSteeringMessages).toEqual([]);
+      expect(chat.experimental_queuedMessages).toEqual([]);
+
+      helpers.finishAnswer(0);
+      await sent;
+      await vi.waitFor(() => expect(chat.status).toBe('ready'));
+
+      expect(helpers.requests).toHaveLength(1);
+      expect(
+        chat.lastMessage?.parts.find(part => part.type === 'steering-message'),
+      ).toEqual({
+        type: 'steering-message',
+        id: queued.id,
+        parts: [{ type: 'text', text: 'paris texas' }],
+      });
+    });
+
+    it('should send a message that was not delivered after the response', async () => {
+      const helpers = createSteeringTransport();
+      const chat = createSteeringChat(helpers.transport);
+      const { sent } = await startResponse(chat, helpers);
+
+      const steered = chat.experimental_sendSteeringMessage({
+        text: 'and london',
+      });
+      await helpers.waitForSteer(1);
+
+      helpers.steers[0].resolve({ type: 'not-delivered' });
+      await vi.waitFor(() =>
+        expect(chat.experimental_queuedMessages.map(getMessageText)).toEqual([
+          'and london',
+        ]),
+      );
+      expect(chat.experimental_queuedSteeringMessages).toEqual([]);
+      expect(helpers.requests).toHaveLength(1);
+
+      helpers.finishAnswer(0);
+      await helpers.waitForRequest(2);
+      expect(chat.experimental_queuedMessages).toEqual([]);
+
+      helpers.answer(1, 'rainy');
+      await Promise.all([sent, steered]);
+
+      expect(helpers.requests[1].messages).toEqual([
+        'user: weather in paris',
+        'assistant: checking',
+        'user: and london',
+      ]);
+    });
+
+    it('should send a message after the response when it was not delivered because the response finished first', async () => {
+      const helpers = createSteeringTransport();
+      const chat = createSteeringChat(helpers.transport);
+      const { sent } = await startResponse(chat, helpers);
+
+      const steered = chat.experimental_sendSteeringMessage({
+        text: 'and london',
+      });
+      await helpers.waitForSteer(1);
+
+      helpers.finishAnswer(0);
+      await sent;
+      await vi.waitFor(() => expect(chat.status).toBe('ready'));
+
+      helpers.steers[0].resolve({ type: 'not-delivered' });
+      await helpers.waitForRequest(2);
+
+      helpers.answer(1, 'rainy');
+      await steered;
+
+      expect(helpers.requests[1].messages).toEqual([
+        'user: weather in paris',
+        'assistant: checking',
+        'user: and london',
+      ]);
+    });
+
+    it('should keep a message that was not delivered after a stop in the paused queue without sending it', async () => {
+      const helpers = createSteeringTransport();
+      const chat = createSteeringChat(helpers.transport);
+      const { sent } = await startResponse(chat, helpers);
+
+      const steered = chat.experimental_sendSteeringMessage({
+        text: 'and london',
+      });
+      await helpers.waitForSteer(1);
+
+      await chat.stop();
+      await sent;
+
+      helpers.steers[0].resolve({ type: 'not-delivered' });
+      await steered;
+      await vi.advanceTimersByTimeAsync(0);
+
+      expect(chat.experimental_queuedSteeringMessages).toEqual([]);
+      expect(chat.experimental_queuedMessages.map(getMessageText)).toEqual([
+        'and london',
+      ]);
+      expect(helpers.requests).toHaveLength(1);
+    });
+
+    it('should drop waiting messages when the history changes and ignore their outcome', async () => {
+      const helpers = createSteeringTransport();
+      const chat = createSteeringChat(helpers.transport, {
+        experimental_queue: true,
+      });
+      const { sent } = await startResponse(chat, helpers);
+
+      const steered = chat.experimental_sendSteeringMessage({
+        text: 'and london',
+      });
+      await helpers.waitForSteer(1);
+
+      const regenerated = chat.regenerate();
+      await sent;
+      expect(chat.experimental_queuedSteeringMessages).toEqual([]);
+
+      await helpers.waitForRequest(2);
+      helpers.answer(1, 'sunny');
+      await regenerated;
+
+      helpers.steers[0].resolve({ type: 'not-delivered' });
+      await steered;
+      await vi.advanceTimersByTimeAsync(0);
+
+      expect(chat.experimental_queuedMessages).toEqual([]);
+      expect(helpers.requests).toHaveLength(2);
+    });
+
+    it('should report a transport error and send the message after the response', async () => {
+      const onError = vi.fn();
+      const helpers = createSteeringTransport();
+      const chat = createSteeringChat(helpers.transport, { onError });
+      const { sent } = await startResponse(chat, helpers);
+
+      const steered = chat.experimental_sendSteeringMessage({
+        text: 'and london',
+      });
+      await helpers.waitForSteer(1);
+
+      const error = new Error('steer failed');
+      helpers.steers[0].reject(error);
+      await vi.waitFor(() => expect(onError).toHaveBeenCalledWith(error));
+      expect(chat.status).toBe('streaming');
+
+      helpers.finishAnswer(0);
+      await helpers.waitForRequest(2);
+      helpers.answer(1, 'rainy');
+      await Promise.all([sent, steered]);
+
+      expect(helpers.requests[1].messages).toEqual([
+        'user: weather in paris',
+        'assistant: checking',
+        'user: and london',
+      ]);
+    });
+
+    it('should queue the message when the transport cannot steer', async () => {
+      const helpers = createSteeringTransport({ canSteer: false });
+      const chat = createSteeringChat(helpers.transport);
+      const { sent } = await startResponse(chat, helpers);
+
+      await chat.experimental_sendSteeringMessage({ text: 'and london' });
+
+      expect(chat.experimental_queuedMessages.map(getMessageText)).toEqual([
+        'and london',
+      ]);
+      expect(helpers.requests).toHaveLength(1);
+
+      helpers.finishAnswer(0);
+      await helpers.waitForRequest(2);
+      helpers.answer(1, 'rainy');
+      await sent;
+
+      expect(helpers.requests[1].messages).toEqual([
+        'user: weather in paris',
+        'assistant: checking',
+        'user: and london',
+      ]);
+    });
+
+    it('should pass the request options to the transport and to the request of a message that was not delivered', async () => {
+      const helpers = createSteeringTransport();
+      const chat = createSteeringChat(helpers.transport);
+      const { sent } = await startResponse(chat, helpers);
+
+      const steered = chat.experimental_sendSteeringMessage(
+        { text: 'and london' },
+        { body: { region: 'eu' }, headers: { 'x-request': '1' } },
+      );
+      await helpers.waitForSteer(1);
+
+      expect(helpers.steers[0]).toMatchObject({
+        body: { region: 'eu' },
+        headers: { 'x-request': '1' },
+      });
+
+      helpers.steers[0].resolve({ type: 'not-delivered' });
+      helpers.finishAnswer(0);
+      await helpers.waitForRequest(2);
+      helpers.answer(1, 'rainy');
+      await Promise.all([sent, steered]);
+
+      expect(helpers.requests[1].body).toEqual({ region: 'eu' });
+    });
+
+    it('should send messages that were not delivered in the order they were steered', async () => {
+      const helpers = createSteeringTransport();
+      const chat = createSteeringChat(helpers.transport);
+      const { sent } = await startResponse(chat, helpers);
+
+      const first = chat.experimental_sendSteeringMessage({ text: 'one' });
+      const second = chat.experimental_sendSteeringMessage({ text: 'two' });
+      await helpers.waitForSteer(2);
+
+      expect(
+        chat.experimental_queuedSteeringMessages.map(getMessageText),
+      ).toEqual(['one', 'two']);
+
+      helpers.steers[0].resolve({ type: 'not-delivered' });
+      helpers.steers[1].resolve({ type: 'not-delivered' });
+      await vi.waitFor(() =>
+        expect(chat.experimental_queuedMessages.map(getMessageText)).toEqual([
+          'one',
+          'two',
+        ]),
+      );
+
+      helpers.finishAnswer(0);
+      await helpers.waitForRequest(2);
+      helpers.answer(1, 'first answer');
+      await helpers.waitForRequest(3);
+      helpers.answer(2, 'second answer');
+      await Promise.all([sent, first, second]);
+
+      expect(helpers.requests.map(request => request.messages.at(-1))).toEqual([
+        'user: weather in paris',
+        'user: one',
+        'user: two',
+      ]);
+    });
+
+    it('should send messages that were not delivered in the order they were steered when the outcomes arrive out of order', async () => {
+      const helpers = createSteeringTransport();
+      const chat = createSteeringChat(helpers.transport);
+      const { sent } = await startResponse(chat, helpers);
+
+      const first = chat.experimental_sendSteeringMessage({ text: 'one' });
+      const second = chat.experimental_sendSteeringMessage({ text: 'two' });
+      const third = chat.experimental_sendSteeringMessage({ text: 'three' });
+      await helpers.waitForSteer(3);
+
+      helpers.finishAnswer(0);
+      await sent;
+
+      helpers.steers[2].resolve({ type: 'not-delivered' });
+      helpers.steers[1].resolve({ type: 'delivered' });
+      await vi.advanceTimersByTimeAsync(0);
+
+      expect(helpers.requests).toHaveLength(1);
+      expect(
+        chat.experimental_queuedSteeringMessages.map(getMessageText),
+      ).toEqual(['one', 'three']);
+
+      helpers.steers[0].resolve({ type: 'not-delivered' });
+      await helpers.waitForRequest(2);
+      helpers.answer(1, 'first answer');
+      await helpers.waitForRequest(3);
+      helpers.answer(2, 'third answer');
+      await Promise.all([first, second, third]);
+
+      expect(helpers.requests.map(request => request.messages.at(-1))).toEqual([
+        'user: weather in paris',
+        'user: one',
+        'user: three',
+      ]);
+      expect(chat.experimental_queuedSteeringMessages).toEqual([]);
+    });
+
+    describe('experimental_removeQueuedSteeringMessage', () => {
+      it('should remove a waiting message and not send it when it is not delivered', async () => {
+        const helpers = createSteeringTransport();
+        const chat = createSteeringChat(helpers.transport);
+        const { sent } = await startResponse(chat, helpers);
+
+        const steered = chat.experimental_sendSteeringMessage(
+          { text: 'and london' },
+          { body: { region: 'eu' }, headers: { 'x-request': '1' } },
+        );
+        await helpers.waitForSteer(1);
+        const { id } = chat.experimental_queuedSteeringMessages[0];
+
+        await chat.experimental_removeQueuedSteeringMessage(id);
+
+        expect(chat.experimental_queuedSteeringMessages).toEqual([]);
+        expect(helpers.removes).toEqual([
+          {
+            chatId: '123',
+            messageId: id,
+            body: { region: 'eu' },
+            headers: { 'x-request': '1' },
+          },
+        ]);
+
+        helpers.steers[0].resolve({ type: 'not-delivered' });
+        await steered;
+        helpers.finishAnswer(0);
+        await sent;
+        await vi.advanceTimersByTimeAsync(0);
+
+        expect(chat.experimental_queuedMessages).toEqual([]);
+        expect(helpers.requests).toHaveLength(1);
+      });
+
+      it('should not add a removed message back when it was delivered before it was removed', async () => {
+        const helpers = createSteeringTransport();
+        const chat = createSteeringChat(helpers.transport);
+        const { sent } = await startResponse(chat, helpers);
+
+        const steered = chat.experimental_sendSteeringMessage({
+          text: 'and london',
+        });
+        await helpers.waitForSteer(1);
+        const { id } = chat.experimental_queuedSteeringMessages[0];
+
+        await chat.experimental_removeQueuedSteeringMessage(id);
+        helpers.steers[0].resolve({ type: 'delivered' });
+        await steered;
+
+        expect(chat.experimental_queuedSteeringMessages).toEqual([]);
+        expect(chat.experimental_queuedMessages).toEqual([]);
+
+        helpers.finishAnswer(0);
+        await sent;
+        expect(helpers.requests).toHaveLength(1);
+      });
+
+      it('should do nothing for a message that is not waiting', async () => {
+        const helpers = createSteeringTransport();
+        const chat = createSteeringChat(helpers.transport);
+
+        await chat.experimental_removeQueuedSteeringMessage('unknown');
+
+        expect(helpers.removes).toEqual([]);
+      });
+
+      it('should report a transport error and keep the message removed', async () => {
+        const onError = vi.fn();
+        const removeError = new Error('remove failed');
+        const helpers = createSteeringTransport({ removeError });
+        const chat = createSteeringChat(helpers.transport, { onError });
+        const { sent } = await startResponse(chat, helpers);
+
+        const steered = chat.experimental_sendSteeringMessage({
+          text: 'and london',
+        });
+        await helpers.waitForSteer(1);
+
+        await chat.experimental_removeQueuedSteeringMessage(
+          chat.experimental_queuedSteeringMessages[0].id,
+        );
+
+        expect(onError).toHaveBeenCalledWith(removeError);
+        expect(chat.experimental_queuedSteeringMessages).toEqual([]);
+
+        helpers.steers[0].resolve({ type: 'not-delivered' });
+        helpers.finishAnswer(0);
+        await Promise.all([sent, steered]);
+        await vi.advanceTimersByTimeAsync(0);
+
+        expect(helpers.requests).toHaveLength(1);
+      });
+    });
+
+    describe('experimental_sendQueuedSteeringMessageNow', () => {
+      it('should steer a waiting message again with interrupt and keep its outcome', async () => {
+        const helpers = createSteeringTransport();
+        const chat = createSteeringChat(helpers.transport);
+        const { sent } = await startResponse(chat, helpers);
+
+        const steered = chat.experimental_sendSteeringMessage(
+          { text: 'paris texas' },
+          { headers: { 'x-request': '1' } },
+        );
+        await helpers.waitForSteer(1);
+        const { id } = chat.experimental_queuedSteeringMessages[0];
+
+        const sentNow = chat.experimental_sendQueuedSteeringMessageNow(id);
+        await helpers.waitForSteer(2);
+
+        expect(helpers.steers[0].interrupt).toBeUndefined();
+        expect(helpers.steers[1]).toMatchObject({
+          chatId: '123',
+          id,
+          text: 'paris texas',
+          interrupt: true,
+          headers: { 'x-request': '1' },
+        });
+        expect(chat.experimental_queuedSteeringMessages).toHaveLength(1);
+
+        helpers.steers[0].resolve({ type: 'delivered' });
+        helpers.steers[1].resolve({ type: 'delivered' });
+        await Promise.all([steered, sentNow]);
+
+        expect(chat.experimental_queuedSteeringMessages).toEqual([]);
+        expect(chat.experimental_queuedMessages).toEqual([]);
+
+        helpers.finishAnswer(0);
+        await sent;
+        expect(helpers.requests).toHaveLength(1);
+      });
+
+      it('should do nothing for a message that is not waiting', async () => {
+        const helpers = createSteeringTransport();
+        const chat = createSteeringChat(helpers.transport);
+
+        await chat.experimental_sendQueuedSteeringMessageNow('unknown');
+
+        expect(helpers.steers).toEqual([]);
+      });
+
+      it('should report a transport error without changing the waiting message', async () => {
+        const onError = vi.fn();
+        const helpers = createSteeringTransport();
+        const chat = createSteeringChat(helpers.transport, { onError });
+        const { sent } = await startResponse(chat, helpers);
+
+        const steered = chat.experimental_sendSteeringMessage({
+          text: 'paris texas',
+        });
+        await helpers.waitForSteer(1);
+
+        const sentNow = chat.experimental_sendQueuedSteeringMessageNow(
+          chat.experimental_queuedSteeringMessages[0].id,
+        );
+        await helpers.waitForSteer(2);
+        const error = new Error('interrupt failed');
+        helpers.steers[1].reject(error);
+        await sentNow;
+
+        expect(onError).toHaveBeenCalledWith(error);
+        expect(chat.experimental_queuedSteeringMessages).toHaveLength(1);
+
+        helpers.steers[0].resolve({ type: 'delivered' });
+        helpers.finishAnswer(0);
+        await Promise.all([sent, steered]);
+
+        expect(chat.experimental_queuedSteeringMessages).toEqual([]);
+      });
+    });
+  });
 });

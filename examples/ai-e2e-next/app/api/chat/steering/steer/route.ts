@@ -1,27 +1,42 @@
+import { convertToModelMessages, safeValidateUIMessages } from 'ai';
 import { getSteering } from '../steering-store';
 
-export type SteerRequest = {
-  chatId: string;
-  id: string;
-  text: string;
-  mode: 'steer' | 'queue';
-};
-
 export async function POST(req: Request) {
-  const { chatId, id, text, mode }: SteerRequest = await req.json();
-  const steering = getSteering(chatId);
+  const body = await req.json();
 
-  if (steering == null) {
+  if (typeof body.id !== 'string') {
+    return Response.json({ error: 'Missing chat id' }, { status: 400 });
+  }
+
+  const validation = await safeValidateUIMessages({
+    messages: [body.message],
+  });
+
+  if (!validation.success) {
+    return Response.json({ error: 'Invalid message' }, { status: 400 });
+  }
+
+  const [message] = validation.data;
+  const [modelMessage] = await convertToModelMessages([message]);
+
+  if (message.role !== 'user' || modelMessage?.role !== 'user') {
     return Response.json(
-      { error: 'No running response for this chat' },
-      { status: 404 },
+      { error: 'Steering messages must be user messages' },
+      { status: 400 },
     );
   }
 
-  const outcome =
-    mode === 'queue'
-      ? await steering.queue(text, { id })
-      : await steering.steer(text, { id });
+  const steering = getSteering(body.id);
 
-  return Response.json(outcome);
+  if (steering == null) {
+    return Response.json({ type: 'not-delivered' });
+  }
+
+  const outcome = steering.steer(modelMessage, { id: message.id });
+
+  if (body.interrupt === true) {
+    steering.interrupt(message.id);
+  }
+
+  return Response.json(await outcome);
 }

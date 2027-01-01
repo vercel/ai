@@ -14,6 +14,7 @@ const steeringRunStarter = Symbol.for('vercel.ai.steering.start');
  *
  * - `finished`: the run ended before the message could be delivered.
  * - `removed-by-prepare-step`: `prepareStep` returned messages without it.
+ * - `removed`: the message was removed with `remove()`.
  * - `stop-condition`: a stop condition ended the run.
  * - `waiting-for-tool-results`: the run ended to wait for tool results,
  *   e.g. a tool approval or a tool without an `execute` function.
@@ -23,6 +24,7 @@ const steeringRunStarter = Symbol.for('vercel.ai.steering.start');
 export type SteeringNotDeliveredReason =
   | 'finished'
   | 'removed-by-prepare-step'
+  | 'removed'
   | 'stop-condition'
   | 'waiting-for-tool-results'
   | 'aborted'
@@ -105,6 +107,31 @@ export interface Steering {
     message: string | UserModelMessage,
     options?: { id?: string },
   ): Promise<SteeringOutcome>;
+
+  /**
+   * Interrupts for a steered message that is still waiting for the next step,
+   * like sending it with `interrupt: true`. Use it to add a message that was
+   * already steered without waiting for the next step boundary.
+   *
+   * @param id - The id of the message.
+   *
+   * @returns Whether the message is waiting for the next step.
+   */
+  interrupt(id: string): boolean;
+
+  /**
+   * Removes a steered or queued message that is still waiting to be added to
+   * the run. Its outcome is `not-delivered` with the reason `removed`.
+   *
+   * A message that was not sent yet is not delivered when it is sent, e.g.
+   * when a request to remove it arrives before the request that sends it.
+   *
+   * @param id - The id of the message.
+   *
+   * @returns Whether the message was removed. Messages that were already added
+   * to a step, or whose outcome is known, can't be removed.
+   */
+  remove(id: string): boolean;
 }
 
 /**
@@ -161,6 +188,8 @@ class DefaultSteering implements Steering {
   private queued: Array<PendingSteer> = [];
   private taken: Array<PendingSteer> = [];
   private outcomes = new Map<string, Promise<SteeringOutcome>>();
+  // ids that were removed before their message was sent:
+  private removedIds = new Set<string>();
   // An interrupt that arrived while no model call was watching, e.g. during
   // prepareStep or tool execution. It is dropped when the messages are taken
   // at a step boundary, because they are then delivered without cancelling a
@@ -173,7 +202,9 @@ class DefaultSteering implements Steering {
     message: string | UserModelMessage,
     options?: { id?: string; interrupt?: boolean },
   ): Promise<SteeringOutcome> {
-    const isNew = options?.id == null || !this.outcomes.has(options.id);
+    const isNew =
+      options?.id == null ||
+      (!this.outcomes.has(options.id) && !this.removedIds.has(options.id));
     const outcome = this.add({
       message,
       id: options?.id,
@@ -207,6 +238,49 @@ class DefaultSteering implements Steering {
     return this.add({ message, id: options?.id, target: this.queued });
   }
 
+  interrupt(id: string): boolean {
+    if (!this.pending.some(waiting => waiting.id === id)) {
+      return false;
+    }
+
+    this.requestInterrupt();
+    return true;
+  }
+
+  remove(id: string): boolean {
+    if (this.state === 'ended') {
+      return false;
+    }
+
+    for (const target of [this.pending, this.queued]) {
+      const index = target.findIndex(waiting => waiting.id === id);
+
+      if (index !== -1) {
+        const [removed] = target.splice(index, 1);
+
+        // an interrupt that waits for a model call has nothing to add anymore:
+        if (this.pending.length === 0) {
+          this.interruptRequested = false;
+        }
+
+        removed.resolve({
+          type: 'not-delivered',
+          id,
+          message: removed.message,
+          reason: 'removed',
+        });
+        return true;
+      }
+    }
+
+    if (this.outcomes.has(id)) {
+      return false;
+    }
+
+    this.removedIds.add(id);
+    return true;
+  }
+
   private add({
     message,
     id = generateSteeringId(),
@@ -234,9 +308,16 @@ class DefaultSteering implements Steering {
             message: userMessage,
             reason: this.endReason,
           })
-        : new Promise<SteeringOutcome>(resolve => {
-            target.push({ id, message: userMessage, resolve });
-          });
+        : this.removedIds.delete(id)
+          ? Promise.resolve<SteeringOutcome>({
+              type: 'not-delivered',
+              id,
+              message: userMessage,
+              reason: 'removed',
+            })
+          : new Promise<SteeringOutcome>(resolve => {
+              target.push({ id, message: userMessage, resolve });
+            });
 
     this.outcomes.set(id, outcome);
 
@@ -342,6 +423,7 @@ class DefaultSteering implements Steering {
         this.queued = [];
         this.state = 'ended';
         this.endReason = reason;
+        this.removedIds.clear();
         this.interruptRequested = false;
         this.onInterrupt = undefined;
 

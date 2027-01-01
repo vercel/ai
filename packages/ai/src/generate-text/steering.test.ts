@@ -366,6 +366,8 @@ describe('createSteering', () => {
       startSteeringRun({
         steer: async () => undefined as never,
         queue: async () => undefined as never,
+        interrupt: () => false,
+        remove: () => false,
       }),
     ).toThrowErrorMatchingInlineSnapshot(
       `[AI_InvalidArgumentError: Invalid argument for parameter experimental_steering: The steering object must be created with experimental_createSteering().]`,
@@ -474,6 +476,176 @@ describe('createSteering', () => {
         type: 'not-delivered',
         reason: 'finished',
       });
+    });
+
+    it('should interrupt for a waiting message with interrupt', () => {
+      const steering = createSteering();
+      const run = startSteeringRun(steering)!;
+      void steering.steer('stop', { id: 'steer-1' });
+      const onInterrupt = vi.fn();
+
+      run.watchInterrupt(onInterrupt);
+
+      expect(steering.interrupt('steer-1')).toBe(true);
+      expect(onInterrupt).toHaveBeenCalledTimes(1);
+      expect(run.hasPendingMessages()).toBe(true);
+    });
+
+    it('should not interrupt for a message that is not waiting', async () => {
+      const steering = createSteering();
+      const run = startSteeringRun(steering)!;
+      const delivered = steering.steer('delivered', { id: 'steer-1' });
+      void steering.queue('after the task', { id: 'queued' });
+      const taken = run.takeMessages();
+      run.resolveTakenMessages({ stepNumber: 0, sentMessages: taken });
+      await delivered;
+      const onInterrupt = vi.fn();
+
+      run.watchInterrupt(onInterrupt);
+
+      expect(steering.interrupt('steer-1')).toBe(false);
+      expect(steering.interrupt('queued')).toBe(false);
+      expect(steering.interrupt('unknown')).toBe(false);
+      expect(onInterrupt).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('remove', () => {
+    it('should remove a waiting steered message', async () => {
+      const steering = createSteering();
+      const run = startSteeringRun(steering)!;
+      const removed = steering.steer('removed', { id: 'steer-1' });
+      const kept = steering.steer('kept', { id: 'steer-2' });
+
+      expect(steering.remove('steer-1')).toBe(true);
+
+      const taken = run.takeMessages();
+      expect(taken).toEqual([{ role: 'user', content: 'kept' }]);
+      run.resolveTakenMessages({ stepNumber: 0, sentMessages: taken });
+
+      expect(await removed).toEqual({
+        type: 'not-delivered',
+        id: 'steer-1',
+        message: { role: 'user', content: 'removed' },
+        reason: 'removed',
+      });
+      expect(await kept).toMatchObject({ type: 'delivered', id: 'steer-2' });
+    });
+
+    it('should remove a queued message', async () => {
+      const steering = createSteering();
+      const run = startSteeringRun(steering)!;
+      const removed = steering.queue('removed', { id: 'queued' });
+
+      expect(steering.remove('queued')).toBe(true);
+      expect(run.promoteQueuedMessage()).toBe(false);
+      expect(await removed).toMatchObject({
+        type: 'not-delivered',
+        reason: 'removed',
+      });
+    });
+
+    it('should not remove a message that was taken or delivered', async () => {
+      const steering = createSteering();
+      const run = startSteeringRun(steering)!;
+      const taken = steering.steer('taken', { id: 'steer-1' });
+      const messages = run.takeMessages();
+
+      expect(steering.remove('steer-1')).toBe(false);
+
+      run.resolveTakenMessages({ stepNumber: 0, sentMessages: messages });
+
+      expect(steering.remove('steer-1')).toBe(false);
+      expect(await taken).toMatchObject({ type: 'delivered' });
+    });
+
+    it('should not deliver a message that was removed before it was sent', async () => {
+      const steering = createSteering();
+      const run = startSteeringRun(steering)!;
+      const onInterrupt = vi.fn();
+      run.watchInterrupt(onInterrupt);
+
+      expect(steering.remove('steer-1')).toBe(true);
+
+      const outcome = steering.steer('late', {
+        id: 'steer-1',
+        interrupt: true,
+      });
+
+      expect(run.hasPendingMessages()).toBe(false);
+      expect(onInterrupt).not.toHaveBeenCalled();
+      expect(await outcome).toEqual({
+        type: 'not-delivered',
+        id: 'steer-1',
+        message: { role: 'user', content: 'late' },
+        reason: 'removed',
+      });
+      expect(
+        await steering.steer('late again', { id: 'steer-1' }),
+      ).toMatchObject({ type: 'not-delivered', reason: 'removed' });
+    });
+
+    it('should not queue a message that was removed before it was queued', async () => {
+      const steering = createSteering();
+      const run = startSteeringRun(steering)!;
+
+      steering.remove('queued');
+
+      expect(await steering.queue('late', { id: 'queued' })).toMatchObject({
+        type: 'not-delivered',
+        reason: 'removed',
+      });
+      expect(run.promoteQueuedMessage()).toBe(false);
+    });
+
+    it('should not remove anything after the run ended', async () => {
+      const steering = createSteering();
+      const run = startSteeringRun(steering)!;
+      run.end('finished');
+
+      expect(steering.remove('steer-1')).toBe(false);
+      expect(await steering.steer('late', { id: 'steer-1' })).toMatchObject({
+        type: 'not-delivered',
+        reason: 'finished',
+      });
+    });
+
+    it('should return the first outcome when a removed message is sent again with its id', async () => {
+      const steering = createSteering();
+      startSteeringRun(steering);
+      void steering.steer('removed', { id: 'steer-1' });
+      steering.remove('steer-1');
+
+      expect(await steering.steer('removed', { id: 'steer-1' })).toMatchObject({
+        type: 'not-delivered',
+        reason: 'removed',
+      });
+    });
+
+    it('should drop a waiting interrupt when its message is removed', () => {
+      const steering = createSteering();
+      const run = startSteeringRun(steering)!;
+      const onInterrupt = vi.fn();
+
+      void steering.steer('stop', { id: 'steer-1', interrupt: true });
+      steering.remove('steer-1');
+      run.watchInterrupt(onInterrupt);
+
+      expect(onInterrupt).not.toHaveBeenCalled();
+      expect(run.hasPendingMessages()).toBe(false);
+    });
+
+    it('should keep a waiting interrupt when another message is still waiting', () => {
+      const steering = createSteering();
+      const run = startSteeringRun(steering)!;
+      const onInterrupt = vi.fn();
+
+      void steering.steer('stop', { id: 'steer-1', interrupt: true });
+      void steering.steer('kept', { id: 'steer-2' });
+      steering.remove('steer-1');
+      run.watchInterrupt(onInterrupt);
+
+      expect(onInterrupt).toHaveBeenCalledTimes(1);
     });
   });
 });

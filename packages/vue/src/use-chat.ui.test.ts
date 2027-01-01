@@ -893,3 +893,76 @@ describe('experimental_queue', () => {
     scope.stop();
   });
 });
+
+describe('experimental_sendSteeringMessage', () => {
+  it('should expose waiting steering messages until the transport reports the outcome', async () => {
+    const controllers: ReadableStreamDefaultController<UIMessageChunk>[] = [];
+    const outcomes: Array<
+      (outcome: { type: 'delivered' | 'not-delivered' }) => void
+    > = [];
+    const interrupts: Array<boolean | undefined> = [];
+    const removes: string[] = [];
+    const transport: ChatTransport<UIMessage> = {
+      sendMessages: async () =>
+        new ReadableStream<UIMessageChunk>({
+          start(controller) {
+            controllers.push(controller);
+          },
+        }),
+      reconnectToStream: async () => null,
+      experimental_steerMessage: ({ interrupt }) =>
+        new Promise(resolve => {
+          interrupts.push(interrupt);
+          outcomes.push(resolve);
+        }),
+      experimental_removeSteeringMessage: async ({ messageId }) => {
+        removes.push(messageId);
+      },
+    };
+    const scope = effectScope();
+    const chat = scope.run(() => useChat({ transport }))!;
+    const text = (message: UIMessage) =>
+      message.parts
+        .map(part => (part.type === 'text' ? part.text : ''))
+        .join('');
+
+    const sent = chat.sendMessage({ text: 'first' });
+    await vi.waitFor(() => expect(controllers).toHaveLength(1));
+    const steered = chat.experimental_sendSteeringMessage({ text: 'second' });
+    await vi.waitFor(() => expect(outcomes).toHaveLength(1));
+
+    expect(chat.experimental_queuedSteeringMessages.value.map(text)).toEqual([
+      'second',
+    ]);
+
+    outcomes[0]({ type: 'delivered' });
+    await steered;
+
+    expect(chat.experimental_queuedSteeringMessages.value).toEqual([]);
+
+    const steeredAgain = chat.experimental_sendSteeringMessage({
+      text: 'third',
+    });
+    await vi.waitFor(() => expect(outcomes).toHaveLength(2));
+    const [waiting] = chat.experimental_queuedSteeringMessages.value;
+    const sentNow = chat.experimental_sendQueuedSteeringMessageNow(waiting.id);
+    await vi.waitFor(() => expect(outcomes).toHaveLength(3));
+    await chat.experimental_removeQueuedSteeringMessage(waiting.id);
+
+    expect(interrupts).toEqual([undefined, undefined, true]);
+    expect(removes).toEqual([waiting.id]);
+    expect(chat.experimental_queuedSteeringMessages.value).toEqual([]);
+
+    outcomes[1]({ type: 'not-delivered' });
+    outcomes[2]({ type: 'not-delivered' });
+    await Promise.all([steeredAgain, sentNow]);
+
+    controllers[0].enqueue({ type: 'start' });
+    controllers[0].enqueue({ type: 'finish' });
+    controllers[0].close();
+    await sent;
+
+    expect(controllers).toHaveLength(1);
+    scope.stop();
+  });
+});

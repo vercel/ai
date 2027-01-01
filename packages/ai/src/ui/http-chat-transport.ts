@@ -306,6 +306,87 @@ export abstract class HttpChatTransport<
     return this.processResponseStream(response.body);
   }
 
+  async experimental_steerMessage(
+    options: Parameters<
+      NonNullable<ChatTransport<UI_MESSAGE>['experimental_steerMessage']>
+    >[0],
+  ): Promise<{ type: 'delivered' | 'not-delivered' }> {
+    const response = await this.postSteeringRequest({
+      path: '/steer',
+      headers: options.headers,
+      body: {
+        ...options.body,
+        id: options.chatId,
+        message: options.message,
+        interrupt: options.interrupt,
+      },
+    });
+
+    const outcome: { type?: unknown } | null = await response.json();
+
+    return {
+      type: outcome?.type === 'delivered' ? 'delivered' : 'not-delivered',
+    };
+  }
+
+  async experimental_removeSteeringMessage(
+    options: Parameters<
+      NonNullable<
+        ChatTransport<UI_MESSAGE>['experimental_removeSteeringMessage']
+      >
+    >[0],
+  ): Promise<void> {
+    await this.postSteeringRequest({
+      path: '/steer/remove',
+      headers: options.headers,
+      body: {
+        ...options.body,
+        id: options.chatId,
+        messageId: options.messageId,
+      },
+    });
+  }
+
+  private async postSteeringRequest({
+    path,
+    headers,
+    body,
+  }: {
+    path: string;
+    headers: Record<string, string> | Headers | undefined;
+    body: object;
+  }): Promise<Response> {
+    const resolvedBody = await resolve(this.body);
+    const resolvedHeaders = await resolve(this.headers);
+    const credentials = await resolve(this.credentials);
+
+    const api = appendPathToUrl(this.api, path);
+
+    // avoid caching globalThis.fetch in case it is patched by other libraries
+    const fetch = this.fetch ?? globalThis.fetch;
+
+    const response = await fetch(api, {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        ...normalizeHeaders(resolvedHeaders),
+        ...normalizeHeaders(headers),
+      },
+      body: JSON.stringify({ ...resolvedBody, ...body }),
+      credentials,
+    });
+
+    if (!response.ok) {
+      throw await createUIApiCallError({
+        response,
+        url: api,
+        fallbackMessage: 'Failed to steer the chat response.',
+      });
+    }
+
+    return response;
+  }
+
   protected abstract processResponseStream(
     stream: ReadableStream<Uint8Array>,
   ): ReadableStream<UIMessageChunk>;

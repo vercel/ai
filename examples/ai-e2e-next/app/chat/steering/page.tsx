@@ -1,69 +1,35 @@
 'use client';
 
 import type { OpenAISteeringMessage } from '@/agent/openai/steering-agent';
-import type { SteerRequest } from '@/app/api/chat/steering/steer/route';
 import { Response } from '@/components/ai-elements/response';
 import WeatherView from '@/components/tool/weather-view';
 import { useChat } from '@ai-sdk/react';
-import {
-  DefaultChatTransport,
-  generateId,
-  type Experimental_SteeringOutcome,
-} from 'ai';
+import { DefaultChatTransport } from 'ai';
 import { useState } from 'react';
 
-type SentMessage = {
-  id: string;
-  text: string;
-  mode: SteerRequest['mode'];
-  status: 'waiting' | 'delivered' | 'not-delivered';
-  reason?: string;
-};
+function getText(message: OpenAISteeringMessage) {
+  return message.parts
+    .map(part => (part.type === 'text' ? part.text : ''))
+    .join('');
+}
 
 export default function Steering() {
-  const { id, status, sendMessage, messages } = useChat<OpenAISteeringMessage>({
+  const {
+    status,
+    sendMessage,
+    messages,
+    experimental_queuedMessages,
+    experimental_queuedSteeringMessages,
+    experimental_sendSteeringMessage,
+    experimental_sendQueuedSteeringMessageNow,
+    experimental_removeQueuedSteeringMessage,
+  } = useChat<OpenAISteeringMessage>({
     transport: new DefaultChatTransport({ api: '/api/chat/steering' }),
+    experimental_queue: true,
   });
   const [text, setText] = useState('');
-  const [sentMessages, setSentMessages] = useState<Array<SentMessage>>([]);
 
   const isRunning = status === 'submitted' || status === 'streaming';
-
-  async function steer(mode: SteerRequest['mode']) {
-    const message: SentMessage = {
-      id: generateId(),
-      text,
-      mode,
-      status: 'waiting',
-    };
-    setSentMessages(current => [...current, message]);
-    setText('');
-
-    const response = await fetch('/api/chat/steering/steer', {
-      method: 'POST',
-      body: JSON.stringify({
-        chatId: id,
-        id: message.id,
-        text: message.text,
-        mode,
-      } satisfies SteerRequest),
-    });
-
-    const outcome: Experimental_SteeringOutcome | undefined = response.ok
-      ? await response.json()
-      : undefined;
-
-    const update: Partial<SentMessage> =
-      outcome?.type === 'delivered'
-        ? { status: 'delivered' }
-        : { status: 'not-delivered', reason: outcome?.reason ?? 'finished' };
-
-    setSentMessages(current =>
-      current.map(sent =>
-        sent.id === message.id ? { ...sent, ...update } : sent,
-      ),
-    );
-  }
 
   return (
     <div className="flex flex-col py-24 mx-auto w-full max-w-md stretch">
@@ -100,15 +66,38 @@ export default function Steering() {
         </div>
       ))}
 
-      {sentMessages
-        .filter(sent => sent.status !== 'delivered')
-        .map(sent => (
-          <div key={sent.id} className="mb-2 text-sm text-gray-500">
-            {sent.status === 'waiting'
-              ? `${sent.mode === 'queue' ? 'Queued' : 'Waiting for the next step'}: ${sent.text}`
-              : `Not delivered (${sent.reason}): ${sent.text}`}
-          </div>
-        ))}
+      {experimental_queuedSteeringMessages.map(message => (
+        <div
+          key={message.id}
+          className="flex gap-2 items-center mb-2 text-sm text-gray-500"
+        >
+          <span className="flex-1">
+            Waiting for the next step: {getText(message)}
+          </span>
+          <button
+            type="button"
+            className="underline"
+            onClick={() =>
+              experimental_sendQueuedSteeringMessageNow(message.id)
+            }
+          >
+            Send now
+          </button>
+          <button
+            type="button"
+            className="underline"
+            onClick={() => experimental_removeQueuedSteeringMessage(message.id)}
+          >
+            Remove
+          </button>
+        </div>
+      ))}
+
+      {experimental_queuedMessages.map(message => (
+        <div key={message.id} className="mb-2 text-sm text-gray-500">
+          Queued: {getText(message)}
+        </div>
+      ))}
 
       <form
         className="flex gap-2 mt-4"
@@ -116,12 +105,8 @@ export default function Steering() {
           event.preventDefault();
           if (text.trim() === '') return;
 
-          if (isRunning) {
-            steer('steer');
-          } else {
-            sendMessage({ text });
-            setText('');
-          }
+          experimental_sendSteeringMessage({ text });
+          setText('');
         }}
       >
         <input
@@ -144,7 +129,10 @@ export default function Steering() {
               type="button"
               className="px-3 py-2 rounded border border-gray-300"
               onClick={() => {
-                if (text.trim() !== '') steer('queue');
+                if (text.trim() === '') return;
+
+                sendMessage({ text });
+                setText('');
               }}
             >
               Queue
