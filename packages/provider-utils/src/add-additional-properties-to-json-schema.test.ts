@@ -309,4 +309,51 @@ describe('addAdditionalPropertiesToJsonSchema', () => {
     expect(result).toBe(schema);
     expect(result).toEqual({ type: 'string' });
   });
+
+it('adds additionalProperties: false to object schemas inside $defs', () => {
+  const schema: JSONSchema7 = {
+    type: 'object',
+    properties: {
+      user: { $ref: '#/$defs/user' },
+    },
+    $defs: {
+      user: {
+        type: 'object',
+        properties: {
+          name: { type: 'string' },
+          address: {
+            type: 'object',
+            properties: {
+              city: { type: 'string' },
+            },
+          },
+        },
+      },
+    },
+  };
+
+  expect(addAdditionalPropertiesToJsonSchema(schema)).toEqual({
+    type: 'object',
+    additionalProperties: false,
+    properties: {
+      user: { $ref: '#/$defs/user' },
+    },
+    $defs: {
+      user: {
+        type: 'object',
+        additionalProperties: false,
+        properties: {
+          name: { type: 'string' },
+          address: {
+            type: 'object',
+            additionalProperties: false,
+            properties: {
+              city: { type: 'string' },
+            },
+          },
+        },
+      },
+    },
+  });
+});
 });
