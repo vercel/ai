@@ -208,6 +208,19 @@ describe('GatewayLanguageModel', () => {
       expect(requestBody).not.toHaveProperty('abortSignal');
     });
 
+    it('should not send the client-side tool search to the gateway', async () => {
+      prepareJsonResponse({ content: { type: 'text', text: 'Test response' } });
+
+      await createTestModel().doGenerate({
+        prompt: TEST_PROMPT,
+        toolSearch: { deferredTools: [], loadedTools: {} },
+      });
+
+      expect(await server.calls[0].requestBodyJson).not.toHaveProperty(
+        'toolSearch',
+      );
+    });
+
     it('should pass abortSignal to fetch when provided', async () => {
       prepareJsonResponse({ content: { type: 'text', text: 'Test response' } });
 

@@ -1107,6 +1107,7 @@ async function generateTextInternal<
                     prepareStepResult?.toolOrder ?? toolOrder;
                   const {
                     tools: stepTools,
+                    toolSearch: stepToolSearch,
                     modelTools: stepModelTools,
                     executionTools: stepExecutionTools,
                     choice,
@@ -1260,6 +1261,9 @@ async function generateTextInternal<
                               ...stepCallSettings,
                               tools: stepTools,
                               toolChoice: stepToolChoice,
+                              ...(stepToolSearch && {
+                                toolSearch: stepToolSearch,
+                              }),
                               responseFormat: await output?.responseFormat,
                               prompt: promptMessages,
                               providerOptions: stepProviderOptions,

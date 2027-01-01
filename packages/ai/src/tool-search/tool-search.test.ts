@@ -221,8 +221,19 @@ describe.each([
         expect(call.prompt.filter(message => message.role === 'user')).toEqual([
           { role: 'user', content: [{ type: 'text', text: settings.prompt }] },
         ]);
-        expect(JSON.stringify(call)).not.toContain('unrelated');
+        expect(JSON.stringify([call.tools, call.prompt])).not.toContain(
+          'unrelated',
+        );
+        expect(call.toolSearch?.deferredTools.map(tool => tool.name)).toEqual([
+          'getWeather',
+          'unrelated',
+        ]);
       }
+      expect(calls.map(call => call.toolSearch?.loadedTools)).toEqual([
+        {},
+        { search: ['getWeather'] },
+        { search: ['getWeather'] },
+      ]);
       const steps = await result.steps;
       expect(steps[0].toolResults[0].output).toEqual({
         tools: [{ name: 'getWeather', description: 'Weather forecast' }],
@@ -508,7 +519,130 @@ describe.each(['generateText', 'streamText'] as const)(
       expect(calls[3].tools).toEqual(calls[2].tools);
       expect(executeWeather).toHaveBeenCalledTimes(2);
       expect(second.steps[0].toolResults[0].output).toBe('sunny');
-      expect(JSON.stringify(calls)).not.toContain('unrelated');
+      expect(
+        JSON.stringify(calls.map(call => [call.tools, call.prompt])),
+      ).not.toContain('unrelated');
+      expect(calls.map(call => call.toolSearch?.loadedTools)).toEqual([
+        {},
+        { 'search-1': ['getWeather'] },
+        { 'search-1': ['getWeather'] },
+        { 'search-1': ['getWeather'] },
+        { 'search-1': ['getWeather'] },
+      ]);
+    });
+
+    it('describes a found tool that needs approval before and after the approval', async () => {
+      const executeWeather = vi.fn(() => 'sunny');
+      const calls: LanguageModelV4CallOptions[] = [];
+      const replies = [
+        {
+          type: 'tool-call' as const,
+          toolCallId: 'search',
+          toolName: 'search',
+          input: JSON.stringify({ query: 'weather' }),
+        },
+        {
+          type: 'tool-call' as const,
+          toolCallId: 'weather',
+          toolName: 'getWeather',
+          input: '{}',
+        },
+        { type: 'text' as const, text: 'sunny' },
+      ];
+      const finish = (reply: (typeof replies)[number]) => ({
+        usage,
+        finishReason: {
+          unified:
+            reply.type === 'text' ? ('stop' as const) : ('tool-calls' as const),
+          raw: undefined,
+        },
+      });
+      const model = new MockLanguageModelV4({
+        doGenerate: async options => {
+          calls.push(options);
+          const reply = replies.shift()!;
+          return { content: [reply], warnings: [], ...finish(reply) };
+        },
+        doStream: async options => {
+          calls.push(options);
+          const reply = replies.shift()!;
+          return {
+            stream: convertArrayToReadableStream([
+              ...(reply.type === 'text'
+                ? [
+                    { type: 'text-start' as const, id: 'text' },
+                    { type: 'text-delta' as const, id: 'text', delta: 'sunny' },
+                    { type: 'text-end' as const, id: 'text' },
+                  ]
+                : [reply]),
+              { type: 'finish' as const, ...finish(reply) },
+            ]),
+          };
+        },
+      });
+      const tools = {
+        search: toolSearch(),
+        getWeather: tool({
+          deferLoading: true,
+          description: 'Weather forecast',
+          inputSchema: z.object({}),
+          needsApproval: true,
+          execute: executeWeather,
+        }),
+      };
+      const run = async (messages: ModelMessage[]) => {
+        const settings = { model, tools, messages, stopWhen: isStepCount(3) };
+        const result =
+          mode === 'generateText'
+            ? await generateText(settings)
+            : streamText(settings);
+        return {
+          messages: await result.responseMessages,
+          content: (await result.steps).at(-1)!.content,
+        };
+      };
+
+      const firstTurn = [
+        { role: 'user' as const, content: 'Find the weather.' },
+      ];
+      const first = await run(firstTurn);
+      const request = first.content.find(
+        part => part.type === 'tool-approval-request',
+      )!;
+      expect(executeWeather).not.toHaveBeenCalled();
+
+      await run([
+        ...firstTurn,
+        ...first.messages,
+        {
+          role: 'tool',
+          content: [
+            {
+              type: 'tool-approval-response',
+              approvalId: request.approvalId,
+              approved: true,
+            },
+          ],
+        },
+      ]);
+
+      expect(executeWeather).toHaveBeenCalledOnce();
+      expect(calls.map(call => call.tools?.map(tool => tool.name))).toEqual([
+        ['search'],
+        ['search', 'getWeather'],
+        ['search', 'getWeather'],
+      ]);
+      expect(calls.map(call => call.toolSearch)).toEqual([
+        { deferredTools: [calls[1].tools![1]], loadedTools: {} },
+        {
+          deferredTools: [calls[1].tools![1]],
+          loadedTools: { search: ['getWeather'] },
+        },
+        {
+          deferredTools: [calls[1].tools![1]],
+          loadedTools: { search: ['getWeather'] },
+        },
+      ]);
     });
   },
 );
