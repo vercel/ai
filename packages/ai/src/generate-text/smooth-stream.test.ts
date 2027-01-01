@@ -438,6 +438,20 @@ describe('smoothStream', () => {
         ]
       `);
     });
+
+    it('should chunk long text without whitespace in linear time', async () => {
+      const stream = convertArrayToReadableStream<TextStreamPart<ToolSet>>([
+        { type: 'text-start', id: '1' },
+        { type: 'text-delta', id: '1', text: 'a'.repeat(100_000) },
+        { type: 'text-end', id: '1' },
+      ]).pipeThrough(smoothStream({ delayInMs: null })({ tools: {} }));
+
+      const start = performance.now();
+      await consumeStream(stream);
+
+      // Quadratic backtracking would take several seconds.
+      expect(performance.now() - start).toBeLessThan(1_000);
+    });
   });
 
   describe('line chunking', () => {
