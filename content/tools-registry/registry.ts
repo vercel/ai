@@ -1171,4 +1171,36 @@ console.log(text);`,
     websiteUrl: 'https://clawfetch.ai',
     npmUrl: 'https://www.npmjs.com/package/@clawfetch/ai-sdk',
   },
+  {
+    slug: 'compatify',
+    name: 'Compatify',
+    description:
+      'Compatify checks whether an accessory works with a specific device before your agent recommends it, lists it or buys it. It returns yes, no or unknown, with the source it was checked against. Covers chargers, cables, cases, docks, SSDs, printer ink, filters, coffee pods, mounts and PC parts.',
+    packageName: '@compatify/ai-sdk',
+    tags: ['ecommerce', 'shopping', 'product-data', 'compatibility'],
+    apiKeyEnvName: 'COMPATIFY_API_KEY',
+    installCommand: {
+      pnpm: 'pnpm add @compatify/ai-sdk',
+      npm: 'npm install @compatify/ai-sdk',
+      yarn: 'yarn add @compatify/ai-sdk',
+      bun: 'bun add @compatify/ai-sdk',
+    },
+    codeExample: `import { generateText, isStepCount } from 'ai';
+import { checkCompatibility } from '@compatify/ai-sdk';
+
+const { text } = await generateText({
+  model: 'anthropic/claude-haiku-5.5',
+  prompt: 'Will HP 67XL ink work in my HP DeskJet 2755e?',
+  tools: {
+    checkCompatibility: checkCompatibility(),
+  },
+  stopWhen: isStepCount(3),
+});
+
+console.log(text);`,
+    docsUrl: 'https://github.com/CompatifyIO/ai-sdk#readme',
+    apiKeyUrl: 'https://compatify.io/signup',
+    websiteUrl: 'https://compatify.io',
+    npmUrl: 'https://www.npmjs.com/package/@compatify/ai-sdk',
+  },
 ];
