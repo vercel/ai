@@ -218,6 +218,33 @@ describe('doGenerate', () => {
 
       expect(content).toMatchSnapshot();
     });
+
+    it.each(['', '  ', ' null '])(
+      'should treat %j tool call arguments as an empty object',
+      async args => {
+        server.urls['https://api.cohere.com/v2/chat'].response = {
+          type: 'json-value',
+          body: {
+            finish_reason: 'TOOL_CALL',
+            message: {
+              role: 'assistant',
+              tool_calls: [
+                {
+                  id: 'call-1',
+                  type: 'function',
+                  function: { name: 'currentTime', arguments: args },
+                },
+              ],
+            },
+            usage: { tokens: { input_tokens: 1, output_tokens: 1 } },
+          },
+        };
+
+        const { content } = await model.doGenerate({ prompt: TEST_PROMPT });
+
+        expect(content).toMatchObject([{ type: 'tool-call', input: '{}' }]);
+      },
+    );
   });
 
   describe('reasoning', () => {
@@ -2123,7 +2150,127 @@ describe('doStream', () => {
       });
     });
 
-    it('rejects prototype keys in streamed tool call arguments', async () => {
+    it('should pass through invalid JSON tool call arguments', async () => {
+      prepareChunkLinesResponse([
+        {
+          type: 'tool-call-start',
+          index: 0,
+          delta: {
+            message: {
+              tool_calls: {
+                id: 'test-tool-call',
+                type: 'function',
+                function: { name: 'test-tool', arguments: '' },
+              },
+            },
+          },
+        },
+        {
+          type: 'tool-call-delta',
+          index: 0,
+          delta: {
+            message: {
+              tool_calls: { function: { arguments: '{"value": "Spar' } },
+            },
+          },
+        },
+        { type: 'tool-call-end', index: 0 },
+      ]);
+
+      const { stream } = await model.doStream({
+        prompt: TEST_PROMPT,
+        tools: [
+          {
+            type: 'function',
+            name: 'test-tool',
+            inputSchema: {
+              type: 'object',
+              properties: { value: { type: 'string' } },
+            },
+          },
+        ],
+      });
+
+      expect(await convertReadableStreamToArray(stream)).toContainEqual({
+        type: 'tool-call',
+        toolCallId: 'test-tool-call',
+        toolName: 'test-tool',
+        input: '{"value": "Spar',
+      });
+    });
+
+    it('should keep a valid tool call when a later one in the turn has invalid JSON', async () => {
+      const toolCallChunks = (index: number, id: string, args: string) => [
+        {
+          type: 'tool-call-start',
+          index,
+          delta: {
+            message: {
+              tool_calls: {
+                id,
+                type: 'function',
+                function: { name: 'test-tool', arguments: '' },
+              },
+            },
+          },
+        },
+        {
+          type: 'tool-call-delta',
+          index,
+          delta: { message: { tool_calls: { function: { arguments: args } } } },
+        },
+        { type: 'tool-call-end', index },
+      ];
+
+      prepareChunkLinesResponse([
+        ...toolCallChunks(0, 'valid-call', '{"value": "Sparkle Day"}'),
+        ...toolCallChunks(1, 'truncated-call', '{"value": "Spar'),
+        {
+          type: 'message-end',
+          delta: {
+            finish_reason: 'TOOL_CALL',
+            usage: { tokens: { input_tokens: 1, output_tokens: 1 } },
+          },
+        },
+      ]);
+
+      const { stream } = await model.doStream({
+        prompt: TEST_PROMPT,
+        tools: [
+          {
+            type: 'function',
+            name: 'test-tool',
+            inputSchema: {
+              type: 'object',
+              properties: { value: { type: 'string' } },
+            },
+          },
+        ],
+      });
+
+      const parts = await convertReadableStreamToArray(stream);
+
+      expect(parts.filter(part => part.type === 'tool-call')).toEqual([
+        {
+          type: 'tool-call',
+          toolCallId: 'valid-call',
+          toolName: 'test-tool',
+          input: '{"value": "Sparkle Day"}',
+        },
+        {
+          type: 'tool-call',
+          toolCallId: 'truncated-call',
+          toolName: 'test-tool',
+          input: '{"value": "Spar',
+        },
+      ]);
+      expect(parts.at(-1)).toMatchObject({
+        type: 'finish',
+        finishReason: { unified: 'tool-calls', raw: 'TOOL_CALL' },
+      });
+    });
+
+    it('should leave prototype keys for the caller to reject', async () => {
       prepareChunkLinesResponse([
         {
           type: 'tool-call-start',
@@ -2174,9 +2321,12 @@ describe('doStream', () => {
         includeRawChunks: false,
       });
 
-      await expect(convertReadableStreamToArray(stream)).rejects.toThrow(
-        'Object contains forbidden prototype property',
-      );
+      expect(await convertReadableStreamToArray(stream)).toContainEqual({
+        type: 'tool-call',
+        toolCallId: 'test-tool-call',
+        toolName: 'test-tool',
+        input: '{"__proto__":{"polluted":true}}',
+      });
     });
   });
 
