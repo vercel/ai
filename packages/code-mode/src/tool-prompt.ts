@@ -342,14 +342,22 @@ function schemaToTypeInner(schema: JsonSchema, context: SchemaContext): string {
     return union(enumValues.map(value => literalType(value, context)));
   }
 
-  const alternatives = schemaArray(schema.oneOf) ?? schemaArray(schema.anyOf);
-  if (alternatives && !canUseParentProperties(schema, alternatives)) {
-    return union(alternatives.map(expand));
-  }
-
-  const allOf = schemaArray(schema.allOf);
-  if (allOf && !canUseParentProperties(schema, allOf)) {
-    return allOf.map(expand).join(' & ');
+  const { alternatives, allOf, includeParent } = composition(schema, 'type');
+  if (alternatives || allOf) {
+    const parts: string[] = [];
+    if (includeParent) {
+      const parent = objectType(schema, context);
+      parts.push(isNullableObject(schema) ? `(${parent} | null)` : parent);
+    }
+    if (alternatives) {
+      const choice = union(alternatives.map(expand));
+      if (!includeParent && !allOf) return choice;
+      parts.push(wrapForIntersection(choice));
+    }
+    for (const part of allOf ?? []) {
+      parts.push(wrapForIntersection(expand(part)));
+    }
+    return parts.join(' & ');
   }
 
   const type = schema.type;
@@ -414,6 +422,70 @@ function canUseParentProperties(
         (branch.propertyNames === undefined || branch.propertyNames === true),
     )
   );
+}
+
+function isNullableObject(schema: JsonSchema): boolean {
+  const type = schema.type;
+  return (
+    Array.isArray(type) &&
+    type.includes('object') &&
+    type.includes('null') &&
+    type.every(part => part === 'object' || part === 'null')
+  );
+}
+
+// Sibling composition keywords apply together. Constraint-only branches are
+// already handled by objectType and sampleObjectProperties.
+function composition(schema: JsonSchema, mode: 'type' | 'sample') {
+  const choices = schemaArray(schema.oneOf) ?? schemaArray(schema.anyOf);
+  const parts = schemaArray(schema.allOf);
+  // Sampling can honor propertyNames and additionalProperties directly
+  // when picking the parent's keys, even if the type needs a separate branch.
+  const useParent =
+    choices &&
+    (mode === 'sample'
+      ? isRecord(schema.properties) && choices.every(isObjectConstraint)
+      : canUseParentProperties(schema, choices));
+  const alternatives = useParent ? undefined : choices;
+  const allOf =
+    parts && !canUseParentProperties(schema, parts) ? parts : undefined;
+  const includeParent =
+    (alternatives || allOf) &&
+    shouldIntersectParentProperties(schema, [
+      ...(alternatives ?? []),
+      ...(allOf ?? []),
+    ]);
+  return { alternatives, allOf, includeParent, choices };
+}
+
+function shouldIntersectParentProperties(
+  schema: JsonSchema,
+  branches: JsonSchema[],
+): boolean {
+  if (
+    !isRecord(schema.properties) ||
+    !branches.every(
+      branch =>
+        branch.additionalProperties !== false &&
+        (branch.propertyNames === undefined || branch.propertyNames === true),
+    )
+  ) {
+    return false;
+  }
+  return (
+    schema.type === 'object' ||
+    isNullableObject(schema) ||
+    branches.every(
+      branch =>
+        branch.type === 'object' ||
+        isRecord(branch.properties) ||
+        isObjectConstraint(branch),
+    )
+  );
+}
+
+function wrapForIntersection(type: string): string {
+  return type.includes(' | ') ? `(${type})` : type;
 }
 
 function requiredProperties(parts: JsonSchema[]): Set<string> {
@@ -537,12 +609,27 @@ function sampleFromSchemaInner(
     return enumValues[0] ?? null;
   }
 
-  const alternatives = schemaArray(schema.oneOf) ?? schemaArray(schema.anyOf);
-  if (
-    alternatives &&
-    !(isRecord(schema.properties) && alternatives.every(isObjectConstraint))
-  ) {
-    return expand(alternatives[0] ?? {});
+  const { alternatives, allOf, includeParent, choices } = composition(
+    schema,
+    'sample',
+  );
+  if (alternatives || allOf) {
+    const parts = alternatives
+      ? [alternatives[0] ?? {}, ...(allOf ?? [])]
+      : (allOf ?? []);
+    let merged: JsonSchema | undefined;
+    let first: unknown;
+    for (const [index, part] of parts.entries()) {
+      const sample = expand(part);
+      if (index === 0) first = sample;
+      if (isRecord(sample)) {
+        merged ??= includeParent
+          ? sampleObjectProperties(schema, context, choices?.[0])
+          : {};
+        Object.assign(merged, sample);
+      }
+    }
+    return merged ?? first;
   }
 
   const type = schema.type;
@@ -554,19 +641,7 @@ function sampleFromSchemaInner(
   }
 
   if (type === 'object' || isRecord(schema.properties)) {
-    const properties = isRecord(schema.properties) ? schema.properties : {};
-    const sampleKeys = objectSampleKeys(schema, properties, alternatives?.[0]);
-    return Object.fromEntries(
-      Object.entries(properties)
-        .filter(
-          (entry): entry is [string, JsonSchema] =>
-            (!sampleKeys || sampleKeys.has(entry[0])) && isRecord(entry[1]),
-        )
-        .map(([name, value]) => {
-          context.charge(name.length + 3);
-          return [name, sampleFromSchemaInner(value, nextContext(context))];
-        }),
-    );
+    return sampleObjectProperties(schema, context, choices?.[0]);
   }
 
   if (type === 'array' || schema.items !== undefined) {
@@ -609,6 +684,26 @@ function sampleFromSchemaInner(
   }
 
   return null;
+}
+
+function sampleObjectProperties(
+  schema: JsonSchema,
+  context: SchemaContext,
+  alternative: JsonSchema | undefined,
+): JsonSchema {
+  const properties = isRecord(schema.properties) ? schema.properties : {};
+  const sampleKeys = objectSampleKeys(schema, properties, alternative);
+  return Object.fromEntries(
+    Object.entries(properties)
+      .filter(
+        (entry): entry is [string, JsonSchema] =>
+          (!sampleKeys || sampleKeys.has(entry[0])) && isRecord(entry[1]),
+      )
+      .map(([name, value]) => {
+        context.charge(name.length + 3);
+        return [name, sampleFromSchemaInner(value, nextContext(context))];
+      }),
+  );
 }
 
 function objectSampleKeys(
