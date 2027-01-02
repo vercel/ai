@@ -1,4 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { readFile } from 'node:fs/promises';
 import {
   gateway,
   createGateway,
@@ -2015,5 +2016,20 @@ describe('GatewayProvider', () => {
 
       expect(model).toBeDefined();
     });
+  });
+});
+
+describe('tree-shaking annotations', () => {
+  it('marks createGateway side-effect free and the default singleton pure', async () => {
+    const source = await readFile(
+      new URL('./gateway-provider.ts', import.meta.url),
+      'utf8',
+    );
+    expect(source).toMatch(
+      /\/\*\s*@__NO_SIDE_EFFECTS__\s*\*\/\s*export function createGateway\(/,
+    );
+    expect(source).toMatch(
+      /export const gateway = \/\*#__PURE__\*\/\s*createGateway\(\)/,
+    );
   });
 });
