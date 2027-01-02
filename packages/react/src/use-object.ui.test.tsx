@@ -1,3 +1,5 @@
+import { createServer, type ServerResponse } from 'node:http';
+import type { AddressInfo } from 'node:net';
 import {
   createTestServer,
   TestResponseController,
@@ -219,12 +221,13 @@ describe('text stream', () => {
           );
         });
 
-        await firstController.close();
+        await expect(
+          firstController.write('-after-supersede"}'),
+        ).rejects.toThrow();
+        await expect(firstController.close()).rejects.toThrow();
 
-        await waitFor(() => {
-          expect(onFinishCalls).toHaveLength(1);
-          expect(screen.getByTestId('loading')).toHaveTextContent('true');
-        });
+        expect(onFinishCalls).toHaveLength(0);
+        expect(screen.getByTestId('loading')).toHaveTextContent('true');
 
         await userEvent.click(screen.getByTestId(`${action}-button`));
 
@@ -272,11 +275,15 @@ describe('text stream', () => {
         );
       });
 
-      await firstController.write('{"content":"first"}');
-      await firstController.close();
+      await expect(
+        firstController.write('{"content":"first"}'),
+      ).rejects.toThrow();
+      await expect(firstController.close()).rejects.toThrow();
 
       await waitFor(() => {
-        expect(onFinishCalls).toHaveLength(2);
+        expect(onFinishCalls).toStrictEqual([
+          { object: { content: 'second' }, error: undefined },
+        ]);
         expect(screen.getByTestId('object')).toHaveTextContent(
           '{"content":"second"}',
         );
@@ -313,7 +320,7 @@ describe('text stream', () => {
       await firstController.error(new Error('first request failed'));
 
       await waitFor(() => {
-        expect(onErrorResult?.message).toBe('first request failed');
+        expect(onErrorResult).toBeUndefined();
         expect(screen.getByTestId('loading')).toHaveTextContent('true');
         expect(screen.getByTestId('error')).toBeEmptyDOMElement();
       });
@@ -678,6 +685,426 @@ describe('text stream', () => {
     expect(screen.getByTestId('object')).toHaveTextContent(
       JSON.stringify({ content: 'Hello, world!' }),
     );
+  });
+
+  it('should abort the in-flight request signal and suppress onFinish when superseded', async () => {
+    const createControllableStream = () => {
+      let controller!: ReadableStreamDefaultController<Uint8Array>;
+      const stream = new ReadableStream<Uint8Array>({
+        start(c) {
+          controller = c;
+        },
+      });
+      return {
+        stream,
+        write: (chunk: string) =>
+          controller.enqueue(new TextEncoder().encode(chunk)),
+        close: () => controller.close(),
+      };
+    };
+
+    const streams = [createControllableStream(), createControllableStream()];
+    const signals: Array<AbortSignal | undefined> = [];
+    let callIndex = 0;
+
+    const { result } = renderHook(() =>
+      useObject({
+        api: '/api/use-object',
+        schema: z.object({ content: z.string() }),
+        fetch: async (_input, init) => {
+          signals.push(init?.signal ?? undefined);
+          const current = streams[callIndex++];
+          return new Response(current.stream, { status: 200 });
+        },
+        onFinish(event) {
+          onFinishCalls.push(event);
+        },
+      }),
+    );
+
+    await act(async () => {
+      result.current.submit('first');
+    });
+
+    await waitFor(() => {
+      expect(signals).toHaveLength(1);
+    });
+    expect(signals[0]?.aborted).toBe(false);
+
+    const originalAbort = AbortController.prototype.abort;
+    vi.spyOn(AbortController.prototype, 'abort').mockImplementationOnce(
+      function (this: AbortController) {
+        originalAbort.call(this);
+        throw new Error('abort listener error');
+      },
+    );
+
+    await act(async () => {
+      result.current.submit('second');
+    });
+
+    await waitFor(() => {
+      expect(signals).toHaveLength(2);
+    });
+    expect(signals[0]?.aborted).toBe(true);
+    expect(signals[1]?.aborted).toBe(false);
+
+    await act(async () => {
+      streams[0].write('{"content":"first"}');
+      streams[0].close();
+    });
+
+    expect(onFinishCalls).toHaveLength(0);
+    expect(result.current.isLoading).toBe(true);
+
+    await act(async () => {
+      streams[1].write('{"content":"second"}');
+      streams[1].close();
+    });
+
+    await waitFor(() => {
+      expect(result.current.isLoading).toBe(false);
+    });
+    expect(result.current.object).toStrictEqual({ content: 'second' });
+    expect(onFinishCalls).toStrictEqual([
+      { object: { content: 'second' }, error: undefined },
+    ]);
+  });
+
+  it('should not call onFinish when superseded while async schema validation is pending', async () => {
+    const createControllableStream = () => {
+      let controller!: ReadableStreamDefaultController<Uint8Array>;
+      const stream = new ReadableStream<Uint8Array>({
+        start(c) {
+          controller = c;
+        },
+      });
+      return {
+        stream,
+        write: (chunk: string) =>
+          controller.enqueue(new TextEncoder().encode(chunk)),
+        close: () => controller.close(),
+      };
+    };
+
+    const streams = [createControllableStream(), createControllableStream()];
+    let callIndex = 0;
+    let resolveFirstValidation!: () => void;
+    let notifyFirstValidationStarted!: () => void;
+    const firstValidationStarted = new Promise<void>(resolve => {
+      notifyFirstValidationStarted = resolve;
+    });
+    let validationCount = 0;
+
+    const asyncSchema = z.object({ content: z.string() }).refine(async () => {
+      validationCount += 1;
+      if (validationCount === 1) {
+        notifyFirstValidationStarted();
+        await new Promise<void>(resolve => {
+          resolveFirstValidation = resolve;
+        });
+      }
+      return true;
+    });
+
+    const { result } = renderHook(() =>
+      useObject({
+        api: '/api/use-object',
+        schema: asyncSchema,
+        fetch: async () => {
+          const current = streams[callIndex++];
+          return new Response(current.stream, { status: 200 });
+        },
+        onFinish(event) {
+          onFinishCalls.push(event);
+        },
+      }),
+    );
+
+    await act(async () => {
+      result.current.submit('first');
+    });
+
+    await act(async () => {
+      streams[0].write('{"content":"first"}');
+      streams[0].close();
+    });
+
+    await firstValidationStarted;
+
+    await act(async () => {
+      result.current.submit('second');
+    });
+
+    await act(async () => {
+      resolveFirstValidation();
+    });
+
+    expect(onFinishCalls).toHaveLength(0);
+    expect(result.current.isLoading).toBe(true);
+
+    await act(async () => {
+      streams[1].write('{"content":"second"}');
+      streams[1].close();
+    });
+
+    await waitFor(() => {
+      expect(result.current.isLoading).toBe(false);
+    });
+    expect(onFinishCalls).toStrictEqual([
+      { object: { content: 'second' }, error: undefined },
+    ]);
+  });
+
+  it('should not call onError when a superseded request fails with a non-abort error', async () => {
+    const createControllableStream = () => {
+      let controller!: ReadableStreamDefaultController<Uint8Array>;
+      const stream = new ReadableStream<Uint8Array>({
+        start(c) {
+          controller = c;
+        },
+      });
+      return {
+        stream,
+        write: (chunk: string) =>
+          controller.enqueue(new TextEncoder().encode(chunk)),
+        close: () => controller.close(),
+        error: (err: Error) => controller.error(err),
+      };
+    };
+
+    const streams = [createControllableStream(), createControllableStream()];
+    let callIndex = 0;
+    const onErrorCalls: Error[] = [];
+
+    const { result } = renderHook(() =>
+      useObject({
+        api: '/api/use-object',
+        schema: z.object({ content: z.string() }),
+        fetch: async () => {
+          const current = streams[callIndex++];
+          return new Response(current.stream, { status: 200 });
+        },
+        onError(err) {
+          onErrorCalls.push(err);
+        },
+      }),
+    );
+
+    await act(async () => {
+      result.current.submit('first');
+    });
+    await act(async () => {
+      result.current.submit('second');
+    });
+
+    await act(async () => {
+      streams[0].error(new Error('stale non-abort failure'));
+    });
+
+    expect(onErrorCalls).toHaveLength(0);
+    expect(result.current.error).toBeUndefined();
+    expect(result.current.isLoading).toBe(true);
+
+    await act(async () => {
+      streams[1].write('{"content":"second"}');
+      streams[1].close();
+    });
+
+    await waitFor(() => {
+      expect(result.current.isLoading).toBe(false);
+    });
+    expect(onErrorCalls).toHaveLength(0);
+    expect(result.current.error).toBeUndefined();
+    expect(result.current.object).toStrictEqual({ content: 'second' });
+  });
+
+  it('should not overwrite a new request or stop() triggered inside onError', async () => {
+    let retryController!: ReadableStreamDefaultController<Uint8Array>;
+    const retryStream = new ReadableStream<Uint8Array>({
+      start(c) {
+        retryController = c;
+      },
+    });
+    const signals: Array<AbortSignal | undefined> = [];
+    let callCount = 0;
+    const retryRef: { submit?: (input: string) => void } = {};
+
+    const { result: retryHook } = renderHook(() => {
+      const helpers = useObject({
+        api: '/api/use-object',
+        schema: z.object({ content: z.string() }),
+        fetch: async (_input, init) => {
+          signals.push(init?.signal ?? undefined);
+          callCount += 1;
+          if (callCount === 1) {
+            return new Response('initial failure', { status: 500 });
+          }
+          return new Response(retryStream, { status: 200 });
+        },
+        onError() {
+          if (callCount === 1) {
+            retryRef.submit?.('retry');
+          }
+        },
+      });
+      retryRef.submit = helpers.submit;
+      return helpers;
+    });
+
+    await act(async () => {
+      retryHook.current.submit('first');
+    });
+
+    await waitFor(() => {
+      expect(signals).toHaveLength(2);
+    });
+    expect(retryHook.current.isLoading).toBe(true);
+    expect(retryHook.current.error).toBeUndefined();
+
+    await act(async () => {
+      retryController.enqueue(
+        new TextEncoder().encode('{"content":"recovered"}'),
+      );
+      retryController.close();
+    });
+
+    await waitFor(() => {
+      expect(retryHook.current.isLoading).toBe(false);
+    });
+    expect(retryHook.current.error).toBeUndefined();
+    expect(retryHook.current.object).toStrictEqual({ content: 'recovered' });
+
+    const stopRef: { stop?: () => void } = {};
+    const { result: stopHook } = renderHook(() => {
+      const helpers = useObject({
+        api: '/api/use-object',
+        schema: z.object({ content: z.string() }),
+        fetch: async () => new Response('boom', { status: 500 }),
+        onError() {
+          stopRef.stop?.();
+        },
+      });
+      stopRef.stop = helpers.stop;
+      return helpers;
+    });
+
+    await act(async () => {
+      stopHook.current.submit('first');
+    });
+
+    await waitFor(() => {
+      expect(stopHook.current.isLoading).toBe(false);
+    });
+    expect(stopHook.current.error).toBeUndefined();
+  });
+
+  it('should cancel an in-flight HTTP request over real fetch when superseded', async () => {
+    const responses: ServerResponse[] = [];
+    let firstRequestAbortedOnServer = false;
+    let notifyFirstRequestConnected!: () => void;
+    const firstRequestConnected = new Promise<void>(resolve => {
+      notifyFirstRequestConnected = resolve;
+    });
+    let notifySecondRequestConnected!: () => void;
+    const secondRequestConnected = new Promise<void>(resolve => {
+      notifySecondRequestConnected = resolve;
+    });
+
+    const httpServer = createServer((req, res) => {
+      res.setHeader('Access-Control-Allow-Origin', '*');
+      res.setHeader('Access-Control-Allow-Headers', '*');
+      if (req.method === 'OPTIONS') {
+        res.writeHead(204);
+        res.end();
+        return;
+      }
+
+      const requestIndex = responses.length;
+      responses.push(res);
+      res.writeHead(200, {
+        'Content-Type': 'text/plain; charset=utf-8',
+        'Transfer-Encoding': 'chunked',
+      });
+      res.flushHeaders();
+
+      if (requestIndex === 0) {
+        res.write('{"content":"first');
+        res.on('close', () => {
+          if (!res.writableEnded) {
+            firstRequestAbortedOnServer = true;
+          }
+        });
+        notifyFirstRequestConnected();
+      } else {
+        notifySecondRequestConnected();
+      }
+    });
+
+    await new Promise<void>(resolve => {
+      httpServer.listen(0, '127.0.0.1', () => resolve());
+    });
+
+    try {
+      const { port } = httpServer.address() as AddressInfo;
+      const scheme = ['http', '://'].join('');
+      const endpoint = `${scheme}127.0.0.1:${port}/api/object-stream`;
+      const onErrorCalls: Error[] = [];
+
+      const { result } = renderHook(() =>
+        useObject({
+          api: endpoint,
+          schema: z.object({ content: z.string() }),
+          onFinish(event) {
+            onFinishCalls.push(event);
+          },
+          onError(err) {
+            onErrorCalls.push(err);
+          },
+        }),
+      );
+
+      await act(async () => {
+        result.current.submit('first');
+      });
+
+      await firstRequestConnected;
+      await waitFor(() => {
+        expect(result.current.object).toStrictEqual({ content: 'first' });
+      });
+
+      await act(async () => {
+        result.current.submit('second');
+      });
+
+      await secondRequestConnected;
+      await waitFor(() => {
+        expect(firstRequestAbortedOnServer).toBe(true);
+      });
+
+      await act(async () => {
+        responses[1].write('{"content":"second"}');
+        responses[1].end();
+      });
+
+      await waitFor(() => {
+        expect(result.current.isLoading).toBe(false);
+      });
+      expect(result.current.object).toStrictEqual({ content: 'second' });
+      expect(onErrorCalls).toHaveLength(0);
+      expect(onFinishCalls).toStrictEqual([
+        { object: { content: 'second' }, error: undefined },
+      ]);
+    } finally {
+      for (const res of responses) {
+        if (!res.destroyed) {
+          res.destroy();
+        }
+      }
+      await new Promise<void>(resolve => {
+        httpServer.close(() => resolve());
+      });
+    }
   });
 });
 
