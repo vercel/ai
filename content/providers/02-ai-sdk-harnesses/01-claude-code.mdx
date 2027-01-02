@@ -274,6 +274,19 @@ async function getSandboxSession({ sandboxId }: { sandboxId: string }) {
 }
 ```
 
+### Long-Running Commands
+
+A `Bash` command can take longer than the function that drives the session may
+run. If the sandbox session implements
+[`attach`](/docs/reference/ai-sdk-core/sandbox), as `@ai-sdk/sandbox-vercel`
+does, the command keeps running in the sandbox when the drive ends, and the next
+drive picks up its result. Otherwise, the command is killed when the drive ends,
+its call ends with an error, and Claude Code continues without the result.
+
+This applies to commands that Claude Code waits for while no other tool runs in
+the same step. Commands of subagents and
+[background tasks](#adapter-settings) still end with the drive.
+
 ## Known Limitations
 
 Claude Code does not allow toggling whether to discover project-level skills

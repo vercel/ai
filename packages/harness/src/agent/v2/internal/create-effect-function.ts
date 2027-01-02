@@ -127,10 +127,19 @@ type CallbackOutput = {
 };
 
 /**
+ * Thrown by an effect callback whose work goes on outside of the drive until a
+ * later drive takes it over. The attempt is recorded as a retryable
+ * interruption under any replay policy, since the next attempt follows the
+ * same run of the work instead of running it again.
+ */
+export class HandedOverEffectError extends Error {}
+
+/**
  * Returns whether a recorded interruption permits a subsequent attempt. The
  * recorded `retryable` flag decides: interruptions this function records are
- * retryable only for `replay: 'safe'`, while recovery also records an
- * abandoned tool attempt that provably never ran its tool as retryable.
+ * retryable only for `replay: 'safe'` or for work that was handed over to a
+ * later drive, while recovery also records an abandoned tool attempt that
+ * provably never ran its tool as retryable.
  *
  * Also used by the tool executors to tell a retry of an interrupted attempt
  * apart from a replay of a finished one.
@@ -146,7 +155,7 @@ export function canRetry(attempt: HarnessAgentLogEffectAttempt): boolean {
  */
 function interruption(
   attempt: HarnessAgentLogEffectAttempt,
-): HarnessV2EffectOutput {
+): Extract<HarnessV2EffectOutput, { type: 'interrupted' }> {
   const retryable = attempt.start.data.replay === 'safe';
   if (attempt.progress) {
     return {
@@ -215,6 +224,9 @@ async function executeCallback(options: {
     }
     if (HarnessCancellationError.isInstance(error)) {
       return { output: interruption(attempt) };
+    }
+    if (error instanceof HandedOverEffectError) {
+      return { output: { ...interruption(attempt), retryable: true } };
     }
     if (abortSignal.aborted) return { output: interruption(attempt) };
     if (HarnessEffectError.isInstance(error)) {
@@ -403,16 +415,16 @@ export function createEffectFunction(options: {
       });
     }
     if (attempt.end != null) return attempt.end.data.output;
+    let output = options.output;
+    if (output.type === 'interrupted') {
+      output = { ...interruption(attempt), retryable: output.retryable };
+    } else if (stopAbortSignal.aborted) {
+      output = interruption(attempt);
+    }
     await log.append({
       type: 'effect-end',
       id: generateId(),
-      data: {
-        startId: options.startId,
-        output:
-          options.output.type === 'interrupted' || stopAbortSignal.aborted
-            ? interruption(attempt)
-            : options.output,
-      },
+      data: { startId: options.startId, output },
     });
     const ended = log.getEffect({ key: options.key });
     if (ended?.start.id !== options.startId || ended.end == null) {

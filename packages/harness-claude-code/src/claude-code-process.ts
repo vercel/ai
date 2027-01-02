@@ -7,6 +7,7 @@ import type {
   SpawnedProcess,
   SpawnOptions,
 } from '@anthropic-ai/claude-agent-sdk';
+import { createHash } from 'node:crypto';
 import { EventEmitter } from 'node:events';
 import { PassThrough, Readable, Transform } from 'node:stream';
 import { finished } from 'node:stream/promises';
@@ -53,6 +54,69 @@ const MAX_STDOUT_LINE_BYTES = 16 * 1024 * 1024;
  * messages.
  */
 const STDOUT_DRAIN_MS = 1000;
+
+/**
+ * Longest time without any stdout in which a process that a drive reconnects
+ * to must replay what earlier drives read, in milliseconds.
+ */
+const REPLAY_IDLE_MS = 30_000;
+
+/**
+ * A Claude Code process that a drive left running in the sandbox, and how far
+ * the drives so far read its stdout.
+ */
+export type RunningClaudeCodeProcess = {
+  /**
+   * Identifier of the process for the sandbox session's `attach()`.
+   */
+  processId: string;
+
+  /**
+   * Number of stdout lines that were read.
+   */
+  stdoutLines: number;
+
+  /**
+   * SHA-256 of these lines, which tells whether the replayed stdout is the one
+   * that was read.
+   */
+  stdoutDigest: string;
+};
+
+/**
+ * Process handle that the SDK gets, with what the drive needs to leave the
+ * process running when it yields.
+ */
+export type ClaudeCodeProcess = SpawnedProcess & {
+  /**
+   * Whether `release()` took the process away from the SDK.
+   */
+  readonly released: boolean;
+
+  /**
+   * Takes the process away from the SDK without stopping it: the SDK gets the
+   * stdout lines read so far and then sees the process end, and can no longer
+   * kill it or close its stdin. Returns whether the sandbox supports it; if
+   * not, nothing changes. Follow up with `leaveRunning()` or `terminate()`.
+   */
+  release(): boolean;
+
+  /**
+   * Returns what a later drive needs to reconnect to the released process.
+   * Only complete once the SDK's stdout ended.
+   */
+  getRunningProcess(): RunningClaudeCodeProcess;
+
+  /**
+   * Stops following the released process, which goes on in the sandbox.
+   */
+  leaveRunning(): Promise<void>;
+
+  /**
+   * Kills the process, also if it is released.
+   */
+  terminate(): void;
+};
 
 /**
  * Returns the environment of the `claude` process in the sandbox: the SDK's
@@ -108,9 +172,15 @@ export function createSandboxSpawn(options: {
   environment: Readonly<Record<string, string>>;
 
   /**
+   * Process that an earlier drive left running. If set, the function
+   * reconnects to it instead of starting one.
+   */
+  running?: RunningClaudeCodeProcess;
+
+  /**
    * Called with each started process, e.g. to kill it at once.
    */
-  onSpawn?: (process: SpawnedProcess) => void;
+  onSpawn?: (process: ClaudeCodeProcess) => void;
 
   /**
    * Maximum size in bytes of a single stdout protocol line before the process
@@ -123,6 +193,7 @@ export function createSandboxSpawn(options: {
     executablePath,
     workDir,
     environment,
+    running,
     onSpawn,
     maxStdoutLineBytes = MAX_STDOUT_LINE_BYTES,
   } = options;
@@ -131,16 +202,27 @@ export function createSandboxSpawn(options: {
       .map(argument => shellQuote(argument))
       .join(' ');
     const spawned = new SandboxSpawnedProcess({
-      start: () =>
-        sandboxSession.spawn({
-          command,
-          workingDirectory: workDir,
-          env: getSandboxEnvironment({
-            sdkEnvironment: spawnOptions.env,
-            environment,
-          }),
-          stdin: true,
-        }),
+      start: async () => {
+        if (running == null) {
+          return await sandboxSession.spawn({
+            command,
+            workingDirectory: workDir,
+            env: getSandboxEnvironment({
+              sdkEnvironment: spawnOptions.env,
+              environment,
+            }),
+            stdin: true,
+          });
+        }
+        const process = await sandboxSession.attach?.({
+          processId: running.processId,
+        });
+        if (process == null) {
+          throw new Error('The Claude Code process no longer exists.');
+        }
+        return process;
+      },
+      running,
       abortSignal: spawnOptions.signal,
       maxStdoutLineBytes,
     });
@@ -150,10 +232,196 @@ export function createSandboxSpawn(options: {
 }
 
 /**
+ * Passes on the complete lines of Claude Code's stdout protocol, so that
+ * reading can stop between two lines. Skips the lines that earlier drives
+ * read, and fails on a line that is too long.
+ */
+class StdoutLines extends Transform {
+  private readonly maxLineBytes: number;
+
+  private readonly running: RunningClaudeCodeProcess | undefined;
+
+  private readonly onFailure: (error: Error) => void;
+
+  private failed = false;
+
+  private stopped = false;
+
+  private lineCount = 0;
+
+  private readonly hash = createHash('sha256');
+
+  private partialLine: Buffer[] = [];
+
+  private partialLineBytes = 0;
+
+  private replayTimer: ReturnType<typeof setTimeout> | undefined;
+
+  /**
+   * Creates the stream, which expects the replay of the lines that earlier
+   * drives read, if any.
+   */
+  constructor(options: {
+    /**
+     * Maximum bytes allowed in a single line.
+     */
+    maxLineBytes: number;
+
+    /**
+     * How far earlier drives read the stdout.
+     */
+    running?: RunningClaudeCodeProcess;
+
+    /**
+     * Called once if the stdout cannot be read on.
+     */
+    onFailure: (error: Error) => void;
+  }) {
+    super();
+    this.maxLineBytes = options.maxLineBytes;
+    this.running = options.running;
+    this.onFailure = options.onFailure;
+    this.armReplayTimer();
+  }
+
+  /**
+   * Whether the lines that earlier drives read are still being replayed.
+   */
+  get replaying(): boolean {
+    return this.lineCount < (this.running?.stdoutLines ?? 0);
+  }
+
+  /**
+   * How far the stdout was read, or `undefined` before its first line.
+   */
+  get position(): Omit<RunningClaudeCodeProcess, 'processId'> | undefined {
+    if (this.lineCount === 0) return undefined;
+    return {
+      stdoutLines: this.lineCount,
+      stdoutDigest: this.hash.copy().digest('hex'),
+    };
+  }
+
+  /**
+   * Ends the stream after the complete lines it got so far.
+   */
+  stop(): void {
+    this.stopped = true;
+    this.end();
+  }
+
+  /**
+   * Splits the stdout into lines.
+   */
+  override _transform(
+    // oxlint-disable-next-line ai-sdk/require-object-parameter -- Node.js `Transform` signature.
+    chunk: Buffer,
+    _encoding: BufferEncoding,
+    callback: () => void,
+  ): void {
+    this.armReplayTimer();
+    let offset = 0;
+    while (!this.failed && offset < chunk.byteLength) {
+      const newlineIndex = chunk.indexOf(0x0a, offset);
+      const end = newlineIndex === -1 ? chunk.byteLength : newlineIndex;
+      this.partialLineBytes += end - offset;
+      if (this.partialLineBytes > this.maxLineBytes) {
+        this.failWith(
+          `Claude Code stdout line exceeded the maximum size of ${this.maxLineBytes} bytes.`,
+        );
+        break;
+      }
+      this.partialLine.push(chunk.subarray(offset, end));
+      if (newlineIndex === -1) break;
+      const line = Buffer.concat(this.partialLine);
+      this.partialLine = [];
+      this.partialLineBytes = 0;
+      this.handleLine(line);
+      offset = newlineIndex + 1;
+    }
+    callback();
+  }
+
+  /**
+   * Passes on a last line without a line break, unless reading stopped: the
+   * rest of that line is then still to come.
+   */
+  override _flush(callback: () => void): void {
+    clearTimeout(this.replayTimer);
+    if (!this.failed && !this.stopped && this.partialLineBytes > 0) {
+      this.push(Buffer.concat(this.partialLine));
+    }
+    callback();
+  }
+
+  /**
+   * Stops waiting for the replay.
+   */
+  override _destroy(
+    // oxlint-disable-next-line ai-sdk/require-object-parameter -- Node.js `Transform` signature.
+    error: Error | null,
+    callback: (error?: Error | null) => void,
+  ): void {
+    clearTimeout(this.replayTimer);
+    callback(error);
+  }
+
+  /**
+   * Passes a line on, unless an earlier drive read it. The lines that were
+   * read must be the ones it recorded: otherwise the sandbox did not replay the
+   * whole stdout, and reading on would lose or repeat messages.
+   */
+  private handleLine(line: Buffer): void {
+    const { running } = this;
+    const wasReplaying = this.replaying;
+    this.lineCount += 1;
+    this.hash.update(line).update('\n');
+    if (!wasReplaying) {
+      this.push(Buffer.concat([line, Buffer.from('\n')]));
+      return;
+    }
+    if (this.replaying) return;
+    clearTimeout(this.replayTimer);
+    if (this.position?.stdoutDigest !== running?.stdoutDigest) {
+      this.failWith(
+        'The replayed stdout of the Claude Code process does not match what was read before.',
+      );
+    }
+  }
+
+  /**
+   * Restarts the time in which the replay must go on.
+   */
+  private armReplayTimer(): void {
+    if (!this.replaying) return;
+    clearTimeout(this.replayTimer);
+    this.replayTimer = setTimeout(
+      () =>
+        this.failWith(
+          'The sandbox did not replay the stdout of the Claude Code process.',
+        ),
+      REPLAY_IDLE_MS,
+    );
+    this.replayTimer.unref?.();
+  }
+
+  /**
+   * Reports why the stdout cannot be read on, and ignores the rest of it.
+   */
+  private failWith(message: string): void {
+    if (this.failed) return;
+    this.failed = true;
+    clearTimeout(this.replayTimer);
+    this.partialLine = [];
+    this.onFailure(new Error(message));
+  }
+}
+
+/**
  * Node process handle over a sandbox process, in the shape the SDK expects.
  * The streams exist right away; bytes flow once the sandbox process started.
  */
-class SandboxSpawnedProcess extends EventEmitter implements SpawnedProcess {
+class SandboxSpawnedProcess extends EventEmitter implements ClaudeCodeProcess {
   readonly stdin = new PassThrough();
 
   readonly stdout = new PassThrough();
@@ -162,15 +430,21 @@ class SandboxSpawnedProcess extends EventEmitter implements SpawnedProcess {
 
   exitCode: number | null = null;
 
+  released = false;
+
   private process: WritableSandboxProcess | undefined;
 
   private source: Readable | undefined;
 
-  private lineGuard: Transform | undefined;
+  private lines: StdoutLines | undefined;
+
+  private stdinWrites: Promise<void> = Promise.resolve();
 
   private stderr = '';
 
   private readonly maxStdoutLineBytes: number;
+
+  private readonly running: RunningClaudeCodeProcess | undefined;
 
   /**
    * Starts the sandbox process. The handle is usable before it started.
@@ -180,6 +454,12 @@ class SandboxSpawnedProcess extends EventEmitter implements SpawnedProcess {
      * Starts the process in the sandbox.
      */
     start: () => PromiseLike<WritableSandboxProcess>;
+
+    /**
+     * How far earlier drives read the stdout of the process, if they left it
+     * running.
+     */
+    running?: RunningClaudeCodeProcess;
 
     /**
      * Kills the process when aborted.
@@ -193,6 +473,7 @@ class SandboxSpawnedProcess extends EventEmitter implements SpawnedProcess {
   }) {
     super();
     this.maxStdoutLineBytes = options.maxStdoutLineBytes;
+    this.running = options.running;
     options.abortSignal?.addEventListener('abort', () => this.kill(), {
       once: true,
     });
@@ -203,15 +484,84 @@ class SandboxSpawnedProcess extends EventEmitter implements SpawnedProcess {
   }
 
   /**
-   * Kills the sandbox process, unless it exited already.
+   * Kills the sandbox process, unless it exited already or is released.
    */
   kill(): boolean {
-    if (this.killed) return true;
+    if (this.killed || this.released) return true;
     this.killed = true;
     if (this.process != null && this.exitCode == null) {
       killQuietly(this.process);
     }
     return true;
+  }
+
+  /**
+   * Takes the process away from the SDK, which then sees it end once it got
+   * the lines read so far.
+   */
+  release(): boolean {
+    const { process, source, lines } = this;
+    if (
+      this.released ||
+      this.killed ||
+      this.exitCode != null ||
+      process?.processId == null ||
+      process.detach == null ||
+      source == null ||
+      lines == null ||
+      lines.replaying
+    ) {
+      return false;
+    }
+    this.released = true;
+    source.unpipe(lines);
+    lines.stop();
+    void finished(lines)
+      .catch(() => {})
+      .then(() => {
+        this.exitCode = 0;
+        this.emit('exit', 0, null);
+      });
+    return true;
+  }
+
+  /**
+   * Returns the released process and how far its stdout was read.
+   */
+  getRunningProcess(): RunningClaudeCodeProcess {
+    const processId = this.process?.processId;
+    const position = this.lines?.position;
+    if (!this.released || processId == null || position == null) {
+      throw new Error('The Claude Code process was not released.');
+    }
+    return { processId, ...position };
+  }
+
+  /**
+   * Detaches from the released process once its last stdin was written. If that
+   * fails, the handle follows the process until the host process ends, but it
+   * no longer writes to it.
+   */
+  async leaveRunning(): Promise<void> {
+    await this.stdinWrites;
+    try {
+      await this.process?.detach?.();
+    } catch {
+    } finally {
+      this.source?.destroy();
+    }
+  }
+
+  /**
+   * Kills the sandbox process like `kill()`, also if it is released.
+   */
+  terminate(): void {
+    if (!this.released) {
+      this.kill();
+    } else if (!this.killed && this.process != null) {
+      this.killed = true;
+      killQuietly(this.process);
+    }
   }
 
   /**
@@ -224,60 +574,32 @@ class SandboxSpawnedProcess extends EventEmitter implements SpawnedProcess {
     }
 
     const writer = process.stdin.getWriter();
-    let writes = Promise.resolve();
     this.stdin.on('data', (chunk: Buffer) => {
-      writes = writes
+      this.stdinWrites = this.stdinWrites
         .then(() => writer.write(new Uint8Array(chunk)))
         .catch(() => {});
     });
     this.stdin.on('end', () => {
-      writes = writes.then(() => writer.close()).catch(() => {});
+      if (this.released) return;
+      this.stdinWrites = this.stdinWrites
+        .then(() => writer.close())
+        .catch(() => {});
     });
 
     const source = Readable.fromWeb(process.stdout as never);
     this.source = source;
-    let currentLineBytes = 0;
-    const maxLineBytes = this.maxStdoutLineBytes;
-    const lineGuard = new Transform({
-      transform: (chunk: Buffer, _encoding, callback) => {
-        let offset = 0;
-        while (offset < chunk.byteLength) {
-          const newlineIndex = chunk.indexOf(0x0a, offset);
-          if (newlineIndex === -1) {
-            currentLineBytes += chunk.byteLength - offset;
-            if (currentLineBytes > maxLineBytes) {
-              this.kill();
-              source.unpipe(lineGuard);
-              source.destroy();
-              const error = new Error(
-                `Claude Code stdout line exceeded the maximum size of ${maxLineBytes} bytes.`,
-              );
-              this.fail(error);
-              callback();
-              return;
-            }
-            break;
-          }
-          currentLineBytes += newlineIndex - offset;
-          if (currentLineBytes > maxLineBytes) {
-            this.kill();
-            source.unpipe(lineGuard);
-            source.destroy();
-            const error = new Error(
-              `Claude Code stdout line exceeded the maximum size of ${maxLineBytes} bytes.`,
-            );
-            this.fail(error);
-            callback();
-            return;
-          }
-          currentLineBytes = 0;
-          offset = newlineIndex + 1;
-        }
-        callback(null, chunk);
+    const lines = new StdoutLines({
+      maxLineBytes: this.maxStdoutLineBytes,
+      running: this.running,
+      onFailure: error => {
+        this.kill();
+        source.unpipe(lines);
+        source.destroy();
+        this.fail(error);
       },
     });
-    this.lineGuard = lineGuard;
-    source.pipe(lineGuard).pipe(this.stdout);
+    this.lines = lines;
+    source.pipe(lines).pipe(this.stdout);
     void this.collectStderr(process.stderr);
 
     Promise.resolve(process.wait())
@@ -317,7 +639,7 @@ class SandboxSpawnedProcess extends EventEmitter implements SpawnedProcess {
    * Ends the handle once the process exited and its stdout was delivered.
    */
   private exit(exitCode: number): void {
-    if (this.exitCode != null) return;
+    if (this.exitCode != null || this.released) return;
     this.exitCode = exitCode;
     void this.drainStdout().then(() => {
       if (exitCode !== 0 && !this.killed && this.stderr.length > 0) {
@@ -337,8 +659,8 @@ class SandboxSpawnedProcess extends EventEmitter implements SpawnedProcess {
    * handle's stdout.
    */
   private async drainStdout(): Promise<void> {
-    const { source, lineGuard } = this;
-    const tail = lineGuard ?? source;
+    const { source, lines } = this;
+    const tail = lines ?? source;
     if (tail != null) {
       let timer: ReturnType<typeof setTimeout> | undefined;
       await Promise.race([
@@ -348,10 +670,10 @@ class SandboxSpawnedProcess extends EventEmitter implements SpawnedProcess {
         }),
       ]);
       clearTimeout(timer);
-      if (lineGuard != null) {
-        source?.unpipe(lineGuard);
-        lineGuard.unpipe(this.stdout);
-        lineGuard.destroy();
+      if (lines != null) {
+        source?.unpipe(lines);
+        lines.unpipe(this.stdout);
+        lines.destroy();
       } else {
         source?.unpipe(this.stdout);
       }
@@ -364,6 +686,7 @@ class SandboxSpawnedProcess extends EventEmitter implements SpawnedProcess {
    * Reports a failed start or wait and ends the handle.
    */
   private fail(error: unknown): void {
+    if (this.released) return;
     this.emit(
       'error',
       error instanceof Error ? error : new Error(String(error)),

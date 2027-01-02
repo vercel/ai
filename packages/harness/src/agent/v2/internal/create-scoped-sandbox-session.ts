@@ -221,7 +221,8 @@ async function collectBoundedStream(options: {
  * `workDir`, and bounding sandbox-to-host I/O).
  *
  * Returns the same kind of session it is given. A plain `SandboxSession`
- * stays plain (`description`, the 9 file/path methods, `run`, and `spawn`),
+ * stays plain (`description`, the 9 file/path methods, `run`, `spawn`, and
+ * `attach` if the underlying session has it),
  * without exposing any other members of the underlying session. A
  * `HarnessV2NetworkSandboxSession` stays one: its network and lifecycle
  * members are forwarded, `defaultWorkingDirectory` is `workDir`, and
@@ -311,6 +312,7 @@ export function createScopedSandboxSession<
     });
   };
 
+  const attach = session.attach?.bind(session);
   const scoped: SandboxSession = {
     get description() {
       return session.description;
@@ -354,6 +356,7 @@ export function createScopedSandboxSession<
         path: resolveScopedPath({ workDir, path: opts.path }),
       }),
     spawn,
+    ...(attach != null && { attach }),
     run: opts => {
       const effectiveMaxOutputLength =
         opts.maxOutputLength === undefined

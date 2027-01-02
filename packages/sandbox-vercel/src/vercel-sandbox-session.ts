@@ -16,6 +16,7 @@ import {
   type Experimental_SandboxDeleteFileOptions as DeleteFileOptions,
   type Experimental_SandboxSession as SandboxSession,
   type Experimental_SandboxProcess as SandboxProcess,
+  type Experimental_SandboxAttachOptions as AttachOptions,
   type Experimental_SandboxSpawnOptions as SpawnOptions,
   type Experimental_SandboxSpawnOptionsWithStdin as SpawnOptionsWithStdin,
   type Experimental_SandboxSpawnOptionsWithoutStdin as SpawnOptionsWithoutStdin,
@@ -266,13 +267,29 @@ export class VercelSandboxSession implements SandboxSession {
       ...(abortSignal !== undefined ? { signal: abortSignal } : {}),
     });
 
-    const process = createSandboxProcess({ command: live, abortSignal });
     return stdin === true
-      ? {
-          ...process,
-          stdin: createStdinStream({ command: live, abortSignal }),
-        }
-      : process;
+      ? createWritableSandboxProcess({ command: live, abortSignal })
+      : createSandboxProcess({ command: live, abortSignal });
+  }
+
+  async attach({
+    processId,
+    abortSignal,
+  }: AttachOptions): Promise<WritableSandboxProcess | null> {
+    abortSignal?.throwIfAborted();
+    let live: Command;
+    try {
+      live = await this.sandbox.getCommand(
+        processId,
+        abortSignal !== undefined ? { signal: abortSignal } : undefined,
+      );
+    } catch (error) {
+      // Commands belong to one run of the sandbox, so this is also the answer
+      // for a command that ended because the sandbox stopped in between.
+      if (isCommandNotFoundError(error)) return null;
+      throw error;
+    }
+    return createWritableSandboxProcess({ command: live, abortSignal });
   }
 
   async readFile({
@@ -489,13 +506,58 @@ export class VercelSandboxSession implements SandboxSession {
   }
 }
 
-function createSandboxProcess({
+function isCommandNotFoundError(error: unknown): boolean {
+  return (
+    typeof error === 'object' &&
+    error !== null &&
+    (error as { response?: { status?: unknown } }).response?.status === 404
+  );
+}
+
+/**
+ * Creates the handle of a command that was started with `stdin`. It can stop
+ * following the command, which `VercelSandboxSession.attach` can follow again.
+ */
+function createWritableSandboxProcess({
   command,
   abortSignal,
 }: {
   command: Command;
   abortSignal?: AbortSignal;
+}): WritableSandboxProcess {
+  const detachController = new AbortController();
+  return {
+    ...createSandboxProcess({
+      command,
+      abortSignal,
+      detachSignal: detachController.signal,
+    }),
+    processId: command.cmdId,
+    stdin: createStdinStream({
+      command,
+      abortSignal,
+      detachSignal: detachController.signal,
+    }),
+    async detach(): Promise<void> {
+      detachController.abort(
+        new Error('The sandbox process handle was detached.'),
+      );
+    },
+  };
+}
+
+function createSandboxProcess({
+  command,
+  abortSignal,
+  detachSignal,
+}: {
+  command: Command;
+  abortSignal?: AbortSignal;
+  detachSignal?: AbortSignal;
 }): SandboxProcess {
+  const signals = [abortSignal, detachSignal].filter(signal => signal != null);
+  const followSignal =
+    signals.length > 1 ? AbortSignal.any(signals) : signals[0];
   const encoder = new TextEncoder();
   const controllers: {
     stdout?: ReadableStreamDefaultController<Uint8Array>;
@@ -525,11 +587,12 @@ function createSandboxProcess({
   } else {
     abortSignal?.addEventListener('abort', onAbort, { once: true });
   }
+  detachSignal?.addEventListener('abort', removeAbortListener, { once: true });
 
   const drained = (async () => {
     try {
-      const iterator = abortSignal
-        ? command.logs({ signal: abortSignal })
+      const iterator = followSignal
+        ? command.logs({ signal: followSignal })
         : command.logs();
       for await (const message of iterator) {
         const target =
@@ -539,6 +602,11 @@ function createSandboxProcess({
       controllers.stdout?.close();
       controllers.stderr?.close();
     } catch (error) {
+      if (detachSignal?.aborted && !abortSignal?.aborted) {
+        closeQuietly(controllers.stdout);
+        closeQuietly(controllers.stderr);
+        return;
+      }
       controllers.stdout?.error(error);
       controllers.stderr?.error(error);
     }
@@ -549,8 +617,8 @@ function createSandboxProcess({
     stderr,
     async wait(): Promise<{ exitCode: number }> {
       try {
-        const finished = await (abortSignal
-          ? command.wait({ signal: abortSignal })
+        const finished = await (followSignal
+          ? command.wait({ signal: followSignal })
           : command.wait());
         removeAbortListener();
         await drained;
@@ -568,12 +636,25 @@ function createSandboxProcess({
   };
 }
 
+/**
+ * Closes a stream that its consumer may have cancelled already.
+ */
+function closeQuietly(
+  controller: ReadableStreamDefaultController<Uint8Array> | undefined,
+): void {
+  try {
+    controller?.close();
+  } catch {}
+}
+
 function createStdinStream({
   command,
   abortSignal,
+  detachSignal,
 }: {
   command: Command;
   abortSignal?: AbortSignal;
+  detachSignal: AbortSignal;
 }): WritableStream<Uint8Array> {
   let removeAbortListener = () => {};
 
@@ -590,6 +671,14 @@ function createStdinStream({
       } else {
         abortSignal?.addEventListener('abort', onAbort, { once: true });
       }
+      detachSignal.addEventListener(
+        'abort',
+        () => {
+          removeAbortListener();
+          controller.error(detachSignal.reason);
+        },
+        { once: true },
+      );
     },
     async write(chunk) {
       try {

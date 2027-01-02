@@ -1,4 +1,5 @@
 import {
+  createEmptyHarnessV2Usage,
   HarnessCapabilityUnsupportedError,
   type HarnessV2DriveContext,
   type HarnessV2LogAdapterEvent,
@@ -14,6 +15,8 @@ import { afterEach, describe, expect, test, vi } from 'vitest';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
+import { createInterface } from 'node:readline';
+import { createReconnectableSandbox } from './__fixtures__/reconnectable-sandbox';
 
 const queryMock = vi.hoisted(() => vi.fn());
 vi.mock('@anthropic-ai/claude-agent-sdk', () => ({ query: queryMock }));
@@ -215,7 +218,8 @@ function sandboxProcess({ kill }: { kill: () => void }) {
 
 /**
  * Scripts one Claude Code query: yields the messages that `run` produces,
- * which can call the query's hooks.
+ * which can call the query's hooks. Claude Code answers the query at once,
+ * unless `initializeWith()` sets another `initializationResult()`.
  */
 function scriptQuery(
   run: (
@@ -223,15 +227,22 @@ function scriptQuery(
     prompt: AsyncIterable<{ message: { content: unknown } }>,
   ) => AsyncGenerator<SDKMessage, void, unknown>,
 ) {
+  let initialization: Promise<unknown> = Promise.resolve();
   queryMock.mockImplementationOnce(
     ({ options, prompt }: { options: Options; prompt: never }) => {
       const iterator = run(options, prompt);
       return Object.assign(iterator, {
         interrupt: vi.fn(async () => {}),
         close: vi.fn(),
+        initializationResult: () => initialization,
       });
     },
   );
+  return {
+    initializeWith: (result: Promise<unknown>) => {
+      initialization = result;
+    },
+  };
 }
 
 async function firstContent(
@@ -5601,4 +5612,1041 @@ describe('ClaudeCodeDrive', () => {
       }),
     );
   });
+});
+
+describe('commands that run when the drive yields', () => {
+  const turnSubmissions = [prompt({ id: 'p1', text: 'Run the tests.' })];
+  const command = { command: 'pnpm test' };
+  const usage = { input_tokens: 3, output_tokens: 0 };
+  const interrupted = {
+    message: 'The Bash call was interrupted before it finished.',
+  };
+
+  const createGate = () => ({
+    type: 'approved' as const,
+    partial: vi.fn(async () => {}),
+    result: vi.fn(async () => {}),
+    error: vi.fn(async () => {}),
+    handOver: vi.fn(async () => {}),
+  });
+
+  /**
+   * Lines of a model response that calls `Bash` once per tool use ID, and of
+   * the hook that asks the drive about each call.
+   */
+  const bashCalls = (toolUseIds: string[]) => [
+    sessionMessage('session-1'),
+    streamEvent({ type: 'message_start', message: { id: 'msg_1', usage } }),
+    ...toolUseIds.map((id, index) =>
+      streamEvent({
+        type: 'content_block_start',
+        index,
+        content_block: { type: 'tool_use', id, name: 'Bash', input: {} },
+      }),
+    ),
+    streamEvent({
+      type: 'message_delta',
+      delta: { stop_reason: 'tool_use' },
+      usage: { output_tokens: 7 },
+    }),
+    streamEvent({ type: 'message_stop' }),
+    ...toolUseIds.map(id => ({
+      hook: 'PreToolUse',
+      input: { tool_name: 'Bash', tool_use_id: id, tool_input: command },
+    })),
+  ];
+
+  /**
+   * Lines of a finished call: the hook that reports its result, and the result
+   * that the model gets.
+   */
+  const bashResult = (toolUseId: string) => [
+    {
+      hook: 'PostToolUse',
+      input: {
+        tool_name: 'Bash',
+        tool_use_id: toolUseId,
+        tool_response: { stdout: 'passed' },
+      },
+    },
+    {
+      type: 'user',
+      parent_tool_use_id: null,
+      message: {
+        role: 'user',
+        content: [
+          { type: 'tool_result', tool_use_id: toolUseId, content: 'passed' },
+        ],
+      },
+    },
+  ];
+
+  const answer = () => [
+    ...textResponse('All tests pass.'),
+    streamEvent({ type: 'message_stop' }),
+    result(),
+  ];
+
+  const toLines = (messages: unknown[]) =>
+    messages.map(message => `${JSON.stringify(message)}\n`).join('');
+
+  /**
+   * Creates a sandbox whose Claude Code process answers `initialize`.
+   */
+  const createSandbox = () =>
+    createReconnectableSandbox({
+      answer: input =>
+        input === 'initialize\n' ? toLines([{ initialized: true }]) : undefined,
+    });
+
+  /**
+   * Scripts a query that works like the one of the SDK: it yields the stdout
+   * lines of the sandbox process until the process ends, and calls the hooks
+   * that they ask for. It holds the messages back until the process answered
+   * `initialize`. It reports `lastResult` to the hook after the process ended,
+   * like for a line that was on its way.
+   */
+  function scriptProcessQuery(lastResult?: Record<string, unknown>) {
+    let initialized!: () => void;
+    let failed!: (reason: Error) => void;
+    const initialization = new Promise<void>((resolve, reject) => {
+      initialized = resolve;
+      failed = reject;
+    });
+    initialization.catch(() => {});
+    scriptQuery(async function* (options, messages) {
+      const spawned = options.spawnClaudeCodeProcess!({
+        command: '',
+        args: [],
+        env: {},
+        signal: options.abortController!.signal,
+      });
+      spawned.stdin.write('initialize\n');
+      void initialization
+        .then(async () => {
+          for await (const { message } of messages) {
+            spawned.stdin.write(`${message.content}\n`);
+          }
+        })
+        .catch(() => {});
+      let error: Error | undefined;
+      spawned.once('error', reason => {
+        error = reason;
+      });
+      const exited = new Promise(resolve => spawned.once('exit', resolve));
+      for await (const line of createInterface({ input: spawned.stdout })) {
+        const message = JSON.parse(line);
+        if (message.initialized) initialized();
+        else if (message.hook == null) yield message;
+        else
+          void callHook({ options, name: message.hook, input: message.input });
+      }
+      if (lastResult != null) {
+        void callHook({ options, name: 'PostToolUse', input: lastResult });
+      }
+      await exited;
+      failed(error ?? new Error('The process ended.'));
+      if (error != null) throw error;
+    }).initializeWith(initialization);
+  }
+
+  /**
+   * Creates the context of one drive of the turn, on the log that the drives
+   * before it left behind.
+   */
+  function createDrive(options: {
+    sandbox?: ReturnType<typeof createReconnectableSandbox>;
+    adapterEvents?: HarnessV2LogAdapterEvent[];
+    gates?: Array<
+      ReturnType<typeof createGate> | { type: 'denied'; reason: string }
+    >;
+    toolOutputs?: Record<string, 'interrupted' | 'result'>;
+    submissions?: HarnessV2LogSubmissionEvent[];
+  }) {
+    const { sandbox, adapterEvents, gates = [], toolOutputs = {} } = options;
+    const drive = createContext({
+      submissions: options.submissions ?? turnSubmissions,
+      ...(adapterEvents != null && {
+        adapterEvents,
+        turns: [{ submissions: turnSubmissions }],
+      }),
+    });
+    if (sandbox != null) Object.assign(drive.sandboxSession, sandbox.session);
+    drive.context.log.getEffect = ({ key }) => {
+      const type = toolOutputs[key.replace('tool:', '')];
+      return type == null
+        ? undefined
+        : ({ end: { data: { output: { type } } } } as never);
+    };
+    for (const gate of gates) {
+      drive.context.gateBuiltinTool.mockResolvedValueOnce(gate);
+    }
+    return {
+      ...drive,
+      run: () =>
+        new ClaudeCodeDrive({
+          context: drive.context,
+          sessionId: 'session-1',
+        }).run(),
+    };
+  }
+
+  /**
+   * Runs a first drive that yields once Claude Code runs the given calls.
+   */
+  async function yieldWhileRunning(options: {
+    sandbox: ReturnType<typeof createReconnectableSandbox>;
+    toolUseIds: string[];
+  }) {
+    const { sandbox, toolUseIds } = options;
+    const gates = toolUseIds.map(createGate);
+    const drive = createDrive({ sandbox, gates });
+    scriptProcessQuery();
+    const ran = drive.run();
+    sandbox.write(toLines(bashCalls(toolUseIds)));
+    await vi.waitFor(() =>
+      expect(drive.context.gateBuiltinTool).toHaveBeenCalledTimes(
+        toolUseIds.length,
+      ),
+    );
+    await new Promise(resolve => setTimeout(resolve, 10));
+    drive.yieldController.abort();
+    await ran;
+    return { ...drive, gates };
+  }
+
+  test('leaves the command running and hands its call over', async () => {
+    const sandbox = createSandbox();
+    const { context, gates, adapterEvents } = await yieldWhileRunning({
+      sandbox,
+      toolUseIds: ['toolu_1'],
+    });
+
+    expect(gates[0].handOver).toHaveBeenCalledTimes(1);
+    expect(gates[0].error).not.toHaveBeenCalled();
+    expect(gates[0].result).not.toHaveBeenCalled();
+    expect(sandbox.kill).not.toHaveBeenCalled();
+    expect(sandbox.getStdin()).toBe('initialize\nRun the tests.\n');
+    expect(context.finishStep).not.toHaveBeenCalled();
+    expect(context.finishTurn).not.toHaveBeenCalled();
+    expect(
+      adapterEvents.filter(
+        event => event.type === 'harness:claude-code-running-commands',
+      ),
+    ).toEqual([
+      {
+        type: 'harness:claude-code-running-commands',
+        id: expect.any(String),
+        data: {
+          turnKey: 'p1',
+          process: {
+            processId: 'process-1',
+            stdoutLines: 7,
+            stdoutDigest: expect.any(String),
+          },
+          toolCalls: [{ toolUseId: 'toolu_1', input: command }],
+          step: {
+            usage: { input_tokens: 3, output_tokens: 7 },
+            stopReason: 'tool_use',
+          },
+          stepToolUseIds: ['toolu_1'],
+          stepToolResultIds: [],
+          endedTurnByHostTool: false,
+          initialMessageUuids: [expect.any(String)],
+          steerUuids: [],
+        },
+      },
+    ]);
+  });
+
+  test('picks the command up in the next drive and finishes the turn', async () => {
+    const sandbox = createSandbox();
+    const { adapterEvents } = await yieldWhileRunning({
+      sandbox,
+      toolUseIds: ['toolu_1'],
+    });
+    sandbox.write(toLines(bashResult('toolu_1')));
+
+    const gate = createGate();
+    const { context, emitted, run } = createDrive({
+      sandbox,
+      adapterEvents,
+      gates: [gate],
+      toolOutputs: { toolu_1: 'interrupted' },
+    });
+    scriptProcessQuery();
+    const ran = run();
+    await vi.waitFor(() => expect(gate.result).toHaveBeenCalled());
+    sandbox.write(toLines(answer()));
+    await ran;
+
+    expect(context.gateBuiltinTool).toHaveBeenCalledExactlyOnceWith({
+      toolCallId: 'toolu_1',
+      toolName: 'Bash',
+      input: command,
+      canSuspend: false,
+    });
+    expect(gate.result).toHaveBeenCalledExactlyOnceWith({
+      raw: { stdout: 'passed' },
+    });
+    expect(sandbox.attach).toHaveBeenCalledExactlyOnceWith({
+      processId: 'process-1',
+    });
+    expect(emitted.filter(part => part.type === 'tool-call')).toEqual([]);
+    expect(
+      emitted.flatMap(part => (part.type === 'text-delta' ? part.delta : [])),
+    ).toEqual(['All tests pass.']);
+    expect(context.finishStep.mock.calls).toMatchObject([
+      [
+        {
+          stepNumber: 0,
+          finishReason: { unified: 'tool-calls' },
+          usage: { inputTokens: { total: 3 }, outputTokens: { total: 7 } },
+        },
+      ],
+      [{ stepNumber: 1, finishReason: { unified: 'stop' } }],
+    ]);
+    expect(context.finishTurn).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({
+        finishReason: { unified: 'stop', raw: 'end_turn' },
+      }),
+    );
+  });
+
+  test('hands the command over again if it also outlives the next drive', async () => {
+    const sandbox = createSandbox();
+    const first = await yieldWhileRunning({
+      sandbox,
+      toolUseIds: ['toolu_1'],
+    });
+
+    const gate = createGate();
+    const { adapterEvents, yieldController, run } = createDrive({
+      sandbox,
+      adapterEvents: first.adapterEvents,
+      gates: [gate],
+      toolOutputs: { toolu_1: 'interrupted' },
+    });
+    scriptProcessQuery();
+    const ran = run();
+    await vi.waitFor(() => expect(sandbox.attach).toHaveBeenCalled());
+    await new Promise(resolve => setTimeout(resolve, 10));
+    yieldController.abort();
+    await ran;
+
+    expect(gate.handOver).toHaveBeenCalledTimes(1);
+    expect(sandbox.kill).not.toHaveBeenCalled();
+    const events = adapterEvents.filter(
+      event => event.type === 'harness:claude-code-running-commands',
+    );
+    expect(events).toHaveLength(2);
+    expect(events[1].data).toEqual({
+      ...(events[0].data as object),
+      process: {
+        processId: 'process-1',
+        stdoutLines: 8,
+        stdoutDigest: expect.any(String),
+      },
+    });
+  });
+
+  test('hands the calls over again if the next drive yields before it reconnects', async () => {
+    const sandbox = createSandbox();
+    const first = await yieldWhileRunning({
+      sandbox,
+      toolUseIds: ['toolu_1'],
+    });
+
+    const gate = createGate();
+    const { context, yieldController, run } = createDrive({
+      sandbox,
+      adapterEvents: first.adapterEvents,
+      toolOutputs: { toolu_1: 'interrupted' },
+    });
+    context.gateBuiltinTool.mockImplementationOnce(async () => {
+      yieldController.abort();
+      return gate;
+    });
+    await run();
+
+    expect(gate.handOver).toHaveBeenCalledTimes(1);
+    expect(sandbox.attach).not.toHaveBeenCalled();
+    expect(sandbox.kill).not.toHaveBeenCalled();
+    expect(context.finishTurn).not.toHaveBeenCalled();
+  });
+
+  test.each(['attached to the process', 'got its whole stdout'])(
+    'hands the command over again if the next drive yields before it %s',
+    async until => {
+      const sandbox = createSandbox();
+      const first = await yieldWhileRunning({
+        sandbox,
+        toolUseIds: ['toolu_1'],
+      });
+      const resume =
+        until === 'attached to the process'
+          ? sandbox.holdAttach()
+          : sandbox.holdStdout();
+
+      const gate = createGate();
+      const { context, adapterEvents, yieldController, run } = createDrive({
+        sandbox,
+        adapterEvents: first.adapterEvents,
+        gates: [gate],
+        toolOutputs: { toolu_1: 'interrupted' },
+      });
+      scriptProcessQuery();
+      const ran = run();
+      await vi.waitFor(() => expect(sandbox.attach).toHaveBeenCalled());
+      yieldController.abort();
+      await new Promise(resolve => setTimeout(resolve, 10));
+      resume();
+      await ran;
+
+      expect(gate.handOver).toHaveBeenCalledTimes(1);
+      expect(sandbox.kill).not.toHaveBeenCalled();
+      expect(context.finishTurn).not.toHaveBeenCalled();
+      const events = adapterEvents.filter(
+        event => event.type === 'harness:claude-code-running-commands',
+      );
+      expect(events).toHaveLength(2);
+      expect(events[1].data).toMatchObject({
+        process: { processId: 'process-1', stdoutLines: 8 },
+        toolCalls: [{ toolUseId: 'toolu_1' }],
+      });
+    },
+  );
+
+  test('kills the command if a drive that yields cannot reconnect in time', async () => {
+    const sandbox = createSandbox();
+    const first = await yieldWhileRunning({
+      sandbox,
+      toolUseIds: ['toolu_1'],
+    });
+    sandbox.holdStdout();
+
+    const gate = createGate();
+    const { context, yieldController, run } = createDrive({
+      sandbox,
+      adapterEvents: first.adapterEvents,
+      gates: [gate],
+      toolOutputs: { toolu_1: 'interrupted' },
+    });
+    scriptProcessQuery();
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    try {
+      const ran = run();
+      await vi.waitFor(() => expect(sandbox.attach).toHaveBeenCalled());
+      await new Promise(resolve => setImmediate(resolve));
+      yieldController.abort();
+      const settle = async () => {
+        for (let i = 0; i < 5; i++) {
+          await new Promise(resolve => setImmediate(resolve));
+        }
+      };
+      await settle();
+      await vi.advanceTimersByTimeAsync(4_999);
+      await settle();
+      expect(sandbox.kill).not.toHaveBeenCalled();
+      await vi.advanceTimersByTimeAsync(1);
+      await settle();
+      expect(sandbox.kill).toHaveBeenCalled();
+      await vi.advanceTimersByTimeAsync(1_000);
+      await ran;
+    } finally {
+      vi.useRealTimers();
+    }
+
+    expect(gate.handOver).not.toHaveBeenCalled();
+    expect(context.finishTurn).not.toHaveBeenCalled();
+  });
+
+  test('starts no new Claude Code if the process is gone when a drive that yields reconnects', async () => {
+    const sandbox = createSandbox();
+    const first = await yieldWhileRunning({
+      sandbox,
+      toolUseIds: ['toolu_1'],
+    });
+    const resume = sandbox.holdAttach(null);
+
+    const gate = createGate();
+    const { context, yieldController, run } = createDrive({
+      sandbox,
+      adapterEvents: first.adapterEvents,
+      gates: [gate],
+      toolOutputs: { toolu_1: 'interrupted' },
+    });
+    scriptProcessQuery();
+    const queries = queryMock.mock.calls.length;
+    const ran = run();
+    await vi.waitFor(() => expect(sandbox.attach).toHaveBeenCalled());
+    yieldController.abort();
+    await new Promise(resolve => setTimeout(resolve, 10));
+    resume();
+    await ran;
+
+    expect(queryMock).toHaveBeenCalledTimes(queries + 1);
+    expect(gate.handOver).not.toHaveBeenCalled();
+    expect(context.finishTurn).not.toHaveBeenCalled();
+  });
+
+  const steer: HarnessV2LogSubmissionEvent = {
+    type: 'submission',
+    id: 's1',
+    data: { type: 'steer', message: { content: 'Also run the linter.' } },
+  };
+
+  test('delivers a steering message sent between two drives to the running process', async () => {
+    const sandbox = createSandbox();
+    const first = await yieldWhileRunning({
+      sandbox,
+      toolUseIds: ['toolu_1'],
+    });
+    const resume = sandbox.holdStdout();
+
+    const { context, yieldController, run } = createDrive({
+      sandbox,
+      adapterEvents: first.adapterEvents,
+      gates: [createGate()],
+      toolOutputs: { toolu_1: 'interrupted' },
+      submissions: [...turnSubmissions, steer],
+    });
+    scriptProcessQuery();
+    const ran = run();
+    await vi.waitFor(() => expect(sandbox.attach).toHaveBeenCalled());
+    await new Promise(resolve => setTimeout(resolve, 10));
+    expect(context.log.getUndeliveredSubmissions()).toEqual([steer]);
+    resume();
+    await vi.waitFor(() =>
+      expect(sandbox.getStdin()).toBe(
+        'initialize\nRun the tests.\ninitialize\nAlso run the linter.\n',
+      ),
+    );
+    yieldController.abort();
+    await ran;
+
+    expect(context.log.getUndeliveredSubmissions()).toEqual([]);
+    expect(sandbox.kill).not.toHaveBeenCalled();
+  });
+
+  test('leaves a steering message to the next drive if it yields before it reconnects', async () => {
+    const sandbox = createSandbox();
+    const first = await yieldWhileRunning({
+      sandbox,
+      toolUseIds: ['toolu_1'],
+    });
+    const resume = sandbox.holdStdout();
+
+    const gate = createGate();
+    const { context, adapterEvents, yieldController, run } = createDrive({
+      sandbox,
+      adapterEvents: first.adapterEvents,
+      gates: [gate],
+      toolOutputs: { toolu_1: 'interrupted' },
+      submissions: [...turnSubmissions, steer],
+    });
+    scriptProcessQuery();
+    const ran = run();
+    await vi.waitFor(() => expect(sandbox.attach).toHaveBeenCalled());
+    yieldController.abort();
+    await new Promise(resolve => setTimeout(resolve, 10));
+    resume();
+    await ran;
+
+    expect(gate.handOver).toHaveBeenCalledTimes(1);
+    expect(context.log.getUndeliveredSubmissions()).toEqual([steer]);
+    expect(sandbox.getStdin()).not.toContain('Also run the linter.');
+    expect(adapterEvents.at(-1)!.data).toMatchObject({ steerUuids: [] });
+  });
+
+  test('delivers a steering message to the resumed session if the process is gone', async () => {
+    const sandbox = createSandbox();
+    const { adapterEvents } = await yieldWhileRunning({
+      sandbox,
+      toolUseIds: ['toolu_1'],
+    });
+    sandbox.attach.mockResolvedValue(null);
+
+    const { context, run } = createDrive({
+      sandbox,
+      adapterEvents,
+      gates: [createGate()],
+      toolOutputs: { toolu_1: 'interrupted' },
+      submissions: [...turnSubmissions, steer],
+    });
+    scriptProcessQuery();
+    const received: unknown[] = [];
+    scriptQuery(async function* (_options, messages) {
+      for await (const { message, uuid } of messages as AsyncIterable<{
+        message: { content: unknown };
+        uuid: string;
+      }>) {
+        received.push(message.content);
+        if (received.length < 2) continue;
+        yield {
+          type: 'command_lifecycle',
+          command_uuid: uuid,
+          state: 'started',
+        } as never;
+        break;
+      }
+      yield* textResponse('Continued.');
+      yield result();
+    });
+    await run();
+
+    expect(received).toEqual([
+      'Your previous run of this task was interrupted. Continue where you stopped.',
+      'Also run the linter.',
+    ]);
+    expect(context.finishTurn).toHaveBeenCalledTimes(1);
+  });
+
+  test('hands over only the parallel calls that still run', async () => {
+    const sandbox = createSandbox();
+    const gates = [createGate(), createGate()];
+    const first = createDrive({ sandbox, gates });
+    scriptProcessQuery();
+    const firstRan = first.run();
+    sandbox.write(
+      toLines([...bashCalls(['toolu_1', 'toolu_2']), ...bashResult('toolu_1')]),
+    );
+    await vi.waitFor(() => expect(gates[0].result).toHaveBeenCalled());
+    await new Promise(resolve => setTimeout(resolve, 10));
+    first.yieldController.abort();
+    await firstRan;
+
+    expect(gates[0].handOver).not.toHaveBeenCalled();
+    expect(gates[1].handOver).toHaveBeenCalledTimes(1);
+    expect(first.context.finishStep).not.toHaveBeenCalled();
+
+    sandbox.write(toLines([...bashResult('toolu_2'), ...answer()]));
+    const gate = createGate();
+    const { context, run } = createDrive({
+      sandbox,
+      adapterEvents: first.adapterEvents,
+      gates: [gate],
+      toolOutputs: { toolu_1: 'result', toolu_2: 'interrupted' },
+    });
+    scriptProcessQuery();
+    await run();
+
+    expect(context.gateBuiltinTool).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ toolCallId: 'toolu_2' }),
+    );
+    expect(gate.result).toHaveBeenCalledTimes(1);
+    expect(context.finishStep).toHaveBeenCalledTimes(2);
+    expect(context.finishTurn).toHaveBeenCalledTimes(1);
+  });
+
+  test('kills the commands if Claude Code misses the answer of a hook', async () => {
+    const sandbox = createSandbox();
+    const gates = [createGate(), createGate()];
+    const { context, adapterEvents, yieldController, run } = createDrive({
+      sandbox,
+      gates,
+    });
+    scriptProcessQuery({
+      tool_name: 'Bash',
+      tool_use_id: 'toolu_1',
+      tool_response: { stdout: 'passed' },
+    });
+    const ran = run();
+    sandbox.write(toLines(bashCalls(['toolu_1', 'toolu_2'])));
+    await vi.waitFor(() =>
+      expect(context.gateBuiltinTool).toHaveBeenCalledTimes(2),
+    );
+    await new Promise(resolve => setTimeout(resolve, 10));
+    yieldController.abort();
+    await ran;
+
+    expect(gates[0].result).toHaveBeenCalledTimes(1);
+    expect(gates[1].handOver).not.toHaveBeenCalled();
+    expect(sandbox.kill).toHaveBeenCalledTimes(1);
+    expect(
+      adapterEvents.filter(
+        event => event.type === 'harness:claude-code-running-commands',
+      ),
+    ).toEqual([]);
+  });
+
+  test('leaves a command running that waited for approval before', async () => {
+    const sandbox = createSandbox();
+    const deferred = {
+      turnKey: 'p1',
+      toolUseId: 'toolu_1',
+      toolName: 'Bash',
+      input: command,
+    };
+    const gates = [createGate(), createGate()];
+    const first = createDrive({
+      sandbox,
+      adapterEvents: [
+        {
+          type: 'harness:claude-code-session',
+          id: 'session:p1:session-1',
+          data: { turnKey: 'p1', sessionId: 'session-1' },
+        },
+        {
+          type: 'harness:claude-code-step',
+          id: 'step:p1:0',
+          data: {
+            turnKey: 'p1',
+            stepNumber: 0,
+            usage: createEmptyHarnessV2Usage(),
+          },
+        },
+        {
+          type: 'harness:claude-code-deferred-tool',
+          id: 'deferred-tool:toolu_1',
+          data: deferred,
+        },
+      ],
+      gates: [gates[0]],
+    });
+    scriptProcessQuery();
+    const firstRan = first.run();
+    sandbox.write(
+      toLines([
+        sessionMessage('session-1'),
+        ...bashCalls(['toolu_1']).filter(line => 'hook' in line),
+      ]),
+    );
+    await vi.waitFor(() =>
+      expect(first.adapterEvents.length).toBeGreaterThan(2),
+    );
+    await new Promise(resolve => setTimeout(resolve, 20));
+    first.yieldController.abort();
+    await firstRan;
+
+    expect(gates[0].handOver).toHaveBeenCalledTimes(1);
+    expect(sandbox.kill).not.toHaveBeenCalled();
+    expect(first.adapterEvents.at(-1)).toMatchObject({
+      type: 'harness:claude-code-deferred-tool-done',
+      data: { toolUseId: 'toolu_1' },
+    });
+
+    sandbox.write(toLines([...bashResult('toolu_1'), ...answer()]));
+    const { context, run } = createDrive({
+      sandbox,
+      adapterEvents: first.adapterEvents,
+      gates: [gates[1]],
+      toolOutputs: { toolu_1: 'interrupted' },
+    });
+    scriptProcessQuery();
+    await run();
+
+    expect(gates[1].result).toHaveBeenCalledTimes(1);
+    expect(context.finishStep).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ stepNumber: 1 }),
+    );
+    expect(context.finishTurn).toHaveBeenCalledTimes(1);
+  });
+
+  test('keeps waiting for a steering message that an earlier drive delivered', async () => {
+    const sandbox = createSandbox();
+    const { adapterEvents } = await yieldWhileRunning({
+      sandbox,
+      toolUseIds: ['toolu_1'],
+    });
+    const event = adapterEvents.at(-1)!;
+    Object.assign(event.data as object, { steerUuids: ['steer-1'] });
+    sandbox.write(
+      toLines([
+        ...bashResult('toolu_1'),
+        ...answer(),
+        {
+          type: 'command_lifecycle',
+          command_uuid: 'steer-1',
+          state: 'started',
+        },
+        ...answer(),
+      ]),
+    );
+
+    const { context, run } = createDrive({
+      sandbox,
+      adapterEvents,
+      gates: [createGate()],
+      toolOutputs: { toolu_1: 'interrupted' },
+    });
+    scriptProcessQuery();
+    await run();
+
+    expect(context.finishStep).toHaveBeenCalledTimes(3);
+    expect(context.finishTurn).toHaveBeenCalledTimes(1);
+  });
+
+  test('ends the calls with an error and resumes the session if the process is gone', async () => {
+    const sandbox = createSandbox();
+    const { adapterEvents } = await yieldWhileRunning({
+      sandbox,
+      toolUseIds: ['toolu_1'],
+    });
+    sandbox.attach.mockResolvedValue(null);
+
+    const gate = createGate();
+    const { context, run } = createDrive({
+      sandbox,
+      adapterEvents,
+      gates: [gate],
+      toolOutputs: { toolu_1: 'interrupted' },
+    });
+    scriptProcessQuery();
+    const received: unknown[] = [];
+    scriptQuery(async function* (options, messages) {
+      received.push(options.resume, await firstContent(messages));
+      yield* textResponse('Continued.');
+      yield result();
+    });
+    await run();
+
+    expect(gate.error).toHaveBeenCalledExactlyOnceWith(interrupted);
+    expect(gate.handOver).not.toHaveBeenCalled();
+    expect(received).toEqual([
+      'session-1',
+      'Your previous run of this task was interrupted. Continue where you stopped.',
+    ]);
+    expect(context.finishStep.mock.calls).toMatchObject([
+      [{ stepNumber: 0, finishReason: { unified: 'tool-calls' } }],
+      [{ stepNumber: 1, finishReason: { unified: 'stop' } }],
+    ]);
+    expect(context.finishTurn).toHaveBeenCalledTimes(1);
+  });
+
+  test('ends the calls and resumes the session if the process ended and its stdout is incomplete', async () => {
+    const sandbox = createSandbox();
+    const { adapterEvents } = await yieldWhileRunning({
+      sandbox,
+      toolUseIds: ['toolu_1'],
+    });
+    sandbox.holdStdout();
+    sandbox.exit(0);
+
+    const gate = createGate();
+    const { context, run } = createDrive({
+      sandbox,
+      adapterEvents,
+      gates: [gate],
+      toolOutputs: { toolu_1: 'interrupted' },
+    });
+    scriptProcessQuery();
+    scriptQuery(async function* () {
+      yield* textResponse('Continued.');
+      yield result();
+    });
+    await run();
+
+    expect(gate.error).toHaveBeenCalledExactlyOnceWith(interrupted);
+    expect(gate.result).not.toHaveBeenCalled();
+    expect(context.finishTurn).toHaveBeenCalledTimes(1);
+  });
+
+  test('kills the command and resumes the session if the drive that picked it up crashed', async () => {
+    const sandbox = createSandbox();
+    const { adapterEvents } = await yieldWhileRunning({
+      sandbox,
+      toolUseIds: ['toolu_1'],
+    });
+
+    const { context, run } = createDrive({
+      sandbox,
+      adapterEvents,
+      toolOutputs: { toolu_1: 'interrupted' },
+    });
+    context.gateBuiltinTool.mockResolvedValue({
+      type: 'denied',
+      reason: 'This call was interrupted in an earlier attempt.',
+    });
+    scriptQuery(async function* () {
+      yield* textResponse('Continued.');
+      yield result();
+    });
+    await run();
+
+    expect(sandbox.kill).toHaveBeenCalledTimes(1);
+    expect(context.finishStep).toHaveBeenCalledTimes(1);
+    expect(context.finishTurn).toHaveBeenCalledTimes(1);
+  });
+
+  test('does not look for the process of commands that have results', async () => {
+    const sandbox = createSandbox();
+    const { adapterEvents } = await yieldWhileRunning({
+      sandbox,
+      toolUseIds: ['toolu_1'],
+    });
+
+    const { context, run } = createDrive({
+      sandbox,
+      adapterEvents,
+      toolOutputs: { toolu_1: 'result' },
+    });
+    scriptQuery(async function* () {
+      yield* textResponse('Continued.');
+      yield result();
+    });
+    await run();
+
+    expect(context.gateBuiltinTool).not.toHaveBeenCalled();
+    expect(sandbox.attach).not.toHaveBeenCalled();
+    expect(context.finishTurn).toHaveBeenCalledTimes(1);
+  });
+
+  test('kills the command if the user cancelled the turn in between', async () => {
+    const sandbox = createSandbox();
+    const { adapterEvents } = await yieldWhileRunning({
+      sandbox,
+      toolUseIds: ['toolu_1'],
+    });
+
+    const gate = createGate();
+    const { context, run } = createDrive({
+      sandbox,
+      adapterEvents,
+      gates: [gate],
+      toolOutputs: { toolu_1: 'interrupted' },
+      submissions: [
+        ...turnSubmissions,
+        { type: 'submission', id: 'c1', data: { type: 'cancel' } },
+      ],
+    });
+    queryMock.mockClear();
+    await run();
+
+    expect(queryMock).not.toHaveBeenCalled();
+    expect(sandbox.kill).toHaveBeenCalledTimes(1);
+    expect(gate.error).toHaveBeenCalledExactlyOnceWith(interrupted);
+    const cancelled = { unified: 'cancelled', raw: undefined };
+    expect(context.finishStep).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({
+        finishReason: cancelled,
+        usage: expect.objectContaining({
+          outputTokens: expect.objectContaining({ total: 7 }),
+        }),
+      }),
+    );
+    expect(context.finishTurn).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ finishReason: cancelled }),
+    );
+  });
+
+  test('kills the command if the user cancels before the next drive reconnects', async () => {
+    const sandbox = createSandbox();
+    const { adapterEvents } = await yieldWhileRunning({
+      sandbox,
+      toolUseIds: ['toolu_1'],
+    });
+
+    const gate = createGate();
+    const { context, submissions, notify, run } = createDrive({
+      sandbox,
+      adapterEvents,
+      toolOutputs: { toolu_1: 'interrupted' },
+    });
+    context.gateBuiltinTool.mockImplementationOnce(async () => {
+      submissions.push({
+        type: 'submission',
+        id: 'c1',
+        data: { type: 'cancel' },
+      });
+      notify();
+      return gate;
+    });
+    queryMock.mockClear();
+    await run();
+
+    expect(queryMock).not.toHaveBeenCalled();
+    expect(sandbox.kill).toHaveBeenCalledTimes(1);
+    expect(gate.error).toHaveBeenCalledExactlyOnceWith(interrupted);
+    expect(context.finishStep).toHaveBeenCalledTimes(1);
+    expect(context.finishTurn).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({
+        finishReason: { unified: 'cancelled', raw: undefined },
+      }),
+    );
+  });
+
+  test.each([
+    {
+      reason: 'the sandbox cannot reconnect to processes',
+      detachable: false,
+      lines: bashCalls(['toolu_1']),
+    },
+    {
+      reason: 'another tool runs in the same step',
+      detachable: true,
+      lines: [
+        ...bashCalls(['toolu_1']),
+        {
+          hook: 'PreToolUse',
+          input: {
+            tool_name: 'WebFetch',
+            tool_use_id: 'toolu_2',
+            tool_input: { url: 'https://example.com', prompt: 'Summarize.' },
+          },
+        },
+        {
+          type: 'assistant',
+          parent_tool_use_id: null,
+          message: {
+            content: [
+              { type: 'tool_use', id: 'toolu_2', name: 'WebFetch', input: {} },
+            ],
+          },
+        },
+      ],
+    },
+    {
+      reason: 'the command belongs to a subagent',
+      detachable: true,
+      lines: bashCalls(['toolu_1']).map(line =>
+        'hook' in line
+          ? { ...line, input: { ...line.input, agent_id: 'agent-1' } }
+          : line,
+      ),
+    },
+    {
+      reason: 'the model still responds',
+      detachable: true,
+      lines: bashCalls(['toolu_1']).filter(
+        line => !('event' in line && line.event.type === 'message_stop'),
+      ),
+    },
+  ])(
+    'stops Claude Code like before if $reason',
+    async ({ detachable, lines }) => {
+      const sandbox = createSandbox();
+      const gates = [createGate(), createGate()];
+      const { context, adapterEvents, sandboxSession, yieldController, run } =
+        createDrive({ sandbox, gates });
+      if (!detachable) {
+        Object.assign(sandboxSession, {
+          attach: undefined,
+          spawn: async () => ({
+            ...(await sandbox.session.spawn({ command: '', stdin: true })),
+            processId: undefined,
+            detach: undefined,
+          }),
+        });
+      }
+      scriptProcessQuery();
+      const ran = run();
+      sandbox.write(toLines(lines));
+      await vi.waitFor(() =>
+        expect(context.gateBuiltinTool).toHaveBeenCalled(),
+      );
+      await new Promise(resolve => setTimeout(resolve, 10));
+      yieldController.abort();
+      await ran;
+
+      await vi.waitFor(() => expect(sandbox.kill).toHaveBeenCalled());
+      expect(gates[0].handOver).not.toHaveBeenCalled();
+      expect(context.finishTurn).not.toHaveBeenCalled();
+      expect(
+        adapterEvents.filter(
+          event => event.type === 'harness:claude-code-running-commands',
+        ),
+      ).toEqual([]);
+    },
+  );
 });

@@ -28,6 +28,14 @@ Implement this layer when consumers only need filesystem and process APIs.
     the command. Adapters that support it also return the full `stdoutLength` and
     `stderrLength`, counted with `String.length`. Other adapters return full output
     for the caller to truncate. Omitting the option returns full output.
+- `attach()` (optional)
+  - Reconnects to a process that `spawn({ stdin: true })` started, by the
+    `processId` of its handle, including from another host process. The handle
+    replays the whole stdout and stderr before it follows the process.
+  - Sessions that implement `attach()` also set `processId` and `detach()` on the
+    handles of such processes. `detach()` stops following the process without
+    terminating it, and the handle can no longer write to its stdin.
+  - Implement it only if processes outlive the host process that started them.
 
 ```ts
 import type { Experimental_SandboxSession } from 'ai';

@@ -175,6 +175,22 @@ describe('createScopedSandboxSession', () => {
     });
   });
 
+  test('reconnects to processes only if the underlying session can', async () => {
+    const base = createMockSandboxSession();
+    expect(
+      createScopedSandboxSession({ session: base, workDir: '/workspace/a' }),
+    ).not.toHaveProperty('attach');
+
+    const attach = vi.fn(async () => null);
+    const scoped = createScopedSandboxSession({
+      session: { ...base, attach },
+      workDir: '/workspace/a',
+    });
+
+    expect(await scoped.attach?.({ processId: 'process-1' })).toBeNull();
+    expect(attach).toHaveBeenCalledExactlyOnceWith({ processId: 'process-1' });
+  });
+
   test('defaults and resolves workingDirectory for run and spawn', async () => {
     const base = createMockSandboxSession();
     const scoped = createScopedSandboxSession({

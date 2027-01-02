@@ -44,6 +44,10 @@ type Experimental_SandboxSession = {
     abortSignal?: AbortSignal;
     stdin?: boolean;
   }) => PromiseLike<Experimental_SandboxProcess>;
+  readonly attach?: (options: {
+    processId: string;
+    abortSignal?: AbortSignal;
+  }) => PromiseLike<Experimental_SandboxProcess | null>;
 
   readonly readFile: (options: {
     path: string;
@@ -167,6 +171,12 @@ with `run` prints can be passed to `readTextFile`.
       type: '(options: { command: string; workingDirectory?: string; env?: Record<string, string>; abortSignal?: AbortSignal; stdin?: boolean }) => PromiseLike<Experimental_SandboxProcess>',
       description:
         'Starts a long-running process and returns immediately with a handle that streams standard output and standard error, can be waited on, and can be killed. With `stdin: true`, standard input stays open and the handle also has a writable `stdin` stream; implementations that do not support this reject before starting the command.',
+    },
+    {
+      name: 'attach',
+      type: '((options: { processId: string; abortSignal?: AbortSignal }) => PromiseLike<Experimental_SandboxProcess | null>) | undefined',
+      description:
+        'Reconnects to a process that `spawn` started with `stdin: true`, for example from another host process. `processId` is the `processId` of the handle that `spawn` returned, and calling `detach()` on that handle stops following the process without terminating it or closing its standard input. The new handle replays everything the process wrote to standard output and standard error since it started, then follows it live, and has a writable `stdin` stream. Resolves to `null` when the sandbox no longer knows the process. Implementations whose processes cannot outlive the host process that started them omit this method.',
     },
     {
       name: 'readFile / readBinaryFile / readTextFile',

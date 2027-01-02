@@ -1,5 +1,6 @@
 import { expectTypeOf, test } from 'vitest';
 import type {
+  Experimental_SandboxAttachOptions,
   Experimental_SandboxRunOptions,
   Experimental_SandboxReadFileOptions,
   Experimental_SandboxReadBinaryFileOptions,
@@ -17,6 +18,7 @@ import type {
 import type {
   SandboxSession,
   SandboxProcess,
+  SandboxAttachOptions,
   SandboxRunOptions,
   SandboxReadFileOptions,
   SandboxReadBinaryFileOptions,
@@ -44,6 +46,26 @@ test('sandbox method options are exported experimentally', () => {
   expectTypeOf<Experimental_SandboxStatOptions>().toEqualTypeOf<SandboxStatOptions>();
   expectTypeOf<Experimental_SandboxListDirectoryOptions>().toEqualTypeOf<SandboxListDirectoryOptions>();
   expectTypeOf<Experimental_SandboxDeleteFileOptions>().toEqualTypeOf<SandboxDeleteFileOptions>();
+  expectTypeOf<Experimental_SandboxAttachOptions>().toEqualTypeOf<SandboxAttachOptions>();
+});
+
+test('reconnecting to a process is optional for sandbox sessions', () => {
+  expectTypeOf<SandboxAttachOptions>().toEqualTypeOf<{
+    processId: string;
+    abortSignal?: AbortSignal;
+  }>();
+  expectTypeOf<SandboxSession['attach']>().toEqualTypeOf<
+    | ((
+        options: SandboxAttachOptions,
+      ) => PromiseLike<WritableSandboxProcess | null>)
+    | undefined
+  >();
+  expectTypeOf<SandboxProcess['processId']>().toEqualTypeOf<
+    string | undefined
+  >();
+  expectTypeOf<SandboxProcess['detach']>().toEqualTypeOf<
+    (() => PromiseLike<void>) | undefined
+  >();
 });
 
 test('SandboxSession methods use their named options types', () => {

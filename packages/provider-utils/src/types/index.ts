@@ -35,6 +35,7 @@ export type { SerializableValue } from './serializable-value';
 export type {
   SandboxSession as Experimental_SandboxSession,
   SandboxProcess as Experimental_SandboxProcess,
+  SandboxAttachOptions as Experimental_SandboxAttachOptions,
   SandboxRunOptions as Experimental_SandboxRunOptions,
   SandboxReadFileOptions as Experimental_SandboxReadFileOptions,
   SandboxReadBinaryFileOptions as Experimental_SandboxReadBinaryFileOptions,
