@@ -29,6 +29,7 @@ The decision is not limited to the current call's arguments. The policy `input` 
 - Require approval once a run has already performed N writes.
 - Deny a second irreversible action (a push, a delete) in the same conversation.
 - Track cumulative spend or token usage across steps and stop at a ceiling.
+- Deny a tool that can send data out once the conversation has read both private data and untrusted content. See [Rules over earlier tool calls](#rules-over-earlier-tool-calls).
 
 With `generateText`, `streamText`, and `ToolLoopAgent`, these rules also apply when the model returns several tool calls in one response. See [Several tool calls in one response](#several-tool-calls-in-one-response).
 
@@ -120,24 +121,26 @@ The policy emits a decision object. `reason` is optional and is surfaced back to
 ```rego
 package agent.call
 
+import rego.v1
+
 # Default to "not-applicable" so unmatched calls fall through.
 # Use { decision: "deny" } to default-deny instead.
 default decision := { "decision": "not-applicable" }
 
 # Hard deny: pushes are never allowed automatically.
-decision := { "decision": "deny", "reason": "pushes require human review" } {
+decision := { "decision": "deny", "reason": "pushes require human review" } if {
   input.tool.name == "git"
   input.args.args[0] == "push"
 }
 
 # Auto-allow: read-only git operations.
-decision := { "decision": "allow" } {
+decision := { "decision": "allow" } if {
   input.tool.name == "git"
   input.args.args[0] in {"status", "log", "diff", "show"}
 }
 
 # Human-in-the-loop: kubectl by oncall.
-decision := { "decision": "requires-approval", "reason": "kubectl by oncall" } {
+decision := { "decision": "requires-approval", "reason": "kubectl by oncall" } if {
   input.tool.name == "kubectl"
   input.runtimeContext.role == "sre-oncall"
 }
@@ -161,6 +164,56 @@ opaPolicy({
 });
 ```
 
+### Rules over earlier tool calls
+
+A rule that reads `messages` can decide on what the conversation has already done. This one stops a known prompt injection pattern: the agent has read private data, has taken in content an attacker could write (a web page, an email), and now calls a tool that can send data out. Each of the three is fine alone; together they let injected instructions exfiltrate the private data.
+
+```rego
+package agent.call
+
+import rego.v1
+
+# What each tool can do: read private data, take in untrusted content, send data out.
+reads_private := {"read_file", "query_customers"}
+reads_untrusted := {"fetch_url", "read_email"}
+sends_out := {"send_email", "create_issue", "fetch_url"}
+
+default decision := { "decision": "not-applicable" }
+
+# Deny sending data out once the conversation has read both private data and untrusted content.
+decision := {
+  "decision": "deny",
+  "reason": "this conversation has read private data and untrusted content",
+} if {
+  input.tool.name in sends_out
+  some name in earlier_calls
+  name in reads_private
+  some other in earlier_calls
+  other in reads_untrusted
+}
+
+# Tool calls of earlier steps, minus those that were denied (they never ran).
+earlier_calls contains part.toolName if {
+  some i, message in input.messages
+  message.role == "assistant"
+  is_array(message.content)
+  some part in message.content
+  part.type == "tool-call"
+  not denied(i + 1, part.toolCallId)
+}
+
+denied(i, id) if {
+  some result in input.messages[i].content
+  result.type == "tool-result"
+  result.toolCallId == id
+  result.output.type == "execution-denied"
+}
+```
+
+- Tool calls of earlier steps are in assistant messages as `tool-call` parts. A call that the policy denied has an `execution-denied` result in the next message and never ran, so it is skipped.
+- Tool calls earlier in the same model response count too: `opaPolicy` evaluates the later calls with them appended. See [Several tool calls in one response](#several-tool-calls-in-one-response).
+- The rule only knows tool names. Classify each tool you give the agent, including MCP tools, which keep their server's tool names.
+
 ### Test the policy in CI
 
 OPA ships its own test framework. These tests run without the SDK, which is the main reason policy-as-code beats policy-in-application-code.
@@ -169,7 +222,9 @@ OPA ships its own test framework. These tests run without the SDK, which is the 
 # policy_test.rego
 package agent.call
 
-test_push_denied {
+import rego.v1
+
+test_push_denied if {
   decision.decision == "deny" with input as {
     "tool": { "name": "git" },
     "args": { "args": ["push", "origin", "main"] }
