@@ -88,6 +88,14 @@ import type {
 import { text, type Output } from './output';
 import { parseToolCall } from './parse-tool-call';
 import type { PrepareStepFunction } from './prepare-step';
+import {
+  applyRetryOverrides,
+  evaluatePrepareRetry,
+  waitForRetryDelay,
+  type PrepareRetryFunction,
+  type RetryAttempt,
+  type StepAttemptState,
+} from './prepare-retry';
 import { prepareStepCallSettings } from './prepare-step-call-settings';
 import { evaluateToolApproval } from './resolve-tool-approval';
 import type { ResponseMessage } from './response-message';
@@ -205,7 +213,9 @@ export type GenerateTextInclude = {
  * @param seed - The seed (integer) to use for random sampling.
  * If set and supported by the model, calls will generate deterministic results.
  *
- * @param maxRetries - Maximum number of retries. Set to 0 to disable retries. Default: 2.
+ * @param prepareStep - Optional function that you can use to provide different settings for a step.
+ * @param prepareRetry - Optional function that controls retries of a step after an attempt fails.
+ * @param maxRetries - Maximum number of retries. Set to 0 to disable retries, or Infinity when using `prepareRetry`. Default: 2.
  * @param abortSignal - An optional abort signal that can be used to cancel the call.
  * @param timeout - An optional timeout in milliseconds. The call will be aborted if it takes longer than the specified timeout.
  * @param headers - Additional HTTP headers to be sent with the request. Only applicable for HTTP-based providers.
@@ -305,6 +315,7 @@ async function generateTextInternal<
     toolOrder,
     toolCallConcurrency,
     prepareStep,
+    prepareRetry,
     experimental_repairToolCall,
     repairToolCall = experimental_repairToolCall,
     experimental_refineToolInput: refineToolInput,
@@ -461,6 +472,11 @@ async function generateTextInternal<
        * Optional function that you can use to provide different settings for a step.
        */
       prepareStep?: PrepareStepFunction<NoInfer<TOOLS>, RUNTIME_CONTEXT>;
+
+      /**
+       * Optional function that controls retries of a step after an attempt fails.
+       */
+      prepareRetry?: PrepareRetryFunction<NoInfer<TOOLS>, RUNTIME_CONTEXT>;
 
       /**
        * A function that attempts to repair a tool call that failed to parse.
@@ -1086,15 +1102,16 @@ async function generateTextInternal<
                   const stepSandbox =
                     prepareStepResult?.experimental_sandbox ?? sandbox;
 
-                  const stepModel = resolveLanguageModel(
+                  let stepModel = resolveLanguageModel(
                     prepareStepResult?.model ?? model,
                     onWarning,
                   );
 
-                  const stepInstructions =
+                  const initialStepInstructions =
                     prepareStepResult?.instructions ??
                     prepareStepResult?.system ??
                     instructionsForNextStep;
+                  let stepInstructions = initialStepInstructions;
 
                   runtimeContext =
                     prepareStepResult?.runtimeContext ?? runtimeContext;
@@ -1103,9 +1120,8 @@ async function generateTextInternal<
 
                   const stepActiveTools =
                     prepareStepResult?.activeTools ?? activeTools;
-                  const stepToolOrder =
-                    prepareStepResult?.toolOrder ?? toolOrder;
-                  const {
+                  let stepToolOrder = prepareStepResult?.toolOrder ?? toolOrder;
+                  let {
                     tools: stepTools,
                     modelTools: stepModelTools,
                     executionTools: stepExecutionTools,
@@ -1121,18 +1137,21 @@ async function generateTextInternal<
                     toolsContext,
                     experimental_sandbox: stepSandbox,
                   });
-
+                  const executionTools = stepExecutionTools;
+                  const stepActiveToolsSetting = stepActiveTools;
+                  const initialRawToolChoice = choice;
                   // The messages array of a step is created for that step.
                   // `prepareStep` can return the same array for several steps
                   // or calls, so its messages are copied. Tool approval
                   // functions can then tell the tool calls of one response
                   // from the tool calls of another response by the array they
                   // receive.
-                  const stepMessages = appendToolCallerMessages({
-                    messages:
-                      prepareStepResult?.messages != null
-                        ? [...prepareStepResult.messages]
-                        : stepInputMessages,
+                  const initialBaseMessages =
+                    prepareStepResult?.messages != null
+                      ? [...prepareStepResult.messages]
+                      : stepInputMessages;
+                  let stepMessages = appendToolCallerMessages({
+                    messages: initialBaseMessages,
                     toolCallerMessages,
                   });
 
@@ -1148,8 +1167,8 @@ async function generateTextInternal<
                     ).map(({ message }) => message),
                   ];
 
-                  const promptWarnings: Warning[] = [];
-                  const promptMessages = await convertToLanguageModelPrompt({
+                  let promptWarnings: Warning[] = [];
+                  let promptMessages = await convertToLanguageModelPrompt({
                     prompt: {
                       instructions: stepInstructions,
                       messages: stepMessages,
@@ -1165,12 +1184,12 @@ async function generateTextInternal<
                     logCallWarnings({ warnings: promptWarnings });
                   }
 
-                  const stepProviderOptions = mergeObjects(
+                  let stepProviderOptions = mergeObjects(
                     providerOptions,
                     prepareStepResult?.providerOptions,
                   );
 
-                  const stepCallSettings = prepareStepCallSettings({
+                  let stepCallSettings = prepareStepCallSettings({
                     callSettings,
                     stepSettings: prepareStepResult,
                   });
@@ -1209,20 +1228,20 @@ async function generateTextInternal<
 
                   openStep = stepStartEvent;
 
-                  const languageModelCallContext = {
+                  const createLanguageModelCallStartEvent = () => ({
+                    callId,
                     provider: stepModel.provider,
                     modelId: stepModel.modelId,
                     instructions: stepInstructions,
                     messages: stepMessages,
                     tools: stepTools,
                     ...stepCallSettings,
-                  };
-                  const languageModelCallStartEvent = {
-                    callId,
-                    ...languageModelCallContext,
-                  };
+                  });
+                  let languageModelCallStartEvent =
+                    createLanguageModelCallStartEvent();
 
                   const stepStartTimestampMs = now();
+                  let attemptStartTimestampMs = stepStartTimestampMs;
 
                   await notify({
                     event: languageModelCallStartEvent,
@@ -1250,45 +1269,151 @@ async function generateTextInternal<
                     interruptController?.signal,
                   );
 
-                  try {
-                    currentModelResponse = await retry(async () => {
-                      const result =
-                        await executeLanguageModelCallInTelemetryContext({
-                          ...languageModelCallStartEvent,
-                          execute: async () => {
-                            const result = await stepModel.doGenerate({
-                              ...stepCallSettings,
-                              tools: stepTools,
-                              toolChoice: stepToolChoice,
-                              responseFormat: await output?.responseFormat,
-                              prompt: promptMessages,
-                              providerOptions: stepProviderOptions,
-                              abortSignal: modelCallAbortSignal,
-                              headers: headersWithUserAgent,
-                            });
-                            return {
-                              ...result,
-                              ...(result.request && {
-                                request: sanitizeRequestMetadata(
-                                  result.request,
-                                ),
-                              }),
-                            };
-                          },
-                        });
-
-                      return {
-                        ...result,
-                        response: {
-                          id: result.response?.id ?? generateId(),
-                          timestamp: result.response?.timestamp ?? new Date(),
-                          modelId:
-                            result.response?.modelId ?? stepModel.modelId,
-                          headers: result.response?.headers,
-                          body: result.response?.body,
+                  const executeSingleAttempt = async () => {
+                    const result =
+                      await executeLanguageModelCallInTelemetryContext({
+                        ...languageModelCallStartEvent,
+                        execute: async () => {
+                          const result = await stepModel.doGenerate({
+                            ...stepCallSettings,
+                            tools: stepTools,
+                            toolChoice: stepToolChoice,
+                            responseFormat: await output?.responseFormat,
+                            prompt: promptMessages,
+                            providerOptions: stepProviderOptions,
+                            abortSignal: modelCallAbortSignal,
+                            headers: headersWithUserAgent,
+                          });
+                          return {
+                            ...result,
+                            ...(result.request && {
+                              request: sanitizeRequestMetadata(result.request),
+                            }),
+                          };
                         },
+                      });
+
+                    return {
+                      ...result,
+                      response: {
+                        id: result.response?.id ?? generateId(),
+                        timestamp: result.response?.timestamp ?? new Date(),
+                        modelId: result.response?.modelId ?? stepModel.modelId,
+                        headers: result.response?.headers,
+                        body: result.response?.body,
+                      },
+                    };
+                  };
+
+                  try {
+                    if (prepareRetry == null) {
+                      currentModelResponse = await retry(executeSingleAttempt);
+                    } else {
+                      const attempts: Array<RetryAttempt> = [];
+                      let attemptDelayMs = 0;
+                      let attemptState: StepAttemptState<TOOLS> = {
+                        model: stepModel,
+                        instructions: stepInstructions,
+                        baseMessages: initialBaseMessages,
+                        messages: stepMessages,
+                        activeTools: stepActiveToolsSetting,
+                        allExecutionTools: executionTools,
+                        executionTools: stepExecutionTools,
+                        modelTools: stepModelTools,
+                        toolCallerMessages,
+                        tools: stepTools,
+                        toolOrder: stepToolOrder,
+                        rawToolChoice: initialRawToolChoice,
+                        toolChoice: stepToolChoice,
+                        providerOptions: stepProviderOptions,
+                        callSettings: stepCallSettings,
                       };
-                    });
+
+                      while (true) {
+                        try {
+                          currentModelResponse = await executeSingleAttempt();
+                          break;
+                        } catch (error) {
+                          if (interruptController?.signal.aborted === true) {
+                            throw error;
+                          }
+
+                          const decision = await evaluatePrepareRetry({
+                            prepareRetry,
+                            maxRetries,
+                            error,
+                            errorSource: 'request',
+                            attemptModel: attemptState.model,
+                            attemptMessages: attemptState.messages,
+                            attemptDelayMs,
+                            attemptStartMs: attemptStartTimestampMs,
+                            stepStartTimestampMs,
+                            attempts,
+                            stepNumber,
+                            steps,
+                            runtimeContext,
+                            now,
+                            abortSignal: modelCallAbortSignal,
+                          });
+
+                          if (!decision.shouldRetry) {
+                            throw decision.terminalError;
+                          }
+
+                          await waitForRetryDelay({
+                            delayMs: decision.delayMs,
+                            abortSignal: modelCallAbortSignal,
+                          });
+
+                          attemptState = await applyRetryOverrides({
+                            current: attemptState,
+                            overrides: decision.overrides,
+                            toolsContext,
+                            stepSandbox,
+                            prepareStepTools,
+                            historyTools: asyncTools.historyTools,
+                            onWarning,
+                          });
+
+                          stepModel = attemptState.model;
+                          stepInstructions = attemptState.instructions;
+                          stepModelTools = attemptState.modelTools;
+                          stepTools = attemptState.tools;
+                          stepToolOrder = attemptState.toolOrder;
+                          stepToolChoice = attemptState.toolChoice;
+                          stepExecutionTools = attemptState.executionTools;
+                          stepMessages = attemptState.messages;
+                          stepProviderOptions = attemptState.providerOptions;
+                          stepCallSettings = attemptState.callSettings;
+
+                          promptWarnings = [];
+                          promptMessages = await convertToLanguageModelPrompt({
+                            prompt: {
+                              instructions: stepInstructions,
+                              messages: stepMessages,
+                            },
+                            supportedUrls: await stepModel.supportedUrls,
+                            download,
+                            abortSignal: mergedAbortSignal,
+                            provider: stepModel.provider.split('.')[0],
+                            warnings: promptWarnings,
+                          });
+
+                          languageModelCallStartEvent =
+                            createLanguageModelCallStartEvent();
+                          attemptDelayMs = decision.delayMs;
+                          attemptStartTimestampMs = now();
+
+                          await notify({
+                            event: languageModelCallStartEvent,
+                            callbacks: [
+                              resolvedOnLanguageModelCallStart,
+                              telemetryDispatcher.onLanguageModelCallStart,
+                            ],
+                          });
+                        }
+                      }
+                    }
                   } catch (error) {
                     if (interruptController?.signal.aborted === true) {
                       // A caller abort or a timeout wins over an interrupt: the
@@ -1302,7 +1427,7 @@ async function generateTextInternal<
                   } finally {
                     stopWatchingInterrupt?.();
                   }
-                  const responseTimeMs = now() - stepStartTimestampMs;
+                  const responseTimeMs = now() - attemptStartTimestampMs;
                   const stepUsage = asLanguageModelUsage(
                     currentModelResponse.usage,
                   );
@@ -1695,7 +1820,7 @@ async function generateTextInternal<
                   });
 
                   steps.push(currentStepResult);
-                  instructionsForNextStep = stepInstructions;
+                  instructionsForNextStep = initialStepInstructions;
                   messagesForNextStep = [
                     ...stepMessages,
                     ...stepResponseMessages,

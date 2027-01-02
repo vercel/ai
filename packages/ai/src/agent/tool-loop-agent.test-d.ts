@@ -674,6 +674,9 @@ describe('ToolLoopAgent', () => {
         expectTypeOf<PrepareCallOptions['prepareStep']>().toEqualTypeOf<
           Settings['prepareStep']
         >();
+        expectTypeOf<PrepareCallOptions['prepareRetry']>().toEqualTypeOf<
+          Settings['prepareRetry']
+        >();
         expectTypeOf<PrepareCallOptions['repairToolCall']>().toEqualTypeOf<
           Settings['repairToolCall']
         >();
@@ -689,6 +692,9 @@ describe('ToolLoopAgent', () => {
         >();
         expectTypeOf<PrepareCallResult['prepareStep']>().toEqualTypeOf<
           Settings['prepareStep']
+        >();
+        expectTypeOf<PrepareCallResult['prepareRetry']>().toEqualTypeOf<
+          Settings['prepareRetry']
         >();
         expectTypeOf<PrepareCallResult['repairToolCall']>().toEqualTypeOf<
           Settings['repairToolCall']
