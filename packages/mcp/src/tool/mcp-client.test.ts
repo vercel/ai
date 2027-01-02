@@ -4915,3 +4915,140 @@ describe('MCPClient', () => {
     });
   });
 });
+
+describe('protocol discovery retry after slow stdio startup', () => {
+  class SlowStartModernTransport implements MCPTransport {
+    readonly supportsProtocolVersionDiscovery = true;
+    readonly sentMessages: JSONRPCMessage[] = [];
+    protocolVersion?: string;
+    private discoverCalls = 0;
+
+    constructor(
+      private readonly advertisedVersions: string[] = [LATEST_PROTOCOL_VERSION],
+    ) {}
+
+    onmessage?: (message: JSONRPCMessage) => void;
+    onclose?: () => void;
+    onerror?: (error: Error) => void;
+
+    async start(): Promise<void> {}
+
+    async close(): Promise<void> {
+      this.onclose?.();
+    }
+
+    setProtocolVersion(version: string): void {
+      this.protocolVersion = version;
+    }
+
+    async send(message: JSONRPCMessage): Promise<void> {
+      this.sentMessages.push(message);
+      if (!('method' in message) || !('id' in message)) {
+        return;
+      }
+
+      if (message.method === 'server/discover') {
+        this.discoverCalls += 1;
+        // The first probe is sent while the server is still starting and
+        // goes unanswered until the client's discovery timeout fires.
+        if (this.discoverCalls > 1) {
+          this.onmessage?.({
+            jsonrpc: '2.0',
+            id: message.id,
+            result: {
+              resultType: 'complete',
+              supportedVersions: [LATEST_PROTOCOL_VERSION],
+              capabilities: { tools: {} },
+              _meta: {
+                'io.modelcontextprotocol/serverInfo': {
+                  name: 'slow-modern-server',
+                  version: '1',
+                },
+              },
+            },
+          });
+        }
+        return;
+      }
+
+      if (message.method === 'initialize') {
+        this.onmessage?.({
+          jsonrpc: '2.0',
+          id: message.id,
+          error: {
+            code: -32022,
+            message: 'Unsupported protocol version',
+            data: {
+              requested: message.params?.protocolVersion,
+              supported: this.advertisedVersions,
+            },
+          },
+        });
+        return;
+      }
+
+      if (message.method === 'tools/list') {
+        this.onmessage?.({
+          jsonrpc: '2.0',
+          id: message.id,
+          result: {
+            resultType: 'complete',
+            tools: [{ name: 'hello', inputSchema: { type: 'object' } }],
+          },
+        });
+      }
+    }
+  }
+
+  it('retries discovery when a slow modern server rejects legacy initialize with -32022', async () => {
+    vi.useFakeTimers();
+    const transport = new SlowStartModernTransport();
+
+    try {
+      const clientPromise = createMCPClient({ transport });
+      await vi.advanceTimersByTimeAsync(1000);
+      const client = await clientPromise;
+
+      await client.listTools();
+      expect(transport.protocolVersion).toBe(LATEST_PROTOCOL_VERSION);
+      expect(
+        transport.sentMessages.map(message =>
+          'method' in message ? message.method : undefined,
+        ),
+      ).toEqual([
+        'server/discover',
+        'initialize',
+        'server/discover',
+        'notifications/initialized',
+        'tools/list',
+      ]);
+      await client.close();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('does not retry discovery when -32022 advertises only legacy versions', async () => {
+    vi.useFakeTimers();
+    const transport = new SlowStartModernTransport([
+      LATEST_LEGACY_PROTOCOL_VERSION,
+    ]);
+
+    try {
+      const clientPromise = createMCPClient({ transport });
+      const failure = clientPromise.catch(error => error);
+      await vi.advanceTimersByTimeAsync(1000);
+      const error = await failure;
+
+      expect(error).toBeInstanceOf(MCPClientError);
+      expect(error.code).toBe(-32022);
+      expect(
+        transport.sentMessages.map(message =>
+          'method' in message ? message.method : undefined,
+        ),
+      ).toEqual(['server/discover', 'initialize']);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});
