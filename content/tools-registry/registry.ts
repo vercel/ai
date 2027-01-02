@@ -1171,4 +1171,36 @@ console.log(text);`,
     websiteUrl: 'https://clawfetch.ai',
     npmUrl: 'https://www.npmjs.com/package/@clawfetch/ai-sdk',
   },
+  {
+    slug: 'strale',
+    name: 'Strale',
+    description:
+      'Hundreds of pay-per-call tools for agents through two AI SDK tools: strale_search finds a tool for the task and returns its price and inputs, and strale_execute runs it. Web search and page reading, documents, company records, sanctions screening, email and IBAN checks, and more. Search and the free tools need no key; paid tools take an API key and a price limit per call.',
+    packageName: 'strale-ai-sdk',
+    tags: ['company-data', 'validation', 'compliance', 'web', 'x402'],
+    apiKeyEnvName: 'STRALE_API_KEY',
+    installCommand: {
+      pnpm: 'pnpm add strale-ai-sdk ai zod',
+      npm: 'npm install strale-ai-sdk ai zod',
+      yarn: 'yarn add strale-ai-sdk ai zod',
+      bun: 'bun add strale-ai-sdk ai zod',
+    },
+    codeExample: `import { generateText, isStepCount } from 'ai';
+import { straleTools } from 'strale-ai-sdk';
+
+// Reads STRALE_API_KEY. Without a key, search and the free tools still run.
+const { text } = await generateText({
+  model: 'openai/gpt-5-mini',
+  prompt:
+    'Is DE89370400440532013000 a valid IBAN? Tell me its country and bank code.',
+  tools: straleTools({ maxPriceCents: 50 }), // at most EUR 0.50 per call
+  stopWhen: isStepCount(5),
+});
+
+console.log(text);`,
+    docsUrl: 'https://strale.io/docs/sdks?src=ai-sdk-registry#ai-sdk',
+    apiKeyUrl: 'https://strale.io/signup?src=ai-sdk-registry',
+    websiteUrl: 'https://strale.io?src=ai-sdk-registry',
+    npmUrl: 'https://www.npmjs.com/package/strale-ai-sdk',
+  },
 ];
