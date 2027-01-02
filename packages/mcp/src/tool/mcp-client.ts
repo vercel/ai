@@ -734,23 +734,51 @@ class DefaultMCPClient implements Omit<MCPClient, 'experimental_events'> {
       this.protocolVersion = LATEST_LEGACY_PROTOCOL_VERSION;
       this.setTransportProtocolVersion(this.protocolVersion);
 
-      const result = await this.request({
-        request: {
-          method: 'initialize',
-          params: {
-            protocolVersion: LATEST_LEGACY_PROTOCOL_VERSION,
-            capabilities: this.clientCapabilities,
-            clientInfo: this.clientInfo,
+      let result: InitializeResult;
+      try {
+        const initializeResult = await this.request({
+          request: {
+            method: 'initialize',
+            params: {
+              protocolVersion: LATEST_LEGACY_PROTOCOL_VERSION,
+              capabilities: this.clientCapabilities,
+              clientInfo: this.clientInfo,
+            },
           },
-        },
-        resultSchema: InitializeResultSchema,
-        options: { signal },
-      });
-
-      if (result === undefined) {
-        throw new MCPClientError({
-          message: 'Server sent invalid initialize result',
+          resultSchema: InitializeResultSchema,
+          options: { signal },
         });
+
+        if (initializeResult === undefined) {
+          throw new MCPClientError({
+            message: 'Server sent invalid initialize result',
+          });
+        }
+        result = initializeResult;
+      } catch (error) {
+        // A slow-starting modern stdio server can miss the 1s discovery timeout
+        // and then reject legacy initialize with -32022 listing the modern
+        // version it supports. Retry discovery once the server has responded.
+        if (
+          this.protocolVersionDiscovery &&
+          this.transport.supportsProtocolVersionDiscovery &&
+          MCPClientError.isInstance(error) &&
+          error.code === -32022 &&
+          error.data != null &&
+          typeof error.data === 'object' &&
+          'supported' in error.data &&
+          Array.isArray(error.data.supported) &&
+          error.data.supported.includes(LATEST_PROTOCOL_VERSION) &&
+          (await this.tryProtocolDiscovery(signal))
+        ) {
+          await this.notification(
+            { method: 'notifications/initialized' },
+            { signal },
+          );
+          return this;
+        }
+
+        throw error;
       }
 
       this.applyInitializeResult(result);
