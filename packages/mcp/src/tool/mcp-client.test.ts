@@ -197,6 +197,46 @@ class ProtocolDiscoveryTransport implements MCPTransport {
   }
 }
 
+class SlowStartModernTransport extends ProtocolDiscoveryTransport {
+  private ready: Promise<void> | undefined;
+
+  constructor(private readonly startupDelay: number) {
+    super();
+  }
+
+  async start(): Promise<void> {
+    this.ready = new Promise(resolve => setTimeout(resolve, this.startupDelay));
+  }
+
+  // Messages wait in stdin until the server has started, then are answered in
+  // order.
+  async send(message: JSONRPCMessage): Promise<void> {
+    void this.ready?.then(() => {
+      if (
+        'method' in message &&
+        'id' in message &&
+        message.method === 'initialize'
+      ) {
+        this.onmessage?.({
+          jsonrpc: '2.0',
+          id: message.id,
+          error: {
+            code: -32022,
+            message: 'Unsupported protocol version',
+            data: {
+              supported: [LATEST_PROTOCOL_VERSION],
+              requested: LATEST_LEGACY_PROTOCOL_VERSION,
+            },
+          },
+        });
+        return;
+      }
+
+      return super.send(message);
+    });
+  }
+}
+
 class PaginatedToolsTransport implements MCPTransport {
   readonly toolListCursors: Array<string | undefined> = [];
 
@@ -3830,6 +3870,19 @@ describe('MCPClient', () => {
           'method' in message ? message.method : undefined,
         ),
       ).toEqual(['server/discover', 'initialize', 'notifications/initialized']);
+    });
+
+    it('should connect to a modern server that starts after the discovery timeout', async () => {
+      vi.useFakeTimers();
+      const transport = new SlowStartModernTransport(1500);
+
+      [client] = await Promise.all([
+        createMCPClient({ transport }),
+        vi.advanceTimersByTimeAsync(1500),
+      ]);
+
+      expect(transport.protocolVersion).toBe(LATEST_PROTOCOL_VERSION);
+      await expect(client.listTools()).resolves.toMatchObject({ tools: [] });
     });
 
     it.each([
