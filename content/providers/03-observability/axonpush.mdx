@@ -1,0 +1,88 @@
+---
+title: axonpush
+description: Trace AI SDK runs, tool calls and failures with axonpush
+---
+
+# axonpush Observability
+
+[axonpush](https://axonpush.xyz) records what AI agents did in production. It reads the OpenTelemetry spans the AI SDK emits and turns each run into a trace you can search, next to your app's logs and errors. With the AI SDK, it captures:
+
+- Every `generateText` and `streamText` run, with its model calls, messages, token usage, cost and latency
+- Every tool call, with its arguments, duration and error
+- Runs grouped into conversations by a session ID, and the user they were for, from the call's runtime context
+
+Coding agents can search the same data through the axonpush [MCP server](https://docs.axonpush.xyz/mcp/).
+
+## Setup
+
+axonpush accepts OTLP/HTTP traces. Register the AI SDK's OpenTelemetry integration and point an OTLP exporter at axonpush.
+
+Install the packages:
+
+<InstallPackages packages="ai @ai-sdk/otel @opentelemetry/sdk-node @opentelemetry/exporter-trace-otlp-proto" />
+
+Sign in at [app.axonpush.xyz](https://app.axonpush.xyz), create an API key with the `events:publish` scope under **Settings → API keys**, and set it in your environment:
+
+```bash filename=".env"
+AXONPUSH_API_KEY="..."
+```
+
+In Next.js, use the `register` hook in `instrumentation.ts` to load the setup only in the Node.js runtime:
+
+```ts filename="instrumentation.ts"
+export async function register() {
+  if (process.env.NEXT_RUNTIME === 'nodejs') {
+    await import('./instrumentation.node');
+  }
+}
+```
+
+Create `instrumentation.node.ts` alongside it to start the OpenTelemetry SDK and register telemetry once at startup:
+
+```ts filename="instrumentation.node.ts"
+import { NodeSDK } from '@opentelemetry/sdk-node';
+import { OTLPTraceExporter } from '@opentelemetry/exporter-trace-otlp-proto';
+import { registerTelemetry } from 'ai';
+import { OpenTelemetry } from '@ai-sdk/otel';
+
+const sdk = new NodeSDK({
+  serviceName: 'support-app',
+  traceExporter: new OTLPTraceExporter({
+    url: 'https://api.axonpush.xyz/v1/traces',
+    headers: { 'X-API-Key': process.env.AXONPUSH_API_KEY! },
+  }),
+});
+sdk.start();
+
+registerTelemetry(new OpenTelemetry({ runtimeContext: true }));
+```
+
+Name the agent with `functionId`, and pass a user ID and session ID through the runtime context:
+
+```ts
+import { generateText } from 'ai';
+import { openai } from '@ai-sdk/openai';
+
+const { text } = await generateText({
+  model: openai('gpt-6-astra'),
+  prompt: 'Did my refund go through?',
+  runtimeContext: {
+    userId: 'user-42',
+    sessionId: 'conversation-123',
+  },
+  telemetry: {
+    isEnabled: true,
+    functionId: 'support-reply',
+    includeRuntimeContext: { userId: true, sessionId: true },
+  },
+});
+```
+
+The AI SDK leaves runtime context out of telemetry unless a field is listed in `includeRuntimeContext`. To keep prompts, replies and tool arguments out of your traces, set `recordInputs: false` and `recordOutputs: false` in `telemetry`.
+
+Scripts and serverless functions should call `await sdk.shutdown()` before they exit, so the last spans are sent.
+
+## Resources
+
+- [axonpush AI SDK guide](https://docs.axonpush.xyz/send-data/vercel-ai-sdk/)
+- [axonpush documentation](https://docs.axonpush.xyz)
