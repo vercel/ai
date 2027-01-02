@@ -98,6 +98,90 @@ describe('AssemblyAISpeechModel', () => {
     });
 
     it.each([
+      ['en-US', 'english'],
+      ['pt_BR', 'portuguese'],
+      ['es-MX', 'spanish'],
+    ])(
+      'should normalize BCP-47 language tag %s to %s on assemblyai-tts-1',
+      async (language, expected) => {
+        prepareAudioResponse();
+
+        await model.doGenerate({ text: 'Hello', language });
+
+        expect(await server.calls[0].requestBodyJson).toMatchObject({
+          language: expected,
+        });
+      },
+    );
+
+    it.each([
+      ['ja', 'japanese'],
+      ['hi', 'hindi'],
+      ['ar', 'arabic'],
+      ['ko', 'korean'],
+      ['zh', 'chinese'],
+      ['cmn-Hans-CN', 'chinese'],
+      ['mandarin', 'chinese'],
+      ['yue', 'cantonese'],
+      ['zh-HK', 'cantonese'],
+      ['zh-Hant-HK', 'cantonese'],
+      ['zh-MO', 'cantonese'],
+      ['zh-yue', 'cantonese'],
+      ['nb-NO', 'norwegian'],
+      ['nn', 'norwegian'],
+      ['no', 'norwegian'],
+      ['iw', 'hebrew'],
+      ['he', 'hebrew'],
+      ['af', 'afrikaans'],
+      ['ca', 'catalan'],
+      ['da', 'danish'],
+      ['fi', 'finnish'],
+      ['nl', 'dutch'],
+      ['ro', 'romanian'],
+      ['ru', 'russian'],
+      ['sv', 'swedish'],
+      ['tr', 'turkish'],
+      ['ur', 'urdu'],
+      ['vi', 'vietnamese'],
+      ['en-GB', 'english'],
+    ])(
+      'should support %s -> %s on assemblyai-tts-1-1',
+      async (language, expected) => {
+        prepareAudioResponse();
+
+        const result = await provider
+          .speech('assemblyai-tts-1-1')
+          .doGenerate({ text: 'Hello', language });
+
+        expect(await server.calls[0].requestBodyJson).toMatchObject({
+          model_id: 'assemblyai-tts-1-1',
+          language: expected,
+        });
+        expect(result.warnings).toEqual([]);
+      },
+    );
+
+    it('should warn on unsupported language for assemblyai-tts-1-1', async () => {
+      prepareAudioResponse();
+
+      const result = await provider
+        .speech('assemblyai-tts-1-1')
+        .doGenerate({ text: 'Hello', language: 'tl' });
+
+      expect(await server.calls[0].requestBodyJson).not.toHaveProperty(
+        'language',
+      );
+      expect(result.warnings).toEqual([
+        {
+          type: 'unsupported',
+          feature: 'language',
+          details:
+            'AssemblyAI text-to-speech does not support language "tl" (supported: af, ar, ca, da, de, en, es, fi, fr, he, hi, it, ja, ko, nl, no, pt, ro, ru, sv, tr, ur, vi, yue, zh). The language option was ignored.',
+        },
+      ]);
+    });
+
+    it.each([
       ['wav', { encoding: 'pcm_s16le', container: 'wav' }],
       ['pcm', { encoding: 'pcm_s16le', container: 'raw' }],
       ['mulaw', { encoding: 'pcm_mulaw', container: 'raw', sample_rate: 8000 }],

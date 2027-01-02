@@ -54,8 +54,8 @@ const OUTPUT_FORMATS: Record<
   wav: { encoding: 'pcm_s16le', container: 'wav' },
 };
 
-// The API names languages in full, so ISO 639-1 codes are translated.
-const LANGUAGES: Record<string, string> = {
+// The API names languages in full, so ISO 639-1/BCP-47 codes are translated.
+const TTS_1_LANGUAGES: Record<string, string> = {
   de: 'german',
   en: 'english',
   es: 'spanish',
@@ -63,6 +63,92 @@ const LANGUAGES: Record<string, string> = {
   it: 'italian',
   pt: 'portuguese',
 };
+
+const TTS_1_1_LANGUAGES: Record<string, string> = {
+  ...TTS_1_LANGUAGES,
+  af: 'afrikaans',
+  ar: 'arabic',
+  ca: 'catalan',
+  cmn: 'chinese',
+  da: 'danish',
+  fi: 'finnish',
+  he: 'hebrew',
+  hi: 'hindi',
+  iw: 'hebrew',
+  ja: 'japanese',
+  ko: 'korean',
+  nb: 'norwegian',
+  nl: 'dutch',
+  nn: 'norwegian',
+  no: 'norwegian',
+  ro: 'romanian',
+  ru: 'russian',
+  sv: 'swedish',
+  tr: 'turkish',
+  ur: 'urdu',
+  vi: 'vietnamese',
+  yue: 'cantonese',
+  zh: 'chinese',
+};
+
+const TTS_1_LANGUAGE_NAMES = new Set(Object.values(TTS_1_LANGUAGES));
+const TTS_1_1_LANGUAGE_NAMES = new Set(Object.values(TTS_1_1_LANGUAGES));
+
+const TTS_1_1_SUPPORTED_CODES = [
+  'af',
+  'ar',
+  'ca',
+  'da',
+  'de',
+  'en',
+  'es',
+  'fi',
+  'fr',
+  'he',
+  'hi',
+  'it',
+  'ja',
+  'ko',
+  'nl',
+  'no',
+  'pt',
+  'ro',
+  'ru',
+  'sv',
+  'tr',
+  'ur',
+  'vi',
+  'yue',
+  'zh',
+];
+
+function resolveSpeechLanguage(language: string): string | undefined {
+  const normalized = language.trim().toLowerCase();
+  if (!normalized) {
+    return undefined;
+  }
+
+  const subtags = normalized.replace(/_/g, '-').split('-');
+  if (subtags.includes('yue')) {
+    return 'cantonese';
+  }
+  if (subtags.includes('cmn') || normalized === 'mandarin') {
+    return 'chinese';
+  }
+  if (
+    subtags[0] === 'zh' &&
+    (subtags.includes('hk') || subtags.includes('mo'))
+  ) {
+    return 'cantonese';
+  }
+
+  const mapped = TTS_1_1_LANGUAGES[normalized] ?? TTS_1_1_LANGUAGES[subtags[0]];
+  if (mapped != null) {
+    return mapped;
+  }
+
+  return TTS_1_1_LANGUAGE_NAMES.has(normalized) ? normalized : undefined;
+}
 
 /**
  * Warning text below embeds caller-provided values and the AI SDK logs it
@@ -184,13 +270,16 @@ export class AssemblyAISpeechModel implements SpeechModelV4 {
     }
 
     if (language) {
-      const normalized = language.toLowerCase();
-      const mapped =
-        LANGUAGES[normalized] ??
-        (Object.values(LANGUAGES).includes(normalized)
-          ? normalized
-          : undefined);
-      if (mapped != null) {
+      const isTts1 = this.modelId === 'assemblyai-tts-1';
+      const supportedNames = isTts1
+        ? TTS_1_LANGUAGE_NAMES
+        : TTS_1_1_LANGUAGE_NAMES;
+      const supportedCodes = isTts1
+        ? Object.keys(TTS_1_LANGUAGES)
+        : TTS_1_1_SUPPORTED_CODES;
+      const normalized = language.trim().toLowerCase();
+      const mapped = resolveSpeechLanguage(language);
+      if (mapped != null && supportedNames.has(mapped)) {
         requestBody.language = mapped;
       } else {
         warnings.push({
@@ -199,7 +288,7 @@ export class AssemblyAISpeechModel implements SpeechModelV4 {
           details:
             normalized === 'auto'
               ? 'AssemblyAI text-to-speech does not detect the language. The voice speaks its own language.'
-              : `AssemblyAI text-to-speech does not support language "${toWarningText(language)}" (supported: ${Object.keys(LANGUAGES).join(', ')}). The language option was ignored.`,
+              : `AssemblyAI text-to-speech does not support language "${toWarningText(language)}" (supported: ${supportedCodes.join(', ')}). The language option was ignored.`,
         });
       }
     }
