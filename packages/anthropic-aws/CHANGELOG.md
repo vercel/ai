@@ -1,5 +1,12 @@
 # @ai-sdk/anthropic-aws
 
+## 1.0.74
+
+### Patch Changes
+
+- Updated dependencies [2750ffb]
+  - @ai-sdk/anthropic@3.0.151
+
 ## 1.0.73
 
 ### Patch Changes
