@@ -77,6 +77,15 @@ const { text } = await generateText({
   tools: {
     webSearch: webSearch(),
   },
+  stopWhen: isStepCount(3),
+});
+
+console.log(text);`,
+    docsUrl: 'https://docs.exa.ai/reference/vercel',
+    apiKeyUrl: 'https://dashboard.exa.ai/api-keys',
+    websiteUrl: 'https://exa.ai',
+    npmUrl: 'https://www.npmjs.com/package/@exalabs/ai-sdk',
+  },
   {
     slug: 'nestdaddy',
     name: 'NestDaddy',
@@ -106,15 +115,6 @@ console.log(text);`,
     apiKeyUrl: 'https://nestdaddy.com/dashboard',
     websiteUrl: 'https://nestdaddy.com',
     npmUrl: 'https://www.npmjs.com/package/@nestdaddy/ai-sdk',
-  },
-  stopWhen: isStepCount(3),
-});
-
-console.log(text);`,
-    docsUrl: 'https://docs.exa.ai/reference/vercel',
-    apiKeyUrl: 'https://dashboard.exa.ai/api-keys',
-    websiteUrl: 'https://exa.ai',
-    npmUrl: 'https://www.npmjs.com/package/@exalabs/ai-sdk',
   },
   {
     slug: 'parallel',
