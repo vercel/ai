@@ -119,6 +119,9 @@ tool-calling behavior.
 The code mode tool description includes TypeScript signatures generated from
 the input and output schemas of its allowed tools. Descriptions,
 `inputExamples`, and precise schemas help the model write correct code.
+Input limits that a type cannot express, such as `maximum`, `maxItems`, and
+`pattern`, appear in field comments. Very large schemas that need TypeScript
+aliases omit field comments.
 
 ### Discovering Tools Through Conversation
 

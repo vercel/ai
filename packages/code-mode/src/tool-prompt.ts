@@ -11,6 +11,7 @@ interface SchemaContext {
   canVisit: () => boolean;
   expansions: number;
   charge: (length: number) => void;
+  includeLimits: boolean;
   aliases?: {
     offset: number;
     types: Map<string, { name: string; type: string }>;
@@ -106,10 +107,13 @@ function renderToolCatalog(tools: CodeModeToolSet, prefix: string): string {
   if (!incomplete) remaining += omitted.length;
 
   const aliases: string[] = [];
-  function renderType(schema: JsonSchema | undefined): string {
+  function renderType(
+    schema: JsonSchema | undefined,
+    includeLimits: boolean,
+  ): string {
     if (!schema) return 'unknown';
     const limit = remaining + 'unknown'.length;
-    const rendered = schemaToType(schema, limit, aliases.length);
+    const rendered = schemaToType(schema, limit, aliases.length, includeLimits);
     if (!rendered) return 'unknown';
     aliases.push(...rendered.aliases);
     remaining = limit - rendered.length;
@@ -118,8 +122,9 @@ function renderToolCatalog(tools: CodeModeToolSet, prefix: string): string {
 
   for (const name of signatures.keys()) {
     const tool = tools[name]!;
-    const input = renderType(resolveInputSchema(tool));
-    const output = renderType(resolveOutputSchema(tool));
+    // Only inputs are written by the model, so only they need their limits.
+    const input = renderType(resolveInputSchema(tool), true);
+    const output = renderType(resolveOutputSchema(tool), false);
     signatures.set(name, toolSignature(name, input, output));
   }
 
@@ -280,15 +285,22 @@ function createSchemaContext(root: JsonSchema, limit: number): SchemaContext {
     depth: 0,
     canVisit: () => ++visits <= MAX_SCHEMA_VISITS,
     charge: sizeGuard(limit),
+    includeLimits: false,
     expansions: 0,
   };
 }
 
-function schemaToType(schema: JsonSchema, limit: number, offset: number) {
+function schemaToType(
+  schema: JsonSchema,
+  limit: number,
+  offset: number,
+  includeLimits: boolean,
+) {
   // Keep small signatures inline. Retry large ones with shared definitions
   // before falling back to unknown for just this input or output.
   for (const useAliases of [false, true]) {
     const context = createSchemaContext(schema, limit);
+    context.includeLimits = includeLimits;
     if (useAliases) context.aliases = { offset, types: new Map() };
     try {
       const type = indentType(schemaToTypeInner(schema, context), 2);
@@ -446,10 +458,11 @@ function objectType(schema: JsonSchema, context: SchemaContext): string {
   const lines = entries.flatMap(([name, value]) => {
     context.charge(name.length + 2);
     const propertyLines: string[] = [];
-    const description = firstString(value.description);
-    if (description !== undefined && !context.aliases) {
-      context.charge(description.length);
-      propertyLines.push(`  /** ${toComment(description)} */`);
+    const comment = context.aliases
+      ? undefined
+      : propertyComment(value, context);
+    if (comment !== undefined) {
+      propertyLines.push(`  /** ${comment} */`);
     }
     propertyLines.push(
       `  ${formatObjectKey(name)}${required.has(name) ? '' : '?'}: ${indentType(
@@ -475,6 +488,100 @@ function objectType(schema: JsonSchema, context: SchemaContext): string {
   }
 
   return `{\n${lines.join('\n')}\n}`;
+}
+
+function propertyComment(
+  schema: JsonSchema,
+  context: SchemaContext,
+): string | undefined {
+  const rawDescription = firstString(schema.description);
+  context.charge(rawDescription?.length ?? 0);
+  const description =
+    rawDescription === undefined ? undefined : toComment(rawDescription);
+  if (!context.includeLimits) return description;
+
+  const limits = schemaLimits(schema, context).join(', ');
+  if (!limits) return description;
+  const sentence = limits[0]!.toUpperCase() + limits.slice(1);
+  if (!description) return sentence;
+  return `${description}${/[.!?]$/.test(description) ? '' : '.'} ${sentence}`;
+}
+
+// Describes validation rules that a TypeScript type cannot express.
+function schemaLimits(schema: JsonSchema, context: SchemaContext): string[] {
+  const limits = [
+    rangeLimit(schema.minimum, schema.maximum),
+    numberLimit('greater than', schema.exclusiveMinimum),
+    numberLimit('less than', schema.exclusiveMaximum),
+    numberLimit('multiple of', schema.multipleOf),
+    rangeLimit(schema.minLength, schema.maxLength, 'character'),
+    rangeLimit(schema.minItems, schema.maxItems, 'item'),
+    schema.uniqueItems === true ? 'unique items' : undefined,
+    rangeLimit(schema.minProperties, schema.maxProperties, 'field'),
+  ].filter(isString);
+
+  const format = firstString(schema.format);
+  if (format !== undefined) limits.push(`format: ${toComment(format)}`);
+  const pattern = firstString(schema.pattern);
+  if (pattern !== undefined) {
+    // `*\/` matches the same text as `*/` without closing the comment.
+    limits.push(`pattern: \`${pattern.replaceAll('*/', '*\\/')}\``);
+  }
+  context.charge(limits.reduce((sum, limit) => sum + limit.length, 1));
+
+  const ref = firstString(schema.$ref);
+  if (ref !== undefined) {
+    limits.push(
+      ...withResolvedRef(ref, context, part => schemaLimits(part, context), []),
+    );
+  }
+
+  // Alternatives can have different limits, so only look through nullability.
+  const alternatives = (
+    schemaArray(schema.oneOf) ??
+    schemaArray(schema.anyOf) ??
+    []
+  ).filter(part => part.type !== 'null');
+  const parts = [
+    ...(schemaArray(schema.allOf) ?? []),
+    ...(alternatives.length === 1 ? alternatives : []),
+  ];
+  limits.push(...parts.flatMap(part => schemaLimits(part, context)));
+
+  if (isRecord(schema.items)) {
+    const itemLimits = schemaLimits(schema.items, context);
+    if (itemLimits.length > 0) {
+      limits.push(`each item (${itemLimits.join(', ')})`);
+    }
+  }
+  return limits;
+}
+
+function rangeLimit(
+  minimum: unknown,
+  maximum: unknown,
+  unit?: string,
+): string | undefined {
+  const withUnit = (value: number) =>
+    unit === undefined ? value : `${value} ${unit}${value === 1 ? '' : 's'}`;
+  if (!isLimit(minimum)) {
+    return isLimit(maximum) ? `at most ${withUnit(maximum)}` : undefined;
+  }
+  if (!isLimit(maximum)) return `at least ${withUnit(minimum)}`;
+  return minimum === maximum
+    ? `exactly ${withUnit(minimum)}`
+    : `${minimum} to ${withUnit(maximum)}`;
+}
+
+function numberLimit(label: string, value: unknown): string | undefined {
+  return isLimit(value) ? `${label} ${value}` : undefined;
+}
+
+// Zod adds the safe integer range to every integer. It is not a useful limit.
+function isLimit(value: unknown): value is number {
+  return (
+    typeof value === 'number' && Math.abs(value) !== Number.MAX_SAFE_INTEGER
+  );
 }
 
 function arrayType(schema: JsonSchema, context: SchemaContext): string {
