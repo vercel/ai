@@ -142,10 +142,18 @@ After the request runs, open Sentry and look for `gen_ai.invoke_agent`,
 
 ## Recording prompts and responses
 
-By default, Sentry records metadata such as model, provider, latency, token
-usage, and errors. Prompt and response content are only sent if you opt in.
+Sentry records metadata such as model, provider, latency, token usage, and
+errors. Whether it also records prompts and responses by default depends on your
+Sentry SDK version:
 
-Enable content capture globally with Sentry's `dataCollection.genAI` options:
+- **v11 and later**: recorded by default.
+- **v10**: not recorded by default. Setting `sendDefaultPii: true` or any
+  `dataCollection` option turns recording on, unless you turn it off as shown
+  below.
+
+To choose explicitly, set Sentry's `dataCollection.genAI` options: `inputs`
+controls prompts and `outputs` controls responses. For example, to turn off both
+globally:
 
 ```ts
 Sentry.init({
@@ -153,14 +161,14 @@ Sentry.init({
   tracesSampleRate: 1.0,
   dataCollection: {
     genAI: {
-      inputs: true,
-      outputs: true,
+      inputs: false,
+      outputs: false,
     },
   },
 });
 ```
 
-Or enable it for one AI SDK call with the `telemetry` option:
+Or turn it off for one AI SDK call with the `telemetry` option:
 
 ```ts
 const result = await generateText({
@@ -168,11 +176,14 @@ const result = await generateText({
   prompt: 'Summarize this support ticket.',
   telemetry: {
     functionId: 'support-summary',
-    recordInputs: true,
-    recordOutputs: true,
+    recordInputs: false,
+    recordOutputs: false,
   },
 });
 ```
+
+Set these options to `true` to record prompts and responses instead. The
+`telemetry` options on a call override the global setting.
 
 To opt out of Sentry AI telemetry for a sensitive call, set `telemetry.isEnabled`
 to `false`.
