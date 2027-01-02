@@ -117,6 +117,47 @@ it('decides answers to mixed questions in one call and preserves distributions a
   });
 });
 
+it('returns sources from web-grounded decision models and defaults to empty array', async () => {
+  const sources = [
+    {
+      type: 'source' as const,
+      sourceType: 'url' as const,
+      id: 'src-1',
+      url: 'https://example.com/report',
+      title: 'Annual Report',
+    },
+  ];
+  let endEventSources: unknown;
+  const { model: groundedModel } = setup({
+    answers,
+    sources,
+    warnings: [],
+  });
+
+  const groundedResult = await decide({
+    model: groundedModel,
+    state: 'state',
+    questions,
+    onEnd: event => {
+      endEventSources = event.sources;
+    },
+  });
+
+  expect(groundedResult.sources).toEqual(sources);
+  expect(endEventSources).toEqual(sources);
+
+  const { model: plainModel } = setup({
+    answers,
+    warnings: [],
+  });
+  const plainResult = await decide({
+    model: plainModel,
+    state: 'state',
+    questions,
+  });
+  expect(plainResult.sources).toEqual([]);
+});
+
 it('allows choice and score without distributions, with unknown usage left unknown', async () => {
   const result = await decide({
     ...setup({

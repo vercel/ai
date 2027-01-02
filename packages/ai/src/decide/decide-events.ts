@@ -70,6 +70,11 @@ export type DecideEndEvent<RUNTIME_CONTEXT extends Context = Context> =
       Record<string, DecisionQuestion>
     >['warnings'];
 
+    /** Sources returned by web-grounded decision models. */
+    readonly sources: DecisionResult<
+      Record<string, DecisionQuestion>
+    >['sources'];
+
     /** Provider-declared decimal precision for probabilities and scores. */
     readonly rounding: DecisionResult<
       Record<string, DecisionQuestion>
@@ -125,6 +130,9 @@ export type DecisionModelCallEndEvent = DecisionModelCallStartEvent & {
 
   /** Warnings from the decision model. */
   readonly warnings: DecisionModelV4Result['warnings'];
+
+  /** Optional sources returned by web-grounded decision models. */
+  readonly sources?: DecisionModelV4Result['sources'];
 
   /** Provider-declared decimal precision for probabilities and scores. */
   readonly rounding?: DecisionModelV4Result['rounding'];
