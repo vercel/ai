@@ -873,7 +873,10 @@ describe('doStream', () => {
 
   it.each([
     ['schema_enforcement_failed', 'error', 0],
+    ['max_tokens', 'length', 1],
     ['tool_use', 'tool-calls', 1],
+    ['guardrail_intervened', 'content-filter', 0],
+    ['content_filtered', 'content-filter', 0],
   ] as const)(
     'checks %s before releasing a strict Claude 5.6 tool call',
     async (stopReason, unified, count) => {
@@ -925,6 +928,409 @@ describe('doStream', () => {
         ],
       });
       const parts = await convertReadableStreamToArray(stream);
+      const toolCalls = parts.filter(part => part.type === 'tool-call');
+      expect(toolCalls).toHaveLength(count);
+      if (count === 1) {
+        expect(toolCalls[0]).toEqual({
+          type: 'tool-call',
+          toolCallId: 'call',
+          toolName: 'lookup',
+          input: '{}',
+        });
+      }
+      expect(parts.at(-1)).toMatchObject({
+        type: 'finish',
+        finishReason: { unified, raw: stopReason },
+      });
+    },
+  );
+
+  it('keeps a completed strict Claude 5.6 tool call at max_tokens with required toolChoice, matching doGenerate', async () => {
+    setupMockEventStreamHandler({ validateSchema: true });
+    const strictTool = {
+      type: 'function' as const,
+      name: 'lookup',
+      strict: true,
+      inputSchema: {
+        type: 'object' as const,
+        properties: { query: { type: 'string' as const } },
+        required: ['query'],
+        additionalProperties: false,
+      },
+    };
+    const streamEvents = [
+      { messageStart: { role: 'assistant' } },
+      {
+        contentBlockStart: {
+          contentBlockIndex: 0,
+          start: { toolUse: { toolUseId: 'call-1', name: 'lookup' } },
+        },
+      },
+      {
+        contentBlockDelta: {
+          contentBlockIndex: 0,
+          delta: { toolUse: { input: '{"query":"weather"}' } },
+        },
+      },
+      { contentBlockStop: { contentBlockIndex: 0 } },
+      { messageStop: { stopReason: 'max_tokens' } },
+      {
+        metadata: {
+          usage: { inputTokens: 10, outputTokens: 20, totalTokens: 30 },
+        },
+      },
+    ];
+    const generateBody = {
+      output: {
+        message: {
+          role: 'assistant',
+          content: [
+            {
+              toolUse: {
+                toolUseId: 'call-1',
+                name: 'lookup',
+                input: { query: 'weather' },
+              },
+            },
+          ],
+        },
+      },
+      stopReason: 'max_tokens',
+      usage: { inputTokens: 10, outputTokens: 20, totalTokens: 30 },
+    };
+
+    const model = new AmazonBedrockChatLanguageModel(
+      'us.anthropic.claude-sonnet-5-6',
+      {
+        baseUrl: () => baseUrl,
+        generateId: () => 'test-id',
+        fetch: async url => {
+          if (String(url).endsWith('/converse-stream')) {
+            return new Response(
+              streamEvents.map(event => JSON.stringify(event)).join('\n'),
+            );
+          }
+          return new Response(JSON.stringify(generateBody), {
+            headers: { 'content-type': 'application/json' },
+          });
+        },
+      },
+    );
+
+    const callOptions = {
+      prompt: TEST_PROMPT,
+      tools: [strictTool],
+      toolChoice: { type: 'required' as const },
+    };
+
+    const generateResult = await model.doGenerate(callOptions);
+    const { stream } = await model.doStream(callOptions);
+    const parts = await convertReadableStreamToArray(stream);
+
+    const expectedToolCall = {
+      type: 'tool-call',
+      toolCallId: 'call-1',
+      toolName: 'lookup',
+      input: '{"query":"weather"}',
+    };
+    const expectedFinishReason = { unified: 'length', raw: 'max_tokens' };
+
+    expect(generateResult.content).toEqual([expectedToolCall]);
+    expect(generateResult.finishReason).toEqual(expectedFinishReason);
+    expect(parts.filter(part => part.type === 'tool-call')).toEqual([
+      expectedToolCall,
+    ]);
+    expect(
+      parts
+        .filter(part => part.type.startsWith('tool-') || part.type === 'finish')
+        .map(part => part.type),
+    ).toEqual([
+      'tool-input-start',
+      'tool-input-delta',
+      'tool-input-end',
+      'tool-call',
+      'finish',
+    ]);
+    expect(parts.at(-1)).toMatchObject({
+      type: 'finish',
+      finishReason: expectedFinishReason,
+    });
+  });
+
+  it('releases multiple completed strict Claude 5.6 tool calls in order at max_tokens', async () => {
+    setupMockEventStreamHandler({ validateSchema: true });
+    const events = [
+      { messageStart: { role: 'assistant' } },
+      {
+        contentBlockStart: {
+          contentBlockIndex: 0,
+          start: { toolUse: { toolUseId: 'call-1', name: 'lookup' } },
+        },
+      },
+      {
+        contentBlockDelta: {
+          contentBlockIndex: 0,
+          delta: { toolUse: { input: '{"city":"NYC"}' } },
+        },
+      },
+      { contentBlockStop: { contentBlockIndex: 0 } },
+      {
+        contentBlockStart: {
+          contentBlockIndex: 1,
+          start: { toolUse: { toolUseId: 'call-2', name: 'lookup' } },
+        },
+      },
+      {
+        contentBlockDelta: {
+          contentBlockIndex: 1,
+          delta: { toolUse: { input: '{"city":"SF"}' } },
+        },
+      },
+      { contentBlockStop: { contentBlockIndex: 1 } },
+      { messageStop: { stopReason: 'max_tokens' } },
+      {
+        metadata: {
+          usage: { inputTokens: 1, outputTokens: 2, totalTokens: 3 },
+        },
+      },
+    ];
+    const model = new AmazonBedrockChatLanguageModel(
+      'us.anthropic.claude-opus-5-6',
+      {
+        baseUrl: () => baseUrl,
+        generateId: () => 'test-id',
+        fetch: async () =>
+          new Response(events.map(event => JSON.stringify(event)).join('\n')),
+      },
+    );
+
+    const { stream } = await model.doStream({
+      prompt: TEST_PROMPT,
+      tools: [
+        {
+          type: 'function',
+          name: 'lookup',
+          strict: true,
+          inputSchema: {
+            type: 'object',
+            properties: { city: { type: 'string' } },
+            required: ['city'],
+            additionalProperties: false,
+          },
+        },
+      ],
+    });
+    const parts = await convertReadableStreamToArray(stream);
+
+    expect(parts.filter(part => part.type === 'tool-call')).toEqual([
+      {
+        type: 'tool-call',
+        toolCallId: 'call-1',
+        toolName: 'lookup',
+        input: '{"city":"NYC"}',
+      },
+      {
+        type: 'tool-call',
+        toolCallId: 'call-2',
+        toolName: 'lookup',
+        input: '{"city":"SF"}',
+      },
+    ]);
+    expect(parts.at(-1)).toMatchObject({
+      type: 'finish',
+      finishReason: { unified: 'length', raw: 'max_tokens' },
+    });
+  });
+
+  it('does not emit an unstopped strict Claude 5.6 tool call at max_tokens while keeping earlier completed ones', async () => {
+    setupMockEventStreamHandler({ validateSchema: true });
+    const strictTools = [
+      {
+        type: 'function' as const,
+        name: 'lookup',
+        strict: true,
+        inputSchema: {
+          type: 'object' as const,
+          properties: { city: { type: 'string' as const } },
+          required: ['city'],
+          additionalProperties: false,
+        },
+      },
+    ];
+
+    // Standalone incomplete/unstopped tool call at max_tokens -> 0 tool-calls
+    const unstoppedOnlyEvents = [
+      { messageStart: { role: 'assistant' } },
+      {
+        contentBlockStart: {
+          contentBlockIndex: 0,
+          start: { toolUse: { toolUseId: 'call-incomplete', name: 'lookup' } },
+        },
+      },
+      {
+        contentBlockDelta: {
+          contentBlockIndex: 0,
+          delta: { toolUse: { input: '{"city":' } },
+        },
+      },
+      { messageStop: { stopReason: 'max_tokens' } },
+      {
+        metadata: {
+          usage: { inputTokens: 1, outputTokens: 2, totalTokens: 3 },
+        },
+      },
+    ];
+    const unstoppedOnlyModel = new AmazonBedrockChatLanguageModel(
+      'us.anthropic.claude-sonnet-5-6',
+      {
+        baseUrl: () => baseUrl,
+        generateId: () => 'test-id',
+        fetch: async () =>
+          new Response(
+            unstoppedOnlyEvents.map(event => JSON.stringify(event)).join('\n'),
+          ),
+      },
+    );
+    const { stream: unstoppedOnlyStream } = await unstoppedOnlyModel.doStream({
+      prompt: TEST_PROMPT,
+      tools: strictTools,
+    });
+    const unstoppedOnlyParts =
+      await convertReadableStreamToArray(unstoppedOnlyStream);
+    expect(
+      unstoppedOnlyParts.filter(part => part.type === 'tool-call'),
+    ).toEqual([]);
+    expect(unstoppedOnlyParts.at(-1)).toMatchObject({
+      type: 'finish',
+      finishReason: { unified: 'length', raw: 'max_tokens' },
+    });
+
+    // Completed tool call 0 + unstopped tool call 1 at max_tokens -> only call 0 emitted
+    const mixedEvents = [
+      { messageStart: { role: 'assistant' } },
+      {
+        contentBlockStart: {
+          contentBlockIndex: 0,
+          start: { toolUse: { toolUseId: 'call-complete', name: 'lookup' } },
+        },
+      },
+      {
+        contentBlockDelta: {
+          contentBlockIndex: 0,
+          delta: { toolUse: { input: '{"city":"NYC"}' } },
+        },
+      },
+      { contentBlockStop: { contentBlockIndex: 0 } },
+      {
+        contentBlockStart: {
+          contentBlockIndex: 1,
+          start: { toolUse: { toolUseId: 'call-incomplete', name: 'lookup' } },
+        },
+      },
+      {
+        contentBlockDelta: {
+          contentBlockIndex: 1,
+          delta: { toolUse: { input: '{"city":' } },
+        },
+      },
+      { messageStop: { stopReason: 'max_tokens' } },
+      {
+        metadata: {
+          usage: { inputTokens: 1, outputTokens: 2, totalTokens: 3 },
+        },
+      },
+    ];
+    const mixedModel = new AmazonBedrockChatLanguageModel(
+      'us.anthropic.claude-sonnet-5-6',
+      {
+        baseUrl: () => baseUrl,
+        generateId: () => 'test-id',
+        fetch: async () =>
+          new Response(
+            mixedEvents.map(event => JSON.stringify(event)).join('\n'),
+          ),
+      },
+    );
+    const { stream: mixedStream } = await mixedModel.doStream({
+      prompt: TEST_PROMPT,
+      tools: strictTools,
+    });
+    const mixedParts = await convertReadableStreamToArray(mixedStream);
+    expect(mixedParts.filter(part => part.type === 'tool-call')).toEqual([
+      {
+        type: 'tool-call',
+        toolCallId: 'call-complete',
+        toolName: 'lookup',
+        input: '{"city":"NYC"}',
+      },
+    ]);
+    expect(mixedParts.at(-1)).toMatchObject({
+      type: 'finish',
+      finishReason: { unified: 'length', raw: 'max_tokens' },
+    });
+  });
+
+  it.each([
+    ['max_tokens', 'length', 1],
+    ['schema_enforcement_failed', 'error', 0],
+  ] as const)(
+    'checks %s for deferred tool calls when Claude 5.6 uses native structured output with tools',
+    async (stopReason, unified, count) => {
+      setupMockEventStreamHandler({ validateSchema: true });
+      const events = [
+        { messageStart: { role: 'assistant' } },
+        {
+          contentBlockStart: {
+            contentBlockIndex: 0,
+            start: { toolUse: { toolUseId: 'call', name: 'lookup' } },
+          },
+        },
+        {
+          contentBlockDelta: {
+            contentBlockIndex: 0,
+            delta: { toolUse: { input: '{"query":"hi"}' } },
+          },
+        },
+        { contentBlockStop: { contentBlockIndex: 0 } },
+        { messageStop: { stopReason } },
+        {
+          metadata: {
+            usage: { inputTokens: 1, outputTokens: 2, totalTokens: 3 },
+          },
+        },
+      ];
+      const model = new AmazonBedrockChatLanguageModel(
+        'us.anthropic.claude-sonnet-5-6',
+        {
+          baseUrl: () => baseUrl,
+          generateId: () => 'test-id',
+          fetch: async () =>
+            new Response(events.map(event => JSON.stringify(event)).join('\n')),
+        },
+      );
+      const { stream } = await model.doStream({
+        prompt: TEST_PROMPT,
+        responseFormat: {
+          type: 'json',
+          schema: {
+            type: 'object',
+            properties: { answer: { type: 'string' } },
+            required: ['answer'],
+            additionalProperties: false,
+          },
+        },
+        tools: [
+          {
+            type: 'function',
+            name: 'lookup',
+            inputSchema: {
+              type: 'object',
+              properties: { query: { type: 'string' } },
+            },
+          },
+        ],
+      });
+      const parts = await convertReadableStreamToArray(stream);
       expect(parts.filter(part => part.type === 'tool-call')).toHaveLength(
         count,
       );
@@ -934,6 +1340,56 @@ describe('doStream', () => {
       });
     },
   );
+
+  it('does not release buffered strict Claude 5.6 tool calls when stream ends without messageStop', async () => {
+    setupMockEventStreamHandler({ validateSchema: true });
+    const events = [
+      { messageStart: { role: 'assistant' } },
+      {
+        contentBlockStart: {
+          contentBlockIndex: 0,
+          start: { toolUse: { toolUseId: 'call', name: 'lookup' } },
+        },
+      },
+      {
+        contentBlockDelta: {
+          contentBlockIndex: 0,
+          delta: { toolUse: { input: '{}' } },
+        },
+      },
+      { contentBlockStop: { contentBlockIndex: 0 } },
+    ];
+    const model = new AmazonBedrockChatLanguageModel(
+      'us.anthropic.claude-sonnet-5-6',
+      {
+        baseUrl: () => baseUrl,
+        generateId: () => 'test-id',
+        fetch: async () =>
+          new Response(events.map(event => JSON.stringify(event)).join('\n')),
+      },
+    );
+    const { stream } = await model.doStream({
+      prompt: TEST_PROMPT,
+      tools: [
+        {
+          type: 'function',
+          name: 'lookup',
+          strict: true,
+          inputSchema: {
+            type: 'object',
+            properties: {},
+            additionalProperties: false,
+          },
+        },
+      ],
+    });
+    const parts = await convertReadableStreamToArray(stream);
+    expect(parts.filter(part => part.type === 'tool-call')).toEqual([]);
+    expect(parts.at(-1)).toMatchObject({
+      type: 'finish',
+      finishReason: { unified: 'interrupted', raw: undefined },
+    });
+  });
 
   it.each(['amazonBedrock', 'bedrock'] as const)(
     'should ignore portable max without warnings in streams with explicit %s reasoning effort',
