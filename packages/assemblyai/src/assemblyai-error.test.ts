@@ -99,6 +99,44 @@ describe('assemblyaiErrorDataSchema', () => {
       rawValue: body,
     });
   });
+  it('should parse the TTS message error envelope', async () => {
+    const body = {
+      code: 'voice_not_found',
+      message: 'voice_id: no voice with this ID or slug',
+      param: 'voice_id',
+      retryable: false,
+    };
+
+    const result = await safeParseJSON({
+      text: JSON.stringify(body),
+      schema: assemblyaiErrorDataSchema,
+    });
+
+    expect(result).toStrictEqual({
+      success: true,
+      value: { message: 'voice_id: no voice with this ID or slug' },
+      rawValue: body,
+    });
+  });
+
+  it('should parse an RFC 9457 problem-details error envelope', async () => {
+    const body = {
+      status: 413,
+      title: 'Audio Too Large',
+      detail: 'Audio exceeds maximum duration of 120 seconds',
+    };
+
+    const result = await safeParseJSON({
+      text: JSON.stringify(body),
+      schema: assemblyaiErrorDataSchema,
+    });
+
+    expect(result).toStrictEqual({
+      success: true,
+      value: { detail: 'Audio exceeds maximum duration of 120 seconds' },
+      rawValue: body,
+    });
+  });
 });
 
 describe('assemblyaiFailedResponseHandler', () => {
@@ -139,6 +177,50 @@ describe('assemblyaiFailedResponseHandler', () => {
     expect(error.message).toBe(body.error.message);
     expect(error.statusCode).toBe(429);
     expect(error.data).toStrictEqual(body);
+  });
+
+  it('should surface the message from a TTS error envelope without an error field', async () => {
+    const body = {
+      code: 'voice_not_found',
+      message: 'voice_id: no voice with this ID or slug',
+      param: 'voice_id',
+      retryable: false,
+    };
+
+    const error = await handleErrorResponse(body, 422, 'Unprocessable Entity');
+
+    expect(error.message).toBe('voice_id: no voice with this ID or slug');
+    expect(error.statusCode).toBe(422);
+    expect(error.data).toStrictEqual({
+      message: 'voice_id: no voice with this ID or slug',
+    });
+  });
+
+  it('should surface the detail from a problem-details error envelope', async () => {
+    const body = {
+      status: 413,
+      title: 'Audio Too Large',
+      detail: 'Audio exceeds maximum duration of 120 seconds',
+    };
+
+    const error = await handleErrorResponse(body, 413, 'Payload Too Large');
+
+    expect(error.message).toBe('Audio exceeds maximum duration of 120 seconds');
+    expect(error.statusCode).toBe(413);
+    expect(error.data).toStrictEqual({
+      detail: 'Audio exceeds maximum duration of 120 seconds',
+    });
+  });
+
+  it('should fall back to the status text when message and detail are empty', async () => {
+    const error = await handleErrorResponse(
+      { message: '', detail: '' },
+      400,
+      'Bad Request',
+    );
+
+    expect(error.message).toBe('Bad Request');
+    expect(error.statusCode).toBe(400);
   });
 
   it('should fall back to the status text for an unrecognized error body', async () => {
