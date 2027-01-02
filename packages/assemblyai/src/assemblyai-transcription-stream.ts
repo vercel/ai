@@ -189,6 +189,7 @@ export function createAssemblyAIStreamingTranscriptionStream({
       let language: string | undefined;
       let sessionEnded = false;
       let sessionId: string | undefined;
+      const stop = new AbortController();
       const finalizedTurns = new Set<number>();
       const finalTexts: string[] = [];
       const segments: Array<{
@@ -218,6 +219,7 @@ export function createAssemblyAIStreamingTranscriptionStream({
       };
 
       cleanup = () => {
+        stop.abort();
         if (audioReader != null) {
           void audioReader.cancel().catch(() => {});
         } else {
@@ -261,14 +263,18 @@ export function createAssemblyAIStreamingTranscriptionStream({
         audioReader = audio.getReader();
         let pending = new Uint8Array(0);
         const send = async (bytes: Uint8Array, audioBytes = bytes.length) => {
+          if (finished || socket.readyState !== WEBSOCKET_OPEN) return;
           socket.send(bytes);
           audioBytesSent += audioBytes;
-          await waitForWebSocketBufferDrain(socket);
+          await waitForWebSocketBufferDrain(socket, {
+            abortSignal: stop.signal,
+          });
         };
         try {
           while (true) {
+            if (finished || socket.readyState !== WEBSOCKET_OPEN) return;
             const { done, value } = await audioReader.read();
-            if (done || finished) break;
+            if (done || finished || socket.readyState !== WEBSOCKET_OPEN) break;
             const bytes =
               typeof value === 'string'
                 ? convertBase64ToUint8Array(value)
@@ -279,7 +285,7 @@ export function createAssemblyAIStreamingTranscriptionStream({
             combined.set(bytes, pending.length);
             pending = combined;
             while (pending.length >= minChunkBytes) {
-              if (finished) return;
+              if (finished || socket.readyState !== WEBSOCKET_OPEN) return;
               const size = Math.min(pending.length, maxChunkBytes);
               const alignedSize = size - (size % bytesPerSample);
               await send(pending.subarray(0, alignedSize));
@@ -290,15 +296,14 @@ export function createAssemblyAIStreamingTranscriptionStream({
           audioReader.releaseLock();
           audioReader = undefined;
         }
-        if (finished) return;
+        if (finished || socket.readyState !== WEBSOCKET_OPEN) return;
         if (pending.length > 0) {
           const padded = new Uint8Array(minChunkBytes).fill(silenceByte);
           padded.set(pending.subarray(0, minChunkBytes));
           await send(padded, pending.length);
         }
         if (finished) return;
-        sessionEnded = true;
-        socket.send(JSON.stringify({ type: 'Terminate' }));
+        terminateSession();
       };
 
       connection = connectToWebSocket({
@@ -313,8 +318,17 @@ export function createAssemblyAIStreamingTranscriptionStream({
           );
         },
         onMessageText: async text => {
+          if (finished) return;
           const parsed = await safeParseJSON({ text });
-          if (!parsed.success) return;
+          if (
+            !parsed.success ||
+            finished ||
+            parsed.value == null ||
+            typeof parsed.value !== 'object' ||
+            Array.isArray(parsed.value)
+          ) {
+            return;
+          }
           const event = parsed.value as AssemblyAIStreamingEvent;
 
           if (includeRawChunks) {
@@ -363,8 +377,11 @@ export function createAssemblyAIStreamingTranscriptionStream({
                   start: number;
                   end: number;
                 } =>
+                  word != null &&
                   typeof word.start === 'number' &&
-                  typeof word.end === 'number',
+                  Number.isFinite(word.start) &&
+                  typeof word.end === 'number' &&
+                  Number.isFinite(word.end),
               );
               finalTexts.push(transcript);
               segments.push(
