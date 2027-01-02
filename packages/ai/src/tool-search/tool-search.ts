@@ -6,6 +6,7 @@ const toolSearchFunctionSymbol = Symbol.for('vercel.ai.toolSearch.search');
 const toolSearchMaxResultsSymbol = Symbol.for(
   'vercel.ai.toolSearch.maxResults',
 );
+const toolSearchCatalogSymbol = Symbol.for('vercel.ai.toolSearch.catalog');
 
 type ToolSearchFunction = (options: {
   query: string;
@@ -14,7 +15,7 @@ type ToolSearchFunction = (options: {
 
 type ToolSearchInput = { query: string };
 type ToolSearchOutput = {
-  tools: Array<{ name: string; description?: string }>;
+  tools: Array<{ name: string; summary?: string; description?: string }>;
 };
 
 /**
@@ -25,6 +26,7 @@ type ToolSearchOutput = {
 export function toolSearch({
   search,
   maxResults = 5,
+  catalog = false,
 }: {
   /**
    * Search eligible deferred tools and return their names in ranked order.
@@ -38,6 +40,13 @@ export function toolSearch({
    * @default 5
    */
   maxResults?: number;
+  /**
+   * Include the names and summaries of eligible deferred tools
+   * in the search tool description. Useful for tool discovery catalogs.
+   *
+   * @default false
+   */
+  catalog?: boolean;
 } = {}): Tool<ToolSearchInput, ToolSearchOutput> & {
   type: 'function';
 } {
@@ -67,6 +76,7 @@ export function toolSearch({
               type: 'object',
               properties: {
                 name: { type: 'string' },
+                summary: { type: 'string' },
                 description: { type: 'string' },
               },
               required: ['name'],
@@ -86,6 +96,7 @@ export function toolSearch({
       [toolSearchSymbol]: true,
       [toolSearchFunctionSymbol]: search,
       [toolSearchMaxResultsSymbol]: maxResults,
+      [toolSearchCatalogSymbol]: catalog,
     },
   );
 }
@@ -110,4 +121,37 @@ export function isToolSearch(tool: Tool): boolean {
   return (
     (tool as Tool & { [toolSearchSymbol]?: boolean })[toolSearchSymbol] === true
   );
+}
+
+export function getToolSearchCatalog(tool: Tool): boolean {
+  return (
+    (tool as Tool & { [toolSearchCatalogSymbol]?: boolean })[
+      toolSearchCatalogSymbol
+    ] ?? false
+  );
+}
+
+export interface ToolCatalogItem {
+  name: string;
+  summary?: string;
+}
+
+export function getToolCatalog(tools: Tool[]): ToolCatalogItem[] {
+  return tools
+    .filter(
+      tool =>
+        tool.inputSchema &&
+        typeof tool.inputSchema === 'object' &&
+        'properties' in tool.inputSchema,
+    )
+    .map(tool => {
+      const schema = tool.inputSchema as {
+        properties?: Record<string, unknown>;
+      };
+      return {
+        name: schema.properties ? Object.keys(schema.properties)[0] : 'unknown',
+        summary: (tool as { summary?: string }).summary,
+      };
+    })
+    .filter(item => item.name !== 'unknown');
 }
