@@ -434,6 +434,7 @@ Final result: 570",
       "truncation": undefined,
       "user": undefined,
     },
+    "url": "https://test-resource.openai.azure.com/openai/v1/responses",
   },
   "response": {
     "body": {
@@ -651,6 +652,7 @@ exports[`responses > doGenerate > text > should extract text content 1`] = `
       "truncation": undefined,
       "user": undefined,
     },
+    "url": "https://test-resource.openai.azure.com/openai/v1/responses",
   },
   "response": {
     "body": {
@@ -886,6 +888,7 @@ exports[`responses > doGenerate > tool call > should extract tool call content 1
       "truncation": undefined,
       "user": undefined,
     },
+    "url": "https://test-resource.openai.azure.com/openai/v1/responses",
   },
   "response": {
     "body": {
