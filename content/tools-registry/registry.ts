@@ -1171,4 +1171,61 @@ console.log(text);`,
     websiteUrl: 'https://clawfetch.ai',
     npmUrl: 'https://www.npmjs.com/package/@clawfetch/ai-sdk',
   },
+  {
+    slug: 'thewavly-guard',
+    name: 'TheWavly Guard',
+    description:
+      'Checks what an agent is buying against what the user approved before a payment tool runs, and answers proceed, ask the user, or stop. The wrapped tool only pays on proceed.',
+    packageName: '@thewavly/guard',
+    tags: ['payments', 'guardrails', 'commerce', 'human-in-the-loop'],
+    apiKeyEnvName: 'WAVLY_API_KEY',
+    installCommand: {
+      pnpm: 'pnpm add @thewavly/guard @thewavly/sdk ai zod',
+      npm: 'npm install @thewavly/guard @thewavly/sdk ai zod',
+      yarn: 'yarn add @thewavly/guard @thewavly/sdk ai zod',
+      bun: 'bun add @thewavly/guard @thewavly/sdk ai zod',
+    },
+    codeExample: `import { generateText, isStepCount, tool } from 'ai';
+import { z } from 'zod';
+import { Wavly } from '@thewavly/sdk';
+import { guardFunction } from '@thewavly/guard';
+
+// Your shop. The guard reads the real cart total from here, not the price the model saw.
+const shop = {
+  cart: async (cartId: string) => ({ total_paise: 56100, store: 'Demo Kitchen', upi_id: 'demokitchen@okhdfc' }),
+  placeOrder: async (cartId: string) => ({ order_id: 'ord_1', cart_id: cartId }),
+};
+
+const wavly = new Wavly(process.env.WAVLY_API_KEY!);
+
+const placeOrder = tool({
+  description: 'Place the order for a cart and pay for it.',
+  inputSchema: z.object({ cart_id: z.string() }),
+  // Runs only when TheWavly answers proceed. On ask or stop it returns
+  // { ordered: false, decision, message, approval_url? } and nothing is ordered.
+  execute: guardFunction(({ cart_id }: { cart_id: string }) => shop.placeOrder(cart_id), {
+    wavly,
+    mandate: process.env.WAVLY_MANDATE!, // the user's approval, from your side, never from the model
+    name: 'place_order',
+    purchase: async ({ cart_id }) => {
+      const cart = await shop.cart(cart_id);
+      return { item: 'Food order', amount_paise: cart.total_paise, merchant: cart.store, payee: cart.upi_id };
+    },
+    reference: order => order.order_id,
+  }),
+});
+
+const { text } = await generateText({
+  model: 'openai/gpt-5-mini',
+  prompt: 'Order cart_1 for me.',
+  tools: { place_order: placeOrder },
+  stopWhen: isStepCount(5),
+});
+
+console.log(text);`,
+    docsUrl: 'https://thewavly.com/docs/guides/vercel-ai-sdk',
+    apiKeyUrl: 'https://thewavly.com/app',
+    websiteUrl: 'https://thewavly.com',
+    npmUrl: 'https://www.npmjs.com/package/@thewavly/guard',
+  },
 ];
