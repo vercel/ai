@@ -264,6 +264,148 @@ return { accepted: result.accepted };
     },
   );
 
+  it.each(['anyOf', 'oneOf'] as const)(
+    'narrows the same property in each closed %s branch to the parent enum',
+    keyword => {
+      const branch = (key: string) => ({
+        type: 'object' as const,
+        properties: {
+          message: { type: 'string' as const },
+          [key]: { type: 'string' as const },
+        },
+        required: ['message', key],
+        additionalProperties: false,
+      });
+      const { description } = createCodeModeTool({
+        notify: tool({
+          inputSchema: jsonSchema({
+            type: 'object',
+            properties: {
+              message: { type: 'string', enum: ['ready', 'sent'] },
+              hidden: { enum: ['private'] },
+            },
+            required: ['message'],
+            [keyword]: [branch('email'), branch('phone')],
+          }),
+          execute: async () => ({}),
+        }),
+      });
+
+      expect(description).toContain(
+        'notify: (input: { message: "ready" | "sent"; email: string; } | { message: "ready" | "sent"; phone: string; })',
+      );
+      expect(description).toContain(
+        'tools.notify({"message":"ready","email":"string"})',
+      );
+    },
+  );
+
+  it.each([
+    { keyword: 'anyOf', constraints: {}, type: '2 | 4', sample: 2 },
+    { keyword: 'oneOf', constraints: { default: 4 }, type: '2 | 4', sample: 4 },
+    {
+      keyword: 'anyOf',
+      constraints: { enum: [3.5, 4, 6], default: 3.5 },
+      type: '4',
+      sample: 4,
+    },
+    {
+      keyword: 'oneOf',
+      constraints: { enum: [2, 6], default: 6 },
+      type: '2',
+      sample: 2,
+    },
+  ])(
+    'narrows integer enums in closed $keyword branches to $type with example $sample',
+    ({ keyword, constraints, type, sample }) => {
+      const { description } = createCodeModeTool({
+        check: tool({
+          inputSchema: jsonSchema({
+            type: 'object',
+            properties: { level: { enum: [2, 3.5, 4] } },
+            required: ['level'],
+            [keyword]: [
+              {
+                type: 'object',
+                properties: { level: { type: 'integer', ...constraints } },
+                required: ['level'],
+                additionalProperties: false,
+              },
+            ],
+          }),
+          execute: async () => ({}),
+        }),
+      });
+
+      expect(description).toContain(`check: (input: { level: ${type}; })`);
+      expect(description).toContain(`tools.check({"level":${sample}})`);
+    },
+  );
+
+  it('intersects branch enums and ignores defaults outside the intersection', () => {
+    const { description } = createCodeModeTool({
+      update: tool({
+        inputSchema: jsonSchema({
+          type: 'object',
+          properties: { status: { enum: ['ready', 'sent'] } },
+          anyOf: [
+            {
+              type: 'object',
+              properties: {
+                status: {
+                  type: 'string',
+                  enum: ['draft', 'sent'],
+                  default: 'draft',
+                },
+              },
+              required: ['status'],
+              additionalProperties: false,
+            },
+          ],
+        }),
+        execute: async () => ({}),
+      }),
+    });
+
+    expect(description).toContain('update: (input: { status: "sent"; })');
+    expect(description).toContain('tools.update({"status":"sent"})');
+  });
+
+  it('preserves compatible defaults and branch constants for scalar enums', () => {
+    const { description } = createCodeModeTool({
+      update: tool({
+        inputSchema: jsonSchema({
+          type: 'object',
+          properties: {
+            code: { enum: [200, 202] },
+            retry: { enum: [false] },
+            status: { enum: ['ready', 'sent'] },
+          },
+          anyOf: [
+            {
+              type: 'object',
+              properties: {
+                code: { type: 'number', default: 202 },
+                retry: { type: 'boolean' },
+                status: { type: 'string', const: 'sent' },
+              },
+              required: ['code', 'retry', 'status'],
+              additionalProperties: false,
+            },
+          ],
+        }),
+        execute: async () => ({}),
+      }),
+    });
+
+    expect(description).toContain(
+      'update: (input: { code: 200 | 202; retry: false; status: "sent"; })',
+    );
+    expect(description).toContain(
+      'tools.update({"code":202,"retry":false,"status":"sent"})',
+    );
+  });
+
   it('includes allOf requirements when sampling a oneOf alternative', () => {
     const { description } = createCodeModeTool({
       refund: tool({
