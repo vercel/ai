@@ -30,6 +30,7 @@ import { isPlainJSONValue, isSameJSONValue } from './utils';
 import { isDynamicToolCall } from './create-execute-tool-functions';
 import {
   canRetry,
+  HandedOverEffectError,
   type HarnessAgentEffectContext,
   type HarnessAgentEffectFunction,
 } from './create-effect-function';
@@ -102,6 +103,12 @@ type GateReport =
        * Failure the runtime reported.
        */
       error: HarnessV2EffectError;
+    }
+  | {
+      /**
+       * Ends the call for this drive, leaving its outcome to a later one.
+       */
+      type: 'hand-over';
     };
 
 /**
@@ -211,7 +218,7 @@ function validateValue(options: {
  * permission point and its report of the outcome: the call resolves
  * `approved` as soon as the attempt's start and its `tool-execution-start`
  * event are committed, and the attempt then waits for the adapter's
- * `partial()`, `result()` or `error()` reports,
+ * `partial()`, `result()`, `error()` or `handOver()` reports,
  * processed in order. Each report emits its `tool-result` part through the
  * attempt's `emit()` and is recorded as the attempt's progress or end, so
  * readers can retract the parts of an interrupted attempt and a replay emits
@@ -225,10 +232,12 @@ function validateValue(options: {
  * - the tool is not one of the harness's built-in tools: the call is recorded
  *   as an `error`, so a replay is denied the same way.
  *
- * A recorded retryable interruption (a `replay: 'safe'` tool, or an attempt
- * that a crashed drive left before its `tool-execution-start` committed) lets
- * the effect start a new attempt, so a call the runtime dispatches again is
- * approved again, the same as a host tool call.
+ * A recorded retryable interruption (a `replay: 'safe'` tool, an attempt that
+ * a crashed drive left before its `tool-execution-start` committed, or a call
+ * that a yielding drive handed over) lets the effect start a new attempt, so a
+ * call the runtime dispatches again is approved again, the same as a host tool
+ * call. The new attempt of a call that was handed over follows the run that
+ * the runtime never stopped.
  *
  * Input that is not a JSON value rejects without recording, since only an
  * adapter bug can produce it. Concurrent calls with the same `toolCallId`
@@ -517,6 +526,7 @@ export function createGateBuiltinToolFunction(options: {
       markStarted();
       for (;;) {
         const report = await nextReport(context);
+        if (report.type === 'hand-over') throw new HandedOverEffectError();
         if (report.type === 'error') {
           context.emit({
             type: 'tool-error',
@@ -592,6 +602,12 @@ export function createGateBuiltinToolFunction(options: {
         if (ended || effectSettled) return settled;
         ended = true;
         enqueue({ type: 'error', error });
+        return settled;
+      },
+      async handOver() {
+        if (ended || effectSettled) return settled;
+        ended = true;
+        enqueue({ type: 'hand-over' });
         return settled;
       },
     };

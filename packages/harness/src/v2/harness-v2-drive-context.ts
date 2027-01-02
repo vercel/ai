@@ -161,6 +161,20 @@ export type HarnessV2ToolGateOutput =
        * as `result()`.
        */
       error(error: HarnessV2EffectError): Promise<void>;
+
+      /**
+       * Hands the running call over to a later drive, for a drive that yields
+       * while its runtime goes on running the call in the sandbox. Ends the
+       * call for this drive as a retryable `interrupted` output whatever the
+       * tool's `replay` policy is, so that `gateBuiltinTool()` approves the
+       * same call again. Only use this if the later drive can reconnect to the
+       * runtime and report the outcome of this very run: it must never make
+       * the runtime run the call a second time. If it cannot reconnect, it
+       * still gates the call, and ends it with `error()`.
+       *
+       * Resolves once the handover is committed. Same rules as `result()`.
+       */
+      handOver(): Promise<void>;
     }
   | {
       /**

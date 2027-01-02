@@ -48,7 +48,6 @@ import {
   type SDKMessage,
   type SDKUserMessage,
   type Settings,
-  type SpawnedProcess,
 } from '@anthropic-ai/claude-agent-sdk';
 import { randomUUID } from 'node:crypto';
 import { prepareClaudeCodeSandboxAuth } from './claude-code-auth';
@@ -88,7 +87,11 @@ import {
   ClaudeCodeInput,
   createClaudeCodeUserMessages,
 } from './claude-code-messages';
-import { createSandboxSpawn } from './claude-code-process';
+import {
+  createSandboxSpawn,
+  type ClaudeCodeProcess,
+  type RunningClaudeCodeProcess,
+} from './claude-code-process';
 import { hydrateClaudeCodeSandboxSkills } from './claude-code-skills';
 import {
   CLAUDE_CODE_STRUCTURED_OUTPUT_TOOL_NAME,
@@ -233,6 +236,87 @@ const DEFERRED_TOOL_EVENT_TYPE = 'harness:claude-code-deferred-tool';
 const DEFERRED_TOOL_DONE_EVENT_TYPE = 'harness:claude-code-deferred-tool-done';
 
 /**
+ * Type of the adapter event that records the commands that a yielding drive
+ * left running, so that the next drive reconnects to their Claude Code process
+ * instead of starting a new one.
+ */
+const RUNNING_COMMANDS_EVENT_TYPE = 'harness:claude-code-running-commands';
+
+/**
+ * Commands that a yielding drive left running, with the state of their step
+ * that is only in the memory of the drive.
+ */
+type RunningCommands = {
+  /**
+   * Key of the turn that runs the commands.
+   */
+  turnKey: string;
+
+  /**
+   * Claude Code process that runs the commands.
+   */
+  process: RunningClaudeCodeProcess;
+
+  /**
+   * Calls of the `Bash` tool whose results are still to come.
+   */
+  toolCalls: Array<RunningCommand>;
+
+  /**
+   * The commands' step, unless it finished before the commands started because
+   * they waited for approval.
+   */
+  step?: Step;
+
+  /**
+   * Tool use IDs of all calls of the step.
+   */
+  stepToolUseIds: string[];
+
+  /**
+   * Tool use IDs of the step's calls that have results.
+   */
+  stepToolResultIds: string[];
+
+  /**
+   * Whether a host tool with `endTurn: true` succeeded in the step.
+   */
+  endedTurnByHostTool: boolean;
+
+  /**
+   * UUIDs of the query's initial messages, if their result is still to come.
+   */
+  initialMessageUuids: string[];
+
+  /**
+   * UUIDs of the steering messages that Claude Code has not started yet.
+   */
+  steerUuids: string[];
+};
+
+/**
+ * Call of Claude Code's `Bash` tool that runs in the sandbox.
+ */
+type RunningCommand = {
+  /**
+   * Tool use ID of the call.
+   */
+  toolUseId: string;
+
+  /**
+   * Input of the call.
+   */
+  input: JSONValue;
+};
+
+/**
+ * Claude Code's tool for shell commands. Its calls can outlive a drive: the
+ * command runs in the sandbox, and Claude Code makes no model call until the
+ * drive's `PostToolUse` hook answered.
+ */
+const BASH_TOOL_NAME = 'Bash';
+
+/**
  * Type of the adapter event that records live non-ambient background tasks
  * that were terminated when a Claude Code query closed.
  */
@@ -306,6 +390,13 @@ const MAX_BACKGROUND_WAIT_TIMEOUT_MS = 2_147_483_647;
  * killed, in milliseconds.
  */
 const CANCEL_GRACE_MS = 1000;
+
+/**
+ * How long a drive that yields while it reconnects to running commands goes on
+ * with that, in milliseconds. It cannot hand the commands over before. Must
+ * leave enough of the time between the yield and the end of the host process.
+ */
+const RECONNECT_GRACE_MS = 5000;
 
 /**
  * Message that resumes a turn that a stopped or crashed drive interrupted.
@@ -545,7 +636,7 @@ export class ClaudeCodeDrive {
 
   private query: Query | undefined;
 
-  private process: SpawnedProcess | undefined;
+  private process: ClaudeCodeProcess | undefined;
 
   private currentTurnKey: string | undefined;
 
@@ -554,6 +645,29 @@ export class ClaudeCodeDrive {
   private backgroundWaitTimedOut = false;
 
   private onSteerDelivered: (() => void) | undefined;
+
+  /**
+   * Takes the Claude Code process away from the running query without stopping
+   * it. Returns `undefined` if it does anything but run commands, and resolves
+   * to whether it worked otherwise.
+   */
+  private releaseRunningCommands:
+    | (() => Promise<boolean> | undefined)
+    | undefined;
+
+  /**
+   * Hook callbacks whose answers did not reach Claude Code yet.
+   */
+  private readonly pendingHooks = new Set<Promise<unknown>>();
+
+  /**
+   * Tool calls of the main agent that Claude Code started and that have no
+   * result yet, by tool use ID, with the command of each `Bash` call.
+   */
+  private readonly runningToolCalls = new Map<
+    string,
+    RunningCommand | undefined
+  >();
 
   private killedTasksReport: Promise<void> = Promise.resolve();
 
@@ -672,8 +786,11 @@ export class ClaudeCodeDrive {
 
     const unsubscribe = context.log.onAppend(() => this.onLogAppend());
     const halt = () => this.halt();
+    const yieldDrive = () => this.yieldDrive();
     context.stopAbortSignal.addEventListener('abort', halt, { once: true });
-    context.yieldAbortSignal.addEventListener('abort', halt, { once: true });
+    context.yieldAbortSignal.addEventListener('abort', yieldDrive, {
+      once: true,
+    });
 
     try {
       for (;;) {
@@ -693,7 +810,7 @@ export class ClaudeCodeDrive {
     } finally {
       unsubscribe();
       context.stopAbortSignal.removeEventListener('abort', halt);
-      context.yieldAbortSignal.removeEventListener('abort', halt);
+      context.yieldAbortSignal.removeEventListener('abort', yieldDrive);
       this.closeQuery();
     }
   }
@@ -705,6 +822,25 @@ export class ClaudeCodeDrive {
   private halt(): void {
     this.halted = true;
     this.closeQuery();
+  }
+
+  /**
+   * Ends the drive because it runs out of time. Commands that run in the
+   * sandbox go on, and the next drive picks up their results. Everything else
+   * stops.
+   */
+  private yieldDrive(): void {
+    const release = this.releaseRunningCommands?.();
+    if (release == null) {
+      this.halt();
+      return;
+    }
+    void release.then(
+      released => {
+        if (!released) this.halt();
+      },
+      () => this.halt(),
+    );
   }
 
   /**
@@ -943,9 +1079,16 @@ export class ClaudeCodeDrive {
     const { turn } = options;
     for (const submission of turn.submissions) this.given.add(submission.id);
 
+    const runningCommands = this.getRunningCommands({
+      turnKey: getTurnKey({ turn }),
+    });
     if (this.hasPendingCancel()) {
       this.cancelled = true;
-      await this.finishTurn({ turn, finishReason: cancelledFinishReason() });
+      const finishReason = cancelledFinishReason();
+      if (runningCommands != null) {
+        await this.endRunningCommands({ runningCommands, finishReason });
+      }
+      await this.finishTurn({ turn, finishReason });
       return;
     }
 
@@ -955,6 +1098,13 @@ export class ClaudeCodeDrive {
         turn,
         messages: turn.submissions.map(submission => getMessage(submission)),
       });
+      return;
+    }
+
+    if (
+      runningCommands != null &&
+      (await this.continueRunningCommands({ turn, sessionId, runningCommands }))
+    ) {
       return;
     }
 
@@ -1191,6 +1341,147 @@ export class ClaudeCodeDrive {
   }
 
   /**
+   * Picks up the commands that the drive before this one left running: the
+   * host approves their calls again, and the turn goes on with the same Claude
+   * Code process. Returns `false` if that is not possible, e.g. because the
+   * sandbox stopped in between. The calls then ended with an error, and Claude
+   * Code must resume its session.
+   */
+  private async continueRunningCommands(options: {
+    turn: HarnessV2LogTurn;
+    sessionId: string;
+    runningCommands: RunningCommands;
+  }): Promise<boolean> {
+    const { turn, sessionId, runningCommands } = options;
+    const approved = await this.gateRunningCommands({ runningCommands });
+    let reconnected = false;
+    if (approved && !this.halted) {
+      await this.runTurn({
+        turn,
+        resume: sessionId,
+        runningCommands,
+        onReconnect: () => {
+          reconnected = true;
+        },
+      });
+    }
+
+    const openGates = runningCommands.toolCalls.flatMap(
+      ({ toolUseId }) => this.gates.get(toolUseId) ?? [],
+    );
+    if (this.halted) {
+      if (!reconnected && !this.context.stopAbortSignal.aborted) {
+        for (const gate of openGates) await gate.handOver();
+      }
+      return true;
+    }
+    if (this.cancelled) {
+      if (!reconnected) {
+        const finishReason = cancelledFinishReason();
+        await this.endRunningCommands({ runningCommands, finishReason });
+        await this.finishTurn({ turn, finishReason });
+      }
+      return true;
+    }
+    if (approved && openGates.length === 0) return true;
+    await this.endRunningCommands({ runningCommands });
+    return false;
+  }
+
+  /**
+   * Lets the host approve the calls of the commands that an earlier drive left
+   * running. Returns whether it approved all of them. It denies them if the
+   * drive that picked them up crashed.
+   */
+  private async gateRunningCommands(options: {
+    runningCommands: RunningCommands;
+  }): Promise<boolean> {
+    let approved = true;
+    for (const { toolUseId, input } of options.runningCommands.toolCalls) {
+      if (this.gates.has(toolUseId)) continue;
+      const gate = await this.context.gateBuiltinTool({
+        toolCallId: toolUseId,
+        toolName: BASH_TOOL_NAME,
+        input,
+        canSuspend: false,
+      });
+      if (gate.type === 'approved') this.gates.set(toolUseId, gate);
+      else approved = false;
+    }
+    return approved;
+  }
+
+  /**
+   * Kills the commands that an earlier drive left running, and ends their
+   * calls and their step.
+   */
+  private async endRunningCommands(options: {
+    runningCommands: RunningCommands;
+    finishReason?: HarnessV2FinishReason;
+  }): Promise<void> {
+    const { turnKey, process, toolCalls, step } = options.runningCommands;
+    await this.killRunningProcess({ process });
+    const approved = await this.gateRunningCommands(options);
+    for (const { toolUseId } of toolCalls) {
+      const gate = this.gates.get(toolUseId);
+      this.gates.delete(toolUseId);
+      this.preGatedDeferredDecisions.delete(toolUseId);
+      await gate?.error({
+        message: `The ${BASH_TOOL_NAME} call was interrupted before it finished.`,
+      });
+    }
+    if (!approved || step == null) return;
+    await this.finishStep({
+      turnKey,
+      finishReason:
+        options.finishReason ?? toHarnessFinishReason(step.stopReason),
+      usage: toHarnessUsage(step.usage),
+    });
+  }
+
+  /**
+   * Commands of a turn that the last drive that yielded left running, if they
+   * have no results yet.
+   */
+  private getRunningCommands(options: {
+    turnKey: string;
+  }): RunningCommands | undefined {
+    const { log } = this.context;
+    const runningCommands = log
+      .getAdapterEvents({ type: RUNNING_COMMANDS_EVENT_TYPE })
+      .map(event => event.data as RunningCommands)
+      .filter(data => data.turnKey === options.turnKey)
+      .at(-1);
+    return runningCommands?.toolCalls.some(
+      ({ toolUseId }) =>
+        log.getEffect({ key: `tool:${toolUseId}` })?.end?.data.output.type ===
+        'interrupted',
+    )
+      ? runningCommands
+      : undefined;
+  }
+
+  /**
+   * Kills a Claude Code process that an earlier drive left running, if it
+   * still exists.
+   */
+  private async killRunningProcess(options: {
+    process: RunningClaudeCodeProcess;
+  }): Promise<void> {
+    try {
+      const { session } = await this.context.sandbox();
+      const { processId } = options.process;
+      const process = await session.attach?.({ processId });
+      await process?.kill();
+      await process?.detach?.();
+    } catch {
+      /*
+       * The sandbox rejects the kill of a process that exited already.
+       */
+    }
+  }
+
+  /**
    * Runs Claude Code for a turn until it finishes, waits for approval, or the
    * drive stops.
    */
@@ -1201,12 +1492,24 @@ export class ClaudeCodeDrive {
     deniedDeferredTool?: { toolUseId: string; reason: string };
 
     /**
-     * Called once Claude Code started working on the initial message.
+     * Commands that an earlier drive left running. Claude Code then goes on in
+     * the process that runs them.
+     */
+    runningCommands?: RunningCommands;
+
+    /**
+     * Called before the drive reconnects to the process of `runningCommands`.
+     */
+    onReconnect?: () => void;
+
+    /**
+     * Called once Claude Code started working on the initial message, or once
+     * the drive left a command running before that.
      */
     onStart?: () => Promise<void>;
   }): Promise<void> {
     const { context } = this;
-    const { turn } = options;
+    const { turn, runningCommands } = options;
     const turnKey = getTurnKey({ turn });
     const settings = getTurnSettings({ turn, log: context.log });
 
@@ -1260,6 +1563,7 @@ export class ClaudeCodeDrive {
     if (this.cancelled || this.hasPendingCancel()) {
       this.cancelled = true;
       await mcp?.runtime.close();
+      if (runningCommands != null) return;
       await this.finishCancelledTurn({
         turn,
         finishOpenStep: async () => {},
@@ -1269,7 +1573,7 @@ export class ClaudeCodeDrive {
     }
 
     const input = new ClaudeCodeInput();
-    const initialMessageUuids = new Set<string>();
+    const initialMessageUuids = new Set(runningCommands?.initialMessageUuids);
     if (options.initialMessages != null) {
       for (const message of options.initialMessages) {
         if (typeof message.uuid === 'string') {
@@ -1284,11 +1588,11 @@ export class ClaudeCodeDrive {
     this.liveBackgroundTasks = [];
     this.backgroundWaitTimedOut = false;
 
-    const stepToolUseIds = new Set<string>();
+    const stepToolUseIds = new Set(runningCommands?.stepToolUseIds);
     const endTurnHostToolNames = getEndTurnHostToolNames({
       tools: settings.activeTools,
     });
-    let endedTurnByHostTool = false;
+    let endedTurnByHostTool = runningCommands?.endedTurnByHostTool ?? false;
     let pendingNoQueryResults = (options.initialMessages ?? []).filter(
       message => message.shouldQuery === false,
     ).length;
@@ -1318,6 +1622,7 @@ export class ClaudeCodeDrive {
         executablePath,
         workDir,
         environment,
+        running: runningCommands?.process,
         onSpawn: spawned => {
           this.process = spawned;
           if (this.cancelled) spawned.kill('SIGKILL');
@@ -1371,30 +1676,35 @@ export class ClaudeCodeDrive {
         PreToolUse: [
           {
             hooks: [
-              this.createPreToolUseHook({
-                turnKey,
-                hostToolResults,
-                endTurnHostToolNames,
-                onEndTurnHostToolSucceeded: () => {
-                  endedTurnByHostTool = true;
-                },
-                mcp,
-                translator,
-                getStepToolUseCount: () => stepToolUseIds.size,
-                resolveParentToolUseId: ({ agentId, toolUseId }) =>
-                  subagentParentToolUseIds.get(agentId) ??
-                  toolUseParentIds.get(toolUseId),
-              }),
+              this.trackHook(
+                this.createPreToolUseHook({
+                  turnKey,
+                  hostToolResults,
+                  endTurnHostToolNames,
+                  onEndTurnHostToolSucceeded: () => {
+                    endedTurnByHostTool = true;
+                  },
+                  mcp,
+                  translator,
+                  getStepToolUseCount: () => stepToolUseIds.size,
+                  resolveParentToolUseId: ({ agentId, toolUseId }) =>
+                    subagentParentToolUseIds.get(agentId) ??
+                    toolUseParentIds.get(toolUseId),
+                }),
+              ),
             ],
             timeout: HOOK_TIMEOUT_SECONDS,
           },
         ],
         PostToolUse: [
-          { hooks: [this.postToolUseHook], timeout: HOOK_TIMEOUT_SECONDS },
+          {
+            hooks: [this.trackHook(this.postToolUseHook)],
+            timeout: HOOK_TIMEOUT_SECONDS,
+          },
         ],
         PostToolUseFailure: [
           {
-            hooks: [this.postToolUseFailureHook],
+            hooks: [this.trackHook(this.postToolUseFailureHook)],
             timeout: HOOK_TIMEOUT_SECONDS,
           },
         ],
@@ -1425,11 +1735,39 @@ export class ClaudeCodeDrive {
     if (this.managedSettings !== undefined) {
       queryOptions.managedSettings = structuredClone(this.managedSettings);
     }
+    this.runningToolCalls.clear();
+    for (const command of runningCommands?.toolCalls ?? []) {
+      this.runningToolCalls.set(command.toolUseId, command);
+      /*
+       * Claude Code asked for these calls before this drive existed. If it
+       * also stopped waiting for the hook that reports their result, the
+       * result comes from the `user` `tool_result` block.
+       */
+      this.preGatedDeferredDecisions.set(command.toolUseId, {
+        type: 'approved',
+      });
+    }
+    for (const uuid of runningCommands?.steerUuids ?? []) {
+      this.pushedSteers.set(uuid, false);
+    }
+    if (runningCommands != null) options.onReconnect?.();
     const claudeQuery = query({
       prompt: input,
       options: queryOptions,
     });
     this.query = claudeQuery;
+    /*
+     * Whether Claude Code answered this drive, if it runs since an earlier one.
+     * The SDK holds messages back until then, and the drive did not catch up
+     * with the stdout yet.
+     */
+    const reconnection =
+      runningCommands == null
+        ? undefined
+        : claudeQuery.initializationResult().then(
+            () => true,
+            () => false,
+          );
 
     if (reasoningWarnings.length > 0) {
       context.unsafeEmit({
@@ -1438,7 +1776,7 @@ export class ClaudeCodeDrive {
       });
     }
 
-    let step: Step | undefined;
+    let step: Step | undefined = runningCommands?.step;
     const finishOpenStep = async (finishReason?: HarnessV2FinishReason) => {
       if (step == null) return;
       const finished = step;
@@ -1451,8 +1789,8 @@ export class ClaudeCodeDrive {
       });
     };
 
-    const stepToolResultIds = new Set<string>();
-    let stepResponseEnded = false;
+    const stepToolResultIds = new Set(runningCommands?.stepToolResultIds);
+    let stepResponseEnded = runningCommands != null;
     const stopForHostTools = async () => {
       this.process?.kill('SIGKILL');
       await finishOpenStep();
@@ -1527,11 +1865,130 @@ export class ClaudeCodeDrive {
       return true;
     };
 
+    /*
+     * Commands that are all that Claude Code waits for. It makes no model call
+     * before the drive's `PostToolUse` hook answered, so its process can go on
+     * without a drive until they end.
+     */
+    const getOnlyRunningCommands = (): RunningCommand[] | undefined => {
+      if (
+        this.halted ||
+        this.cancelled ||
+        this.suspended ||
+        (step != null && !stepResponseEnded) ||
+        this.pendingHooks.size > 0 ||
+        this.liveBackgroundTasks.length > 0
+      ) {
+        return undefined;
+      }
+      const commands: RunningCommand[] = [];
+      for (const [toolUseId, command] of this.runningToolCalls) {
+        if (command == null || !this.gates.has(toolUseId)) return undefined;
+        commands.push(command);
+      }
+      return commands.length > 0 ? commands : undefined;
+    };
+
+    this.releaseRunningCommands = () => {
+      if (getOnlyRunningCommands() == null) return;
+      return (async () => {
+        if (reconnection != null) {
+          let timer: ReturnType<typeof setTimeout> | undefined;
+          const reconnected = await Promise.race([
+            reconnection,
+            new Promise<false>(resolve => {
+              timer = setTimeout(() => resolve(false), RECONNECT_GRACE_MS);
+            }),
+          ]);
+          clearTimeout(timer);
+          if (!reconnected) return false;
+        }
+        /*
+         * A steering message that is being delivered must reach Claude Code's
+         * stdin before the SDK loses it.
+         */
+        this.acceptingSteers = false;
+        await this.steerDeliveries;
+        await new Promise(resolve => setImmediate(resolve));
+        return (
+          getOnlyRunningCommands() != null && this.process?.release() === true
+        );
+      })();
+    };
+
     let onStart = options.onStart;
-    this.acceptingSteers = true;
-    this.steerDeliveries = this.steerDeliveries
-      .then(() => this.deliverSteers())
-      .catch(() => {});
+    let handOverStarted = false;
+    let handedOver = false;
+    /*
+     * Hands the running commands over to the next drive once the SDK delivered
+     * the last messages of the released process. Returns whether the drive
+     * released the process. If Claude Code went on to something else in
+     * between, the process is killed like in any other drive that yields.
+     */
+    const handOverRunningCommands = async (): Promise<boolean> => {
+      const { process } = this;
+      if (process?.released !== true || handOverStarted) return false;
+      handOverStarted = true;
+      await Promise.allSettled([...this.pendingHooks]);
+      const toolCalls = getOnlyRunningCommands();
+      if (toolCalls != null) {
+        const running: RunningCommands = {
+          turnKey,
+          process: process.getRunningProcess(),
+          toolCalls,
+          ...(step != null && { step }),
+          stepToolUseIds: [...stepToolUseIds],
+          stepToolResultIds: [...stepToolResultIds],
+          endedTurnByHostTool,
+          initialMessageUuids: awaitingInitialResult
+            ? [...initialMessageUuids]
+            : [],
+          steerUuids: [...this.pushedSteers]
+            .filter(([, started]) => !started)
+            .map(([uuid]) => uuid),
+        };
+        await context.log.append({
+          type: RUNNING_COMMANDS_EVENT_TYPE,
+          id: `running-commands:${randomUUID()}`,
+          data: running as never,
+        });
+        await onStart?.();
+        onStart = undefined;
+        for (const { toolUseId } of toolCalls) {
+          const gate = this.gates.get(toolUseId);
+          this.gates.delete(toolUseId);
+          await gate?.handOver();
+        }
+        handedOver = true;
+        await process.leaveRunning();
+      }
+      this.halt();
+      return true;
+    };
+
+    const acceptSteers = () => {
+      this.acceptingSteers = true;
+      this.steerDeliveries = this.steerDeliveries
+        .then(() => this.deliverSteers())
+        .catch(() => {});
+    };
+    if (reconnection == null) {
+      acceptSteers();
+    } else {
+      void reconnection.then(reconnected => {
+        /*
+         * Steering messages stay in the log for the next query if Claude Code
+         * would not get them from this one.
+         */
+        if (
+          reconnected &&
+          this.input === input &&
+          !context.yieldAbortSignal.aborted
+        ) {
+          acceptSteers();
+        }
+      });
+    }
     try {
       for await (const message of claudeQuery) {
         if (this.halted) return;
@@ -1689,6 +2146,7 @@ export class ClaudeCodeDrive {
         for (const toolResult of getToolResultBlocks({ message })) {
           const { toolUseId: id, content, isError } = toolResult;
           stepToolResultIds.add(id);
+          this.runningToolCalls.delete(id);
           /*
            * Workaround for the upstream Claude Agent SDK `--resume` hook race
            * (https://github.com/anthropics/claude-agent-sdk-typescript/issues/370,
@@ -1816,6 +2274,7 @@ export class ClaudeCodeDrive {
         const finished = await tryFinishSettledTurn({ finishReason });
         if (finished) return;
       }
+      if (await handOverRunningCommands()) return;
       if (this.backgroundWaitTimedOut && !this.halted && !this.cancelled) {
         const finishReason = pendingFinishReason ?? {
           unified: 'stop',
@@ -1833,13 +2292,24 @@ export class ClaudeCodeDrive {
         });
       }
     } catch (error) {
-      if (this.halted) return;
+      if (this.halted || (await handOverRunningCommands())) return;
       if (this.cancelled) {
         await this.finishCancelledTurn({
           turn,
           finishOpenStep,
           hasOpenStep: step != null,
         });
+        return;
+      }
+      /*
+       * The process ended before the commands that an earlier drive left
+       * running did. `continueRunningCommands()` resumes the session instead.
+       */
+      if (
+        runningCommands?.toolCalls.some(({ toolUseId }) =>
+          this.gates.has(toolUseId),
+        )
+      ) {
         return;
       }
       if (this.backgroundWaitTimedOut) {
@@ -1856,6 +2326,8 @@ export class ClaudeCodeDrive {
     } finally {
       clearBackgroundWaitTimer();
       this.onSteerDelivered = undefined;
+      this.releaseRunningCommands = undefined;
+      if (!handedOver && this.process?.released) this.process.terminate();
       await this.reportKilledBackgroundTasks();
       this.backgroundWaitTimedOut = false;
       this.currentTurnKey = undefined;
@@ -1894,6 +2366,23 @@ export class ClaudeCodeDrive {
   }
 
   /**
+   * Returns a hook callback that counts as pending until it answered. If the
+   * process was released in between, it stays pending: the SDK no longer sends
+   * the answer, and Claude Code would wait for it in vain.
+   */
+  private trackHook(hook: HookCallback): HookCallback {
+    return async (...args) => {
+      const answer = hook(...args);
+      this.pendingHooks.add(answer);
+      try {
+        return await answer;
+      } finally {
+        if (!this.process?.released) this.pendingHooks.delete(answer);
+      }
+    };
+  }
+
+  /**
    * Gates each tool call at Claude Code's permission point: runs the app's
    * own tools and MCP tools, gates Claude Code's own tools, and defers calls
    * that wait for approval. The calls of subagents get their tool call part
@@ -1925,6 +2414,14 @@ export class ClaudeCodeDrive {
         return allow();
       }
       const toolInput = (tool_input ?? {}) as JSONValue;
+      if (agentId == null) {
+        this.runningToolCalls.set(
+          toolUseId,
+          claudeToolName === BASH_TOOL_NAME
+            ? { toolUseId, input: toolInput }
+            : undefined,
+        );
+      }
       const harnessMetadata =
         agentId == null
           ? undefined
@@ -2159,6 +2656,7 @@ export class ClaudeCodeDrive {
   private readonly postToolUseHook: HookCallback = async input => {
     const { tool_use_id: toolUseId, tool_response } =
       input as PostToolUseHookInput;
+    this.runningToolCalls.delete(toolUseId);
     const gate = this.gates.get(toolUseId);
     if (gate != null) {
       this.gates.delete(toolUseId);
@@ -2173,6 +2671,7 @@ export class ClaudeCodeDrive {
   private readonly postToolUseFailureHook: HookCallback = async input => {
     const { tool_use_id: toolUseId, error } =
       input as PostToolUseFailureHookInput;
+    this.runningToolCalls.delete(toolUseId);
     const gate = this.gates.get(toolUseId);
     if (gate != null) {
       this.gates.delete(toolUseId);

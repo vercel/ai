@@ -512,6 +512,68 @@ describe('createGateBuiltinToolFunction', () => {
     ]);
   });
 
+  test('approves a never-replay call that an earlier drive handed over, and records its outcome once', async () => {
+    const { world, gateBuiltinTool, abortController } = await setup();
+    const handedOver = getApproved(await gateBuiltinTool(call));
+    await handedOver.partial({ raw: 'half' });
+
+    await handedOver.handOver();
+    await handedOver.handOver();
+    await handedOver.result({ raw: 'ignored' });
+    abortController.abort();
+
+    expect(await readEffectEvents({ world, type: 'effect-end' })).toEqual([
+      {
+        startId: expect.any(String),
+        output: {
+          type: 'interrupted',
+          retryable: true,
+          partial: { raw: 'half' },
+        },
+      },
+    ]);
+
+    const nextDrive = await createNextDrive({ world });
+    const approved = getApproved(await nextDrive.gateBuiltinTool(call));
+    await approved.result({ raw: 'whole' });
+    await approved.handOver();
+
+    expect(await readEffectEvents({ world, type: 'effect-start' })).toEqual([
+      expect.objectContaining({ attempt: 1, replay: 'never' }),
+      expect.objectContaining({ attempt: 2, replay: 'never' }),
+    ]);
+    expect(
+      (await readEffectEvents({ world, type: 'effect-end' })).at(-1),
+    ).toEqual({
+      startId: expect.any(String),
+      output: { type: 'result', value: { raw: 'whole' } },
+    });
+    const lastDrive = await createNextDrive({ world });
+    expect(await lastDrive.gateBuiltinTool(call)).toEqual({
+      type: 'denied',
+      reason: expect.stringContaining('This call already ran in this session.'),
+    });
+  });
+
+  test('denies a handed over call once the drive that took it over stopped before its end', async () => {
+    const { world, gateBuiltinTool } = await setup();
+    await getApproved(await gateBuiltinTool(call)).handOver();
+
+    const nextDrive = await createNextDrive({ world });
+    getApproved(await nextDrive.gateBuiltinTool(call));
+    nextDrive.abortController.abort();
+    await expect
+      .poll(() => readEffectEvents({ world, type: 'effect-end' }))
+      .toHaveLength(2);
+
+    const lastDrive = await createNextDrive({ world });
+    expect(await lastDrive.gateBuiltinTool(call)).toEqual({
+      type: 'denied',
+      reason:
+        'This call was interrupted in an earlier attempt and may or may not have taken effect.',
+    });
+  });
+
   test('records calls to tools that are not built-in tools as errors', async () => {
     const { world, gateBuiltinTool } = await setup();
     const message =

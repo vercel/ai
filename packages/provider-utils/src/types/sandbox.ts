@@ -73,6 +73,21 @@ export type SandboxSpawnOptionsWithoutStdin = SandboxProcessOptions & {
 };
 
 /**
+ * Options for reconnecting to a process in the sandbox via `attach`.
+ */
+export type SandboxAttachOptions = {
+  /**
+   * `processId` of the handle that `spawn` returned for the process.
+   */
+  processId: string;
+
+  /**
+   * Signal that can be used to abort the process, like the one of `spawn`.
+   */
+  abortSignal?: AbortSignal;
+};
+
+/**
  * Options for reading, inspecting, or deleting one path in the sandbox.
  */
 type PathOptions = {
@@ -307,6 +322,24 @@ export type SandboxSession = {
   };
 
   /**
+   * Reconnect to a process that `spawn` started with `stdin: true`, e.g. from
+   * another host process after the one that started it detached or ended.
+   * The returned handle behaves like the one of `spawn`: its `stdout` and
+   * `stderr` replay everything the process wrote since it started, then follow
+   * it live, and its `stdin` appends to what was written before. Resolves to
+   * `null` when the sandbox no longer knows the process.
+   *
+   * Only one handle at a time may write to the process, so the previous one
+   * must be detached or gone.
+   *
+   * Omitted by implementations whose processes cannot outlive the host process
+   * that started them.
+   */
+  readonly attach?: (
+    options: SandboxAttachOptions,
+  ) => PromiseLike<WritableSandboxProcess | null>;
+
+  /**
    * Run a command in the sandbox.
    */
   readonly run: (options: SandboxRunOptions) => PromiseLike<SandboxRunResult>;
@@ -320,6 +353,12 @@ export type SandboxProcess = {
    * Process identifier, if the sandbox implementation exposes one.
    */
   readonly pid?: number;
+
+  /**
+   * Identifier that `SandboxSession.attach` accepts to reconnect to the
+   * process. Only set if the session implements `attach`.
+   */
+  readonly processId?: string;
 
   /**
    * Stream of bytes written by the process to standard output.
@@ -340,6 +379,16 @@ export type SandboxProcess = {
    * Terminate the process. Idempotent.
    */
   kill(): PromiseLike<void>;
+
+  /**
+   * Stop following the process without terminating it, so that it keeps running
+   * in the sandbox and `SandboxSession.attach` can reconnect to it. Ends
+   * `stdout` and `stderr`, and a pending `wait()` rejects. `stdin` rejects
+   * further writes, and the stdin of the process stays open. Afterwards,
+   * aborting the `abortSignal` of `spawn` or `attach` no longer kills the
+   * process. Idempotent. Only set if the session implements `attach`.
+   */
+  detach?(): PromiseLike<void>;
 };
 
 export type WritableSandboxProcess = SandboxProcess & {

@@ -797,7 +797,9 @@ describe('VercelSandboxSession', () => {
       await Promise.all([closed, finished]);
       await expect(writer.write(new Uint8Array([1]))).rejects.toBe(reason);
       expect(spies.closeStdin).not.toHaveBeenCalled();
-      expect(spies.wait).toHaveBeenCalledExactlyOnceWith({ signal: ac.signal });
+      expect(spies.wait).toHaveBeenCalledExactlyOnceWith({
+        signal: expect.any(AbortSignal),
+      });
       expect(spies.kill).toHaveBeenCalledExactlyOnceWith();
       await proc.kill();
       expect(spies.kill).toHaveBeenCalledTimes(2);
@@ -1087,7 +1089,7 @@ describe('VercelSandboxSession', () => {
         expect(spies.kill).toHaveBeenCalledExactlyOnceWith();
         expect(spies.closeStdin).not.toHaveBeenCalled();
         expect(spies.wait).toHaveBeenCalledExactlyOnceWith({
-          signal: ac.signal,
+          signal: expect.any(AbortSignal),
         });
       },
     );
@@ -1211,6 +1213,190 @@ function createLocalSandbox(
     },
   } as unknown as Sandbox;
 }
+
+describe('VercelSandboxSession attach', () => {
+  /**
+   * Command that runs until its signal aborts: it logs the given entries, then
+   * waits.
+   */
+  function makeRunningCommand(options: {
+    cmdId: string;
+    logs: MockLogEntry[];
+  }) {
+    const command = makeMockCommand({});
+    const untilAborted = (signal: AbortSignal | undefined) =>
+      new Promise<never>((_resolve, reject) => {
+        const cancel = () => reject(new Error('request cancelled'));
+        if (signal?.aborted) cancel();
+        signal?.addEventListener('abort', cancel, { once: true });
+      });
+    const logs = vi.fn(async function* (logOptions?: { signal?: AbortSignal }) {
+      for (const entry of options.logs) yield entry;
+      await untilAborted(logOptions?.signal);
+    });
+    const wait = vi.fn((waitOptions?: { signal?: AbortSignal }) =>
+      untilAborted(waitOptions?.signal),
+    );
+    return {
+      handle: { ...command.handle, cmdId: options.cmdId, logs, wait },
+      spies: { ...command.spies, logs, wait },
+    };
+  }
+
+  it('reconnects to a command and writes to its stdin', async () => {
+    const { handle, spies } = makeMockCommand({
+      logs: [
+        { stream: 'stdout', data: 'since the start\n' },
+        { stream: 'stderr', data: 'warning' },
+      ],
+      exitCode: 3,
+    });
+    const getCommand = vi.fn(async () => ({ ...handle, cmdId: 'cmd_1' }));
+    const { sandbox } = makeMockSandbox({ getCommand } as never);
+
+    const proc = await new VercelSandboxSession(sandbox).attach({
+      processId: 'cmd_1',
+    });
+
+    expect(getCommand).toHaveBeenCalledExactlyOnceWith('cmd_1', undefined);
+    expect(proc?.processId).toBe('cmd_1');
+    expect(await collect(proc!.stdout)).toBe('since the start\n');
+    expect(await collect(proc!.stderr)).toBe('warning');
+    await proc!.stdin.getWriter().write(new Uint8Array([1]));
+    expect(spies.writeStdin).toHaveBeenCalledTimes(1);
+    expect(await proc!.wait()).toEqual({ exitCode: 3 });
+  });
+
+  it('forwards the abort signal and kills the command when it aborts', async () => {
+    const { handle, spies } = makeRunningCommand({ cmdId: 'cmd_1', logs: [] });
+    const getCommand = vi.fn(async () => handle);
+    const { sandbox } = makeMockSandbox({ getCommand } as never);
+    const ac = new AbortController();
+
+    const proc = await new VercelSandboxSession(sandbox).attach({
+      processId: 'cmd_1',
+      abortSignal: ac.signal,
+    });
+    const finished = expect(proc!.wait()).rejects.toThrow('cancelled');
+    ac.abort(new Error('cancelled'));
+
+    await finished;
+    expect(getCommand).toHaveBeenCalledExactlyOnceWith('cmd_1', {
+      signal: ac.signal,
+    });
+    expect(spies.kill).toHaveBeenCalledTimes(1);
+  });
+
+  it('resolves to null for a command that the sandbox does not know', async () => {
+    const { sandbox } = makeMockSandbox({
+      getCommand: vi.fn(async () => {
+        throw Object.assign(new Error('Status code 404 is not ok'), {
+          response: { status: 404 },
+        });
+      }),
+    } as never);
+
+    expect(
+      await new VercelSandboxSession(sandbox).attach({ processId: 'cmd_old' }),
+    ).toBeNull();
+  });
+
+  it('rejects if the sandbox cannot be asked', async () => {
+    const error = Object.assign(new Error('Status code 500 is not ok'), {
+      response: { status: 500 },
+    });
+    const { sandbox } = makeMockSandbox({
+      getCommand: vi.fn(async () => {
+        throw error;
+      }),
+    } as never);
+
+    await expect(
+      new VercelSandboxSession(sandbox).attach({ processId: 'cmd_1' }),
+    ).rejects.toBe(error);
+  });
+
+  it.each([true, false])(
+    'stops following a detached command without killing it (with an abort signal: %s)',
+    async withAbortSignal => {
+      const { handle, spies } = makeRunningCommand({
+        cmdId: 'cmd_1',
+        logs: [{ stream: 'stdout', data: 'so far' }],
+      });
+      const { sandbox, spies: sandboxSpies } = makeMockSandbox();
+      sandboxSpies.runCommand.mockResolvedValueOnce(handle);
+      const ac = new AbortController();
+      const proc = await new VercelSandboxSession(sandbox).spawn({
+        command: 'sleep 60',
+        stdin: true,
+        ...(withAbortSignal && { abortSignal: ac.signal }),
+      });
+      const stdout = collect(proc.stdout);
+      const stderr = collect(proc.stderr);
+      const finished = expect(proc.wait()).rejects.toThrow('request cancelled');
+      const writer = proc.stdin.getWriter();
+      await writer.write(new Uint8Array([1]));
+
+      expect(proc.processId).toBe('cmd_1');
+      await proc.detach?.();
+      await proc.detach?.();
+
+      expect(await stdout).toBe('so far');
+      expect(await stderr).toBe('');
+      await finished;
+      await expect(writer.write(new Uint8Array([2]))).rejects.toThrow(
+        'The sandbox process handle was detached.',
+      );
+      await expect(writer.close()).rejects.toThrow();
+      await writer.abort().catch(() => {});
+      expect(spies.writeStdin).toHaveBeenCalledTimes(1);
+      ac.abort();
+      expect(spies.kill).not.toHaveBeenCalled();
+      expect(spies.closeStdin).not.toHaveBeenCalled();
+    },
+  );
+
+  it('delivers a write that was on its way when the handle detached', async () => {
+    const { handle, spies } = makeRunningCommand({ cmdId: 'cmd_1', logs: [] });
+    let deliver!: () => void;
+    spies.writeStdin.mockImplementationOnce(
+      () =>
+        new Promise<void>(resolve => {
+          deliver = resolve;
+        }),
+    );
+    const { sandbox, spies: sandboxSpies } = makeMockSandbox();
+    sandboxSpies.runCommand.mockResolvedValueOnce(handle);
+    const proc = await new VercelSandboxSession(sandbox).spawn({
+      command: 'cat',
+      stdin: true,
+    });
+    const finished = expect(proc.wait()).rejects.toThrow('request cancelled');
+    const writer = proc.stdin.getWriter();
+    const written = writer.write(new Uint8Array([1]));
+    await vi.waitFor(() => expect(spies.writeStdin).toHaveBeenCalledTimes(1));
+
+    await proc.detach?.();
+    deliver();
+
+    await expect(written).resolves.toBeUndefined();
+    await finished;
+    expect(spies.closeStdin).not.toHaveBeenCalled();
+  });
+
+  it('offers no reconnection to a command without stdin', async () => {
+    const { handle } = makeRunningCommand({ cmdId: 'cmd_1', logs: [] });
+    const { sandbox, spies } = makeMockSandbox();
+    spies.runCommand.mockResolvedValueOnce(handle);
+
+    const proc = await new VercelSandboxSession(sandbox).spawn({
+      command: 'sleep 60',
+    });
+
+    expect(proc.processId).toBeUndefined();
+    expect(proc.detach).toBeUndefined();
+  });
+});
 
 describe('VercelSandboxSession path methods', () => {
   let directory: string;

@@ -6,7 +6,10 @@ import { describe, expect, test, vi } from 'vitest';
 import {
   createSandboxSpawn,
   getSandboxEnvironment,
+  type ClaudeCodeProcess,
+  type RunningClaudeCodeProcess,
 } from './claude-code-process';
+import { createReconnectableSandbox } from './__fixtures__/reconnectable-sandbox';
 
 /**
  * Creates a sandbox process whose stdin is recorded and whose stdout and
@@ -355,5 +358,244 @@ describe('createSandboxSpawn after the process exited', () => {
     );
     expect(await exit).toBe(1);
     expect(sandboxProcess.process.kill).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('a Claude Code process that outlives a drive', () => {
+  /**
+   * Starts or reconnects to the process like the SDK does, and collects what
+   * the SDK reads.
+   */
+  function connect(options: {
+    sandboxSession: SandboxSession;
+    running?: RunningClaudeCodeProcess;
+  }) {
+    let claudeProcess!: ClaudeCodeProcess;
+    createSandboxSpawn({
+      ...options,
+      executablePath: '/claude',
+      workDir: '/work',
+      environment: {},
+      onSpawn: spawned => {
+        claudeProcess = spawned;
+      },
+    })({
+      command: '/claude',
+      args: [],
+      env: {},
+      signal: new AbortController().signal,
+    });
+    let stdout = '';
+    claudeProcess.stdout.on('data', chunk => {
+      stdout += String(chunk);
+    });
+    const exit = new Promise<number | null>(resolve =>
+      claudeProcess.once('exit', code => resolve(code)),
+    );
+    const error = new Promise<Error>(resolve =>
+      claudeProcess.once('error', resolve),
+    );
+    return { claudeProcess, exit, error, getStdout: () => stdout };
+  }
+
+  /**
+   * Starts a process, reads `read` from it, and leaves it running.
+   */
+  async function leaveRunning(options: {
+    sandbox: ReturnType<typeof createReconnectableSandbox>;
+    read: string;
+  }): Promise<RunningClaudeCodeProcess> {
+    const { sandbox, read } = options;
+    const first = connect({ sandboxSession: sandbox.session });
+    sandbox.write(read);
+    await vi.waitFor(() => expect(first.getStdout()).toBe(read));
+    expect(first.claudeProcess.release()).toBe(true);
+    await first.exit;
+    const running = first.claudeProcess.getRunningProcess();
+    await first.claudeProcess.leaveRunning();
+    return running;
+  }
+
+  test('goes on without the SDK, which sees it end and cannot stop it', async () => {
+    const sandbox = createReconnectableSandbox();
+    const { claudeProcess, exit, getStdout } = connect({
+      sandboxSession: sandbox.session,
+    });
+    sandbox.write('{"n":1}\n{"n":2}\n{"n":');
+    await vi.waitFor(() => expect(getStdout()).toBe('{"n":1}\n{"n":2}\n'));
+
+    expect(claudeProcess.released).toBe(false);
+    expect(claudeProcess.release()).toBe(true);
+    expect(claudeProcess.release()).toBe(false);
+    sandbox.write('3}\n');
+    claudeProcess.stdin.write('last answer');
+    expect(await exit).toBe(0);
+    claudeProcess.kill('SIGTERM');
+    claudeProcess.stdin.end();
+    await claudeProcess.leaveRunning();
+
+    expect(getStdout()).toBe('{"n":1}\n{"n":2}\n');
+    expect(claudeProcess.getRunningProcess()).toEqual({
+      processId: 'process-1',
+      stdoutLines: 2,
+      stdoutDigest: expect.stringMatching(/^[0-9a-f]{64}$/),
+    });
+    expect(sandbox.getStdin()).toBe('last answer');
+    expect(sandbox.kill).not.toHaveBeenCalled();
+  });
+
+  test('gives the next drive only the lines that were not read before', async () => {
+    const sandbox = createReconnectableSandbox();
+    const running = await leaveRunning({
+      sandbox,
+      read: '{"n":1}\n{"n":2}\n',
+    });
+    sandbox.write('{"n":3}\n');
+
+    const second = connect({ sandboxSession: sandbox.session, running });
+    await vi.waitFor(() => expect(second.getStdout()).toBe('{"n":3}\n'));
+    second.claudeProcess.stdin.write('hello');
+    sandbox.write('{"n":4}\n');
+    sandbox.exit(0);
+
+    expect(await second.exit).toBe(0);
+    expect(second.getStdout()).toBe('{"n":3}\n{"n":4}\n');
+    expect(sandbox.attach).toHaveBeenCalledExactlyOnceWith({
+      processId: 'process-1',
+    });
+    expect(sandbox.getStdin()).toBe('hello');
+  });
+
+  test('can be left running more than once', async () => {
+    const sandbox = createReconnectableSandbox();
+    const running = await leaveRunning({ sandbox, read: '{"n":1}\n' });
+
+    const second = connect({ sandboxSession: sandbox.session, running });
+    sandbox.write('{"n":2}\n{"n":3}\n');
+    await vi.waitFor(() =>
+      expect(second.getStdout()).toBe('{"n":2}\n{"n":3}\n'),
+    );
+    second.claudeProcess.release();
+    await second.exit;
+
+    expect(second.claudeProcess.getRunningProcess().stdoutLines).toBe(3);
+  });
+
+  test('can only be released once the stdout that was read before was replayed', async () => {
+    const sandbox = createReconnectableSandbox();
+    const running = await leaveRunning({ sandbox, read: '{"n":1}\n' });
+    const resume = sandbox.holdStdout();
+
+    const { claudeProcess, exit } = connect({
+      sandboxSession: sandbox.session,
+      running,
+    });
+    claudeProcess.stdin.write('hello');
+    await vi.waitFor(() => expect(sandbox.getStdin()).toBe('hello'));
+    expect(claudeProcess.release()).toBe(false);
+    resume();
+    await vi.waitFor(() => expect(claudeProcess.release()).toBe(true));
+
+    await exit;
+    expect(claudeProcess.getRunningProcess()).toEqual(running);
+  });
+
+  test('is left running if the sandbox fails to detach from it', async () => {
+    const sandbox = createReconnectableSandbox();
+    sandbox.detach.mockRejectedValueOnce(new Error('unreachable'));
+
+    await leaveRunning({ sandbox, read: '{"n":1}\n' });
+
+    expect(sandbox.detach).toHaveBeenCalledTimes(1);
+    expect(sandbox.kill).not.toHaveBeenCalled();
+  });
+
+  test('fails if the sandbox replays another stdout than the one that was read', async () => {
+    const other = createReconnectableSandbox();
+    const running = await leaveRunning({
+      sandbox: other,
+      read: '{"n":1}\n{"n":2}\n',
+    });
+
+    const sandbox = createReconnectableSandbox();
+    sandbox.write('{"n":0}\n{"n":2}\n');
+    const second = connect({ sandboxSession: sandbox.session, running });
+
+    expect((await second.error).message).toBe(
+      'The replayed stdout of the Claude Code process does not match what was read before.',
+    );
+    expect(await second.exit).toBe(1);
+    expect(second.getStdout()).toBe('');
+    expect(sandbox.kill).toHaveBeenCalledTimes(1);
+  });
+
+  test('fails if the sandbox does not replay the stdout', async () => {
+    const sandbox = createReconnectableSandbox();
+    const running = await leaveRunning({ sandbox, read: '{"n":1}\n' });
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    try {
+      const second = connect({
+        sandboxSession: sandbox.session,
+        running: { ...running, stdoutLines: 5 },
+      });
+      await vi.waitFor(() => expect(sandbox.attach).toHaveBeenCalled());
+      await new Promise(resolve => setImmediate(resolve));
+      await vi.advanceTimersByTimeAsync(30_000);
+
+      expect((await second.error).message).toBe(
+        'The sandbox did not replay the stdout of the Claude Code process.',
+      );
+      expect(sandbox.kill).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  test('fails if the process no longer exists', async () => {
+    const sandbox = createReconnectableSandbox();
+    const running = await leaveRunning({ sandbox, read: '{"n":1}\n' });
+    sandbox.attach.mockResolvedValueOnce(null);
+
+    const second = connect({ sandboxSession: sandbox.session, running });
+
+    expect((await second.error).message).toBe(
+      'The Claude Code process no longer exists.',
+    );
+    expect(await second.exit).toBe(1);
+  });
+
+  test('can still be killed by the drive after its release', async () => {
+    const sandbox = createReconnectableSandbox();
+    const { claudeProcess, exit, getStdout } = connect({
+      sandboxSession: sandbox.session,
+    });
+    sandbox.write('{"n":1}\n');
+    await vi.waitFor(() => expect(getStdout()).toBe('{"n":1}\n'));
+    claudeProcess.release();
+    await exit;
+
+    claudeProcess.terminate();
+    claudeProcess.terminate();
+    await new Promise(resolve => setImmediate(resolve));
+
+    expect(sandbox.kill).toHaveBeenCalledTimes(1);
+  });
+
+  test('cannot be released if the sandbox cannot reconnect to it', async () => {
+    const sandboxProcess = createSandboxProcess();
+    const { claudeProcess, getStdout } = connect({
+      sandboxSession: createSandboxSession(sandboxProcess.process),
+    });
+    await vi.waitFor(() =>
+      expect(sandboxProcess.process.wait).toHaveBeenCalled(),
+    );
+    sandboxProcess.writeStdout('{"n":1}\n');
+    await vi.waitFor(() => expect(getStdout()).toBe('{"n":1}\n'));
+
+    expect(claudeProcess.release()).toBe(false);
+    claudeProcess.terminate();
+    await vi.waitFor(() =>
+      expect(sandboxProcess.process.kill).toHaveBeenCalledTimes(1),
+    );
   });
 });
