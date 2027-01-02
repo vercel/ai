@@ -32349,6 +32349,120 @@ describe('streamText', () => {
       });
     });
 
+    it('should report a client-approved tool call denied by the current approval policy', async () => {
+      const execute = vi.fn().mockReturnValue('result1');
+
+      const result = streamText({
+        model: createTestModel({
+          stream: convertArrayToReadableStream([
+            { type: 'stream-start', warnings: [] },
+            { type: 'text-start', id: '1' },
+            { type: 'text-delta', id: '1', delta: 'Denied.' },
+            { type: 'text-end', id: '1' },
+            {
+              type: 'finish',
+              finishReason: { unified: 'stop', raw: 'stop' },
+              usage: testUsage,
+            },
+          ]),
+        }),
+        tools: {
+          deleteFile: tool({
+            inputSchema: z.object({ path: z.string() }),
+            execute,
+          }),
+        },
+        // the client approved the call, but the current server-side policy
+        // denies it when the approval is re-validated.
+        toolApproval: {
+          deleteFile: {
+            type: 'denied',
+            reason: 'deletions are blocked by policy',
+          },
+        },
+        messages: [
+          { role: 'user', content: 'delete the file' },
+          {
+            role: 'assistant',
+            content: [
+              {
+                type: 'tool-call',
+                toolCallId: 'call-1',
+                toolName: 'deleteFile',
+                input: { path: '/tmp/file.txt' },
+              },
+              {
+                type: 'tool-approval-request',
+                approvalId: 'approval-1',
+                toolCallId: 'call-1',
+              },
+            ],
+          },
+          {
+            role: 'tool',
+            content: [
+              {
+                type: 'tool-approval-response',
+                approvalId: 'approval-1',
+                approved: true,
+              },
+            ],
+          },
+        ],
+      });
+
+      const [chunkStream, messageStream] = result.toUIMessageStream().tee();
+      const [chunks, messages] = await Promise.all([
+        convertReadableStreamToArray(chunkStream),
+        convertReadableStreamToArray(
+          readUIMessageStream({
+            message: {
+              id: 'message-1',
+              role: 'assistant',
+              parts: [
+                {
+                  type: 'tool-deleteFile',
+                  toolCallId: 'call-1',
+                  state: 'approval-responded',
+                  input: { path: '/tmp/file.txt' },
+                  approval: { id: 'approval-1', approved: true },
+                },
+              ],
+            },
+            stream: messageStream,
+          }),
+        ),
+      ]);
+
+      expect(
+        chunks.filter(chunk =>
+          ['tool-approval-response', 'tool-output-denied'].includes(chunk.type),
+        ),
+      ).toEqual([
+        {
+          type: 'tool-approval-response',
+          approvalId: 'approval-1',
+          approved: false,
+          reason: 'deletions are blocked by policy',
+        },
+        {
+          type: 'tool-output-denied',
+          toolCallId: 'call-1',
+        },
+      ]);
+      expect(
+        messages.at(-1)?.parts.find(part => part.type === 'tool-deleteFile'),
+      ).toMatchObject({
+        state: 'output-denied',
+        approval: {
+          id: 'approval-1',
+          approved: false,
+          reason: 'deletions are blocked by policy',
+        },
+      });
+      expect(execute).not.toHaveBeenCalled();
+    });
+
     describe('when a single tool needs approval (user-defined)', () => {
       let result: StreamTextResult<any, any, any>;
 

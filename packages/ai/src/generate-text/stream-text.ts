@@ -2283,6 +2283,21 @@ class DefaultStreamTextResult<
         self.addStream(toolExecutionStepStream);
 
         try {
+          // Client messages can carry an approval that the current server-side
+          // approval policy denies. Report the effective denial as an approval
+          // response so the client replaces the stale approval (and learns the
+          // reason) instead of keeping an approved tool call.
+          for (const toolApproval of revalidationDeniedToolApprovals) {
+            toolExecutionStepStreamController?.enqueue({
+              type: 'tool-approval-response',
+              approvalId: toolApproval.approvalRequest.approvalId,
+              approved: false,
+              toolCall: toolApproval.toolCall,
+              reason: toolApproval.approvalResponse.reason,
+              providerExecuted: toolApproval.toolCall.providerExecuted,
+            });
+          }
+
           for (const toolApproval of [
             ...localDeniedToolApprovals,
             ...deniedProviderExecutedToolApprovals,
