@@ -348,7 +348,7 @@ export async function buildModelStepResult(
     warnings,
     request: {
       body: '',
-      messages: [], // TODO implement step request messages
+      messages: opts.requestMessages,
     },
     response: {
       id: responseMetadata?.id ?? 'unknown',

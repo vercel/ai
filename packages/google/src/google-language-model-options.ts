@@ -54,6 +54,17 @@ export const googleLanguageModelOptions = lazySchema(() =>
       structuredOutputs: z.boolean().optional(),
 
       /**
+       * Optional. Controls whether the JSON Schema passed to `responseFormat`
+       * is sanitized before being sent as `responseJsonSchema`. Default is true.
+       *
+       * Sanitization replaces unsupported constructs (e.g. `const`) with
+       * equivalents Google's OpenAPI schema version accepts. Set to `false` to
+       * send the schema unmodified; note Google may reject schemas that rely on
+       * unsupported keywords when sanitization is disabled.
+       */
+      sanitizeJsonSchema: z.boolean().optional(),
+
+      /**
        * Optional. A list of unique safety settings for blocking unsafe content.
        */
       safetySettings: z

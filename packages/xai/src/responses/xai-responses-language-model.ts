@@ -643,16 +643,25 @@ export class XaiResponsesLanguageModel implements LanguageModelV4 {
       }
     }
 
-    const finishRaw = response.incomplete_details?.reason ?? response.status;
+    const incompleteReason = response.incomplete_details?.reason;
+    const isResponseIncomplete =
+      response.status === 'incomplete' || incompleteReason != null;
 
     return {
       content,
-      finishReason: {
-        unified: hasFunctionCall
-          ? 'tool-calls'
-          : mapXaiResponsesFinishReason(finishRaw),
-        raw: finishRaw ?? undefined,
-      },
+      finishReason: isResponseIncomplete
+        ? {
+            unified: incompleteReason
+              ? mapXaiResponsesFinishReason(incompleteReason)
+              : 'other',
+            raw: incompleteReason ?? 'incomplete',
+          }
+        : {
+            unified: hasFunctionCall
+              ? 'tool-calls'
+              : mapXaiResponsesFinishReason(response.status),
+            raw: response.status ?? undefined,
+          },
       usage: response.usage
         ? convertXaiResponsesUsage(response.usage)
         : {

@@ -412,9 +412,10 @@ export class GoogleLanguageModel implements LanguageModelV4 {
             responseFormat.schema != null &&
             // Google does not support all JSON Schema features in
             // responseJsonSchema, so this is needed as an escape hatch:
-            // TODO convert into provider option
             (googleOptions?.structuredOutputs ?? true)
-              ? sanitizeResponseJsonSchema(responseFormat.schema)
+              ? googleOptions?.sanitizeJsonSchema === false
+                ? responseFormat.schema
+                : sanitizeResponseJsonSchema(responseFormat.schema)
               : undefined,
           ...(googleOptions?.audioTimestamp && {
             audioTimestamp: googleOptions.audioTimestamp,

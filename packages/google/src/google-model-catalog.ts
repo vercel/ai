@@ -28,6 +28,10 @@ export const googleProviderOptions = {
     structuredOutputs: {
       description: 'Whether to send the JSON response schema.',
     },
+    sanitizeJsonSchema: {
+      description:
+        'Whether to sanitize the JSON schema for Google compatibility.',
+    },
     safetySettings: { description: 'Safety settings for the request.' },
     threshold: {
       description: 'Default threshold for configurable safety categories.',
