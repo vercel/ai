@@ -1001,6 +1001,38 @@ console.log(text);`,
     npmUrl: 'https://www.npmjs.com/package/@keenable/ai-sdk',
   },
   {
+    slug: 'jevlin-supersearch',
+    name: 'Jevlin SuperSearch',
+    description:
+      'Search multiple web engines with one request. Jevlin returns a deduplicated list of pages, the engines that found each page, and the status of each engine.',
+    packageName: '@jevlinsearch/ai-sdk',
+    tags: ['search', 'web', 'multi-engine'],
+    apiKeyEnvName: 'JEVLIN_API_KEY',
+    installCommand: {
+      pnpm: 'pnpm add @jevlinsearch/ai-sdk',
+      npm: 'npm install @jevlinsearch/ai-sdk',
+      yarn: 'yarn add @jevlinsearch/ai-sdk',
+      bun: 'bun add @jevlinsearch/ai-sdk',
+    },
+    codeExample: `import { generateText, gateway, isStepCount } from 'ai';
+import { superSearch } from '@jevlinsearch/ai-sdk';
+
+const { text } = await generateText({
+  model: gateway('openai/gpt-5-mini'),
+  prompt: 'Search for the latest stable Kubernetes release. Cite the release notes and name the engines that found them.',
+  tools: {
+    superSearch: superSearch(),
+  },
+  stopWhen: isStepCount(3),
+});
+
+console.log(text);`,
+    docsUrl: 'https://docs.jevlin.ai/integrations/ai-sdk',
+    apiKeyUrl: 'https://platform.jevlin.ai',
+    websiteUrl: 'https://jevlin.ai',
+    npmUrl: 'https://www.npmjs.com/package/@jevlinsearch/ai-sdk',
+  },
+  {
     slug: 'upstash-agentkit',
     name: 'Upstash AgentKit',
     description:
