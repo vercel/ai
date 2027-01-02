@@ -77,6 +77,36 @@ const { text } = await generateText({
   tools: {
     webSearch: webSearch(),
   },
+  {
+    slug: 'nestdaddy',
+    name: 'NestDaddy',
+    description:
+      'NestDaddy is a search API with its own crawler and index. Add web search, real-time news search and clean page reading to your agent with three tools.',
+    packageName: '@nestdaddy/ai-sdk',
+    tags: ['search', 'web', 'news', 'extraction'],
+    apiKeyEnvName: 'NESTDADDY_API_KEY',
+    installCommand: {
+      pnpm: 'pnpm add @nestdaddy/ai-sdk',
+      npm: 'npm install @nestdaddy/ai-sdk',
+      yarn: 'yarn add @nestdaddy/ai-sdk',
+      bun: 'bun add @nestdaddy/ai-sdk',
+    },
+    codeExample: `import { generateText, isStepCount } from 'ai';
+import { nestdaddyTools } from '@nestdaddy/ai-sdk';
+
+const { text } = await generateText({
+  model: 'openai/gpt-5-mini',
+  prompt: 'What happened in AI today? Give 3 headlines with links.',
+  tools: nestdaddyTools({ country: 'US', newsDays: 2 }),
+  stopWhen: isStepCount(4),
+});
+
+console.log(text);`,
+    docsUrl: 'https://nestdaddy.com/integrations/vercel-ai-sdk',
+    apiKeyUrl: 'https://nestdaddy.com/dashboard',
+    websiteUrl: 'https://nestdaddy.com',
+    npmUrl: 'https://www.npmjs.com/package/@nestdaddy/ai-sdk',
+  },
   stopWhen: isStepCount(3),
 });
 
