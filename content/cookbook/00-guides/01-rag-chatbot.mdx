@@ -612,7 +612,7 @@ export async function POST(req: Request) {
 In this code, you define a tool called `addResource`. This tool has three elements:
 
 - **description**: description of the tool that will influence when the tool is picked.
-- **inputSchema**: [Zod schema](/docs/foundations/tools#schema-specification-and-validation-with-zod) that defines the input necessary for the tool to run.
+- **inputSchema**: [Zod schema](/docs/foundations/tools#schemas) that defines the input necessary for the tool to run.
 - **execute**: An asynchronous function that is called with the arguments from the tool call.
 
 In simple terms, on each generation, the model will decide whether it should call the tool. If it deems it should call the tool, it will extract the input and then append a new `message` to the `messages` array of type `tool-call`. The AI SDK will then run the `execute` function with the parameters provided by the `tool-call` message.
@@ -693,7 +693,7 @@ With this change, you now conditionally render the tool that has been called dir
 
 It would be nice if the model could summarize the action too. However, technically, once the model calls a tool, it has completed its generation as it ‘generated’ a tool call. How could you achieve this desired behavior?
 
-The AI SDK has a feature called [`stopWhen`](/docs/ai-sdk-core/tools-and-tool-calling#multi-step-calls) which allows stopping conditions when the model generates a tool call. If those stopping conditions haven't been hit, the AI SDK will automatically send tool call results back to the model!
+The AI SDK has a feature called [`stopWhen`](/docs/ai-sdk-core/tools-and-tool-calling#multi-step-calls-using-stopwhen) which allows stopping conditions when the model generates a tool call. If those stopping conditions haven't been hit, the AI SDK will automatically send tool call results back to the model!
 
 Open your route handler (`app/api/chat/route.ts`) and add the following key to the `streamText` configuration object:
 

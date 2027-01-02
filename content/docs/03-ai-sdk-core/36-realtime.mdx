@@ -10,7 +10,7 @@ description: Learn how to build realtime voice conversations with the AI SDK.
 This guide covers legacy token-based, turn-based realtime conversations over
 WebSockets. These sessions run in the browser and connect
 directly to the provider using a short-lived token that you create on your
-server. You can also route the connection through [AI Gateway](/providers/ai-sdk-providers/ai-gateway#realtime).
+server. You can also route the connection through [AI Gateway](/providers/ai-sdk-providers/ai-gateway#realtime-models).
 
 For OpenAI Live's continuous JSON/PCM16 WSS relay runtime and application-handled
 client delegation, see
@@ -410,7 +410,7 @@ const googleModel = google.experimental_realtime(
 const xaiModel = xai.experimental_realtime('grok-voice-latest');
 ```
 
-You can also route realtime through the [AI Gateway](/providers/ai-sdk-providers/ai-gateway#realtime), which normalizes the
+You can also route realtime through the [AI Gateway](/providers/ai-sdk-providers/ai-gateway#realtime-models), which normalizes the
 session so the same client code works across upstream providers:
 
 ```ts
@@ -422,7 +422,7 @@ const gatewayModel = gateway.experimental_realtime('openai/gpt-realtime-2');
 `gateway.experimental_realtime.getToken()` mints a short-lived Gateway client
 secret on your server. The browser uses that token to open the Gateway
 WebSocket; the SDK handles the Gateway-specific WebSocket subprotocols for you.
-See the [AI Gateway realtime docs](/providers/ai-sdk-providers/ai-gateway#realtime)
+See the [AI Gateway realtime docs](/providers/ai-sdk-providers/ai-gateway#realtime-models)
 for Gateway-specific token and provider option details.
 
 [Mistral voice agents](/providers/ai-sdk-providers/mistral#realtime-voice-agents)
