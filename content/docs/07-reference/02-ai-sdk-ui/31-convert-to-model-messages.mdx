@@ -96,7 +96,7 @@ version, when `rawInput` will be removed.
 The `convertToModelMessages` function supports tools that can return multi-modal content. This is useful when tools need to return non-text content like images.
 
 ```ts
-import { tool } from 'ai';
+import { convertToModelMessages, streamText, tool } from 'ai';
 __PROVIDER_IMPORT__;
 import { z } from 'zod';
 
