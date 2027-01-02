@@ -18,6 +18,8 @@ export function mapOpenAIResponseFinishReason({
       // are still executed. The refusal text remains part of the content.
       if (hasFunctionCall) return 'tool-calls';
       return hasRefusal ? 'content-filter' : 'stop';
+    case 'reasoning_deadline_exceeded':
+      return 'interrupted';
     case 'max_output_tokens':
       return 'length';
     case 'content_filter':
