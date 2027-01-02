@@ -307,14 +307,54 @@ function schemaToType(schema: JsonSchema, limit: number, offset: number) {
   }
 }
 
+// A closed branch can only inherit requirements for keys it declares.
+// An open sibling can also inherit the parent's missing property definitions.
+function branchRequirements(schema: JsonSchema) {
+  if (schema.$ref !== undefined || !Array.isArray(schema.required)) {
+    return;
+  }
+  const branches =
+    schemaArray(schema.oneOf) ??
+    schemaArray(schema.anyOf) ??
+    schemaArray(schema.allOf);
+  if (!branches?.some(part => part.additionalProperties === false)) {
+    return;
+  }
+
+  const required = requiredProperties([schema]);
+  const inherited = isRecord(schema.properties)
+    ? Object.fromEntries(
+        Object.entries(schema.properties).filter(([name]) =>
+          required.has(name),
+        ),
+      )
+    : {};
+
+  return (part: JsonSchema) => {
+    if (!isRecord(part.properties)) return part;
+    const properties =
+      part.additionalProperties === false || part.propertyNames !== undefined
+        ? part.properties
+        : { ...inherited, ...part.properties };
+    const keys = requiredProperties([part]);
+    for (const key of Object.keys(properties)) {
+      if (required.has(key)) keys.add(key);
+    }
+    return { ...part, properties, required: [...keys] };
+  };
+}
+
 function schemaToTypeInner(schema: JsonSchema, context: SchemaContext): string {
   if (!context.canVisit() || context.depth > MAX_SCHEMA_DEPTH) {
     return 'unknown';
   }
 
+  const inherit = branchRequirements(schema);
   const expand = (part: JsonSchema) => {
     context.charge(1);
-    return canExpand(context) ? schemaToTypeInner(part, context) : 'unknown';
+    return canExpand(context)
+      ? schemaToTypeInner(inherit ? inherit(part) : part, context)
+      : 'unknown';
   };
 
   const ref = firstString(schema.$ref);
@@ -514,9 +554,10 @@ function sampleFromSchemaInner(
     return null;
   }
 
+  const inherit = branchRequirements(schema);
   const expand = (part: JsonSchema) => {
     if (!canExpand(context)) throw catalogLimitExceeded;
-    return sampleFromSchemaInner(part, context);
+    return sampleFromSchemaInner(inherit ? inherit(part) : part, context);
   };
 
   if (schema.default !== undefined) {
@@ -535,6 +576,17 @@ function sampleFromSchemaInner(
   const enumValues = asArray(schema.enum);
   if (enumValues !== undefined) {
     return enumValues[0] ?? null;
+  }
+  // Sample the closed object's own fields, excluding undeclared parent keys.
+  const closed = schemaArray(schema.allOf);
+  if (
+    !schema.anyOf &&
+    !schema.oneOf &&
+    closed?.length === 1 &&
+    closed[0]?.additionalProperties === false &&
+    isRecord(closed[0].properties)
+  ) {
+    return expand(closed[0]);
   }
 
   const alternatives = schemaArray(schema.oneOf) ?? schemaArray(schema.anyOf);
