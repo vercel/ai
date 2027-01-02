@@ -1171,4 +1171,36 @@ console.log(text);`,
     websiteUrl: 'https://clawfetch.ai',
     npmUrl: 'https://www.npmjs.com/package/@clawfetch/ai-sdk',
   },
+  {
+    slug: 'search-fragments',
+    name: 'Search Fragments',
+    description:
+      'Cross-check answers and research all in one place. Ask a question or drop in a document. Search Fragments checks it against every AI and source, and tells you what’s supported, what’s worth chasing, and what can’t be found. Tools: scanDocument, verifyClaim, resolveFragment, gateProbe. Free, no API key.',
+    packageName: '@searchfragments/ai-sdk',
+    tags: ['research', 'citations', 'fact-checking', 'search', 'mcp'],
+    installCommand: {
+      pnpm: 'pnpm add @searchfragments/ai-sdk ai zod',
+      npm: 'npm install @searchfragments/ai-sdk ai zod',
+      yarn: 'yarn add @searchfragments/ai-sdk ai zod',
+      bun: 'bun add @searchfragments/ai-sdk ai zod',
+    },
+    codeExample: `import { generateText, isStepCount } from 'ai';
+import {
+  searchFragmentsTools,
+  SEARCH_FRAGMENTS_SYSTEM_PROMPT,
+} from '@searchfragments/ai-sdk';
+
+const { text } = await generateText({
+  model: 'openai/gpt-5-mini',
+  system: SEARCH_FRAGMENTS_SYSTEM_PROMPT,
+  prompt: 'the film where a man checks into a hotel room that floods and he cannot leave',
+  tools: searchFragmentsTools(),
+  stopWhen: isStepCount(4),
+});
+
+console.log(text);`,
+    docsUrl: 'https://searchfragments.com/docs#ai-sdk',
+    websiteUrl: 'https://searchfragments.com',
+    npmUrl: 'https://www.npmjs.com/package/@searchfragments/ai-sdk',
+  },
 ];
