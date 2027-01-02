@@ -509,8 +509,6 @@ export class GoogleGenerativeAILanguageModel implements LanguageModelV3 {
 
     // Associates code execution results with their preceding call.
     let lastCodeExecutionToolCallId: string | undefined;
-    // Associates a server-side tool response with its preceding call (tool combination).
-    let lastServerToolCallId: string | undefined;
 
     // Build content array from all parts
     for (const part of parts) {
@@ -591,8 +589,7 @@ export class GoogleGenerativeAILanguageModel implements LanguageModelV3 {
               : undefined,
         });
       } else if ('toolCall' in part && part.toolCall) {
-        const toolCallId = part.toolCall.id ?? this.config.generateId();
-        lastServerToolCallId = toolCallId;
+        const toolCallId = part.toolCall.id;
         content.push({
           type: 'tool-call',
           toolCallId,
@@ -616,10 +613,7 @@ export class GoogleGenerativeAILanguageModel implements LanguageModelV3 {
               },
         });
       } else if ('toolResponse' in part && part.toolResponse) {
-        const responseToolCallId =
-          lastServerToolCallId ??
-          part.toolResponse.id ??
-          this.config.generateId();
+        const responseToolCallId = part.toolResponse.id;
         content.push({
           type: 'tool-result',
           toolCallId: responseToolCallId,
@@ -640,7 +634,6 @@ export class GoogleGenerativeAILanguageModel implements LanguageModelV3 {
                 },
               },
         });
-        lastServerToolCallId = undefined;
       }
     }
 
@@ -793,8 +786,6 @@ export class GoogleGenerativeAILanguageModel implements LanguageModelV3 {
     const emittedSourceUrls = new Set<string>();
     // Associates code execution results with their preceding call.
     let lastCodeExecutionToolCallId: string | undefined;
-    // Associates a server-side tool response with its preceding call (tool combination).
-    let lastServerToolCallId: string | undefined;
 
     const activeStreamingToolCalls: Array<{
       toolCallId: string;
@@ -1100,8 +1091,7 @@ export class GoogleGenerativeAILanguageModel implements LanguageModelV3 {
                     providerMetadata: fileMeta,
                   });
                 } else if ('toolCall' in part && part.toolCall) {
-                  const toolCallId = part.toolCall.id ?? generateId();
-                  lastServerToolCallId = toolCallId;
+                  const toolCallId = part.toolCall.id;
                   const serverMeta = {
                     [providerOptionsName]: {
                       ...(part.thoughtSignature
@@ -1122,10 +1112,7 @@ export class GoogleGenerativeAILanguageModel implements LanguageModelV3 {
                     providerMetadata: serverMeta,
                   });
                 } else if ('toolResponse' in part && part.toolResponse) {
-                  const responseToolCallId =
-                    lastServerToolCallId ??
-                    part.toolResponse.id ??
-                    generateId();
+                  const responseToolCallId = part.toolResponse.id;
                   const serverMeta = {
                     [providerOptionsName]: {
                       ...(part.thoughtSignature
@@ -1143,7 +1130,6 @@ export class GoogleGenerativeAILanguageModel implements LanguageModelV3 {
                     result: (part.toolResponse.response ?? {}) as JSONObject,
                     providerMetadata: serverMeta,
                   });
-                  lastServerToolCallId = undefined;
                 }
               }
 
