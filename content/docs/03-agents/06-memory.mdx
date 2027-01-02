@@ -355,6 +355,47 @@ The tools read `UPSTASH_REDIS_REST_URL` and `UPSTASH_REDIS_REST_TOKEN` from the 
 
 See the [Upstash AgentKit provider documentation](/providers/community-providers/upstash-agentkit) for full setup and configuration. It also covers chat history, search tools for RAG, rate limiting, and tool caching.
 
+### Claude-Mem
+
+[Claude-Mem](https://github.com/thedotmack/claude-mem) is a local-first persistent memory layer backed by SQLite FTS5 hybrid search and progressive 3-step recall (`search`, `timeline`, `get_observations`, plus explicit `save_memory`). The [`@ajsai47/claude-mem-ai-sdk`](https://www.npmjs.com/package/@ajsai47/claude-mem-ai-sdk) adapter connects to `npx -y claude-mem@17.18.1 mcp` locally with zero API keys, or to hosted `https://cmem.ai/api/mcp` via OAuth 2.1.
+
+```bash
+pnpm add @ajsai47/claude-mem-ai-sdk @ai-sdk/mcp
+```
+
+```ts
+__PROVIDER_IMPORT__;
+import {
+  CLAUDE_MEM_INSTRUCTIONS,
+  connectClaudeMem,
+} from '@ajsai47/claude-mem-ai-sdk';
+import { ToolLoopAgent } from 'ai';
+
+const { tools, close } = await connectClaudeMem({
+  cwd: process.cwd(),
+});
+
+try {
+  const agent = new ToolLoopAgent({
+    model: __MODEL__,
+    tools,
+    instructions: CLAUDE_MEM_INSTRUCTIONS,
+  });
+
+  const result = await agent.generate({
+    prompt: 'Remember that my favorite editor is Neovim',
+  });
+
+  console.log(result.text);
+} finally {
+  await close();
+}
+```
+
+Connection is strictly opt-in: no MCP subprocess is spawned until `connect()` or `tools()` is awaited. Pass `readOnly: true` to restrict the agent to recall-only tools.
+
+See the [Claude-Mem provider documentation](/providers/community-providers/claude-mem) for hosted OAuth 2.1 setup, configuration options, and tool reference.
+
 ## Custom Tool
 
 Building your own memory tool from scratch is the most flexible approach. You control the storage format, the interface, and the retrieval logic. This requires the most upfront work but gives you full ownership of how memory works, with no provider lock-in and no external dependencies.

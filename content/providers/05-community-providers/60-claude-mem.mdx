@@ -1,0 +1,163 @@
+---
+title: Claude-Mem
+description: Learn how to use Claude-Mem persistent memory with the AI SDK over local stdio MCP or hosted OAuth 2.1.
+---
+
+# Claude-Mem
+
+[Claude-Mem](https://github.com/thedotmack/claude-mem) is an open-source, local-first persistent memory layer for AI agents backed by SQLite FTS5 hybrid search and progressive 3-step recall. The [`@ajsai47/claude-mem-ai-sdk`](https://www.npmjs.com/package/@ajsai47/claude-mem-ai-sdk) adapter connects `generateText`, `streamText`, and `ToolLoopAgent` to Claude-Mem via `@ai-sdk/mcp`.
+
+Features include:
+
+- Progressive 3-step recall workflow (`search`, `timeline`, `get_observations`) plus explicit `save_memory`
+- Local stdio transport (`npx -y claude-mem@17.18.1 mcp`) with zero API keys required
+- Hosted Streamable-HTTP MCP (`https://cmem.ai/api/mcp`) with OAuth 2.1 (PKCE + Dynamic Client Registration)
+- Strictly opt-in lifecycle: no subprocess is spawned until `.connect()` or `.tools()` is awaited
+- Optional `readOnly` mode to expose recall tools without write tools
+- Full TypeScript support on AI SDK 7
+
+## Installation
+
+<InstallPackages packages="@ajsai47/claude-mem-ai-sdk @ai-sdk/mcp" />
+
+## Basic Usage
+
+### generateText
+
+```ts
+import {
+  CLAUDE_MEM_INSTRUCTIONS,
+  createClaudeMem,
+} from '@ajsai47/claude-mem-ai-sdk';
+import { generateText, isStepCount } from 'ai';
+
+const memory = createClaudeMem({
+  cwd: process.cwd(),
+});
+
+try {
+  const { text } = await generateText({
+    model: 'anthropic/claude-sonnet-5.5',
+    tools: await memory.tools(),
+    stopWhen: isStepCount(5),
+    instructions: CLAUDE_MEM_INSTRUCTIONS,
+    prompt: 'What did we decide about session storage in this project?',
+  });
+
+  console.log(text);
+} finally {
+  await memory.close();
+}
+```
+
+### ToolLoopAgent
+
+```ts
+import {
+  CLAUDE_MEM_INSTRUCTIONS,
+  connectClaudeMem,
+} from '@ajsai47/claude-mem-ai-sdk';
+import { ToolLoopAgent } from 'ai';
+
+const { tools, close } = await connectClaudeMem({
+  cwd: process.cwd(),
+});
+
+try {
+  const agent = new ToolLoopAgent({
+    model: 'anthropic/claude-sonnet-5.5',
+    tools,
+    instructions: CLAUDE_MEM_INSTRUCTIONS,
+  });
+
+  const result = await agent.generate({
+    prompt: 'Remember that my favorite editor is Neovim',
+  });
+
+  console.log(result.text);
+} finally {
+  await close();
+}
+```
+
+## Read-Only Recall
+
+Pass `readOnly: true` when an agent should search prior memory without writing new notes:
+
+```ts
+import { withClaudeMem } from '@ajsai47/claude-mem-ai-sdk';
+import { generateText, isStepCount } from 'ai';
+
+const answer = await withClaudeMem(
+  { cwd: process.cwd(), readOnly: true },
+  async tools => {
+    const { text } = await generateText({
+      model: 'anthropic/claude-sonnet-5.5',
+      tools,
+      stopWhen: isStepCount(5),
+      prompt: 'Summarize our recent authentication decisions.',
+    });
+    return text;
+  },
+);
+
+console.log(answer);
+```
+
+## Hosted OAuth 2.1
+
+To connect to the hosted Claude-Mem MCP endpoint instead of a local stdio process, set `transport: 'http'` and pass an `OAuthClientProvider` from `@ai-sdk/mcp`:
+
+```ts
+import { connectClaudeMem } from '@ajsai47/claude-mem-ai-sdk';
+import type { OAuthClientProvider } from '@ai-sdk/mcp';
+import { generateText, isStepCount } from 'ai';
+
+declare const myOAuthProvider: OAuthClientProvider;
+
+const { tools, close } = await connectClaudeMem({
+  transport: 'http',
+  url: 'https://cmem.ai/api/mcp',
+  authProvider: myOAuthProvider,
+});
+
+try {
+  const { text } = await generateText({
+    model: 'anthropic/claude-sonnet-5.5',
+    tools,
+    stopWhen: isStepCount(5),
+    prompt: 'What do you remember about my current project?',
+  });
+
+  console.log(text);
+} finally {
+  await close();
+}
+```
+
+## Configuration
+
+| Option            | Type                                         | Default                             | Description                                                                        |
+| ----------------- | -------------------------------------------- | ----------------------------------- | ---------------------------------------------------------------------------------- |
+| `transport`       | `'stdio' \| 'http'`                          | `'stdio'`                           | Local stdio MCP subprocess or hosted Streamable-HTTP MCP                           |
+| `cwd`             | `string`                                     | —                                   | Working directory used to scope local project memory                               |
+| `dataDir`         | `string`                                     | —                                   | Explicit `CLAUDE_MEM_DATA_DIR` override for isolated storage                       |
+| `platformSource`  | `string`                                     | `'ai-sdk'`                          | Provenance tag (`CLAUDE_MEM_PLATFORM_SOURCE`)                                      |
+| `url`             | `string`                                     | `'https://cmem.ai/api/mcp'`         | Hosted MCP endpoint when `transport` is `'http'`                                   |
+| `authProvider`    | `OAuthClientProvider`                        | —                                   | OAuth 2.1 client provider for hosted Streamable-HTTP MCP                           |
+| `readOnly`        | `boolean`                                    | `false`                             | Expose recall tools only (excludes `save_memory` and all write tools)              |
+| `includeAllTools` | `boolean`                                    | `false`                             | Include every tool advertised by the MCP server rather than only core memory tools |
+| `toolFilter`      | `readonly string[] \| (name: string) => bool` | —                                   | Custom allowlist or predicate applied to exposed tools                             |
+
+## Memory Tools
+
+| Tool               | Description                                                                    |
+| ------------------ | ------------------------------------------------------------------------------ |
+| `search`           | Step 1: search memory for a compact index with observation IDs (~50-100 tokens) |
+| `timeline`         | Step 2: retrieve chronological context before and after an anchor observation  |
+| `get_observations` | Step 3: fetch full observation details only for filtered observation IDs       |
+| `save_memory`      | Save an explicit durable note, decision, or preference into memory             |
+
+## More Information
+
+See the [Claude-Mem repository](https://github.com/thedotmack/claude-mem) for the core memory engine and MCP server, and [`@ajsai47/claude-mem-ai-sdk`](https://github.com/ajsai47/claude-mem-ai-sdk) for the AI SDK adapter source.
