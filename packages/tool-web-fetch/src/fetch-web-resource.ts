@@ -95,7 +95,31 @@ export async function fetchWebResource({
   let currentUrl = url;
 
   for (let redirectCount = 0; redirectCount <= MAX_REDIRECTS; redirectCount++) {
-    if (!isDomainAllowed(new URL(currentUrl))) {
+    const parsedUrl = new URL(currentUrl);
+
+    if (parsedUrl.protocol !== 'http:' && parsedUrl.protocol !== 'https:') {
+      return {
+        type: 'error',
+        errorCode: 'url_not_allowed',
+        message:
+          redirectCount === 0
+            ? 'Only http and https URLs can be fetched.'
+            : 'The URL redirected to a non-HTTP(S) URL, which is not allowed.',
+      };
+    }
+
+    if (parsedUrl.username !== '' || parsedUrl.password !== '') {
+      return {
+        type: 'error',
+        errorCode: 'url_not_allowed',
+        message:
+          redirectCount === 0
+            ? 'URLs containing credentials are not allowed.'
+            : 'The URL redirected to a URL containing credentials, which is not allowed.',
+      };
+    }
+
+    if (!isDomainAllowed(parsedUrl)) {
       return {
         type: 'error',
         errorCode: 'url_not_allowed',
