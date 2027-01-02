@@ -117,6 +117,31 @@ it('decides answers to mixed questions in one call and preserves distributions a
   });
 });
 
+it('exports experimental_validateDecisionAnswers for checking stored or corrected answers', async () => {
+  const { experimental_validateDecisionAnswers } = await import('./index');
+
+  expect(() =>
+    experimental_validateDecisionAnswers({
+      questions,
+      answers,
+    }),
+  ).not.toThrow();
+
+  expect(() =>
+    experimental_validateDecisionAnswers({
+      questions,
+      answers: {
+        ...answers,
+        severity: {
+          type: 'score',
+          score: 0.5,
+          probabilities: { 0: 0, 1: 1, 2: 0 },
+        },
+      },
+    }),
+  ).toThrow();
+});
+
 it('allows choice and score without distributions, with unknown usage left unknown', async () => {
   const result = await decide({
     ...setup({
