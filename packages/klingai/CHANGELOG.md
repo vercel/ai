@@ -1,5 +1,31 @@
 # @ai-sdk/klingai
 
+## 3.0.63
+
+### Patch Changes
+
+- 159a147: feat(provider/klingai): add Kling 4.5 Preview (`kling-4.5-preview`) video model support including `480p`/`1080p` resolutions, `promptMode`, text-to-video `adaptive` aspect ratio, first/last-frame image-to-video, and `draftId` Draft Mode (`draft-to-video`)
+
+## 3.0.62
+
+### Patch Changes
+
+- ee586ff: feat(provider/klingai): add Kling 4.0 video and Kling Image 4.0 support
+
+## 3.0.61
+
+### Patch Changes
+
+- Updated dependencies [9e7f32b]
+  - @ai-sdk/provider-utils@4.0.69
+
+## 3.0.60
+
+### Patch Changes
+
+- Updated dependencies [ca77a27]
+  - @ai-sdk/provider-utils@4.0.68
+
 ## 3.0.59
 
 ### Patch Changes

@@ -15,7 +15,14 @@ import {
 import { z } from 'zod/v4';
 import type { DeepgramConfig } from './deepgram-config';
 import { deepgramFailedResponseHandler } from './deepgram-error';
+import {
+  composeDeepgramSpeechModelId,
+  getIgnoredLanguageWarning,
+  getIgnoredVoiceWarning,
+  isDeepgramFluxSpeechModelId,
+} from './deepgram-speech-model-id';
 import type { DeepgramSpeechModelId } from './deepgram-speech-options';
+import { sanitizeWarningText } from './deepgram-warning-text';
 
 // https://developers.deepgram.com/reference/text-to-speech/speak-request
 const deepgramSpeechModelOptionsSchema = lazySchema(() =>
@@ -44,6 +51,11 @@ const deepgramSpeechModelOptionsSchema = lazySchema(() =>
        * @deprecated Ignored (with a warning).
        */
       callbackMethod: z.enum(['POST', 'PUT']).nullish(),
+      /**
+       * Flux TTS only (beta): delivery register from -2 (calm) to 2
+       * (animated). Defaults to 0, the voice's tuned delivery.
+       */
+      expressivity: z.number().int().min(-2).max(2).nullish(),
       /** Opts out requests from the Deepgram Model Improvement Program. */
       mipOptOut: z.boolean().nullish(),
       /** Label your requests for the purpose of identification during usage reporting. */
@@ -112,6 +124,23 @@ export class DeepgramSpeechModel implements SpeechModelV3 {
       });
     }
 
+    const upstreamModelId = composeDeepgramSpeechModelId({
+      modelId: this.modelId,
+      voice,
+      language,
+      warnings,
+    });
+
+    // Flux TTS (/v2/speak) accepts more output settings than Aura (/v1/speak).
+    // https://developers.deepgram.com/docs/flux-tts/batch#query-parameters
+    const isFlux = isDeepgramFluxSpeechModelId(this.modelId);
+    const linear16SampleRates = isFlux
+      ? [8000, 16000, 24000, 32000, 44100, 48000]
+      : [8000, 16000, 24000, 32000, 48000];
+    const mp3BitRates = isFlux
+      ? [8000, 16000, 24000, 32000, 40000, 48000]
+      : [32000, 48000];
+
     // Create request body
     const requestBody = {
       text,
@@ -119,7 +148,7 @@ export class DeepgramSpeechModel implements SpeechModelV3 {
 
     // Prepare query parameters
     const queryParams: Record<string, string> = {
-      model: this.modelId,
+      model: upstreamModelId,
     };
 
     // Map outputFormat to encoding/container/sample_rate
@@ -209,7 +238,7 @@ export class DeepgramSpeechModel implements SpeechModelV3 {
             if (!isNaN(sampleRate)) {
               if (
                 firstPart === 'linear16' &&
-                [8000, 16000, 24000, 32000, 48000].includes(sampleRate)
+                linear16SampleRates.includes(sampleRate)
               ) {
                 queryParams.sample_rate = String(sampleRate);
               } else if (
@@ -266,7 +295,7 @@ export class DeepgramSpeechModel implements SpeechModelV3 {
               warnings.push({
                 type: 'unsupported',
                 feature: 'providerOptions',
-                details: `Encoding "${newEncoding}" only supports containers "wav" or "none". Container "${deepgramOptions.container}" was ignored.`,
+                details: `Encoding "${sanitizeWarningText(newEncoding)}" only supports containers "wav" or "none". Container "${sanitizeWarningText(deepgramOptions.container)}" was ignored.`,
               });
             } else {
               queryParams.container = deepgramOptions.container.toLowerCase();
@@ -278,7 +307,7 @@ export class DeepgramSpeechModel implements SpeechModelV3 {
             warnings.push({
               type: 'unsupported',
               feature: 'providerOptions',
-              details: `Encoding "${newEncoding}" does not support container parameter. Container "${deepgramOptions.container}" was ignored.`,
+              details: `Encoding "${sanitizeWarningText(newEncoding)}" does not support container parameter. Container "${sanitizeWarningText(deepgramOptions.container)}" was ignored.`,
             });
             // Remove container if it was set by outputFormat
             delete queryParams.container;
@@ -344,11 +373,11 @@ export class DeepgramSpeechModel implements SpeechModelV3 {
 
         // Validate sample rate based on encoding
         if (encoding === 'linear16') {
-          if (![8000, 16000, 24000, 32000, 48000].includes(sampleRate)) {
+          if (!linear16SampleRates.includes(sampleRate)) {
             warnings.push({
               type: 'unsupported',
               feature: 'providerOptions',
-              details: `Encoding "linear16" only supports sample rates: 8000, 16000, 24000, 32000, 48000. Sample rate ${sampleRate} was ignored.`,
+              details: `Encoding "linear16" only supports sample rates: ${linear16SampleRates.join(', ')}. Sample rate ${sampleRate} was ignored.`,
             });
           } else {
             queryParams.sample_rate = String(sampleRate);
@@ -358,7 +387,7 @@ export class DeepgramSpeechModel implements SpeechModelV3 {
             warnings.push({
               type: 'unsupported',
               feature: 'providerOptions',
-              details: `Encoding "${encoding}" only supports sample rates: 8000, 16000. Sample rate ${sampleRate} was ignored.`,
+              details: `Encoding "${sanitizeWarningText(encoding)}" only supports sample rates: 8000, 16000. Sample rate ${sampleRate} was ignored.`,
             });
           } else {
             queryParams.sample_rate = String(sampleRate);
@@ -377,7 +406,7 @@ export class DeepgramSpeechModel implements SpeechModelV3 {
           warnings.push({
             type: 'unsupported',
             feature: 'providerOptions',
-            details: `Encoding "${encoding}" has a fixed sample rate and does not support sample_rate parameter. Sample rate ${sampleRate} was ignored.`,
+            details: `Encoding "${sanitizeWarningText(encoding)}" has a fixed sample rate and does not support sample_rate parameter. Sample rate ${sampleRate} was ignored.`,
           });
         } else {
           // No encoding set yet, allow it (will be validated when encoding is set)
@@ -391,11 +420,11 @@ export class DeepgramSpeechModel implements SpeechModelV3 {
 
         // Validate bitrate based on encoding
         if (encoding === 'mp3') {
-          if (![32000, 48000].includes(Number(bitRate))) {
+          if (!mp3BitRates.includes(Number(bitRate))) {
             warnings.push({
               type: 'unsupported',
               feature: 'providerOptions',
-              details: `Encoding "mp3" only supports bit rates: 32000, 48000. Bit rate ${bitRate} was ignored.`,
+              details: `Encoding "mp3" only supports bit rates: ${mp3BitRates.join(', ')}. Bit rate ${sanitizeWarningText(String(bitRate))} was ignored.`,
             });
           } else {
             queryParams.bit_rate = String(bitRate);
@@ -406,7 +435,7 @@ export class DeepgramSpeechModel implements SpeechModelV3 {
             warnings.push({
               type: 'unsupported',
               feature: 'providerOptions',
-              details: `Encoding "opus" supports bit rates between 4000 and 650000. Bit rate ${bitRate} was ignored.`,
+              details: `Encoding "opus" supports bit rates between 4000 and 650000. Bit rate ${sanitizeWarningText(String(bitRate))} was ignored.`,
             });
           } else {
             queryParams.bit_rate = String(bitRate);
@@ -417,7 +446,7 @@ export class DeepgramSpeechModel implements SpeechModelV3 {
             warnings.push({
               type: 'unsupported',
               feature: 'providerOptions',
-              details: `Encoding "aac" supports bit rates between 4000 and 192000. Bit rate ${bitRate} was ignored.`,
+              details: `Encoding "aac" supports bit rates between 4000 and 192000. Bit rate ${sanitizeWarningText(String(bitRate))} was ignored.`,
             });
           } else {
             queryParams.bit_rate = String(bitRate);
@@ -426,7 +455,7 @@ export class DeepgramSpeechModel implements SpeechModelV3 {
           warnings.push({
             type: 'unsupported',
             feature: 'providerOptions',
-            details: `Encoding "${encoding}" does not support bit_rate parameter. Bit rate ${bitRate} was ignored.`,
+            details: `Encoding "${sanitizeWarningText(encoding)}" does not support bit_rate parameter. Bit rate ${sanitizeWarningText(String(bitRate))} was ignored.`,
           });
         } else {
           // No encoding set yet, allow it
@@ -434,6 +463,17 @@ export class DeepgramSpeechModel implements SpeechModelV3 {
         }
       }
 
+      if (deepgramOptions.expressivity != null) {
+        if (isFlux) {
+          queryParams.expressivity = String(deepgramOptions.expressivity);
+        } else {
+          warnings.push({
+            type: 'unsupported',
+            feature: 'providerOptions.deepgram.expressivity',
+            details: `Expressivity is only supported by Flux TTS models and was ignored for "${sanitizeWarningText(this.modelId)}".`,
+          });
+        }
+      }
       if (deepgramOptions.mipOptOut != null) {
         queryParams.mip_opt_out = String(deepgramOptions.mipOptOut);
       }
@@ -446,32 +486,28 @@ export class DeepgramSpeechModel implements SpeechModelV3 {
       }
     }
 
-    // Handle voice parameter - Deepgram embeds voice in model ID
-    // If voice is provided and different from model, warn user
-    if (voice && voice !== this.modelId) {
-      warnings.push({
-        type: 'unsupported',
-        feature: 'voice',
-        details: `Deepgram TTS models embed the voice in the model ID. The voice parameter "${voice}" was ignored. Use the model ID to select a voice (e.g., "aura-2-helena-en").`,
-      });
+    const ignoredVoiceWarning = getIgnoredVoiceWarning({
+      modelId: this.modelId,
+      upstreamModelId,
+      voice,
+    });
+    if (ignoredVoiceWarning != null) {
+      warnings.push(ignoredVoiceWarning);
     }
 
-    // Handle speed - not supported in Deepgram REST API
+    // Map speed to Deepgram's speed query parameter. Deepgram does not
+    // support it for all languages and validates the value upstream.
     if (speed != null) {
-      warnings.push({
-        type: 'unsupported',
-        feature: 'speed',
-        details: `Deepgram TTS REST API does not support speed adjustment. Speed parameter was ignored.`,
-      });
+      queryParams.speed = String(speed);
     }
 
-    // Handle language - Deepgram models are language-specific via model ID
-    if (language) {
-      warnings.push({
-        type: 'unsupported',
-        feature: 'language',
-        details: `Deepgram TTS models are language-specific via the model ID. Language parameter "${language}" was ignored. Select a model with the appropriate language suffix (e.g., "-en" for English).`,
-      });
+    const ignoredLanguageWarning = getIgnoredLanguageWarning({
+      modelId: this.modelId,
+      upstreamModelId,
+      language,
+    });
+    if (ignoredLanguageWarning != null) {
+      warnings.push(ignoredLanguageWarning);
     }
 
     // Handle instructions - not supported in Deepgram REST API
@@ -503,7 +539,9 @@ export class DeepgramSpeechModel implements SpeechModelV3 {
     } = await postJsonToApi({
       url: (() => {
         const baseUrl = this.config.url({
-          path: '/v1/speak',
+          path: isDeepgramFluxSpeechModelId(this.modelId)
+            ? '/v2/speak'
+            : '/v1/speak',
           modelId: this.modelId,
         });
         const queryString = new URLSearchParams(queryParams).toString();
@@ -517,6 +555,24 @@ export class DeepgramSpeechModel implements SpeechModelV3 {
       fetch: this.config.fetch,
     });
 
+    // Deepgram returns usage and model details in response headers
+    // (dg-project-id deliberately excluded: account identifier). The v3
+    // speech result has no usage field, so the billed character count is
+    // reported as providerMetadata.deepgram.charCount only.
+    const headerNumber = (name: string): number | undefined => {
+      const value = responseHeaders?.[name];
+      if (value == null) {
+        return undefined;
+      }
+      const parsed = Number(value);
+      return Number.isNaN(parsed) ? undefined : parsed;
+    };
+    const charCount = headerNumber('dg-char-count');
+    const breaksApplied = headerNumber('dg-breaks-applied');
+    const pronunciationsApplied = headerNumber('dg-pronunciations-applied');
+    const additionalModelUuids =
+      responseHeaders?.['dg-additional-model-uuids']?.split(',');
+
     return {
       audio,
       warnings,
@@ -528,6 +584,23 @@ export class DeepgramSpeechModel implements SpeechModelV3 {
         modelId: this.modelId,
         headers: responseHeaders,
         body: rawResponse,
+      },
+      providerMetadata: {
+        deepgram: {
+          ...(responseHeaders?.['dg-model-name']
+            ? { modelName: responseHeaders['dg-model-name'] }
+            : {}),
+          ...(responseHeaders?.['dg-model-uuid']
+            ? { modelUuid: responseHeaders['dg-model-uuid'] }
+            : {}),
+          ...(additionalModelUuids ? { additionalModelUuids } : {}),
+          ...(charCount != null ? { charCount } : {}),
+          ...(breaksApplied != null ? { breaksApplied } : {}),
+          ...(pronunciationsApplied != null ? { pronunciationsApplied } : {}),
+          ...(responseHeaders?.['dg-request-id']
+            ? { requestId: responseHeaders['dg-request-id'] }
+            : {}),
+        },
       },
     };
   }

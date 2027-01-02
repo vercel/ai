@@ -160,8 +160,8 @@ export const anthropicTools = {
    *
    * Does not require a beta header.
    *
-   * Supported models: Claude Opus 5.5 (required; older computer tool types
-   * are rejected), Opus 5, Sonnet 5, Fable 5, Fable 5.1, Opus 4.8.
+   * Required for Claude Opus and Sonnet 5.5 and 5.6, and Fable 5.2.
+   * Also supported on Opus 5, Sonnet 5, Fable 5, Fable 5.1, and Opus 4.8.
    *
    * @param configs - Per-member settings keyed by member name, e.g.
    * `{ zoom: { enabled: false } }`. Omitted members keep their defaults.

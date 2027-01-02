@@ -63,6 +63,7 @@ export const openaiResponsesReasoningModelIds = [
   'gpt-6.1-terra',
   'gpt-6.2-astra',
   'gpt-6.2-sol',
+  'gpt-6.3-astra',
   'gpt-6-luna',
   'gpt-6-sol',
 ] as const;
@@ -142,6 +143,7 @@ export type OpenAIResponsesModelId =
   | 'gpt-6.1-terra'
   | 'gpt-6.2-astra'
   | 'gpt-6.2-sol'
+  | 'gpt-6.3-astra'
   | 'gpt-6-luna'
   | 'gpt-6-sol'
   | 'gpt-5-2025-08-07'
@@ -326,6 +328,7 @@ export const openaiLanguageModelResponsesOptionsSchema = lazySchema(() =>
        * Set to 'priority' for faster processing with Enterprise access (available for gpt-4, gpt-5, gpt-5-mini, o3, o4-mini; gpt-5-nano is not supported).
        * Set to 'fast' for the same tier as 'priority' (OpenAI's newer name for it).
        * Set to 'ultrafast' for access-controlled Ultrafast processing (available only for gpt-5.6-sol).
+       * GPT-6.3 Astra supports fast processing and does not support ultrafast.
        *
        * Defaults to 'auto'.
        */
@@ -460,6 +463,64 @@ export const openaiResponsesSystemMessageOptionsSchema = lazySchema(() =>
 
 export type OpenAIResponsesSystemMessageOptions = InferSchema<
   typeof openaiResponsesSystemMessageOptionsSchema
+>;
+
+export const openaiResponsesFilePartOptionsSchema = lazySchema(() =>
+  zodSchema(
+    z.object({
+      /**
+       * Audio format metadata for `audio/*` inputs in the Responses API.
+       * Optional for container formats (`audio/wav`, `audio/mpeg`, `audio/mp4`,
+       * `audio/webm`, `audio/ogg`); required for raw mono signed 16-bit
+       * little-endian PCM (`audio/pcm`) with an integer `sampleRate` from
+       * 8,000 to 48,000 Hz.
+       */
+      audioFormat: z
+        .discriminatedUnion('type', [
+          z.object({
+            type: z.enum([
+              'audio/wav',
+              'audio/mpeg',
+              'audio/mp4',
+              'audio/webm',
+              'audio/ogg',
+            ]),
+          }),
+          z.object({
+            type: z.literal('audio/pcm'),
+            sampleRate: z.number().int().min(8000).max(48000),
+          }),
+        ])
+        .optional(),
+
+      /**
+       * Marks the exact end of a reusable prompt prefix on supported file parts.
+       * When `ttl` is omitted, the breakpoint inherits the request's
+       * `promptCacheOptions.ttl`.
+       */
+      promptCacheBreakpoint: z
+        .object({
+          mode: z.literal('explicit'),
+          ttl: z.enum(['30m', '12h']).optional(),
+        })
+        .optional(),
+
+      /**
+       * Video read execution mode for `video/*` file references in the Responses API.
+       * Must match the `execution` mode configured on `openai.tools.videoRead`.
+       * Defaults to the `video_read` tool's `execution` mode, or `'server'`.
+       */
+      execution: z.enum(['server', 'client']).optional(),
+    }),
+  ),
+);
+
+export type OpenAIResponsesFilePartOptions = InferSchema<
+  typeof openaiResponsesFilePartOptionsSchema
+>;
+
+export type OpenAIResponsesAudioFormat = NonNullable<
+  OpenAIResponsesFilePartOptions['audioFormat']
 >;
 
 export const openaiResponsesToolResultOptionsSchema = lazySchema(() =>

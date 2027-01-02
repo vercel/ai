@@ -1,5 +1,148 @@
 # @ai-sdk/gateway
 
+## 3.0.261
+
+### Patch Changes
+
+- 47f9262: Backport: chore(provider/gateway): update gateway model settings files
+
+## 3.0.260
+
+### Patch Changes
+
+- e93bd34: Backport: chore(provider/gateway): update gateway model settings files
+
+## 3.0.259
+
+### Patch Changes
+
+- 40353e3: Backport: chore(provider/gateway): update gateway model settings files
+- a709691: Backport: chore(provider/gateway): update gateway model settings files
+
+## 3.0.258
+
+### Patch Changes
+
+- ec80eb2: Backport: chore(provider/gateway): update gateway model settings files
+
+## 3.0.257
+
+### Patch Changes
+
+- a07b1e8: Add Claude Opus 5.6 and Sonnet 5.6 with adaptive thinking and automatic recovery from thinking prefix mismatches. Support streaming titles and estimated thinking tokens. Preserve strict tool input constraints on Anthropic and Bedrock Converse and prevent failed schema enforcement from returning executable tool calls.
+- b2c4008: Backport: chore(provider/gateway): update gateway model settings files
+
+## 3.0.256
+
+### Patch Changes
+
+- 3782c36: Add Gemini Helium with minimal through xhigh thinking levels and support automatic video processing in the Google APIs.
+- b2e6b41: Backport: chore(provider/gateway): update gateway model settings files
+
+## 3.0.255
+
+### Patch Changes
+
+- fd93597: Backport: chore(provider/gateway): update gateway model settings files
+
+## 3.0.254
+
+### Patch Changes
+
+- d54e919: Backport: chore(provider/gateway): update gateway model settings files
+
+## 3.0.253
+
+### Patch Changes
+
+- 95151e5: Backport: chore(provider/gateway): update gateway model settings files
+- a121a74: Backport: chore(provider/gateway): update gateway model settings files
+
+## 3.0.252
+
+### Patch Changes
+
+- 1813680: Add the GPT-6.3 Astra model ID to OpenAI and AI Gateway.
+- 597c2f4: Backport: chore(provider/gateway): update gateway model settings files
+
+## 3.0.251
+
+### Patch Changes
+
+- ea7865f: Backport: chore(provider/gateway): update gateway model settings files
+
+## 3.0.250
+
+### Patch Changes
+
+- 4b5bd3e: Backport: chore(provider/gateway): update gateway model settings files
+
+## 3.0.249
+
+### Patch Changes
+
+- dfd9d03: Backport: chore(provider/gateway): update gateway model settings files
+
+## 3.0.248
+
+### Patch Changes
+
+- 7f6afa5: Backport: chore(provider/gateway): update gateway model settings files
+- 4c777ee: Backport: chore(provider/gateway): update gateway model settings files
+
+## 3.0.247
+
+### Patch Changes
+
+- 16d18b9: Backport: chore(provider/gateway): update gateway model settings files
+- 12d1873: feat(provider/gateway): add Tako Contents tool
+
+## 3.0.246
+
+### Patch Changes
+
+- 929eba0: Backport: chore(provider/gateway): update gateway model settings files
+
+## 3.0.245
+
+### Patch Changes
+
+- 0e66e3e: Backport: chore(provider/gateway): update gateway model settings files
+
+## 3.0.244
+
+### Patch Changes
+
+- 0ba4941: Backport: chore(provider/gateway): update gateway model settings files
+- 2b42bf5: Backport: chore(provider/gateway): update gateway model settings files
+
+## 3.0.243
+
+### Patch Changes
+
+- Updated dependencies [9e7f32b]
+  - @ai-sdk/provider-utils@4.0.69
+
+## 3.0.242
+
+### Patch Changes
+
+- ca77a27: fix(provider-utils): limit the size of a single server-sent event
+
+  `parseJsonEventStream` and `createEventSourceResponseHandler` buffered an event until it was complete, without a limit. A streaming response that never completed an event could exhaust the memory and crash the process. A single event is now limited to 67,108,864 characters (64 MiB of ASCII text). A stream that exceeds the limit fails with an error and the response body is cancelled.
+
+  The limit also applies to the streams that `useChat` and `useCompletion` read. `parseJsonEventStream` has a new `maxEventSize` option to change it. The gateway video model uses it to accept a result event of up to 536,870,912 characters, because that event contains the generated videos.
+
+- 3b63291: Backport: chore(provider/gateway): update gateway model settings files
+- Updated dependencies [ca77a27]
+  - @ai-sdk/provider-utils@4.0.68
+
+## 3.0.241
+
+### Patch Changes
+
+- b2e515b: Backport: chore(provider/gateway): update gateway model settings files
+
 ## 3.0.240
 
 ### Patch Changes

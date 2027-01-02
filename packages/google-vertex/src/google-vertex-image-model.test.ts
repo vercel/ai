@@ -949,11 +949,13 @@ describe('GoogleVertexImageModel (Gemini)', () => {
   }: {
     url?: keyof typeof server.urls;
     images?: Array<{ mimeType: string; data: string }>;
+    // null sends a response with no usageMetadata.
     usage?: {
       promptTokenCount: number;
       candidatesTokenCount: number;
+      candidatesTokensDetails?: Array<{ modality: string; tokenCount: number }>;
       totalTokenCount: number;
-    };
+    } | null;
     headers?: Record<string, string>;
   } = {}) {
     server.urls[url].response = {
@@ -974,7 +976,7 @@ describe('GoogleVertexImageModel (Gemini)', () => {
             finishReason: 'STOP',
           },
         ],
-        usageMetadata: usage,
+        usageMetadata: usage ?? undefined,
       },
     };
   }
@@ -1109,14 +1111,17 @@ describe('GoogleVertexImageModel (Gemini)', () => {
       expect(requestBody.generationConfig.seed).toBe(12345);
     });
 
-    it('should include usage in response', async () => {
-      prepareGeminiJsonResponse({
-        usage: {
-          promptTokenCount: 20,
-          candidatesTokenCount: 200,
-          totalTokenCount: 220,
-        },
-      });
+    it('preserves Gemini usage by modality alongside token totals', async () => {
+      const usage = {
+        promptTokenCount: 20,
+        candidatesTokenCount: 200,
+        candidatesTokensDetails: [
+          { modality: 'IMAGE', tokenCount: 180 },
+          { modality: 'TEXT', tokenCount: 20 },
+        ],
+        totalTokenCount: 220,
+      };
+      prepareGeminiJsonResponse({ usage });
 
       const result = await geminiModel.doGenerate({
         prompt: 'A beautiful sunset',
@@ -1133,6 +1138,29 @@ describe('GoogleVertexImageModel (Gemini)', () => {
         inputTokens: 20,
         outputTokens: 200,
         totalTokens: 220,
+      });
+      expect(result.providerMetadata?.vertex).toStrictEqual({
+        usageMetadata: usage,
+        images: [{}],
+      });
+    });
+
+    it('keeps image metadata without usageMetadata when Gemini sends none', async () => {
+      prepareGeminiJsonResponse({ usage: null });
+
+      const result = await geminiModel.doGenerate({
+        prompt: 'A beautiful sunset',
+        files: undefined,
+        mask: undefined,
+        n: 1,
+        size: undefined,
+        aspectRatio: undefined,
+        seed: undefined,
+        providerOptions: {},
+      });
+
+      expect(result.providerMetadata?.vertex).toStrictEqual({
+        images: [{}],
       });
     });
 

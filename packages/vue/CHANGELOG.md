@@ -1,5 +1,136 @@
 # @ai-sdk/vue
 
+## 3.0.356
+
+### Patch Changes
+
+- ai@6.0.356
+
+## 3.0.355
+
+### Patch Changes
+
+- Updated dependencies [73e67bb]
+  - ai@6.0.355
+
+## 3.0.354
+
+### Patch Changes
+
+- ai@6.0.354
+
+## 3.0.353
+
+### Patch Changes
+
+- ai@6.0.353
+
+## 3.0.352
+
+### Patch Changes
+
+- ai@6.0.352
+
+## 3.0.351
+
+### Patch Changes
+
+- ai@6.0.351
+
+## 3.0.350
+
+### Patch Changes
+
+- ai@6.0.350
+
+## 3.0.349
+
+### Patch Changes
+
+- ai@6.0.349
+
+## 3.0.348
+
+### Patch Changes
+
+- ai@6.0.348
+
+## 3.0.347
+
+### Patch Changes
+
+- ai@6.0.347
+
+## 3.0.346
+
+### Patch Changes
+
+- ai@6.0.346
+
+## 3.0.345
+
+### Patch Changes
+
+- ai@6.0.345
+
+## 3.0.344
+
+### Patch Changes
+
+- ai@6.0.344
+
+## 3.0.343
+
+### Patch Changes
+
+- ai@6.0.343
+
+## 3.0.342
+
+### Patch Changes
+
+- ai@6.0.342
+
+## 3.0.341
+
+### Patch Changes
+
+- ai@6.0.341
+
+## 3.0.340
+
+### Patch Changes
+
+- ai@6.0.340
+
+## 3.0.339
+
+### Patch Changes
+
+- ai@6.0.339
+
+## 3.0.338
+
+### Patch Changes
+
+- Updated dependencies [9e7f32b]
+  - @ai-sdk/provider-utils@4.0.69
+  - ai@6.0.338
+
+## 3.0.337
+
+### Patch Changes
+
+- Updated dependencies [ca77a27]
+  - @ai-sdk/provider-utils@4.0.68
+  - ai@6.0.337
+
+## 3.0.336
+
+### Patch Changes
+
+- ai@6.0.336
+
 ## 3.0.335
 
 ### Patch Changes

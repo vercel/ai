@@ -9,6 +9,7 @@ import {
   anthropicTools,
   getModelCapabilities,
   prepareTools as prepareAnthropicTools,
+  prepareStrictToolSchema,
 } from '@ai-sdk/anthropic/internal';
 import {
   isAnthropicModel as detectAnthropicModel,
@@ -53,7 +54,7 @@ export async function prepareTools({
   }
 
   // Filter out unsupported web_search tool and add a warning
-  const supportedTools = tools.filter(tool => {
+  let supportedTools = tools.filter(tool => {
     if (
       tool.type === 'provider' &&
       tool.id === 'anthropic.web_search_20250305'
@@ -83,15 +84,29 @@ export async function prepareTools({
     modelFamily,
     reasoningBudgetTokens,
   });
+  const capabilities = isAnthropicModel
+    ? getModelCapabilities(modelId)
+    : undefined;
+  if (
+    capabilities?.rejectsForcedToolUse &&
+    (toolChoice?.type === 'required' || toolChoice?.type === 'tool')
+  ) {
+    toolWarnings.push({
+      type: 'unsupported',
+      feature: 'toolChoice',
+      details: `toolChoice '${toolChoice.type}' is not supported by ${modelId}. Using 'auto' instead.`,
+    });
+    if (toolChoice.type === 'tool') {
+      const { toolName } = toolChoice;
+      supportedTools = supportedTools.filter(tool => tool.name === toolName);
+    }
+    toolChoice = { type: 'auto' };
+  }
   const ProviderTools = supportedTools.filter(t => t.type === 'provider');
   const functionTools = supportedTools.filter(t => t.type === 'function');
-  const rejectsForcedToolChoice =
-    isAnthropicModel && getModelCapabilities(modelId).rejectsForcedToolUse;
   const disableParallelToolUseForRequest =
     disableParallelToolUse ??
-    (isAnthropicModel && toolChoice?.type === 'tool' && !rejectsForcedToolChoice
-      ? true
-      : undefined);
+    (isAnthropicModel && toolChoice?.type === 'tool' ? true : undefined);
 
   let additionalTools: Record<string, unknown> | undefined = undefined;
   const bedrockTools: BedrockTool[] = [];
@@ -153,12 +168,13 @@ export async function prepareTools({
   }
 
   const filteredFunctionTools =
-    toolChoice?.type === 'tool' &&
-    (!isAnthropicModel || rejectsForcedToolChoice)
+    toolChoice?.type === 'tool' && !isAnthropicModel
       ? functionTools.filter(t => t.name === toolChoice.toolName)
       : functionTools;
 
   const supportsStrictOnTools = supportsStrictTools(modelId);
+  const strictSchemaEnforcement =
+    supportsStrictOnTools && capabilities?.strictSchemaEnforcement;
 
   for (const tool of filteredFunctionTools) {
     if (!supportsStrictOnTools && tool.strict != null) {
@@ -179,7 +195,9 @@ export async function prepareTools({
           ? { strict: tool.strict }
           : {}),
         inputSchema: {
-          json: tool.inputSchema as JSONObject,
+          json: (strictSchemaEnforcement && tool.strict
+            ? prepareStrictToolSchema(tool, toolWarnings)
+            : tool.inputSchema) as JSONObject,
         },
       },
     });

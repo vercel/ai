@@ -1,5 +1,50 @@
 # @ai-sdk/openai
 
+## 3.0.151
+
+### Patch Changes
+
+- 7d6f745: fix(openai): preserve Code Interpreter calls and outputs in follow-up Responses requests when `store` is false
+
+## 3.0.150
+
+### Patch Changes
+
+- ec5ec0e: fix(azure): read `promptCacheBreakpoint` on messages and content parts under both `providerOptions.azure` and `providerOptions.openai` for Azure OpenAI Responses models. A breakpoint under `openai` was ignored, so it was not sent.
+- 6ab4428: fix(openai): leave prompt cache breakpoints out of requests to models that do not support them. OpenAI rejects `prompt_cache_breakpoint` on models before GPT-5.6, so a prompt with a `promptCacheBreakpoint` failed with a 400 error on those models. The breakpoints are now removed and a warning is returned. Model IDs that are not recognized as OpenAI models, such as custom deployment names, are not affected.
+
+## 3.0.149
+
+### Patch Changes
+
+- e2da4bf: Add OpenAI Responses API audio understanding support for `gpt-6.3-astra`.
+- 1813680: Add the GPT-6.3 Astra model ID to OpenAI and AI Gateway.
+- 54d2aab: Add OpenAI Responses API video understanding support for `gpt-6.3-astra`.
+
+## 3.0.148
+
+### Patch Changes
+
+- d97e656: Omit the submitted request body from errors raised by OpenAI streams before output begins.
+
+## 3.0.147
+
+### Patch Changes
+
+- 9e7f32b: fix(openai): accept OpenAI Responses stream events larger than 64 MiB
+
+  `createEventSourceResponseHandler` has a new `maxEventSize` option. The OpenAI Responses language model uses it to accept events of up to 512 MiB, because `response.completed` repeats every output item, including base64 image generation results. Streams with several large generated images exceeded the default limit and failed after all images were delivered.
+
+- Updated dependencies [9e7f32b]
+  - @ai-sdk/provider-utils@4.0.69
+
+## 3.0.146
+
+### Patch Changes
+
+- Updated dependencies [ca77a27]
+  - @ai-sdk/provider-utils@4.0.68
+
 ## 3.0.145
 
 ### Patch Changes

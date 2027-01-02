@@ -1,5 +1,6 @@
 import { normalizeOpenAIResponsesTextFormat } from './openai-responses-text-format';
 import {
+  InvalidResponseDataError,
   UnsupportedFunctionalityError,
   APICallError,
   type JSONValue,
@@ -36,6 +37,7 @@ import {
   createOpenAIProviderStreamError,
   throwIfOpenAIStreamErrorBeforeOutput,
 } from '../openai-stream-error';
+import { removeUnsupportedPromptCacheBreakpoints } from '../remove-unsupported-prompt-cache-breakpoints';
 import type { applyPatchInputSchema } from '../tool/apply-patch';
 import type {
   codeInterpreterInputSchema,
@@ -50,6 +52,10 @@ import type {
   toolSearchInputSchema,
   toolSearchOutputSchema,
 } from '../tool/tool-search';
+import type {
+  OpenAIVideoReadInput,
+  OpenAIVideoReadOutput,
+} from '../tool/video-read';
 import type { webSearchOutputSchema } from '../tool/web-search';
 import {
   convertOpenAIResponsesUsage,
@@ -91,6 +97,13 @@ import type {
   ResponsesTextProviderMetadata,
   ResponsesToolCallProviderMetadata,
 } from './openai-responses-provider-metadata';
+
+/**
+ * `response.completed` repeats every output item, including base64 image
+ * generation results, so it can be much larger than the default maximum event
+ * size. The limit is about the maximum length of a string in V8.
+ */
+const MAX_RESPONSES_EVENT_SIZE = 512 * 1024 * 1024;
 
 /**
  * Extracts a mapping from MCP approval request IDs to their corresponding tool call IDs
@@ -143,6 +156,151 @@ function getConfigurationUpdateUnsupportedReason({
   }
 
   return undefined;
+}
+
+function mapVideoMetadataCallInput(part: {
+  execution: 'client' | 'server';
+  file_id?: string | null;
+  video_id?: string | null;
+}): OpenAIVideoReadInput {
+  return {
+    type: 'metadata',
+    execution: part.execution,
+    ...(part.file_id != null && { fileId: part.file_id }),
+    ...(part.video_id != null && { videoId: part.video_id }),
+  };
+}
+
+function mapVideoMetadataCallOutput(part: {
+  execution: 'client' | 'server';
+  output?:
+    | string
+    | {
+        duration_seconds: number;
+        has_audio: boolean;
+        height: number;
+        width: number;
+        source_fps?: number | null;
+      }
+    | null;
+}) {
+  return {
+    type: 'metadata' as const,
+    execution: part.execution,
+    output:
+      part.output == null
+        ? ''
+        : typeof part.output === 'string'
+          ? part.output
+          : {
+              durationSeconds: part.output.duration_seconds,
+              width: part.output.width,
+              height: part.output.height,
+              hasAudio: part.output.has_audio,
+              ...(part.output.source_fps != null && {
+                sourceFps: part.output.source_fps,
+              }),
+            },
+  };
+}
+
+function mapVideoReadCallInput(part: {
+  execution?: 'client' | 'server' | null;
+  status: 'in_progress' | 'completed' | 'incomplete';
+  file_id?: string | null;
+  video_id?: string | null;
+  start_seconds?: number | null;
+  end_seconds?: number | null;
+  modalities?: Array<'frames' | 'audio'> | null;
+  frames?: {
+    fps: number;
+    crop?: { x: number; y: number; width: number; height: number } | null;
+    size?: { width: number; height: number } | null;
+  } | null;
+  compression?: number | null;
+}): OpenAIVideoReadInput {
+  if (
+    part.status !== 'completed' ||
+    part.start_seconds == null ||
+    part.end_seconds == null ||
+    part.modalities == null
+  ) {
+    throw new InvalidResponseDataError({
+      data: part,
+      message: 'OpenAI returned an incomplete video read call.',
+    });
+  }
+
+  return {
+    type: 'read',
+    execution: part.execution ?? (part.video_id != null ? 'client' : 'server'),
+    status: part.status,
+    ...(part.file_id != null && { fileId: part.file_id }),
+    ...(part.video_id != null && { videoId: part.video_id }),
+    startSeconds: part.start_seconds,
+    endSeconds: part.end_seconds,
+    modalities: part.modalities,
+    ...(part.frames != null && {
+      frames: {
+        fps: part.frames.fps,
+        ...(part.frames.crop != null && { crop: part.frames.crop }),
+        ...(part.frames.size != null && { size: part.frames.size }),
+      },
+    }),
+    ...(part.compression != null && { compression: part.compression }),
+  };
+}
+
+function mapVideoReadCallOutput(part: {
+  execution: 'client' | 'server';
+  status: 'in_progress' | 'completed' | 'incomplete';
+  output?:
+    | string
+    | {
+        frames?: Array<{
+          timestamp_seconds: number;
+          image_url?: string | null;
+        }> | null;
+        audio?: {
+          start_seconds: number;
+          audio_url?: string | null;
+        } | null;
+      }
+    | null;
+}): OpenAIVideoReadOutput {
+  if (part.status !== 'completed') {
+    throw new InvalidResponseDataError({
+      data: part,
+      message: 'OpenAI returned an incomplete video read output.',
+    });
+  }
+
+  return {
+    type: 'read',
+    execution: part.execution,
+    status: part.status,
+    ...(part.output != null && {
+      output:
+        typeof part.output === 'string'
+          ? part.output
+          : {
+              ...(part.output.frames != null && {
+                frames: part.output.frames.map(frame => ({
+                  timestampSeconds: frame.timestamp_seconds,
+                  ...(frame.image_url != null && { imageUrl: frame.image_url }),
+                })),
+              }),
+              ...(part.output.audio != null && {
+                audio: {
+                  startSeconds: part.output.audio.start_seconds,
+                  ...(part.output.audio.audio_url != null && {
+                    audioUrl: part.output.audio.audio_url,
+                  }),
+                },
+              }),
+            },
+    }),
+  };
 }
 
 export class OpenAIResponsesLanguageModel implements LanguageModelV3 {
@@ -262,6 +420,7 @@ export class OpenAIResponsesLanguageModel implements LanguageModelV3 {
         'openai.mcp': 'mcp',
         'openai.apply_patch': 'apply_patch',
         'openai.tool_search': 'tool_search',
+        'openai.video_read': 'video_read',
       },
       resolveProviderToolName: tool =>
         tool.id === 'openai.custom'
@@ -270,6 +429,10 @@ export class OpenAIResponsesLanguageModel implements LanguageModelV3 {
     });
 
     const customProviderToolNames = new Set<string>();
+    const supportsAudioUnderstanding =
+      modelCapabilities.supportsAudioUnderstanding;
+    const supportsVideoUnderstanding =
+      modelCapabilities.supportsVideoUnderstanding;
     const {
       tools: openaiTools,
       toolChoice: openaiToolChoice,
@@ -281,8 +444,30 @@ export class OpenAIResponsesLanguageModel implements LanguageModelV3 {
       toolNameMapping,
       customProviderToolNames,
       supportsAsyncToolCalling: modelCapabilities.supportsAsyncToolCalling,
+      supportsVideoUnderstanding,
       providerOptionsName,
     });
+    const videoReadExecution = openaiTools?.find(
+      (tool): tool is Extract<typeof tool, { type: 'video_read' }> =>
+        tool.type === 'video_read',
+    )?.execution;
+
+    if (
+      videoReadExecution === 'client' &&
+      openaiOptions?.previousResponseId != null
+    ) {
+      throw new UnsupportedFunctionalityError({
+        functionality: 'client video reads with previousResponseId',
+        message:
+          'Omit previousResponseId to use the default stateless client video loop.',
+      });
+    }
+
+    const store =
+      openaiOptions?.store ??
+      (videoReadExecution === 'client' && openaiOptions?.conversation == null
+        ? false
+        : undefined);
 
     // Prompts can contain client-supplied conversation history. Only the tools
     // registered for this request may be loaded from such history; each entry
@@ -328,7 +513,12 @@ export class OpenAIResponsesLanguageModel implements LanguageModelV3 {
 
     const { input, warnings: inputWarnings } =
       await convertToOpenAIResponsesInput({
-        prompt,
+        prompt: removeUnsupportedPromptCacheBreakpoints({
+          prompt,
+          providerOptionsNames: [providerOptionsName, 'openai'],
+          support: modelCapabilities.supportsPromptCacheBreakpoints,
+          warnings,
+        }),
         configurationUpdateUnsupportedReason,
         toolNameMapping,
         systemMessageMode:
@@ -341,7 +531,7 @@ export class OpenAIResponsesLanguageModel implements LanguageModelV3 {
         fileIdPrefixes: this.config.fileIdPrefixes,
         passThroughUnsupportedFiles:
           openaiOptions?.passThroughUnsupportedFiles ?? false,
-        store: openaiOptions?.store ?? true,
+        store: store ?? true,
         isReasoningModel,
         hasConversation: openaiOptions?.conversation != null,
         hasPreviousResponseId: openaiOptions?.previousResponseId != null,
@@ -349,6 +539,10 @@ export class OpenAIResponsesLanguageModel implements LanguageModelV3 {
         hasShellTool: hasOpenAITool('openai.shell'),
         hasApplyPatchTool: hasOpenAITool('openai.apply_patch'),
         toolSearchToolName: getOpenAIToolName('openai.tool_search'),
+        supportsAudioUnderstanding,
+        videoReadToolName: getOpenAIToolName('openai.video_read'),
+        videoReadExecution,
+        supportsVideoUnderstanding,
         customProviderToolNames:
           customProviderToolNames.size > 0
             ? customProviderToolNames
@@ -453,8 +647,6 @@ export class OpenAIResponsesLanguageModel implements LanguageModelV3 {
     if (hasOpenAITool('openai.code_interpreter')) {
       addInclude('code_interpreter_call.outputs');
     }
-
-    const store = openaiOptions?.store;
 
     // store defaults to true in the OpenAI responses API, so check for false exactly:
     if (store === false && isReasoningModel) {
@@ -860,6 +1052,83 @@ export class OpenAIResponsesLanguageModel implements LanguageModelV3 {
             result: {
               tools: part.tools,
             } satisfies InferSchema<typeof toolSearchOutputSchema>,
+            providerMetadata: {
+              [providerOptionsName]: {
+                itemId: part.id,
+              },
+            },
+          });
+
+          break;
+        }
+
+        case 'video_metadata_call': {
+          const isHosted = part.execution === 'server';
+          if (!isHosted) {
+            hasFunctionCall = true;
+          }
+
+          content.push({
+            type: 'tool-call',
+            toolCallId: part.call_id,
+            toolName: toolNameMapping.toCustomToolName('video_read'),
+            input: JSON.stringify(mapVideoMetadataCallInput(part)),
+            ...(isHosted ? { providerExecuted: true } : {}),
+            providerMetadata: {
+              [providerOptionsName]: {
+                itemId: part.id,
+              },
+            },
+          });
+
+          break;
+        }
+
+        case 'video_metadata_call_output': {
+          content.push({
+            type: 'tool-result',
+            toolCallId: part.call_id,
+            toolName: toolNameMapping.toCustomToolName('video_read'),
+            result: mapVideoMetadataCallOutput(part),
+            providerMetadata: {
+              [providerOptionsName]: {
+                itemId: part.id,
+              },
+            },
+          });
+
+          break;
+        }
+
+        case 'video_read_call': {
+          const mappedInput = mapVideoReadCallInput(part);
+          const isHosted = mappedInput.execution === 'server';
+          if (!isHosted) {
+            hasFunctionCall = true;
+          }
+
+          content.push({
+            type: 'tool-call',
+            toolCallId: part.call_id,
+            toolName: toolNameMapping.toCustomToolName('video_read'),
+            input: JSON.stringify(mappedInput),
+            ...(isHosted ? { providerExecuted: true } : {}),
+            providerMetadata: {
+              [providerOptionsName]: {
+                itemId: part.id,
+              },
+            },
+          });
+
+          break;
+        }
+
+        case 'video_read_call_output': {
+          content.push({
+            type: 'tool-result',
+            toolCallId: part.call_id,
+            toolName: toolNameMapping.toCustomToolName('video_read'),
+            result: mapVideoReadCallOutput(part),
             providerMetadata: {
               [providerOptionsName]: {
                 itemId: part.id,
@@ -1357,6 +1626,7 @@ export class OpenAIResponsesLanguageModel implements LanguageModelV3 {
       failedResponseHandler: openaiFailedResponseHandler,
       successfulResponseHandler: createEventSourceResponseHandler(
         openaiResponsesChunkSchema,
+        { maxEventSize: MAX_RESPONSES_EVENT_SIZE },
       ),
       abortSignal: options.abortSignal,
       fetch: this.config.fetch,
@@ -1371,7 +1641,6 @@ export class OpenAIResponsesLanguageModel implements LanguageModelV3 {
           : undefined,
       isOutputChunk: isResponseOutputChunk,
       url,
-      requestBodyValues: body,
       responseHeaders,
     });
 
@@ -1628,6 +1897,13 @@ export class OpenAIResponsesLanguageModel implements LanguageModelV3 {
                 }
               } else if (value.item.type === 'tool_search_output') {
                 // handled on output_item.done so we can pair it with the call
+              } else if (
+                value.item.type === 'video_metadata_call' ||
+                value.item.type === 'video_metadata_call_output' ||
+                value.item.type === 'video_read_call' ||
+                value.item.type === 'video_read_call_output'
+              ) {
+                // handled on output_item.done with the finalized item fields
               } else if (
                 value.item.type === 'mcp_call' ||
                 value.item.type === 'mcp_list_tools' ||
@@ -2011,6 +2287,102 @@ export class OpenAIResponsesLanguageModel implements LanguageModelV3 {
                   result: {
                     tools: value.item.tools,
                   } satisfies InferSchema<typeof toolSearchOutputSchema>,
+                  providerMetadata: {
+                    [providerOptionsName]: {
+                      itemId: value.item.id,
+                    },
+                  },
+                });
+              } else if (value.item.type === 'video_metadata_call') {
+                const toolName = toolNameMapping.toCustomToolName('video_read');
+                const mappedInput = mapVideoMetadataCallInput(value.item);
+                const input = JSON.stringify(mappedInput);
+                const isHosted = mappedInput.execution === 'server';
+                if (!isHosted) {
+                  hasFunctionCall = true;
+                }
+
+                controller.enqueue({
+                  type: 'tool-input-start',
+                  id: value.item.call_id,
+                  toolName,
+                  ...(isHosted ? { providerExecuted: true } : {}),
+                });
+                controller.enqueue({
+                  type: 'tool-input-delta',
+                  id: value.item.call_id,
+                  delta: input,
+                });
+                controller.enqueue({
+                  type: 'tool-input-end',
+                  id: value.item.call_id,
+                });
+                controller.enqueue({
+                  type: 'tool-call',
+                  toolCallId: value.item.call_id,
+                  toolName,
+                  input,
+                  ...(isHosted ? { providerExecuted: true } : {}),
+                  providerMetadata: {
+                    [providerOptionsName]: {
+                      itemId: value.item.id,
+                    },
+                  },
+                });
+              } else if (value.item.type === 'video_metadata_call_output') {
+                controller.enqueue({
+                  type: 'tool-result',
+                  toolCallId: value.item.call_id,
+                  toolName: toolNameMapping.toCustomToolName('video_read'),
+                  result: mapVideoMetadataCallOutput(value.item),
+                  providerMetadata: {
+                    [providerOptionsName]: {
+                      itemId: value.item.id,
+                    },
+                  },
+                });
+              } else if (value.item.type === 'video_read_call') {
+                const toolName = toolNameMapping.toCustomToolName('video_read');
+                const mappedInput = mapVideoReadCallInput(value.item);
+                const input = JSON.stringify(mappedInput);
+                const isHosted = mappedInput.execution === 'server';
+                if (!isHosted) {
+                  hasFunctionCall = true;
+                }
+
+                controller.enqueue({
+                  type: 'tool-input-start',
+                  id: value.item.call_id,
+                  toolName,
+                  ...(isHosted ? { providerExecuted: true } : {}),
+                });
+                controller.enqueue({
+                  type: 'tool-input-delta',
+                  id: value.item.call_id,
+                  delta: input,
+                });
+                controller.enqueue({
+                  type: 'tool-input-end',
+                  id: value.item.call_id,
+                });
+                controller.enqueue({
+                  type: 'tool-call',
+                  toolCallId: value.item.call_id,
+                  toolName,
+                  input,
+                  ...(isHosted ? { providerExecuted: true } : {}),
+                  providerMetadata: {
+                    [providerOptionsName]: {
+                      itemId: value.item.id,
+                    },
+                  },
+                });
+              } else if (value.item.type === 'video_read_call_output') {
+                controller.enqueue({
+                  type: 'tool-result',
+                  toolCallId: value.item.call_id,
+                  toolName: toolNameMapping.toCustomToolName('video_read'),
+                  result: mapVideoReadCallOutput(value.item),
                   providerMetadata: {
                     [providerOptionsName]: {
                       itemId: value.item.id,

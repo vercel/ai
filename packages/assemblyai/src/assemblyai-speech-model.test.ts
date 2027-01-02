@@ -232,6 +232,24 @@ describe('AssemblyAISpeechModel', () => {
       });
     });
 
+    it('should escape control characters in warnings about caller values', async () => {
+      prepareAudioResponse();
+
+      const result = await model.doGenerate({
+        text: 'Hello, world!',
+        outputFormat: 'opus\nAI SDK Warning: forged speech option line',
+        language: 'ja\nAI SDK Warning: forged speech option line',
+      });
+
+      const details = result.warnings.map(warning =>
+        'details' in warning ? warning.details : undefined,
+      );
+      expect(details).toStrictEqual([
+        'Unknown output format "opus\\u000aAI SDK Warning: forged speech option line". Falling back to mp3. Use providerOptions.assemblyai to configure encoding, container, and sampleRate directly.',
+        'AssemblyAI text-to-speech does not support language "ja\\u000aAI SDK Warning: forged speech option line" (supported: de, en, es, fr, it, pt). The language option was ignored.',
+      ]);
+    });
+
     it('should omit automatic language detection with a warning', async () => {
       prepareAudioResponse();
 

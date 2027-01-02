@@ -798,21 +798,58 @@ describe('GoogleInteractionsLanguageModel.doGenerate', () => {
       expect(body.generation_config?.thinking_summaries).toBe('auto');
     });
 
-    it.each(['gemini-4-hydrogen', 'gemini-4-hydrogen-eap', 'gemini-4-neon'])(
-      'passes the xhigh thinking level for %s',
-      async modelId => {
-        const result = await provider.interactions(modelId).doGenerate({
-          prompt: TEST_PROMPT,
-          providerOptions: { google: { thinkingLevel: 'xhigh' } },
-        });
+    it('sends an 8K image size, the image background and the image task', async () => {
+      const result = await model.doGenerate({
+        prompt: TEST_PROMPT,
+        providerOptions: {
+          google: {
+            responseFormat: [
+              { type: 'image', imageSize: '8K', background: 'transparent' },
+            ],
+            imageTask: 'svg_layering',
+          },
+        },
+      });
+      const body = (await server.calls[0].requestBodyJson) as {
+        response_format?: unknown;
+        generation_config?: unknown;
+      };
+      expect(body.response_format).toEqual([
+        { type: 'image', image_size: '8K', background: 'transparent' },
+      ]);
+      expect(body.generation_config).toEqual({
+        image_config: { task: 'svg_layering' },
+      });
+      expect(result.warnings).toEqual([]);
+    });
 
-        expect(await server.calls[0].requestBodyJson).toMatchObject({
-          model: modelId,
-          generation_config: { thinking_level: 'xhigh' },
-        });
-        expect(result.warnings).toEqual([]);
-      },
-    );
+    it('passes minimal thinking for Gemini Helium', async () => {
+      await provider.interactions('gemini-helium').doGenerate({
+        prompt: TEST_PROMPT,
+        providerOptions: { google: { thinkingLevel: 'minimal' } },
+      });
+      expect(await server.calls[0].requestBodyJson).toMatchObject({
+        generation_config: { thinking_level: 'minimal' },
+      });
+    });
+
+    it.each([
+      'gemini-helium',
+      'gemini-4-hydrogen',
+      'gemini-4-hydrogen-001',
+      'gemini-4-neon',
+    ])('passes the xhigh thinking level for %s', async modelId => {
+      const result = await provider.interactions(modelId).doGenerate({
+        prompt: TEST_PROMPT,
+        providerOptions: { google: { thinkingLevel: 'xhigh' } },
+      });
+
+      expect(await server.calls[0].requestBodyJson).toMatchObject({
+        model: modelId,
+        generation_config: { thinking_level: 'xhigh' },
+      });
+      expect(result.warnings).toEqual([]);
+    });
 
     it('forwards topK and warns for unsupported penalties', async () => {
       const result = await model.doGenerate({
@@ -1332,15 +1369,10 @@ describe('GoogleInteractionsLanguageModel.doGenerate', () => {
               "type": "function_call",
             },
             {
-              "content": [
-                {
-                  "call_id": "r7b1dyif",
-                  "name": "getWeather",
-                  "result": "{"location":"San Francisco","condition":"sunny","temperature":16}",
-                  "type": "function_result",
-                },
-              ],
-              "type": "user_input",
+              "call_id": "r7b1dyif",
+              "name": "getWeather",
+              "result": "{"location":"San Francisco","condition":"sunny","temperature":16}",
+              "type": "function_result",
             },
           ],
           "model": "gemini-2.5-flash",

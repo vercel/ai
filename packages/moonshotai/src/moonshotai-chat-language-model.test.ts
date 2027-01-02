@@ -178,6 +178,7 @@ describe('doGenerate', () => {
       'kimi-k3',
       'kimi-k3.1-pro',
       'kimi-k3.1-pro-highspeed',
+      'kimi-k3.2-flash',
     ] as const)(
       'should omit fixed sampling options and warn for %s',
       async modelId => {
@@ -493,31 +494,82 @@ describe('doGenerate', () => {
       expect(requestBody.reasoning_effort).toBe('max');
     });
 
-    it.each(['kimi-k3', 'kimi-k3.1-pro', 'kimi-k3.1-pro-highspeed'] as const)(
-      'should omit thinking for %s',
-      async modelId => {
-        const result = await provider.chatModel(modelId).doGenerate({
+    it('should map unsupported reasoningEffort values to the next lower Kimi K3 effort with a warning', async () => {
+      const medium = await provider.chatModel('kimi-k3').doGenerate({
+        prompt: TEST_PROMPT,
+        providerOptions: { moonshotai: { reasoningEffort: 'medium' } },
+      });
+      expect((await server.calls[0].requestBodyJson).reasoning_effort).toBe(
+        'low',
+      );
+      expect(medium.warnings).toStrictEqual([
+        {
+          type: 'compatibility',
+          feature: 'reasoningEffort',
+          details:
+            'reasoningEffort "medium" is not supported by model "kimi-k3". mapped to effort "low".',
+        },
+      ]);
+
+      const xhigh = await provider.chatModel('kimi-k3.1-pro').doGenerate({
+        prompt: TEST_PROMPT,
+        providerOptions: { moonshotai: { reasoningEffort: 'xhigh' } },
+      });
+      expect((await server.calls[1].requestBodyJson).reasoning_effort).toBe(
+        'high',
+      );
+      expect(xhigh.warnings).toStrictEqual([
+        {
+          type: 'compatibility',
+          feature: 'reasoningEffort',
+          details:
+            'reasoningEffort "xhigh" is not supported by model "kimi-k3.1-pro". mapped to effort "high".',
+        },
+      ]);
+    });
+
+    it.each(['low', 'medium', 'high', 'xhigh', 'max'] as const)(
+      'should send reasoning_effort %s unchanged for kimi-k3.2-flash',
+      async effort => {
+        const result = await provider.chatModel('kimi-k3.2-flash').doGenerate({
           prompt: TEST_PROMPT,
-          providerOptions: {
-            moonshotai: {
-              thinking: { type: 'disabled' },
-              reasoningHistory: 'preserved',
-            },
-          },
+          providerOptions: { moonshotai: { reasoningEffort: effort } },
         });
 
         const requestBody = await server.calls[0].requestBodyJson;
+        expect(requestBody.reasoning_effort).toBe(effort);
         expect(requestBody).not.toHaveProperty('thinking');
-        expect(result.warnings).toStrictEqual([
-          {
-            type: 'unsupported',
-            feature: 'thinking',
-            details:
-              'Kimi K3 always reasons and does not accept the thinking field. The option has been omitted.',
-          },
-        ]);
+        expect(result.warnings).toStrictEqual([]);
       },
     );
+
+    it.each([
+      'kimi-k3',
+      'kimi-k3.1-pro',
+      'kimi-k3.1-pro-highspeed',
+      'kimi-k3.2-flash',
+    ] as const)('should omit thinking for %s', async modelId => {
+      const result = await provider.chatModel(modelId).doGenerate({
+        prompt: TEST_PROMPT,
+        providerOptions: {
+          moonshotai: {
+            thinking: { type: 'disabled' },
+            reasoningHistory: 'preserved',
+          },
+        },
+      });
+
+      const requestBody = await server.calls[0].requestBodyJson;
+      expect(requestBody).not.toHaveProperty('thinking');
+      expect(result.warnings).toStrictEqual([
+        {
+          type: 'unsupported',
+          feature: 'thinking',
+          details:
+            'Kimi K3 always reasons and does not accept the thinking field. The option has been omitted.',
+        },
+      ]);
+    });
 
     it.each(['kimi-k2.7-code', 'kimi-k2.7-code-highspeed'] as const)(
       'should not disable thinking for %s',

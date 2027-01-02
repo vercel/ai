@@ -1,5 +1,51 @@
 # @ai-sdk/anthropic
 
+## 3.0.150
+
+### Patch Changes
+
+- b741463: Fix Claude Opus and Sonnet 5.6 rejecting strict tool schemas with unsupported keywords. The providers preserve supported constraints and warn when they adapt a schema. Use Zod or a `jsonSchema` validator to enforce the original constraints locally.
+
+## 3.0.149
+
+### Patch Changes
+
+- a07b1e8: Add Claude Opus 5.6 and Sonnet 5.6 with adaptive thinking and automatic recovery from thinking prefix mismatches. Support streaming titles and estimated thinking tokens. Preserve strict tool input constraints on Anthropic and Bedrock Converse and prevent failed schema enforcement from returning executable tool calls.
+
+## 3.0.148
+
+### Patch Changes
+
+- c656c49: feat(provider/anthropic): support `allowedCallers` on web search and web fetch tools
+
+  Adds optional `allowedCallers` (`allowed_callers`) support to `webSearch_20250305`, `webSearch_20260209`, `webFetch_20250910`, and `webFetch_20260209` so callers can configure direct invocation (for example, `allowedCallers: ['direct']` to disable dynamic filtering).
+
+## 3.0.147
+
+### Patch Changes
+
+- 09db2ee: fix(anthropic): preserve per-iteration cache-write usage
+
+## 3.0.146
+
+### Patch Changes
+
+- dcfd6e6: fix(anthropic): keep the cache control of mid-conversation system messages that carry only tool changes, and add the `midConversationSystemMessages` option to keep a later system message in place when no system message comes before it
+
+## 3.0.145
+
+### Patch Changes
+
+- Updated dependencies [9e7f32b]
+  - @ai-sdk/provider-utils@4.0.69
+
+## 3.0.144
+
+### Patch Changes
+
+- Updated dependencies [ca77a27]
+  - @ai-sdk/provider-utils@4.0.68
+
 ## 3.0.143
 
 ### Patch Changes

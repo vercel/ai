@@ -11,6 +11,15 @@ export const webFetch_20250910ArgsSchema = lazySchema(() =>
       maxUses: z.number().optional(),
       allowedDomains: z.array(z.string()).optional(),
       blockedDomains: z.array(z.string()).optional(),
+      allowedCallers: z
+        .array(
+          z.enum([
+            'direct',
+            'code_execution_20250825',
+            'code_execution_20260120',
+          ]),
+        )
+        .optional(),
       citations: z.object({ enabled: z.boolean() }).optional(),
       maxContentTokens: z.number().optional(),
     }),
@@ -116,6 +125,14 @@ const factory = createProviderToolFactoryWithOutputSchema<
      * Never fetch from these domains
      */
     blockedDomains?: string[];
+
+    /**
+     * Specifies which callers are allowed to invoke this tool.
+     * Set to `['direct']` to invoke directly without dynamic filtering.
+     */
+    allowedCallers?: Array<
+      'direct' | 'code_execution_20250825' | 'code_execution_20260120'
+    >;
 
     /**
      * Unlike web search where citations are always enabled, citations are optional for

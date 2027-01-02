@@ -80,7 +80,7 @@ describe('processUIMessageStream', () => {
           type: 'reasoning',
           text: 'old reasoning',
         };
-        state.partialToolCalls.old = { text: '{', index: 0, toolName: 'old' };
+        state.partialToolCalls.old = { text: '{', toolName: 'old' };
         state.finishReason = 'length';
 
         await consumeStream({
@@ -9277,6 +9277,395 @@ describe('processUIMessageStream', () => {
           },
         ]
       `);
+    });
+  });
+
+  describe('tool part indexing edge cases', () => {
+    it('rebuilds the tool index when state.message.parts is externally replaced', async () => {
+      state = createStreamingUIMessageState({
+        messageId: 'msg-replace',
+        lastMessage: undefined,
+      });
+
+      let replaced = false;
+      const stream = createUIMessageStream([
+        { type: 'start', messageId: 'msg-replace' },
+        {
+          type: 'tool-input-available',
+          toolCallId: 'call-1',
+          toolName: 'weather',
+          input: { city: 'NYC' },
+        },
+        {
+          type: 'tool-approval-request',
+          approvalId: 'approval-1',
+          toolCallId: 'call-1',
+        },
+        {
+          type: 'tool-output-denied',
+          toolCallId: 'call-1',
+        },
+        { type: 'finish' },
+      ]);
+
+      await consumeStream({
+        stream: processUIMessageStream({
+          stream,
+          runUpdateMessageJob: async job => {
+            await job({
+              state: state!,
+              write: () => {
+                // Mirror Chat.addToolApprovalResponse / addToolOutput replacing
+                // state.message.parts with cloned part objects mid-stream.
+                if (
+                  !replaced &&
+                  state!.message.parts.some(
+                    part =>
+                      part.type === 'tool-weather' &&
+                      part.state === 'approval-requested',
+                  )
+                ) {
+                  replaced = true;
+                  state!.message.parts = state!.message.parts.map(part => ({
+                    ...part,
+                  }));
+                }
+              },
+            });
+          },
+          onError: error => {
+            throw error;
+          },
+        }),
+      });
+
+      expect(replaced).toBe(true);
+      expect(state.message.parts).toEqual([
+        {
+          type: 'tool-weather',
+          toolCallId: 'call-1',
+          state: 'output-denied',
+          input: { city: 'NYC' },
+          approval: {
+            id: 'approval-1',
+          },
+        },
+      ]);
+    });
+
+    it('reflects in-place replacement of an individual part in state.message.parts', async () => {
+      state = createStreamingUIMessageState({
+        messageId: 'msg-in-place',
+        lastMessage: undefined,
+      });
+
+      let replaced = false;
+      const stream = createUIMessageStream([
+        { type: 'start', messageId: 'msg-in-place' },
+        {
+          type: 'tool-input-available',
+          toolCallId: 'call-1',
+          toolName: 'weather',
+          input: { city: 'NYC' },
+        },
+        {
+          type: 'tool-approval-request',
+          approvalId: 'approval-1',
+          toolCallId: 'call-1',
+        },
+        {
+          type: 'tool-output-denied',
+          toolCallId: 'call-1',
+        },
+        { type: 'finish' },
+      ]);
+
+      await consumeStream({
+        stream: processUIMessageStream({
+          stream,
+          runUpdateMessageJob: async job => {
+            await job({
+              state: state!,
+              write: () => {
+                if (
+                  !replaced &&
+                  state!.message.parts[0]?.type === 'tool-weather' &&
+                  state!.message.parts[0].state === 'approval-requested'
+                ) {
+                  replaced = true;
+                  state!.message.parts[0] = { ...state!.message.parts[0] };
+                }
+              },
+            });
+          },
+          onError: error => {
+            throw error;
+          },
+        }),
+      });
+
+      expect(replaced).toBe(true);
+      expect(state.message.parts).toEqual([
+        {
+          type: 'tool-weather',
+          toolCallId: 'call-1',
+          state: 'output-denied',
+          input: { city: 'NYC' },
+          approval: {
+            id: 'approval-1',
+          },
+        },
+      ]);
+    });
+
+    it('rebuilds on stale position when state.message.parts is reordered in place', async () => {
+      state = createStreamingUIMessageState({
+        messageId: 'msg-reorder',
+        lastMessage: {
+          id: 'msg-reorder',
+          role: 'assistant',
+          parts: [
+            {
+              type: 'tool-weather',
+              toolCallId: 'call-a',
+              state: 'input-available',
+              input: { city: 'NYC' },
+            },
+            {
+              type: 'tool-weather',
+              toolCallId: 'call-b',
+              state: 'input-available',
+              input: { city: 'LA' },
+            },
+          ],
+        },
+      });
+
+      let reversed = false;
+      const stream = createUIMessageStream([
+        { type: 'start', messageId: 'msg-reorder' },
+        {
+          type: 'tool-approval-request',
+          approvalId: 'approval-a',
+          toolCallId: 'call-a',
+        },
+        {
+          type: 'tool-output-denied',
+          toolCallId: 'call-a',
+        },
+        { type: 'finish' },
+      ]);
+
+      await consumeStream({
+        stream: processUIMessageStream({
+          stream,
+          runUpdateMessageJob: async job => {
+            await job({
+              state: state!,
+              write: () => {
+                if (
+                  !reversed &&
+                  state!.message.parts[0]?.type === 'tool-weather' &&
+                  state!.message.parts[0].state === 'approval-requested'
+                ) {
+                  reversed = true;
+                  state!.message.parts.reverse();
+                }
+              },
+            });
+          },
+          onError: error => {
+            throw error;
+          },
+        }),
+      });
+
+      expect(reversed).toBe(true);
+      expect(state.message.parts).toEqual([
+        {
+          type: 'tool-weather',
+          toolCallId: 'call-b',
+          state: 'input-available',
+          input: { city: 'LA' },
+        },
+        {
+          type: 'tool-weather',
+          toolCallId: 'call-a',
+          state: 'output-denied',
+          input: { city: 'NYC' },
+          approval: {
+            id: 'approval-a',
+          },
+        },
+      ]);
+    });
+
+    it('throws instead of mutating a non-tool part when a tool part is replaced in place', async () => {
+      state = createStreamingUIMessageState({
+        messageId: 'msg-replace-kind',
+        lastMessage: {
+          id: 'msg-replace-kind',
+          role: 'assistant',
+          parts: [
+            {
+              type: 'tool-weather',
+              toolCallId: 'call-a',
+              state: 'input-available',
+              input: { city: 'NYC' },
+            },
+          ],
+        },
+      });
+
+      let replaced = false;
+      const stream = createUIMessageStream([
+        { type: 'start', messageId: 'msg-replace-kind' },
+        {
+          type: 'tool-approval-request',
+          approvalId: 'approval-a',
+          toolCallId: 'call-a',
+        },
+        {
+          type: 'tool-output-denied',
+          toolCallId: 'call-a',
+        },
+        { type: 'finish' },
+      ]);
+
+      await expect(
+        consumeStream({
+          stream: processUIMessageStream({
+            stream,
+            runUpdateMessageJob: async job => {
+              await job({
+                state: state!,
+                write: () => {
+                  if (
+                    !replaced &&
+                    state!.message.parts[0]?.type === 'tool-weather' &&
+                    state!.message.parts[0].state === 'approval-requested'
+                  ) {
+                    replaced = true;
+                    state!.message.parts[0] = { type: 'text', text: 'hello' };
+                  }
+                },
+              });
+            },
+            onError: () => {},
+          }),
+          onError: error => {
+            throw error;
+          },
+        }),
+      ).rejects.toThrow('No tool invocation found for tool call ID "call-a".');
+
+      expect(state.message.parts).toEqual([{ type: 'text', text: 'hello' }]);
+    });
+
+    it('handles prototype property names as toolCallId', async () => {
+      state = createStreamingUIMessageState({
+        messageId: 'msg-proto',
+        lastMessage: undefined,
+      });
+
+      const stream = createUIMessageStream([
+        { type: 'start', messageId: 'msg-proto' },
+        {
+          type: 'tool-input-available',
+          toolCallId: 'constructor',
+          toolName: 'weather',
+          input: { city: 'SF' },
+        },
+        {
+          type: 'tool-output-denied',
+          toolCallId: 'constructor',
+        },
+        { type: 'finish' },
+      ]);
+
+      await consumeStream({
+        stream: processUIMessageStream({
+          stream,
+          runUpdateMessageJob,
+          onError: error => {
+            throw error;
+          },
+        }),
+      });
+
+      expect(state.message.parts).toEqual([
+        {
+          type: 'tool-weather',
+          toolCallId: 'constructor',
+          state: 'output-denied',
+          input: { city: 'SF' },
+        },
+      ]);
+    });
+
+    it('reads message parts linearly when replaying thousands of refused tool calls', async () => {
+      const count = 4000;
+      const parts: UIMessage['parts'] = [];
+      const chunks: UIMessageChunk[] = [
+        { type: 'start', messageId: 'msg-many' },
+      ];
+
+      for (let i = 0; i < count; i++) {
+        const id = `call-${i}`;
+        parts.push({
+          type: 'dynamic-tool',
+          toolName: 'a',
+          toolCallId: id,
+          state: 'approval-responded',
+          input: 0,
+          approval: { id, approved: false },
+        });
+        chunks.push({
+          type: 'tool-output-denied',
+          toolCallId: id,
+        });
+      }
+      chunks.push({ type: 'finish' });
+
+      let elementReads = 0;
+      const trackedParts = new Proxy(parts, {
+        get(target, prop, receiver) {
+          if (typeof prop === 'string' && /^\d+$/.test(prop)) {
+            elementReads++;
+          }
+          return Reflect.get(target, prop, receiver);
+        },
+      });
+
+      state = createStreamingUIMessageState({
+        messageId: 'msg-many',
+        lastMessage: {
+          id: 'msg-many',
+          role: 'assistant',
+          parts: trackedParts,
+        },
+      });
+
+      await consumeStream({
+        stream: processUIMessageStream({
+          stream: createUIMessageStream(chunks),
+          runUpdateMessageJob: async job => {
+            await job({ state: state!, write: () => {} });
+          },
+          onError: error => {
+            throw error;
+          },
+        }),
+      });
+
+      expect(elementReads).toBeLessThanOrEqual(count * 5);
+      expect(parts).toHaveLength(count);
+      expect(
+        parts.every(
+          part =>
+            part.type === 'dynamic-tool' && part.state === 'output-denied',
+        ),
+      ).toBe(true);
     });
   });
 });

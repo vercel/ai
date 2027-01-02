@@ -108,6 +108,9 @@ describe('ByteDanceVideoModel', () => {
             usage: {
               completion_tokens: 100,
             },
+            resolution: '720p',
+            ratio: '16:9',
+            duration: 5,
           },
         },
       },
@@ -314,6 +317,25 @@ describe('ByteDanceVideoModel', () => {
       });
     });
 
+    it.each([
+      ['3840x2160', '4k'],
+      ['2160x3840', '4k'],
+      ['3326x2494', '4k'],
+      ['2494x3326', '4k'],
+      ['2880x2880', '4k'],
+      ['4398x1886', '4k'],
+      ['854x480', '480p'],
+      ['480x854', '480p'],
+    ] as const)('should map %s resolution to %s', async (resolution, level) => {
+      const model = createBasicModel();
+
+      await model.doGenerate({ ...defaultOptions, resolution });
+
+      expect(await server.calls[0].requestBodyJson).toMatchObject({
+        resolution: level,
+      });
+    });
+
     it('should pass through unmapped resolution values', async () => {
       const model = createBasicModel();
 
@@ -366,6 +388,34 @@ describe('ByteDanceVideoModel', () => {
         url: 'https://bytedance.cdn/files/video-output.mp4',
         mediaType: 'video/mp4',
       });
+    });
+
+    it('should report video/quicktime for mov output', async () => {
+      server.urls[
+        'https://ark.ap-southeast.bytepluses.com/api/v3/contents/generations/tasks/test-task-id-123'
+      ].response = {
+        type: 'json-value',
+        body: {
+          id: 'test-task-id-123',
+          status: 'succeeded',
+          output_format: 'mov',
+          content: {
+            video_url: 'https://bytedance.cdn/files/video-output.mov',
+          },
+        },
+      };
+
+      const model = createBasicModel();
+
+      const result = await model.doGenerate({ ...defaultOptions });
+
+      expect(result.videos).toStrictEqual([
+        {
+          type: 'url',
+          url: 'https://bytedance.cdn/files/video-output.mov',
+          mediaType: 'video/quicktime',
+        },
+      ]);
     });
 
     it('should return warnings array', async () => {
@@ -430,7 +480,7 @@ describe('ByteDanceVideoModel', () => {
   });
 
   describe('providerMetadata', () => {
-    it('should include task ID, usage, and last frame URL in completed status', async () => {
+    it('should include task ID, usage, last frame URL, videos sent and rendered output', async () => {
       const model = createBasicModel();
 
       const result = await model.doGenerate({ ...defaultOptions });
@@ -443,8 +493,100 @@ describe('ByteDanceVideoModel', () => {
           },
           lastFrameUrl:
             'https://bytedance.cdn/files/video-output-last-frame.png',
+          resolvedInputs: { videoCount: 0 },
+          resolution: '720p',
+          ratio: '16:9',
+          duration: 5,
         },
       });
+    });
+
+    describe('resolvedInputs', () => {
+      type GenerateOptions = Parameters<ByteDanceVideoModel['doGenerate']>[0];
+
+      const referenceVideo = 'https://example.com/reference.mp4';
+
+      it.each<{
+        name: string;
+        overrides: Partial<GenerateOptions>;
+        videoCount: number;
+      }>([
+        {
+          name: 'a reference video',
+          overrides: {
+            providerOptions: {
+              bytedance: { referenceVideos: [referenceVideo] },
+            },
+          },
+          videoCount: 1,
+        },
+        {
+          name: 'frameImages dropping the reference video',
+          overrides: {
+            frameImages: [
+              {
+                image: { type: 'url', url: 'https://example.com/first.png' },
+                frameType: 'first_frame',
+              },
+            ],
+            providerOptions: {
+              bytedance: { referenceVideos: [referenceVideo] },
+            },
+          },
+          videoCount: 0,
+        },
+        {
+          name: 'an inputReference with a bare video media type',
+          overrides: {
+            inputReferences: [
+              { type: 'url', url: referenceVideo, mediaType: 'video' },
+            ],
+          },
+          videoCount: 1,
+        },
+        {
+          name: 'a raw content override with a video_url entry',
+          overrides: {
+            providerOptions: {
+              bytedance: {
+                content: [
+                  { type: 'text', text: prompt },
+                  {
+                    type: 'video_url',
+                    video_url: { url: referenceVideo },
+                    role: 'reference_video',
+                  },
+                ],
+              },
+            },
+          },
+          videoCount: 1,
+        },
+        {
+          name: 'a raw content override replacing the reference video',
+          overrides: {
+            providerOptions: {
+              bytedance: {
+                referenceVideos: [referenceVideo],
+                content: [{ type: 'text', text: prompt }],
+              },
+            },
+          },
+          videoCount: 0,
+        },
+      ])(
+        'should count the videos sent for $name',
+        async ({ overrides, videoCount }) => {
+          const result = await createBasicModel().doGenerate({
+            ...defaultOptions,
+            ...overrides,
+          });
+
+          expect(
+            result.providerMetadata?.bytedance?.resolvedInputs,
+          ).toStrictEqual({ videoCount });
+        },
+      );
     });
   });
 
@@ -673,6 +815,32 @@ describe('ByteDanceVideoModel', () => {
           },
         ],
         service_tier: 'flex',
+      });
+    });
+
+    it('should pass omniReferenceTaskType and outputFormat in snake_case', async () => {
+      const model = createBasicModel();
+
+      await model.doGenerate({
+        ...defaultOptions,
+        providerOptions: {
+          bytedance: {
+            omniReferenceTaskType: 'edit',
+            outputFormat: 'mov',
+          },
+        },
+      });
+
+      expect(await server.calls[0].requestBodyJson).toStrictEqual({
+        model: 'seedance-1-0-pro-250528',
+        content: [
+          {
+            type: 'text',
+            text: prompt,
+          },
+        ],
+        omni_reference_task_type: 'edit',
+        output_format: 'mov',
       });
     });
 
@@ -979,6 +1147,36 @@ describe('ByteDanceVideoModel', () => {
       ]);
     });
 
+    it('should add a reference audio from inputReferences with audio media type', async () => {
+      const model = createBasicModel({
+        modelId: 'dreamina-seedance-2-6-261215',
+      });
+
+      await model.doGenerate({
+        ...defaultOptions,
+        inputReferences: [
+          {
+            type: 'url',
+            url: 'https://example.com/a.mp3',
+            mediaType: 'audio/mpeg',
+          },
+        ],
+      });
+
+      const requestBody = await server.calls[0].requestBodyJson;
+      expect(requestBody.content).toStrictEqual([
+        {
+          type: 'text',
+          text: prompt,
+        },
+        {
+          type: 'audio_url',
+          audio_url: { url: 'https://example.com/a.mp3' },
+          role: 'reference_audio',
+        },
+      ]);
+    });
+
     it('should add a reference image from inputReferences with image media type', async () => {
       const model = createBasicModel({
         modelId: 'dreamina-seedance-2-0-260128',
@@ -1064,7 +1262,7 @@ describe('ByteDanceVideoModel', () => {
         feature: 'inputReferences',
         details:
           'ByteDance requires an explicit mediaType to route URL references as ' +
-          'video or image. Pass { data: url, mediaType: "video/mp4" } for video ' +
+          'video, audio or image. Pass { data: url, mediaType: "video/mp4" } for video ' +
           'references. The reference was treated as an image.',
       });
 

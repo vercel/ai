@@ -1,32 +1,67 @@
 ---
 title: Google Generative AI
-description: Learn how to use Google Generative AI Provider.
+description: Learn how to use Google models through AI Gateway or the direct Google provider.
 ---
 
 # Google Generative AI Provider
 
-The [Google Generative AI](https://ai.google.dev) provider contains language and embedding model support for
-the [Google Generative AI](https://ai.google.dev/api/rest) APIs.
+You can use [Google](https://ai.google.dev) models through [AI Gateway](/providers/ai-sdk-providers/ai-gateway) (recommended)
+or connect directly to the [Google APIs](https://ai.google.dev/api/rest) with `@ai-sdk/google`.
 
-## Setup
+```ts provider="google" model="google/gemini-4-argon" highlight="5"
+import { generateText } from 'ai';
+__PROVIDER_IMPORT__;
 
-The Google provider is available in the `@ai-sdk/google` module. You can install it with
+const { text } = await generateText({
+  model: __MODEL__,
+  prompt: 'Write a vegetarian lasagna recipe for 4 people.',
+});
 
-<Tabs items={['pnpm', 'npm', 'yarn', 'bun']}>
-  <Tab>
-    <Snippet text="pnpm add @ai-sdk/google" dark />
-  </Tab>
-  <Tab>
-    <Snippet text="npm install @ai-sdk/google" dark />
-  </Tab>
-  <Tab>
-    <Snippet text="yarn add @ai-sdk/google" dark />
-  </Tab>
+console.log(text);
+```
 
-  <Tab>
-    <Snippet text="bun add @ai-sdk/google" dark />
-  </Tab>
-</Tabs>
+## Using AI Gateway
+
+The AI SDK uses AI Gateway by default for model strings.
+AI Gateway provides access to Google and other providers through a single API key, with usage and cost tracking.
+Install the `ai` package:
+
+<InstallPackages packages="ai@6" />
+
+Set an [AI Gateway API key](https://vercel.com/docs/ai-gateway/getting-started) in your environment:
+
+```bash
+export AI_GATEWAY_API_KEY=your_api_key_here
+```
+
+Vercel deployments can also use [OIDC authentication](/providers/ai-sdk-providers/ai-gateway#oidc-authentication-vercel-deployments).
+See the [AI Gateway provider documentation](/providers/ai-sdk-providers/ai-gateway) for configuration
+and the [model catalog](https://vercel.com/ai-gateway/models?search=google) for available Google models.
+
+Google model options can be passed through `providerOptions.google` when using AI Gateway.
+Support depends on the model and the provider serving the request; see [Gateway provider options](https://vercel.com/docs/ai-gateway/models-and-providers/provider-options).
+
+## Using `@ai-sdk/google`
+
+For direct access to the Google APIs, install `ai` and `@ai-sdk/google`:
+
+<InstallPackages packages="ai@6 @ai-sdk/google@3" />
+
+Set your [Google API key](https://aistudio.google.com/apikey) in the `GOOGLE_GENERATIVE_AI_API_KEY` environment variable:
+
+```bash
+export GOOGLE_GENERATIVE_AI_API_KEY=your_api_key_here
+```
+
+AI Gateway does not expose every API in `@ai-sdk/google`.
+Use the direct provider for Google-specific APIs such as [`google.interactions(...)`](#interactions-api),
+or when you need to customize the Google connection with [`createGoogleGenerativeAI`](#provider-instance).
+
+<Note>
+  The following sections document the direct `@ai-sdk/google` provider,
+  including its model factories, tools, and settings. Gateway model and feature
+  availability can differ from the direct provider.
+</Note>
 
 ## Provider Instance
 
@@ -82,11 +117,11 @@ You can use the following optional settings to customize the Google Generative A
 ## Language Models
 
 You can create models that call the [Google Generative AI API](https://ai.google.dev/api/rest) using the provider instance.
-The first argument is the model id, e.g. `gemini-2.5-flash`.
+The first argument is the model id, e.g. `gemini-4-argon`.
 The models support tool calls and some have multi-modal capabilities.
 
 ```ts
-const model = google('gemini-2.5-flash');
+const model = google('gemini-4-argon');
 ```
 
 You can use Google Generative AI language models to generate text with the `generateText` function:
@@ -96,7 +131,7 @@ import { google } from '@ai-sdk/google';
 import { generateText } from 'ai';
 
 const { text } = await generateText({
-  model: google('gemini-2.5-flash'),
+  model: google('gemini-4-argon'),
   prompt: 'Write a vegetarian lasagna recipe for 4 people.',
 });
 ```
@@ -121,7 +156,7 @@ You can pass them as an options argument:
 ```ts
 import { google, type GoogleLanguageModelOptions } from '@ai-sdk/google';
 
-const model = google('gemini-2.5-flash');
+const model = google('gemini-4-argon');
 
 await generateText({
   model,
@@ -193,6 +228,7 @@ The following optional provider options are available for Google Generative AI m
 
     Optional. Controls the thinking depth for Gemini 3 and later models. Gemini 3.1 Pro supports 'low', 'medium', and 'high', Gemini 3 Pro supports 'low' and 'high', while Gemini 3 Flash supports all four levels: 'minimal', 'low', 'medium', and 'high'.
     Gemini 4 Hydrogen and Gemini 4 Neon support 'low', 'medium', 'high', and 'xhigh'. The 'xhigh' level is only supported by Hydrogen and Neon.
+    Gemini Nano Banana 3 supports 'minimal', 'medium', and 'high'.
 
   - **thinkingBudget** _number_
 
@@ -291,7 +327,7 @@ For Gemini 3 and later models, use the `thinkingLevel` parameter to control the 
 import { google, GoogleLanguageModelOptions } from '@ai-sdk/google';
 import { generateText } from 'ai';
 
-const model = google('gemini-3.1-pro-preview');
+const model = google('gemini-4-argon');
 
 const { text, reasoning } = await generateText({
   model: model,
@@ -311,7 +347,7 @@ console.log(text);
 console.log(reasoning); // Reasoning summary
 ```
 
-For `gemini-4-hydrogen` (including `gemini-4-hydrogen-eap`), use
+For `gemini-4-hydrogen`, use
 `thinkingConfig: { thinkingLevel: 'xhigh' }` for maximum reasoning depth.
 Hydrogen defaults to `high` when the thinking level is unset.
 Following the November 11, 2026 update, `xhigh` matches the previous `high`,
@@ -319,6 +355,7 @@ Following the November 11, 2026 update, `xhigh` matches the previous `high`,
 new `high`. The `low` level is unchanged. Re-run prompts tuned before that
 update to check their reasoning quality.
 
+Gemini Helium (`gemini-helium`) supports `minimal`, `low`, `medium`, `high` (default), and `xhigh`.
 `gemini-4-neon` also supports `thinkingConfig: { thinkingLevel: 'xhigh' }`.
 
 #### Gemini 2.5 Models
@@ -500,7 +537,7 @@ import { google } from '@ai-sdk/google';
 import { generateText } from 'ai';
 
 const result = await generateText({
-  model: google('gemini-2.5-flash'),
+  model: google('gemini-4-argon'),
   messages: [
     {
       role: 'user',
@@ -534,7 +571,7 @@ import { google } from '@ai-sdk/google';
 import { generateText } from 'ai';
 
 const result = await generateText({
-  model: google('gemini-2.5-flash'),
+  model: google('gemini-4-argon'),
   messages: [
     {
       role: 'user',
@@ -579,7 +616,7 @@ Google Generative AI supports both explicit and implicit caching to help reduce 
 
 #### Implicit Caching
 
-Gemini 2.5 models automatically provide cache cost savings without needing to create an explicit cache. When you send requests that share common prefixes with previous requests, you'll receive a 75% token discount on cached content.
+Gemini models automatically provide cache cost savings without needing to create an explicit cache. When you send requests that share common prefixes with previous requests, you can receive discounted pricing on cached input tokens.
 
 To maximize cache hits with implicit caching:
 
@@ -598,13 +635,13 @@ const baseContext =
   'You are a cooking assistant with expertise in Italian cuisine. Here are 1000 lasagna recipes for reference...';
 
 const { text: veggieLasagna } = await generateText({
-  model: google('gemini-2.5-pro'),
+  model: google('gemini-4-argon'),
   prompt: `${baseContext}\n\nWrite a vegetarian lasagna recipe for 4 people.`,
 });
 
 // Second request with same prefix - eligible for cache hit
 const { text: meatLasagna, providerMetadata } = await generateText({
-  model: google('gemini-2.5-pro'),
+  model: google('gemini-4-argon'),
   prompt: `${baseContext}\n\nWrite a meat lasagna recipe for 12 people.`,
 });
 
@@ -632,7 +669,7 @@ console.log('Cached tokens:', providerMetadata.google);
 
 #### Explicit Caching
 
-For guaranteed cost savings, you can still use explicit caching with Gemini 2.5 and 2.0 models. See the [models page](https://ai.google.dev/gemini-api/docs/models) to check if caching is supported for the used model:
+For guaranteed cost savings, you can still use explicit caching with Gemini 2.5 and 2.0 models. Gemini 4 Argon supports implicit caching only, so this example uses `gemini-2.5-pro`. See the [models page](https://ai.google.dev/gemini-api/docs/models) to check if caching is supported for the used model:
 
 ```ts
 import { google, type GoogleLanguageModelOptions } from '@ai-sdk/google';
@@ -692,7 +729,7 @@ import { googleTools } from '@ai-sdk/google/internal';
 import { generateText } from 'ai';
 
 const { text, toolCalls, toolResults } = await generateText({
-  model: google('gemini-2.5-pro'),
+  model: google('gemini-4-argon'),
   tools: { code_execution: google.tools.codeExecution({}) },
   prompt: 'Use python to calculate the 20th fibonacci number.',
 });
@@ -711,7 +748,7 @@ import { GoogleGenerativeAIProviderMetadata } from '@ai-sdk/google';
 import { generateText } from 'ai';
 
 const { text, sources, providerMetadata } = await generateText({
-  model: google('gemini-2.5-flash'),
+  model: google('gemini-4-argon'),
   tools: {
     google_search: google.tools.googleSearch({}),
   },
@@ -825,7 +862,7 @@ const vertex = createVertex({
 });
 
 const { text, sources, providerMetadata } = await generateText({
-  model: vertex('gemini-2.5-flash'),
+  model: vertex('gemini-4-argon'),
   tools: {
     enterprise_web_search: vertex.tools.enterpriseWebSearch({}),
   },
@@ -848,7 +885,7 @@ import { google } from '@ai-sdk/google';
 import { generateText } from 'ai';
 
 const { text, sources, providerMetadata } = await generateText({
-  model: google('gemini-2.5-pro'),
+  model: google('gemini-4-argon'),
   tools: {
     file_search: google.tools.fileSearch({
       fileSearchStoreNames: [
@@ -878,7 +915,7 @@ import { google } from '@ai-sdk/google';
 import { generateText } from 'ai';
 
 const { text, sources, providerMetadata } = await generateText({
-  model: google('gemini-2.5-flash'),
+  model: google('gemini-4-argon'),
   prompt: `Based on the document: https://ai.google.dev/gemini-api/docs/url-context.
           Answer this question: How many links we can consume in one request?`,
   tools: {
@@ -959,7 +996,7 @@ import { google } from '@ai-sdk/google';
 import { generateText } from 'ai';
 
 const { text, sources, providerMetadata } = await generateText({
-  model: google('gemini-2.5-flash'),
+  model: google('gemini-4-argon'),
   prompt: `Based on this context: https://ai-sdk.dev/providers/ai-sdk-providers/google-generative-ai, tell me how to use Gemini with AI SDK.
     Also, provide the latest news about AI SDK V5.`,
   tools: {
@@ -986,7 +1023,7 @@ import { GoogleGenerativeAIProviderMetadata } from '@ai-sdk/google';
 import { generateText } from 'ai';
 
 const { text, sources, providerMetadata } = await generateText({
-  model: google('gemini-2.5-flash'),
+  model: google('gemini-4-argon'),
   tools: {
     google_maps: google.tools.googleMaps({}),
   },
@@ -1052,7 +1089,7 @@ const vertex = createVertex({
 });
 
 const { text, sources, providerMetadata } = await generateText({
-  model: vertex('gemini-2.5-flash'),
+  model: vertex('gemini-4-argon'),
   tools: {
     vertex_rag_store: vertex.tools.vertexRagStore({
       ragCorpus:
@@ -1167,6 +1204,79 @@ for (const file of result.files) {
   Models](#gemini-image-models) for details.
 </Note>
 
+#### Image options
+
+On models that support them (such as `gemini-nano-banana-3`), `imageConfig` also accepts:
+
+- **background**: `'AUTO' | 'TRANSPARENT' | 'OPAQUE'`. `TRANSPARENT` returns an RGBA PNG; it requires PNG output.
+- **task**: `'UPSCALE' | 'SVG_LAYERING'`. `UPSCALE` enlarges the input images to `imageSize` without changing their content (send images only, no text prompt). `SVG_LAYERING` returns a layered SVG (`image/svg+xml`) and a flattened PNG preview.
+- **imageSize**: `'8K'`, in addition to the sizes above.
+
+```ts
+import { google, type GoogleLanguageModelOptions } from '@ai-sdk/google';
+import { generateText } from 'ai';
+
+const result = await generateText({
+  model: google('gemini-nano-banana-3'),
+  prompt: 'A brass steampunk compass game icon with crisp silhouette edges.',
+  providerOptions: {
+    google: {
+      responseModalities: ['TEXT', 'IMAGE'],
+      imageConfig: { background: 'TRANSPARENT', imageSize: '2K' },
+    } satisfies GoogleLanguageModelOptions,
+  },
+});
+```
+
+To limit an edit to a mask, send the image to edit and a binary PNG mask of the same size as file parts, and mark them with `imageMetadata`. Only the white pixels of the mask change.
+
+```ts
+import {
+  google,
+  type GoogleFilePartOptions,
+  type GoogleLanguageModelOptions,
+} from '@ai-sdk/google';
+import { generateText } from 'ai';
+import { readFileSync } from 'node:fs';
+
+const result = await generateText({
+  model: google('gemini-nano-banana-3'),
+  messages: [
+    {
+      role: 'user',
+      content: [
+        {
+          type: 'file',
+          data: readFileSync('lounge.png'),
+          mediaType: 'image/png',
+          providerOptions: {
+            google: {
+              imageMetadata: { referenceType: 'BASE_IMAGE' },
+            } satisfies GoogleFilePartOptions,
+          },
+        },
+        {
+          type: 'file',
+          data: readFileSync('lounge-mask.png'),
+          mediaType: 'image/png',
+          providerOptions: {
+            google: {
+              imageMetadata: { referenceType: 'MASK' },
+            } satisfies GoogleFilePartOptions,
+          },
+        },
+        { type: 'text', text: 'Add a pink flamingo floating in the pool.' },
+      ],
+    },
+  ],
+  providerOptions: {
+    google: {
+      responseModalities: ['TEXT', 'IMAGE'],
+    } satisfies GoogleLanguageModelOptions,
+  },
+});
+```
+
 ### Safety Ratings
 
 The safety ratings provide insight into the safety of the model's response.
@@ -1220,6 +1330,15 @@ The errors that you get in this case look like this:
 
 `GenerateContentRequest.generation_config.response_schema.properties[occupation].type: must be specified`
 
+The provider removes JSON Schema keywords that this schema format does not have.
+In tool input schemas it keeps the `minItems`, `maxItems`, `minimum`, `maximum`,
+`minLength`, `maxLength` and `pattern` constraints, so the model sees them.
+Other constraints, such as `exclusiveMinimum`, `exclusiveMaximum` and
+`additionalProperties`, are removed. A tool input schema with recursive
+references is the exception: it is sent unchanged as JSON Schema. In structured
+output schemas only `minLength` is kept, because Gemini can reject a response
+schema with many constraints as too complex.
+
 By default, structured outputs are enabled (and for tool calling they are required).
 
 The Google provider bounds schema conversion to prevent excessive resource use
@@ -1235,7 +1354,7 @@ You can disable structured outputs for object generation as a workaround:
 
 ```ts highlight="3,8"
 const { output } = await generateText({
-  model: google('gemini-2.5-flash'),
+  model: google('gemini-4-argon'),
   providerOptions: {
     google: {
       structuredOutputs: false,
@@ -1270,10 +1389,12 @@ The following Zod features are known to not work with Google Generative AI:
 
 | Model                                 | Image Input         | Object Generation   | Tool Usage          | Tool Streaming      | Google Search       | URL Context         |
 | ------------------------------------- | ------------------- | ------------------- | ------------------- | ------------------- | ------------------- | ------------------- |
+| `gemini-nano-banana-3`   | <Check size={18} /> | <Cross size={18} /> | <Cross size={18} /> | <Cross size={18} /> | <Check size={18} /> | <Cross size={18} /> |
 | `gemini-nano-banana-2.1` | <Check size={18} /> | <Cross size={18} /> | <Cross size={18} /> | <Cross size={18} /> | <Check size={18} /> | <Cross size={18} /> |
 | `gemini-4-argon`                      | <Check size={18} /> | <Check size={18} /> | <Check size={18} /> | <Check size={18} /> | <Check size={18} /> | <Check size={18} /> |
 | `gemini-4-carbon`                     | <Check size={18} /> | <Check size={18} /> | <Check size={18} /> | <Check size={18} /> | <Check size={18} /> | <Check size={18} /> |
 | `gemini-4-hydrogen`                   | <Check size={18} /> | <Check size={18} /> | <Check size={18} /> | <Check size={18} /> | <Check size={18} /> | <Check size={18} /> |
+| `gemini-helium`                       | <Check size={18} /> | <Check size={18} /> | <Check size={18} /> | <Check size={18} /> | <Check size={18} /> | <Check size={18} /> |
 | `gemini-4-neon`                       | <Check size={18} /> | <Check size={18} /> | <Check size={18} /> | <Check size={18} /> | <Check size={18} /> | <Check size={18} /> |
 | `gemini-3.8-flash`                    | <Check size={18} /> | <Check size={18} /> | <Check size={18} /> | <Check size={18} /> | <Check size={18} /> | <Check size={18} /> |
 | `gemini-3.7-flash`                    | <Check size={18} /> | <Check size={18} /> | <Check size={18} /> | <Check size={18} /> | <Check size={18} /> | <Check size={18} /> |
@@ -1313,13 +1434,13 @@ import { google } from '@ai-sdk/google';
 import { generateText } from 'ai';
 
 const { text } = await generateText({
-  model: google.interactions('gemini-2.5-flash'),
+  model: google.interactions('gemini-4-argon'),
   prompt: 'Hello, how are you?',
 });
 ```
 
 `google.interactions(...)` accepts a model ID string (e.g.
-`'gemini-2.5-flash'`, `'gemini-3-pro-preview'`), `{ agent: <name> }` to use
+`'gemini-4-argon'`, `'gemini-3-pro-preview'`), `{ agent: <name> }` to use
 a Gemini [agent preset](#agent-presets), or `{ managedAgent: <name> }` to
 invoke a [managed agent](#managed-agents) you created on Google's side.
 The returned model can be passed to `generateText` and `streamText` like
@@ -1346,7 +1467,7 @@ import {
 import { generateText } from 'ai';
 
 await generateText({
-  model: google.interactions('gemini-2.5-flash'),
+  model: google.interactions('gemini-4-argon'),
   prompt: 'What color is the sky in one word?',
   providerOptions: {
     google: {
@@ -1517,7 +1638,7 @@ import { google } from '@ai-sdk/google';
 import { generateText } from 'ai';
 
 const turn1 = await generateText({
-  model: google.interactions('gemini-2.5-flash'),
+  model: google.interactions('gemini-4-argon'),
   prompt: 'What are the three largest cities in Spain?',
 });
 
@@ -1526,7 +1647,7 @@ const interactionId = turn1.providerMetadata?.google?.interactionId as
   | undefined;
 
 const turn2 = await generateText({
-  model: google.interactions('gemini-2.5-flash'),
+  model: google.interactions('gemini-4-argon'),
   prompt: 'What is the most famous landmark in the second one?',
   providerOptions: {
     google: { previousInteractionId: interactionId },
@@ -1546,7 +1667,7 @@ const messages: Array<ModelMessage> = [
 ];
 
 const turn1 = await generateText({
-  model: google.interactions('gemini-2.5-flash'),
+  model: google.interactions('gemini-4-argon'),
   messages,
   providerOptions: { google: { store: false } },
 });
@@ -1558,7 +1679,7 @@ messages.push({
 });
 
 const turn2 = await generateText({
-  model: google.interactions('gemini-2.5-flash'),
+  model: google.interactions('gemini-4-argon'),
   messages,
   providerOptions: { google: { store: false } },
 });
@@ -1589,7 +1710,7 @@ import { google } from '@ai-sdk/google';
 import { generateText } from 'ai';
 
 const { text, sources } = await generateText({
-  model: google.interactions('gemini-2.5-flash'),
+  model: google.interactions('gemini-4-argon'),
   tools: {
     google_search: google.tools.googleSearch({}),
   },
@@ -1613,7 +1734,7 @@ const weatherTool = tool({
 });
 
 const { text, toolCalls } = await generateText({
-  model: google.interactions('gemini-2.5-flash'),
+  model: google.interactions('gemini-4-argon'),
   tools: { getWeather: weatherTool },
   stopWhen: stepCountIs(5),
   prompt: 'What is the weather in San Francisco right now?',
@@ -1725,6 +1846,124 @@ const turn2 = await generateText({
       previousInteractionId: interactionId,
     },
   },
+});
+```
+
+#### Transparent backgrounds
+
+On models that support it (such as `gemini-nano-banana-3`), set `background`
+on the image entry: `'transparent'` returns an RGBA PNG, `'opaque'` forces an
+opaque background, and `'auto'` (the default) lets the model decide from the
+prompt and input images. A transparent background requires PNG output, so
+leave `mimeType` unset or set it to `'image/png'`. The image entry also accepts
+`imageSize: '8K'` on those models.
+
+```ts
+import {
+  google,
+  type GoogleLanguageModelInteractionsOptions,
+} from '@ai-sdk/google';
+import { generateText } from 'ai';
+
+const result = await generateText({
+  model: google.interactions('gemini-nano-banana-3'),
+  prompt: 'A brass steampunk compass game icon with crisp silhouette edges.',
+  providerOptions: {
+    google: {
+      responseFormat: [
+        { type: 'image', background: 'transparent', imageSize: '2K' },
+      ],
+    } satisfies GoogleLanguageModelInteractionsOptions,
+  },
+});
+```
+
+#### Upscaling and layered SVG
+
+`imageTask` selects an image task, sent as
+`generation_config.image_config.task`:
+
+- **upscale**: enlarges each input image to the image entry's `imageSize`
+  (`'2K'`, `'4K'`, or `'8K'`) without changing its content, one output image
+  per input image. Send images only, with no text prompt, and no `aspectRatio`.
+- **svg_layering**: returns a self-contained layered SVG (`image/svg+xml`)
+  followed by a flattened PNG preview, both in `result.files`. It is
+  single-turn only and does not support tools.
+
+```ts
+import {
+  google,
+  type GoogleLanguageModelInteractionsOptions,
+} from '@ai-sdk/google';
+import { generateText } from 'ai';
+import { readFileSync } from 'node:fs';
+
+const result = await generateText({
+  model: google.interactions('gemini-nano-banana-3'),
+  messages: [
+    {
+      role: 'user',
+      content: [
+        {
+          type: 'file',
+          data: readFileSync('cat.png'),
+          mediaType: 'image/png',
+        },
+      ],
+    },
+  ],
+  providerOptions: {
+    google: {
+      imageTask: 'upscale',
+      responseFormat: [{ type: 'image', imageSize: '4K' }],
+    } satisfies GoogleLanguageModelInteractionsOptions,
+  },
+});
+```
+
+#### Mask-constrained edits
+
+Send the image to edit and a binary PNG mask of the same size as file parts,
+and mark them with `referenceType` in `GoogleInteractionsFileOptions`:
+`'base_image'` for the image to edit and `'mask'` for the mask. Only the white
+pixels of the mask change. `referenceType` applies to image parts only; on any
+other part it is ignored with a warning.
+
+```ts
+import { google, type GoogleInteractionsFileOptions } from '@ai-sdk/google';
+import { generateText } from 'ai';
+import { readFileSync } from 'node:fs';
+
+const result = await generateText({
+  model: google.interactions('gemini-nano-banana-3'),
+  messages: [
+    {
+      role: 'user',
+      content: [
+        {
+          type: 'file',
+          data: readFileSync('lounge.png'),
+          mediaType: 'image/png',
+          providerOptions: {
+            google: {
+              referenceType: 'base_image',
+            } satisfies GoogleInteractionsFileOptions,
+          },
+        },
+        {
+          type: 'file',
+          data: readFileSync('lounge-mask.png'),
+          mediaType: 'image/png',
+          providerOptions: {
+            google: {
+              referenceType: 'mask',
+            } satisfies GoogleInteractionsFileOptions,
+          },
+        },
+        { type: 'text', text: 'Add a pink flamingo floating in the pool.' },
+      ],
+    },
+  ],
 });
 ```
 
@@ -1896,7 +2135,7 @@ import { google } from '@ai-sdk/google';
 import { streamText } from 'ai';
 
 const result = streamText({
-  model: google.interactions('gemini-2.5-flash'),
+  model: google.interactions('gemini-4-argon'),
   prompt: 'Hello, how are you?',
 });
 
@@ -1907,6 +2146,236 @@ for await (const textPart of result.textStream) {
 const googleMetadata = (await result.providerMetadata)?.google;
 console.log('Interaction id:', googleMetadata?.interactionId);
 ```
+
+### File slicing
+
+Gemini can load only the part of a file that a prompt needs. File slicing
+supports PDF, Word (`.docx`, `.dotx`, `.doc`), PowerPoint (`.pptx`, `.ppt`),
+Excel (`.xlsx`, `.xls`), OpenDocument (`.odt`, `.odp`, `.ods`), audio, and
+video. You can select pages, spreadsheet cells, or time ranges and choose which
+content layers Gemini receives. Google slices the file on the server and
+counts and bills only the tokens of the selected slice.
+
+File slicing works with Gemini 3 and Gemini 4 models, such as
+`gemini-4-hydrogen`. Older models, such as Gemini 2.5, ignore the options and
+process the whole file.
+
+Pass `GoogleInteractionsFileOptions` under `providerOptions.google` on each
+file part. For example, to inspect pages 3 through 7:
+
+```ts
+import { google, type GoogleInteractionsFileOptions } from '@ai-sdk/google';
+import { generateText } from 'ai';
+import { readFileSync } from 'node:fs';
+
+const result = await generateText({
+  model: google.interactions('gemini-4-hydrogen'),
+  messages: [
+    {
+      role: 'user',
+      content: [
+        {
+          type: 'file',
+          data: readFileSync('quarterly-report.pdf'),
+          mediaType: 'application/pdf',
+          providerOptions: {
+            google: {
+              resolution: 'high',
+              processing: {
+                type: 'static',
+                pageOptions: {
+                  startPage: 3,
+                  endPage: 7,
+                  contentLayers: ['page_image', 'page_text'],
+                },
+              },
+            } satisfies GoogleInteractionsFileOptions,
+          },
+        },
+        {
+          type: 'text',
+          text: 'Summarize the revenue chart and footnotes on these pages.',
+        },
+      ],
+    },
+  ],
+});
+```
+
+File parts accept inline bytes, base64 data, uploaded Files API URLs, and
+provider references returned by `uploadFile`. Use the full media type for
+Office files, such as
+`application/vnd.openxmlformats-officedocument.wordprocessingml.document`
+for Word or
+`application/vnd.openxmlformats-officedocument.spreadsheetml.sheet` for Excel.
+
+Google's file limits apply to the whole file, even when you select a slice:
+50 MB per file, 1,000 pages per PDF, 2,000 pages or slides per Office or
+OpenDocument file, and 50,000 cells per sheet. See Google's
+[document processing guide](https://ai.google.dev/gemini-api/docs/document-processing#technical-details)
+for details.
+
+The Interactions options are:
+
+- **resolution**: `'low' | 'medium' | 'high'`. Overrides the
+  call-level `mediaResolution` for this file. Page images use approximately
+  280, 560, or 1,120 tokens per page and default to `'medium'`.
+- **processing**: `'auto'`, `'agentic'`, `'static'`, or a static configuration object.
+  On Gemini Helium, set `processing: 'auto'` for short videos to use static processing
+  and long videos to use agentic processing. With `google(...)`, use `mediaProcessing: 'AUTO'`.
+  For PDFs, Helium defaults to rendered pages only. Use
+  `processing: { type: 'static', pageOptions: { contentLayers: ['page_image', 'page_text'] } }`
+  to include embedded text.
+  Static selection objects require `type: 'static'`.
+- **processing.pageOptions**: `startPage`, `endPage`, and `contentLayers`
+  (`'page_text'`, `'page_image'`, or both). Page numbers are 1-based and
+  inclusive. `startPage` defaults to the first page and `endPage` to the last
+  page. Office page numbers follow the document's rendered layout;
+  PowerPoint pages correspond to slides. Rendering Office pages as images
+  takes longer than extracting text. Start with text, then render selected
+  pages when needed.
+- **processing.spreadsheetOptions**: `sheetIndex` (1-based workbook order),
+  `visibleCells` (an A1 cell or range such as `'B5'` or `'A1:C5'`), and `contentLayers`
+  (`'data'`, `'formulas'`, `'visual'`). Omit `sheetIndex` to include every
+  sheet. Supply one options object per file part. To read some but not all
+  sheets, repeat the file part with a different `sheetIndex`. The visual layer
+  renders the selected `visibleCells` region, including charts and formatting.
+  Row-only ranges such as `'1:10'` are not supported.
+- **processing.startOffset / endOffset**: audio/video offsets in seconds.
+  The provider converts numbers to API duration strings; for example,
+  `startOffset: 60` becomes `start_offset: '60s'`.
+- **processing.fps**: video sampling rate, greater than 0 and at most 24.
+- **processing.contentLayers**: video layers (`'frames'`, `'audio'`,
+  `'transcript'`).
+
+For example, an Excel selection can use:
+
+```ts
+const spreadsheetOptions = {
+  processing: {
+    type: 'static',
+    spreadsheetOptions: {
+      sheetIndex: 3,
+      visibleCells: 'A1:C5',
+      contentLayers: ['data', 'formulas'],
+    },
+  },
+} satisfies GoogleInteractionsFileOptions;
+```
+
+#### Default file selection
+
+Without slicing options, PDFs include all pages as images and text. Gemini 4
+models receive Word, PowerPoint, and OpenDocument documents as page images.
+Gemini 3 models receive DOCX, DOTX, ODT, and PPTX files as extracted text, and
+DOC, PPT, and ODP files as page images. Specifying document processing options
+without content layers defaults to page images. To keep token usage low, skim
+large documents as text first and render selected pages when visual details
+matter.
+
+Spreadsheets without slicing options include every sheet. Gemini 4 models
+receive data, formulas, and sheet names, while Gemini 3 models receive only
+the values of XLSX and XLS files. Specifying spreadsheet options defaults to
+every sheet, all cells, and data plus formulas. `visibleCells` accepts a single
+cell or an A1 range and also crops the visual layer. Page and sheet indices are
+1-based; page bounds are inclusive. An end page beyond the document is clamped,
+while a start page beyond it produces an empty selection. A sheet index beyond
+the workbook is rejected. Video defaults to frames and audio at one frame per
+second.
+
+#### GenerateContent slicing options
+
+For `google('gemini-4-hydrogen')`, pass
+`GoogleFilePartOptions` on the file part instead. GenerateContent uses
+metadata objects and uppercase content-layer names:
+
+| File selection    | GenerateContent option | Fields                                                                                                    |
+| ----------------- | ---------------------- | --------------------------------------------------------------------------------------------------------- |
+| Document pages    | `documentMetadata`     | `startPage`, `endPage`, `contentLayers: ['PAGE_TEXT', 'PAGE_IMAGE']`                                      |
+| Spreadsheet cells | `spreadsheetMetadata`  | `sheetIndex`, `visibleCells`, `contentLayers: ['DATA', 'FORMULAS', 'VISUAL']`                             |
+| Audio clip        | `audioMetadata`        | `startOffset`, `endOffset` as duration strings                                                            |
+| Video clip        | `videoMetadata`        | `startOffset`, `endOffset` as duration strings, `fps`, `contentLayers: ['FRAMES', 'AUDIO', 'TRANSCRIPT']` |
+
+Set `mediaResolution: { level: 'MEDIA_RESOLUTION_HIGH' }` on the same file
+options object to control document, spreadsheet, or video rendering. File
+parts accept `MEDIA_RESOLUTION_LOW`, `MEDIA_RESOLUTION_MEDIUM`, and
+`MEDIA_RESOLUTION_HIGH`; documents do not support ultra-high resolution.
+
+```ts
+import { type GoogleFilePartOptions } from '@ai-sdk/google';
+
+const googleFileOptions = {
+  documentMetadata: {
+    startPage: 3,
+    endPage: 7,
+    contentLayers: ['PAGE_TEXT'],
+  },
+} satisfies GoogleFilePartOptions;
+```
+
+Use `googleFileOptions` as the file part's `providerOptions.google`. These
+options also apply when using `streamText`.
+
+The GenerateContent slicing options require the `v1beta` API, which the
+Google provider uses by default. A custom `v1` base URL rejects them.
+
+#### Return file selections from tools
+
+Use slicing options on individual file parts in a tool's `toModelOutput`
+content, so the model can decide which pages, cells, or clips to load. Gemini
+also receives the file's page count and worksheet names, so it can request
+other ranges in later steps. The provider sends GenerateContent selections
+inside `functionResponse.parts`.
+
+For Interactions, the provider sends each tool result as a top-level
+`function_result` input block, with files inside `function_result.result`.
+This preserves each file's association with its tool call and its slicing
+options.
+
+For Interactions, a tool can return:
+
+```ts
+import { google, type GoogleInteractionsFileOptions } from '@ai-sdk/google';
+import { generateText, stepCountIs, tool } from 'ai';
+import { readFileSync } from 'node:fs';
+import { z } from 'zod/v4';
+
+const result = await generateText({
+  model: google.interactions('gemini-4-hydrogen'),
+  prompt: 'Use viewFile to inspect pages 3 through 7 and summarize them.',
+  stopWhen: stepCountIs(5),
+  tools: {
+    viewFile: tool({
+      description: 'Read an inclusive page range of the quarterly report.',
+      inputSchema: z.object({
+        startPage: z.number().int().positive(),
+        endPage: z.number().int().positive(),
+      }),
+      execute: async input => input,
+      toModelOutput: ({ output }) => ({
+        type: 'content',
+        value: [
+          {
+            type: 'file-data',
+            data: readFileSync('quarterly-report.pdf').toString('base64'),
+            mediaType: 'application/pdf',
+            providerOptions: {
+              google: {
+                processing: { type: 'static', pageOptions: output },
+              } satisfies GoogleInteractionsFileOptions,
+            },
+          },
+        ],
+      }),
+    }),
+  },
+});
+```
+
+With GenerateContent, use `documentMetadata: output` in the returned file's
+Google options and select the model with `google(...)`. Uploaded file
+URLs can be reused across tool calls to avoid sending the file bytes
+each time.
 
 ## Gemma Models
 
@@ -2169,6 +2638,7 @@ console.log(result.providerMetadata?.google?.groundingMetadata);
 | `gemini-3-pro-image-preview`     | <Check size={18} /> | <Check size={18} /> | 1:1, 2:3, 3:2, 3:4, 4:3, 4:5, 5:4, 9:16, 16:9, 21:9 |
 | `gemini-3.1-flash-image-preview` | <Check size={18} /> | <Check size={18} /> | 1:1, 2:3, 3:2, 3:4, 4:3, 4:5, 5:4, 9:16, 16:9, 21:9 |
 | `gemini-nano-banana-2.1` | <Check size={18} /> | <Check size={18} /> | 1:1, 2:3, 3:2, 3:4, 4:3, 4:5, 5:4, 9:16, 16:9, 21:9, 1:8, 8:1, 1:4, 4:1 |
+| `gemini-nano-banana-3`   | <Check size={18} /> | <Check size={18} /> | 1:1, 2:3, 3:2, 3:4, 4:3, 4:5, 5:4, 9:16, 16:9, 21:9, 1:8, 8:1, 1:4, 4:1 |
 
 <Note>
   `gemini-3-pro-image-preview` supports additional features including up to 14

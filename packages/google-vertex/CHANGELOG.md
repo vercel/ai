@@ -1,5 +1,120 @@
 # @ai-sdk/google-vertex
 
+## 4.0.250
+
+### Patch Changes
+
+- Updated dependencies [7784dd4]
+  - @ai-sdk/google@3.0.157
+
+## 4.0.249
+
+### Patch Changes
+
+- Updated dependencies [b741463]
+  - @ai-sdk/anthropic@3.0.150
+
+## 4.0.248
+
+### Patch Changes
+
+- a07b1e8: Add Claude Opus 5.6 and Sonnet 5.6 with adaptive thinking and automatic recovery from thinking prefix mismatches. Support streaming titles and estimated thinking tokens. Preserve strict tool input constraints on Anthropic and Bedrock Converse and prevent failed schema enforcement from returning executable tool calls.
+- Updated dependencies [a07b1e8]
+  - @ai-sdk/anthropic@3.0.149
+
+## 4.0.247
+
+### Patch Changes
+
+- 3782c36: Add Gemini Helium with minimal through xhigh thinking levels and support automatic video processing in the Google APIs.
+- 6bf0f6c: Expose Gemini usage metadata, including token counts by modality, in Vertex image results.
+- Updated dependencies [3782c36]
+  - @ai-sdk/google@3.0.156
+
+## 4.0.246
+
+### Patch Changes
+
+- Updated dependencies [8ffe16c]
+  - @ai-sdk/google@3.0.155
+
+## 4.0.245
+
+### Patch Changes
+
+- Updated dependencies [5880646]
+  - @ai-sdk/google@3.0.154
+
+## 4.0.244
+
+### Patch Changes
+
+- Updated dependencies [c656c49]
+  - @ai-sdk/anthropic@3.0.148
+
+## 4.0.243
+
+### Patch Changes
+
+- Updated dependencies [09db2ee]
+  - @ai-sdk/anthropic@3.0.147
+
+## 4.0.242
+
+### Patch Changes
+
+- Updated dependencies [16a1c8a]
+  - @ai-sdk/google@3.0.153
+
+## 4.0.241
+
+### Patch Changes
+
+- 8d3a562: feat(google-vertex): support multimodal embedding content
+
+  Embedding models that use the `:embedContent` endpoint, such as `gemini-embedding-2`, now accept a per-value `content` provider option with image, video, PDF and audio parts, merged with the text value like the Google provider. Previously only the text value was sent. The response's `usageMetadata`, including the per-modality `promptTokensDetails`, is returned as provider metadata. Models on the `:predict` endpoint ignore `content` and return an `unsupported` warning.
+
+## 4.0.240
+
+### Patch Changes
+
+- Updated dependencies [dcfd6e6]
+  - @ai-sdk/anthropic@3.0.146
+
+## 4.0.239
+
+### Patch Changes
+
+- Updated dependencies [9e7f32b]
+  - @ai-sdk/provider-utils@4.0.69
+  - @ai-sdk/anthropic@3.0.145
+  - @ai-sdk/google@3.0.152
+  - @ai-sdk/openai-compatible@2.0.96
+
+## 4.0.238
+
+### Patch Changes
+
+- Updated dependencies [ca77a27]
+  - @ai-sdk/provider-utils@4.0.68
+  - @ai-sdk/anthropic@3.0.144
+  - @ai-sdk/google@3.0.151
+  - @ai-sdk/openai-compatible@2.0.95
+
+## 4.0.237
+
+### Patch Changes
+
+- Updated dependencies [7840e5c]
+  - @ai-sdk/google@3.0.150
+
+## 4.0.236
+
+### Patch Changes
+
+- Updated dependencies [a2a26b8]
+  - @ai-sdk/google@3.0.149
+
 ## 4.0.235
 
 ### Patch Changes

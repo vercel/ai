@@ -1,5 +1,27 @@
 # @ai-sdk/xai
 
+## 3.0.156
+
+### Patch Changes
+
+- Updated dependencies [9e7f32b]
+  - @ai-sdk/provider-utils@4.0.69
+  - @ai-sdk/openai-compatible@2.0.96
+
+## 3.0.155
+
+### Patch Changes
+
+- Updated dependencies [ca77a27]
+  - @ai-sdk/provider-utils@4.0.68
+  - @ai-sdk/openai-compatible@2.0.95
+
+## 3.0.154
+
+### Patch Changes
+
+- b8cb0cd: keep the mcp call arguments in the `input` of mcpServer tool calls instead of returning an empty object
+
 ## 3.0.153
 
 ### Patch Changes

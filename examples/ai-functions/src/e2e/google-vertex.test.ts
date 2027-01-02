@@ -99,6 +99,7 @@ const createModelsForRuntime = (
   invalidModel: vertex('no-such-model'),
   languageModels: [
     ...createModelVariants(vertex, 'gemini-2.5-flash-image'),
+    ...createModelVariants(vertex, 'gemini-helium'),
     ...createModelVariants(vertex, 'gemini-2.5-flash'),
   ],
   embeddingModels: [

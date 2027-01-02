@@ -70,6 +70,10 @@ You can use the following optional settings to customize the Prodia provider ins
   Custom [fetch](https://developer.mozilla.org/en-US/docs/Web/API/fetch) implementation.
   You can use it as a middleware to intercept requests,
   or to provide a custom fetch implementation for e.g. testing.
+  Prodia also uses this function to download input images for video generation.
+  For untrusted image URLs, use a custom fetch that validates DNS at connection
+  time or restrict outbound traffic at the network level. The default Node.js
+  download transport already validates DNS at connection time.
 
 ## Image Models
 

@@ -1,5 +1,19 @@
 # @ai-sdk/deepseek
 
+## 2.0.84
+
+### Patch Changes
+
+- Updated dependencies [9e7f32b]
+  - @ai-sdk/provider-utils@4.0.69
+
+## 2.0.83
+
+### Patch Changes
+
+- Updated dependencies [ca77a27]
+  - @ai-sdk/provider-utils@4.0.68
+
 ## 2.0.82
 
 ### Patch Changes

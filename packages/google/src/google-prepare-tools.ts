@@ -332,7 +332,9 @@ function prepareFunctionDeclaration(
   try {
     return {
       ...declaration,
-      parameters: convertJSONSchemaToOpenAPISchema(tool.inputSchema),
+      parameters: convertJSONSchemaToOpenAPISchema(tool.inputSchema, true, {
+        preserveConstraints: true,
+      }),
     };
   } catch (error) {
     if (!isRecursiveJSONSchemaReferenceError(error)) {

@@ -29,6 +29,10 @@ import {
   cohereCitationSchema,
   mapCohereCitationToSource,
 } from './cohere-citations';
+import {
+  getCohereChatProviderMetadata,
+  withProviderMetadata,
+} from './cohere-chat-provider-metadata';
 import { cohereFailedResponseHandler } from './cohere-error';
 import { prepareTools } from './cohere-prepare-tools';
 import { convertCohereUsage, type CohereUsage } from './convert-cohere-usage';
@@ -129,6 +133,23 @@ export class CohereChatLanguageModel implements LanguageModelV3 {
         // documents for RAG:
         ...(cohereDocuments.length > 0 && { documents: cohereDocuments }),
 
+        // provider options:
+        ...(cohereOptions.safetyMode != null && {
+          safety_mode: cohereOptions.safetyMode,
+        }),
+        ...(cohereOptions.citationOptions != null && {
+          citation_options: { mode: cohereOptions.citationOptions.mode },
+        }),
+        ...(cohereOptions.strictTools != null && {
+          strict_tools: cohereOptions.strictTools,
+        }),
+        ...(cohereOptions.logprobs != null && {
+          logprobs: cohereOptions.logprobs,
+        }),
+        ...(cohereOptions.priority != null && {
+          priority: cohereOptions.priority,
+        }),
+
         // reasoning
         ...(cohereOptions.thinking && {
           thinking: {
@@ -208,6 +229,12 @@ export class CohereChatLanguageModel implements LanguageModelV3 {
         raw: response.finish_reason ?? undefined,
       },
       usage: convertCohereUsage(response.usage),
+      ...withProviderMetadata(
+        getCohereChatProviderMetadata({
+          logprobs: response.logprobs ?? undefined,
+          usage: response.usage,
+        }),
+      ),
       request: { body: args },
       response: {
         // TODO timestamp, model id
@@ -252,6 +279,9 @@ export class CohereChatLanguageModel implements LanguageModelV3 {
     } | null = null;
 
     let isActiveReasoning = false;
+
+    const logprobs: Array<z.infer<ReturnType<typeof cohereLogprobsSchema>>> =
+      [];
 
     const generateId = this.config.generateId;
 
@@ -299,6 +329,11 @@ export class CohereChatLanguageModel implements LanguageModelV3 {
               }
 
               case 'content-delta': {
+                // log probabilities are returned for text and for reasoning:
+                if (value.logprobs != null) {
+                  logprobs.push(value.logprobs);
+                }
+
                 if ('thinking' in value.delta.message.content) {
                   controller.enqueue({
                     type: 'reasoning-delta',
@@ -452,6 +487,12 @@ export class CohereChatLanguageModel implements LanguageModelV3 {
               type: 'finish',
               finishReason,
               usage: convertCohereUsage(usage),
+              ...withProviderMetadata(
+                getCohereChatProviderMetadata({
+                  logprobs: logprobs.length > 0 ? logprobs : undefined,
+                  usage,
+                }),
+              ),
             });
           },
         }),
@@ -470,15 +511,26 @@ const cohereUsageSchema = () =>
       .looseObject({
         input_tokens: z.number().nullish(),
         output_tokens: z.number().nullish(),
+        search_units: z.number().nullish(),
+        classifications: z.number().nullish(),
       })
       .nullish(),
     tokens: z
       .looseObject({
         input_tokens: z.number().nullish(),
         output_tokens: z.number().nullish(),
+        reasoning_tokens: z.number().nullish(),
       })
       .nullish(),
     cached_tokens: z.number().nullish(),
+  });
+
+// The log probabilities of the tokens of one text chunk.
+const cohereLogprobsSchema = () =>
+  z.object({
+    text: z.string().nullish(),
+    token_ids: z.array(z.number()).nullish(),
+    logprobs: z.array(z.number()).nullish(),
   });
 
 const cohereChatResponseSchema = lazySchema(() =>
@@ -519,6 +571,8 @@ const cohereChatResponseSchema = lazySchema(() =>
       }),
       finish_reason: z.string(),
       usage: cohereUsageSchema().nullish(),
+      // returned when `logprobs` is requested:
+      logprobs: z.array(cohereLogprobsSchema()).nullish(),
     }),
   ),
 );
@@ -581,6 +635,8 @@ const cohereChatChunkSchema = lazySchema(() =>
             ]),
           }),
         }),
+        // returned when `logprobs` is requested:
+        logprobs: cohereLogprobsSchema().nullish(),
       }),
       z.object({
         type: z.literal('content-end'),

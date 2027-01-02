@@ -101,6 +101,7 @@ export class GoogleTranscriptionModel implements TranscriptionModelV3 {
       ...(transcriptionConfig != null
         ? { generation_config: { transcription_config: transcriptionConfig } }
         : {}),
+      ...(googleOptions?.store != null ? { store: googleOptions.store } : {}),
     };
 
     const {

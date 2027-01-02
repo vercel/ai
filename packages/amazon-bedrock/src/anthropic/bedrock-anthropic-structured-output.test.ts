@@ -73,6 +73,8 @@ describe('Claude 5 structured outputs through InvokeModel', () => {
   );
 
   it.each([
+    'us.anthropic.claude-sonnet-5-6',
+    'anthropic.claude-opus-5-6',
     'global.anthropic.claude-sonnet-5-5',
     'us.anthropic.claude-opus-5-5',
     'anthropic.claude-fable-5-1',

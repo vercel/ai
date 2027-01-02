@@ -4,6 +4,7 @@ import {
   type LanguageModelV3,
   type RerankingModelV3,
   type ProviderV3,
+  type TranscriptionModelV3,
 } from '@ai-sdk/provider';
 
 import {
@@ -19,6 +20,8 @@ import { CohereEmbeddingModel } from './cohere-embedding-model';
 import type { CohereRerankingModelId } from './reranking/cohere-reranking-options';
 import { CohereRerankingModel } from './reranking/cohere-reranking-model';
 import type { CohereEmbeddingModelId } from './cohere-embedding-options';
+import { CohereTranscriptionModel } from './transcription/cohere-transcription-model';
+import type { CohereTranscriptionModelId } from './transcription/cohere-transcription-options';
 import { VERSION } from './version';
 
 export interface CohereProvider extends ProviderV3 {
@@ -58,6 +61,16 @@ export interface CohereProvider extends ProviderV3 {
    * Creates a model for reranking.
    */
   rerankingModel(modelId: CohereRerankingModelId): RerankingModelV3;
+
+  /**
+   * Creates a model for transcription.
+   */
+  transcription(modelId: CohereTranscriptionModelId): TranscriptionModelV3;
+
+  /**
+   * Creates a model for transcription.
+   */
+  transcriptionModel(modelId: CohereTranscriptionModelId): TranscriptionModelV3;
 }
 
 export interface CohereProviderSettings {
@@ -137,6 +150,14 @@ export function createCohere(
       fetch: options.fetch,
     });
 
+  const createTranscriptionModel = (modelId: CohereTranscriptionModelId) =>
+    new CohereTranscriptionModel(modelId, {
+      provider: 'cohere.transcription',
+      baseURL,
+      headers: getHeaders,
+      fetch: options.fetch,
+    });
+
   const provider = function (modelId: CohereChatModelId) {
     if (new.target) {
       throw new Error(
@@ -155,6 +176,8 @@ export function createCohere(
   provider.textEmbeddingModel = createEmbeddingModel;
   provider.reranking = createRerankingModel;
   provider.rerankingModel = createRerankingModel;
+  provider.transcription = createTranscriptionModel;
+  provider.transcriptionModel = createTranscriptionModel;
 
   provider.imageModel = (modelId: string) => {
     throw new NoSuchModelError({ modelId, modelType: 'imageModel' });

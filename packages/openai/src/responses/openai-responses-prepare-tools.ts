@@ -12,6 +12,7 @@ import { customArgsSchema } from '../tool/custom';
 import { mcpArgsSchema } from '../tool/mcp';
 import { shellArgsSchema } from '../tool/shell';
 import { toolSearchArgsSchema } from '../tool/tool-search';
+import { videoReadArgsSchema } from '../tool/video-read';
 import { webSearchArgsSchema } from '../tool/web-search';
 import { webSearchPreviewArgsSchema } from '../tool/web-search-preview';
 import type {
@@ -51,6 +52,7 @@ export async function prepareResponsesTools({
   toolNameMapping,
   customProviderToolNames,
   supportsAsyncToolCalling = true,
+  supportsVideoUnderstanding = false,
   providerOptionsName = 'openai',
 }: {
   tools: LanguageModelV3CallOptions['tools'];
@@ -62,6 +64,7 @@ export async function prepareResponsesTools({
   toolNameMapping?: ToolNameMapping;
   customProviderToolNames?: Set<string>;
   supportsAsyncToolCalling?: boolean;
+  supportsVideoUnderstanding?: boolean;
   providerOptionsName?: string;
 }): Promise<{
   tools?: Array<OpenAIResponsesTool>;
@@ -95,6 +98,7 @@ export async function prepareResponsesTools({
   }
 
   const openaiTools: Array<OpenAIResponsesTool> = [];
+  let hasVideoReadTool = false;
   const namespaceTools = new Map<
     string,
     Extract<OpenAIResponsesTool, { type: 'namespace' }>
@@ -424,6 +428,34 @@ export async function prepareResponsesTools({
               ...(args.parameters != null
                 ? { parameters: args.parameters }
                 : {}),
+            });
+            break;
+          }
+          case 'openai.video_read': {
+            if (!supportsVideoUnderstanding) {
+              throw new UnsupportedFunctionalityError({
+                functionality: 'openai.video_read tool',
+                message:
+                  'Video understanding is only supported by gpt-6.3-astra in the Responses API.',
+              });
+            }
+
+            if (hasVideoReadTool) {
+              throw new UnsupportedFunctionalityError({
+                functionality: 'multiple openai.video_read tools',
+                message:
+                  'Supply the openai.video_read tool at most once per request.',
+              });
+            }
+
+            const args = await validateTypes({
+              value: tool.args,
+              schema: videoReadArgsSchema,
+            });
+            hasVideoReadTool = true;
+            openaiTools.push({
+              type: 'video_read',
+              execution: args.execution ?? 'server',
             });
             break;
           }

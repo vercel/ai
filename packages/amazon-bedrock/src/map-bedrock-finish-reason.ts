@@ -14,6 +14,8 @@ export function mapBedrockFinishReason(
     case 'content_filtered':
     case 'guardrail_intervened':
       return 'content-filter';
+    case 'schema_enforcement_failed':
+      return 'error';
     case 'tool_use':
       return isJsonResponseFromTool ? 'stop' : 'tool-calls';
     default:

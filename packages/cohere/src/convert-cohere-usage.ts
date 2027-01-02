@@ -6,8 +6,13 @@ export type CohereUsageTokens = {
 };
 
 export type CohereUsage = {
-  billed_units?: CohereUsageTokens | null;
-  tokens?: CohereUsageTokens | null;
+  billed_units?:
+    | (CohereUsageTokens & {
+        search_units?: number | null;
+        classifications?: number | null;
+      })
+    | null;
+  tokens?: (CohereUsageTokens & { reasoning_tokens?: number | null }) | null;
   cached_tokens?: number | null;
 };
 
@@ -32,22 +37,32 @@ export function convertCohereUsage(
   }
 
   // `tokens` is the only measure that matches the unified token counts.
-  // `billed_units` count billed units rather than tokens, so they are kept in
-  // `raw` only and never used as token counts.
+  // `billed_units` count billed units rather than tokens, so they are never
+  // used as token counts or reduced by cached tokens. They are returned in
+  // `providerMetadata.cohere.billedUnits` instead.
   const inputTokens = usage.tokens?.input_tokens ?? undefined;
   const outputTokens = usage.tokens?.output_tokens ?? undefined;
+  // Only reported when the model reasoned. Included in `output_tokens`.
+  const reasoningTokens = usage.tokens?.reasoning_tokens ?? undefined;
+  const cacheReadTokens = usage.cached_tokens ?? undefined;
 
   return {
     inputTokens: {
       total: inputTokens,
-      noCache: inputTokens,
-      cacheRead: undefined,
+      noCache:
+        inputTokens != null && cacheReadTokens != null
+          ? inputTokens - cacheReadTokens
+          : inputTokens,
+      cacheRead: cacheReadTokens,
       cacheWrite: undefined,
     },
     outputTokens: {
       total: outputTokens,
-      text: outputTokens,
-      reasoning: undefined,
+      text:
+        outputTokens != null && reasoningTokens != null
+          ? Math.max(0, outputTokens - reasoningTokens)
+          : outputTokens,
+      reasoning: reasoningTokens,
     },
     raw: usage,
   };

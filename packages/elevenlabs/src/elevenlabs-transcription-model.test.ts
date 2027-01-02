@@ -1,4 +1,4 @@
-import { APICallError } from '@ai-sdk/provider';
+import { APICallError, type JSONObject } from '@ai-sdk/provider';
 import { createTestServer } from '@ai-sdk/test-server/with-vitest';
 import { ElevenLabsTranscriptionModel } from './elevenlabs-transcription-model';
 import { createElevenLabs } from './elevenlabs-provider';
@@ -259,6 +259,114 @@ describe('doGenerate', () => {
         },
       ]);
     });
+
+    async function captureFormData(modelId: string, elevenlabs: JSONObject) {
+      let formData: FormData | undefined;
+      const result = await createElevenLabs({
+        apiKey: 'test-api-key',
+        fetch: async (_url, init) => {
+          formData = init?.body as FormData;
+          return new Response(
+            JSON.stringify({
+              language_code: 'en',
+              language_probability: 1,
+              text: 'We expect forty-two people.',
+            }),
+            { headers: { 'content-type': 'application/json' } },
+          );
+        },
+      })
+        .transcription(modelId)
+        .doGenerate({
+          audio: audioData,
+          mediaType: 'audio/wav',
+          providerOptions: { elevenlabs },
+        });
+      return { formData, result };
+    }
+
+    it('should pass the number format and secondary language codes', async () => {
+      const { formData } = await captureFormData('scribe_v3', {
+        languageCode: 'en',
+        numbersFormat: 'words',
+        secondaryLanguageCodes: ['es', 'fr'],
+      });
+
+      expect(formData?.get('model_id')).toBe('scribe_v3');
+      expect(formData?.get('language_code')).toBe('en');
+      expect(formData?.get('numbers_format')).toBe('words');
+      expect(formData?.getAll('secondary_language_codes')).toEqual([
+        'es',
+        'fr',
+      ]);
+    });
+
+    it('should send the number format and secondary language codes for any model id', async () => {
+      const { formData, result } = await captureFormData('scribe_v2', {
+        numbersFormat: 'digits',
+        secondaryLanguageCodes: ['es'],
+      });
+
+      expect(formData?.get('model_id')).toBe('scribe_v2');
+      expect(formData?.get('numbers_format')).toBe('digits');
+      expect(formData?.getAll('secondary_language_codes')).toEqual(['es']);
+      expect(result.warnings).toEqual([]);
+    });
+
+    it('should not send the number format or secondary language codes when unset', async () => {
+      const { formData } = await captureFormData('scribe_v3', {
+        secondaryLanguageCodes: [],
+      });
+
+      expect(formData?.has('numbers_format')).toBe(false);
+      expect(formData?.has('secondary_language_codes')).toBe(false);
+    });
+
+    it.each([
+      ['without provider options', undefined, ['true']],
+      ['with empty provider options', {}, ['true']],
+      ['with an unrelated provider option', { languageCode: 'en' }, ['true']],
+      [
+        'with an unrelated option, the number format and secondary language codes',
+        {
+          languageCode: 'en',
+          numbersFormat: 'words',
+          secondaryLanguageCodes: ['es', 'fr'],
+        },
+        ['true'],
+      ],
+      ['when explicitly disabled', { diarize: false }, ['false']],
+    ])(
+      'should send diarize once %s',
+      async (_name, elevenlabsOptions, expectedDiarizeValues) => {
+        let diarizeValues: FormDataEntryValue[] | undefined;
+        const provider = createElevenLabs({
+          apiKey: 'test-api-key',
+          fetch: async (_url, init) => {
+            diarizeValues = (init!.body as FormData).getAll('diarize');
+            return Response.json(
+              JSON.parse(
+                fs.readFileSync(
+                  'src/__fixtures__/elevenlabs-transcription.json',
+                  'utf8',
+                ),
+              ),
+            );
+          },
+        });
+
+        await provider.transcription('scribe_v1').doGenerate({
+          audio: audioData,
+          mediaType: 'audio/wav',
+          providerOptions:
+            elevenlabsOptions == null
+              ? undefined
+              : { elevenlabs: elevenlabsOptions },
+        });
+
+        expect(diarizeValues).toEqual(expectedDiarizeValues);
+      },
+    );
   });
 
   describe('response headers', () => {

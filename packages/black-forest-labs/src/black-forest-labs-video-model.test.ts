@@ -11,6 +11,8 @@ const prompt = 'A white kitten chases a butterfly across a sunlit garden.';
 
 const TEST_BASE_URL = 'https://api.example.com/v1';
 const SUBMIT_URL = `${TEST_BASE_URL}/flux-3-video`;
+const FLUX_3_1_SUBMIT_URL = `${TEST_BASE_URL}/flux-3.1-video`;
+const FUTURE_MODEL_SUBMIT_URL = `${TEST_BASE_URL}/flux-3.2-video`;
 const POLL_URL = 'https://api.example.com/poll';
 const VIDEO_URL = 'https://api.example.com/output/video-001.mp4';
 const REQUEST_ID = 'req-123';
@@ -29,17 +31,19 @@ const readyResponse = {
 };
 
 function createModel({
+  modelId = 'flux-3-video',
   currentDate,
   fetch,
   pollIntervalMillis = 1,
   pollTimeoutMillis = 5000,
 }: {
+  modelId?: string;
   currentDate?: () => Date;
   fetch?: FetchFunction;
   pollIntervalMillis?: number;
   pollTimeoutMillis?: number;
 } = {}) {
-  return new BlackForestLabsVideoModel('flux-3-video', {
+  return new BlackForestLabsVideoModel(modelId, {
     provider: 'black-forest-labs.video',
     baseURL: TEST_BASE_URL,
     headers: () => ({ 'x-key': 'test-key' }),
@@ -86,6 +90,12 @@ const videoUrlFile: Experimental_VideoModelV3File = {
 describe('BlackForestLabsVideoModel', () => {
   const server = createTestServer({
     [SUBMIT_URL]: {
+      response: { type: 'json-value', body: submitResponse },
+    },
+    [FLUX_3_1_SUBMIT_URL]: {
+      response: { type: 'json-value', body: submitResponse },
+    },
+    [FUTURE_MODEL_SUBMIT_URL]: {
       response: { type: 'json-value', body: submitResponse },
     },
     [POLL_URL]: {
@@ -1032,6 +1042,35 @@ describe('BlackForestLabsVideoModel', () => {
 
       expect(server.calls).toHaveLength(0);
     });
+
+    it('should warn and omit mode, which FLUX 3 does not support', async () => {
+      const result = await createModel().doGenerate({
+        ...defaultOptions,
+        providerOptions: { blackForestLabs: { mode: 'fast' } },
+      });
+
+      expect(await requestBody()).toStrictEqual({ mode: 't2v', prompt });
+      expect(result.warnings).toStrictEqual([
+        {
+          type: 'unsupported',
+          feature: 'mode',
+          details:
+            'FLUX 3 video does not support mode. Use providerOptions.blackForestLabs.draft for a fast preview. ' +
+            'The mode option was ignored.',
+        },
+      ]);
+    });
+
+    it('should reject a resolution tier only FLUX 3.1 supports', async () => {
+      await expect(
+        createModel().doGenerate({
+          ...defaultOptions,
+          providerOptions: { blackForestLabs: { resolution: 'uhd' } },
+        }),
+      ).rejects.toThrow('invalid blackForestLabs provider options');
+
+      expect(server.calls).toHaveLength(0);
+    });
   });
 
   describe('unsupported call options', () => {
@@ -1061,6 +1100,215 @@ describe('BlackForestLabsVideoModel', () => {
             'FLUX 3 video generates a single video per call. Only 1 video will be generated.',
         },
       ]);
+    });
+  });
+
+  describe('FLUX 3.1 video', () => {
+    const createFlux31Model = () => createModel({ modelId: 'flux-3.1-video' });
+
+    it('should submit text-to-video without the FLUX 3 task mode', async () => {
+      const result = await createFlux31Model().doGenerate({
+        ...defaultOptions,
+      });
+
+      expect(server.calls[0].requestUrl).toBe(FLUX_3_1_SUBMIT_URL);
+      expect(await requestBody()).toStrictEqual({ prompt });
+      expect(result.warnings).toStrictEqual([]);
+    });
+
+    it('should send mode, the uhd tier, and the 9:21 aspect ratio', async () => {
+      const result = await createFlux31Model().doGenerate({
+        ...defaultOptions,
+        aspectRatio: '9:21',
+        duration: 6,
+        providerOptions: {
+          blackForestLabs: {
+            mode: 'fast',
+            resolution: 'uhd',
+            safetyTolerance: 6,
+          },
+        },
+      });
+
+      expect(await requestBody()).toStrictEqual({
+        prompt,
+        mode: 'fast',
+        aspect_ratio: '9:21',
+        duration: 6,
+        resolution: 'uhd',
+        safety_tolerance: 6,
+      });
+      expect(result.warnings).toStrictEqual([]);
+    });
+
+    // Tiers keep their pixel count across aspect ratios, so the shorter side
+    // alone would put 1:1 fhd (1440 x 1440) in qhd.
+    it.each([
+      ['1440x1440', 'fhd'],
+      ['2560x1440', 'qhd'],
+    ])(
+      'should map %s onto %s by pixel count without warning',
+      async (size, tier) => {
+        const result = await createFlux31Model().doGenerate({
+          ...defaultOptions,
+          resolution: size as `${number}x${number}`,
+        });
+
+        expect(await requestBody()).toMatchObject({ resolution: tier });
+        expect(result.warnings).toStrictEqual([]);
+      },
+    );
+
+    it('should snap a size to the tier nearest its pixel count and report it', async () => {
+      const result = await createFlux31Model().doGenerate({
+        ...defaultOptions,
+        resolution: '1920x1088',
+      });
+
+      expect(await requestBody()).toMatchObject({ resolution: 'fhd' });
+      expect(result.warnings).toStrictEqual([
+        {
+          type: 'compatibility',
+          feature: 'resolution',
+          details:
+            'FLUX 3.1 video renders at "hd", "fhd", "qhd", or "uhd"; the requested resolution "1920x1088" was mapped to "fhd".',
+        },
+      ]);
+    });
+
+    it('should send an image as the start frame', async () => {
+      await createFlux31Model().doGenerate({
+        ...defaultOptions,
+        image: { type: 'file', mediaType: 'image/png', data: 'YWJj' },
+      });
+
+      expect(await requestBody()).toStrictEqual({
+        prompt,
+        start_frame: 'YWJj',
+      });
+    });
+
+    it('should drop a last_frame and warn', async () => {
+      const result = await createFlux31Model().doGenerate({
+        ...defaultOptions,
+        frameImages: [
+          { frameType: 'first_frame', image: imageUrlFile },
+          { frameType: 'last_frame', image: lastImageUrlFile },
+        ],
+      });
+
+      expect(await requestBody()).toStrictEqual({
+        prompt,
+        start_frame: imageUrlFile.url,
+      });
+      expect(result.warnings).toStrictEqual([
+        {
+          type: 'unsupported',
+          feature: 'frameImages',
+          details:
+            'FLUX 3.1 video does not support a last_frame. The last_frame was ignored.',
+        },
+      ]);
+    });
+
+    it('should send typed references in order, with inline data as a data URI', async () => {
+      const result = await createFlux31Model().doGenerate({
+        ...defaultOptions,
+        inputReferences: [
+          imageUrlFile,
+          videoUrlFile,
+          {
+            type: 'file',
+            mediaType: 'audio/mpeg',
+            data: new Uint8Array([97, 98, 99]),
+          },
+        ],
+      });
+
+      expect(await requestBody()).toStrictEqual({
+        prompt,
+        references: [
+          { type: 'image', url: imageUrlFile.url },
+          { type: 'video', url: videoUrlFile.url },
+          { type: 'audio', base64: 'data:audio/mpeg;base64,YWJj' },
+        ],
+      });
+      expect(result.warnings).toStrictEqual([]);
+    });
+
+    it('should send a reference without a mediaType as an image and warn', async () => {
+      const result = await createFlux31Model().doGenerate({
+        ...defaultOptions,
+        inputReferences: [
+          { type: 'url', url: 'https://cdn.example.com/untyped' },
+        ],
+      });
+
+      expect(await requestBody()).toStrictEqual({
+        prompt,
+        references: [{ type: 'image', url: 'https://cdn.example.com/untyped' }],
+      });
+      expect(result.warnings).toStrictEqual([
+        {
+          type: 'compatibility',
+          feature: 'inputReferences',
+          details:
+            'FLUX 3.1 video needs the type of each reference, so the reference with no mediaType was sent as an image. ' +
+            'Pass { url, mediaType } to send a video or audio reference.',
+        },
+      ]);
+    });
+
+    it('should keep the start frame and drop references when both are given', async () => {
+      const result = await createFlux31Model().doGenerate({
+        ...defaultOptions,
+        image: imageUrlFile,
+        inputReferences: [videoUrlFile],
+      });
+
+      expect(await requestBody()).toStrictEqual({
+        prompt,
+        start_frame: imageUrlFile.url,
+      });
+      expect(result.warnings).toStrictEqual([
+        {
+          type: 'unsupported',
+          feature: 'inputReferences',
+          details:
+            'FLUX 3.1 video cannot combine a start frame with references. The references were ignored.',
+        },
+      ]);
+    });
+
+    it('should warn about FLUX 3 options and disabled audio without sending them', async () => {
+      const result = await createFlux31Model().doGenerate({
+        ...defaultOptions,
+        generateAudio: false,
+        providerOptions: {
+          blackForestLabs: {
+            keyframes: ['https://cdn.example.com/a.png'],
+            draft: true,
+            draftCache: 'YmluYXJ5',
+          },
+        },
+      });
+
+      expect(await requestBody()).toStrictEqual({ prompt });
+      expect(
+        result.warnings.map(warning =>
+          'feature' in warning ? warning.feature : warning.type,
+        ),
+      ).toStrictEqual(['generateAudio', 'keyframes', 'draft', 'draftCache']);
+    });
+
+    it('should use the FLUX 3.1 request format for unknown model IDs', async () => {
+      await createModel({ modelId: 'flux-3.2-video' }).doGenerate({
+        ...defaultOptions,
+        providerOptions: { blackForestLabs: { mode: 'fast' } },
+      });
+
+      expect(server.calls[0].requestUrl).toBe(FUTURE_MODEL_SUBMIT_URL);
+      expect(await requestBody()).toStrictEqual({ prompt, mode: 'fast' });
     });
   });
 

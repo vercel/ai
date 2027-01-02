@@ -17,6 +17,7 @@ export type MoonshotAIChatModelId =
   | 'kimi-k3'
   | 'kimi-k3.1-pro'
   | 'kimi-k3.1-pro-highspeed'
+  | 'kimi-k3.2-flash'
   | (string & {});
 
 export function isMoonshotAIKimiModel(modelId: MoonshotAIChatModelId): boolean {
@@ -42,7 +43,8 @@ export function getMoonshotAIModelFamily(
   if (
     modelId === 'kimi-k3' ||
     modelId === 'kimi-k3.1-pro' ||
-    modelId === 'kimi-k3.1-pro-highspeed'
+    modelId === 'kimi-k3.1-pro-highspeed' ||
+    modelId === 'kimi-k3.2-flash'
   ) {
     return 'kimi-k3';
   }
@@ -73,10 +75,13 @@ export const moonshotaiLanguageModelOptions = lazySchema(() =>
       topLogprobs: z.number().int().min(0).max(20).optional(),
 
       /**
-       * Reasoning effort for Kimi K3. Supports `low`, `high`, and `max`;
-       * defaults to `max`.
+       * Reasoning effort for Kimi K3. Kimi K3 and K3.1 support `low`, `high`,
+       * and `max`; Kimi K3.2 Flash also supports `medium` and `xhigh`.
+       * Defaults to `max`.
        */
-      reasoningEffort: z.enum(['low', 'high', 'max']).optional(),
+      reasoningEffort: z
+        .enum(['low', 'medium', 'high', 'xhigh', 'max'])
+        .optional(),
 
       /**
        * Static predicted content that can accelerate responses when much of the
@@ -163,7 +168,7 @@ export type MoonshotAILanguageModelOptions = {
   topLogprobs?: number;
 
   /** Reasoning effort for Kimi K3. */
-  reasoningEffort?: 'low' | 'high' | 'max';
+  reasoningEffort?: 'low' | 'medium' | 'high' | 'xhigh' | 'max';
 
   /**
    * Static predicted content that can accelerate responses when much of the

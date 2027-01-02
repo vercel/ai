@@ -1,5 +1,97 @@
 # @ai-sdk/amazon-bedrock
 
+## 4.0.230
+
+### Patch Changes
+
+- Updated dependencies [7d6f745]
+  - @ai-sdk/openai@3.0.151
+
+## 4.0.229
+
+### Patch Changes
+
+- b741463: Fix Claude Opus and Sonnet 5.6 rejecting strict tool schemas with unsupported keywords. The providers preserve supported constraints and warn when they adapt a schema. Use Zod or a `jsonSchema` validator to enforce the original constraints locally.
+- Updated dependencies [b741463]
+  - @ai-sdk/anthropic@3.0.150
+
+## 4.0.228
+
+### Patch Changes
+
+- a07b1e8: Add Claude Opus 5.6 and Sonnet 5.6 with adaptive thinking and automatic recovery from thinking prefix mismatches. Support streaming titles and estimated thinking tokens. Preserve strict tool input constraints on Anthropic and Bedrock Converse and prevent failed schema enforcement from returning executable tool calls.
+- Updated dependencies [a07b1e8]
+  - @ai-sdk/anthropic@3.0.149
+
+## 4.0.227
+
+### Patch Changes
+
+- Updated dependencies [ec5ec0e]
+- Updated dependencies [6ab4428]
+  - @ai-sdk/openai@3.0.150
+
+## 4.0.226
+
+### Patch Changes
+
+- Updated dependencies [e2da4bf]
+- Updated dependencies [1813680]
+- Updated dependencies [54d2aab]
+  - @ai-sdk/openai@3.0.149
+
+## 4.0.225
+
+### Patch Changes
+
+- Updated dependencies [c656c49]
+  - @ai-sdk/anthropic@3.0.148
+
+## 4.0.224
+
+### Patch Changes
+
+- Updated dependencies [09db2ee]
+  - @ai-sdk/anthropic@3.0.147
+
+## 4.0.223
+
+### Patch Changes
+
+- Updated dependencies [d97e656]
+  - @ai-sdk/openai@3.0.148
+
+## 4.0.222
+
+### Patch Changes
+
+- 13b4d87: feat(amazon-bedrock): add Amazon Ergo 1.0 (`us.amazon.ergo-1.0`, `global.amazon.ergo-1.0`) on the Converse API. `reasoningConfig.maxReasoningEffort` is sent as `reasoning.effort`, and the `temperature`, `topP`, and `stopSequences` settings that the model rejects are removed with a warning.
+
+## 4.0.221
+
+### Patch Changes
+
+- Updated dependencies [dcfd6e6]
+  - @ai-sdk/anthropic@3.0.146
+
+## 4.0.220
+
+### Patch Changes
+
+- Updated dependencies [9e7f32b]
+  - @ai-sdk/provider-utils@4.0.69
+  - @ai-sdk/openai@3.0.147
+  - @ai-sdk/anthropic@3.0.145
+
+## 4.0.219
+
+### Patch Changes
+
+- Updated dependencies [ca77a27]
+  - @ai-sdk/provider-utils@4.0.68
+  - @ai-sdk/anthropic@3.0.144
+  - @ai-sdk/openai@3.0.146
+
 ## 4.0.218
 
 ### Patch Changes

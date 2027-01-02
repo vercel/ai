@@ -985,8 +985,8 @@ describe('doGenerate', () => {
   const TEST_URL_GEMINI_4_HYDROGEN =
     'https://generativelanguage.googleapis.com/v1beta/models/gemini-4-hydrogen:generateContent';
 
-  const TEST_URL_GEMINI_4_HYDROGEN_EAP =
-    'https://generativelanguage.googleapis.com/v1beta/models/gemini-4-hydrogen-eap:generateContent';
+  const TEST_URL_GEMINI_4_HYDROGEN_001 =
+    'https://generativelanguage.googleapis.com/v1beta/models/gemini-4-hydrogen-001:generateContent';
 
   const TEST_URL_GEMINI_4_NEON =
     'https://generativelanguage.googleapis.com/v1beta/models/gemini-4-neon:generateContent';
@@ -1020,7 +1020,7 @@ describe('doGenerate', () => {
 
   const server = createTestServer({
     [TEST_URL_GEMINI_PRO]: {},
-    [TEST_URL_GEMINI_4_HYDROGEN_EAP]: {},
+    [TEST_URL_GEMINI_4_HYDROGEN_001]: {},
     [TEST_URL_GEMINI_4_HYDROGEN]: {},
     [TEST_URL_GEMINI_4_NEON]: {},
     [TEST_URL_GEMINI_2_0_PRO]: {},
@@ -1044,7 +1044,7 @@ describe('doGenerate', () => {
       url?:
         | typeof TEST_URL_GEMINI_PRO
         | typeof TEST_URL_GEMINI_4_HYDROGEN
-        | typeof TEST_URL_GEMINI_4_HYDROGEN_EAP
+        | typeof TEST_URL_GEMINI_4_HYDROGEN_001
         | typeof TEST_URL_GEMINI_4_NEON
         | typeof TEST_URL_GEMINI_2_0_PRO
         | typeof TEST_URL_GEMINI_2_0_FLASH_EXP
@@ -2684,6 +2684,47 @@ describe('doGenerate', () => {
         locale: { type: 'string', enum: ['de', 'en'] },
       },
       required: ['locale'],
+    });
+  });
+
+  it('should keep constraints in tool parameters but not in response schemas', async () => {
+    prepareJsonFixtureResponse('google-text');
+
+    const schema: JSONSchema7 = {
+      type: 'object',
+      properties: {
+        pages: {
+          type: 'array',
+          maxItems: 16,
+          items: { type: 'integer', minimum: 1 },
+        },
+      },
+      required: ['pages'],
+    };
+
+    await model.doGenerate({
+      tools: [{ type: 'function', name: 'read_pages', inputSchema: schema }],
+      responseFormat: { type: 'json', schema },
+      prompt: TEST_PROMPT,
+    });
+
+    const requestBody = await server.calls[0].requestBodyJson;
+
+    expect(requestBody.tools[0].functionDeclarations[0].parameters).toEqual({
+      type: 'object',
+      properties: {
+        pages: {
+          type: 'array',
+          maxItems: 16,
+          items: { type: 'integer', minimum: 1 },
+        },
+      },
+      required: ['pages'],
+    });
+    expect(requestBody.generationConfig.responseSchema).toEqual({
+      type: 'object',
+      properties: { pages: { type: 'array', items: { type: 'integer' } } },
+      required: ['pages'],
     });
   });
 
@@ -4616,6 +4657,34 @@ describe('doGenerate', () => {
     });
   });
 
+  it('should pass imageConfig.background, imageConfig.task and an 8K imageSize', async () => {
+    prepareJsonFixtureResponse('google-text');
+
+    const result = await model.doGenerate({
+      prompt: TEST_PROMPT,
+      providerOptions: {
+        google: {
+          imageConfig: {
+            imageSize: '8K',
+            background: 'TRANSPARENT',
+            task: 'UPSCALE',
+          },
+        },
+      },
+    });
+
+    expect(await server.calls[0].requestBodyJson).toMatchObject({
+      generationConfig: {
+        imageConfig: {
+          imageSize: '8K',
+          background: 'TRANSPARENT',
+          task: 'UPSCALE',
+        },
+      },
+    });
+    expect(result.warnings).toEqual([]);
+  });
+
   it('should pass imageConfig with both aspectRatio and imageSize', async () => {
     prepareJsonFixtureResponse('google-text');
 
@@ -5147,7 +5216,7 @@ describe('doGenerate', () => {
 
   it.each([
     ['gemini-4-hydrogen', TEST_URL_GEMINI_4_HYDROGEN],
-    ['gemini-4-hydrogen-eap', TEST_URL_GEMINI_4_HYDROGEN_EAP],
+    ['gemini-4-hydrogen-001', TEST_URL_GEMINI_4_HYDROGEN_001],
     ['gemini-4-neon', TEST_URL_GEMINI_4_NEON],
   ] as const)(
     'should pass thinkingLevel "xhigh" for %s',
@@ -5825,6 +5894,113 @@ describe('doStream', () => {
 
       const expectedInput =
         '{"id":"x","emptyArr":[],"emptyObj":{},"nested":{"tags":[]},"zero":0}';
+      expect(inputDeltas.map(e => e.delta).join('')).toBe(expectedInput);
+      expect(toolCalls.map(c => c.input)).toEqual([expectedInput]);
+    });
+
+    it('should treat trailing {} object terminators in streamed function call arguments as end of object', async () => {
+      const functionCallChunk = (functionCall: Record<string, unknown>) => ({
+        candidates: [{ content: { role: 'model', parts: [{ functionCall }] } }],
+      });
+
+      server.urls[TEST_URL_GEMINI_PRO].response = {
+        type: 'stream-chunks',
+        chunks: [
+          functionCallChunk({ name: 't', willContinue: true }),
+          functionCallChunk({
+            partialArgs: [
+              {
+                jsonPath: '$.destination.to',
+                stringValue: 'board',
+                willContinue: true,
+              },
+            ],
+            willContinue: true,
+          }),
+          functionCallChunk({
+            partialArgs: [{ jsonPath: '$.destination.to', stringValue: '' }],
+            willContinue: true,
+          }),
+          functionCallChunk({
+            partialArgs: [{ jsonPath: '$.destination{}' }],
+            willContinue: true,
+          }),
+          functionCallChunk({
+            partialArgs: [
+              {
+                jsonPath: '$.items[0].name',
+                stringValue: 'a',
+                willContinue: true,
+              },
+            ],
+            willContinue: true,
+          }),
+          functionCallChunk({
+            partialArgs: [{ jsonPath: '$.items[0].name', stringValue: '' }],
+            willContinue: true,
+          }),
+          functionCallChunk({
+            partialArgs: [{ jsonPath: '$.items[0]{}' }],
+            willContinue: true,
+          }),
+          functionCallChunk({
+            partialArgs: [{ jsonPath: '$.options{}' }],
+            willContinue: true,
+          }),
+          functionCallChunk({
+            partialArgs: [
+              {
+                jsonPath: '$.prompt',
+                stringValue: 'a fox',
+                willContinue: true,
+              },
+            ],
+            willContinue: true,
+          }),
+          functionCallChunk({
+            partialArgs: [{ jsonPath: '$.prompt', stringValue: '' }],
+          }),
+          {
+            candidates: [
+              {
+                content: { role: 'model', parts: [{ text: '' }] },
+                finishReason: 'STOP',
+              },
+            ],
+          },
+        ].map(chunk => `data: ${JSON.stringify(chunk)}\n\n`),
+      };
+
+      const vertexModel = new GoogleGenerativeAILanguageModel('gemini-pro', {
+        provider: 'google.vertex.chat',
+        baseURL: 'https://generativelanguage.googleapis.com/v1beta',
+        headers: { 'x-goog-api-key': 'test-api-key' },
+        generateId: () => 'test-id',
+      });
+
+      const { stream } = await vertexModel.doStream({
+        prompt: TEST_PROMPT,
+        includeRawChunks: false,
+        tools: [
+          {
+            type: 'function',
+            name: 't',
+            inputSchema: { type: 'object', properties: {} },
+          },
+        ],
+        providerOptions: {
+          vertex: {
+            streamFunctionCallArguments: true,
+          },
+        },
+      });
+
+      const events = await convertReadableStreamToArray(stream);
+      const inputDeltas = events.filter(e => e.type === 'tool-input-delta');
+      const toolCalls = events.filter(e => e.type === 'tool-call');
+
+      const expectedInput =
+        '{"destination":{"to":"board"},"items":[{"name":"a"}],"options":{},"prompt":"a fox"}';
       expect(inputDeltas.map(e => e.delta).join('')).toBe(expectedInput);
       expect(toolCalls.map(c => c.input)).toEqual([expectedInput]);
     });

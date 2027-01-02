@@ -38,9 +38,39 @@ describe('GoogleJSONAccumulator', () => {
           "currentJSON": {
             "location": "Boston, MA",
           },
-          "textDelta": ", MA",
+          "textDelta": ", MA"",
         }
       `);
+    });
+
+    it('should close a continued string on its final chunk', () => {
+      const accumulator = new GoogleJSONAccumulator();
+
+      accumulator.processPartialArgs([
+        { jsonPath: '$.location', stringValue: 'Bos', willContinue: true },
+      ]);
+
+      const finalChunkResult = accumulator.processPartialArgs([
+        { jsonPath: '$.location', stringValue: 'ton' },
+      ]);
+
+      expect(finalChunkResult.textDelta).toBe('ton"');
+      expect(accumulator.finalize().closingDelta).toBe('}');
+    });
+
+    it('should close a continued string on an empty final chunk', () => {
+      const accumulator = new GoogleJSONAccumulator();
+
+      accumulator.processPartialArgs([
+        { jsonPath: '$.location', stringValue: 'Boston', willContinue: true },
+      ]);
+
+      const finalChunkResult = accumulator.processPartialArgs([
+        { jsonPath: '$.location', stringValue: '' },
+      ]);
+
+      expect(finalChunkResult.textDelta).toBe('"');
+      expect(accumulator.finalize().closingDelta).toBe('}');
     });
 
     it('should accumulate a complete string arg (no willContinue)', () => {
@@ -176,7 +206,7 @@ describe('GoogleJSONAccumulator', () => {
           "currentJSON": {
             "query": "Boston "Logan"",
           },
-          "textDelta": "gan\\"",
+          "textDelta": "gan\\""",
         }
       `);
     });
@@ -560,7 +590,7 @@ describe('GoogleJSONAccumulator', () => {
               ],
             },
           },
-          "textDelta": " to 375°F.",
+          "textDelta": " to 375°F."",
         }
       `);
     });
@@ -727,6 +757,51 @@ describe('GoogleJSONAccumulator', () => {
       expect(result.text).toBe(result.finalJSON);
     });
 
+    it('should treat a path ending in {} as the end of an object', () => {
+      const result = accumulate([
+        [
+          {
+            jsonPath: '$.destination.to',
+            stringValue: 'board',
+            willContinue: true,
+          },
+        ],
+        [{ jsonPath: '$.destination.to', stringValue: '' }],
+        [{ jsonPath: '$.destination{}' }],
+        [{ jsonPath: '$.items[0].name', stringValue: 'a', willContinue: true }],
+        [{ jsonPath: '$.items[0].name', stringValue: '' }],
+        [{ jsonPath: '$.items[0]{}' }],
+        [{ jsonPath: '$.options{}' }],
+        [{ jsonPath: '$.prompt', stringValue: 'a fox', willContinue: true }],
+        [{ jsonPath: '$.prompt', stringValue: '' }],
+      ]);
+
+      expect(result.finalJSON).toBe(
+        '{"destination":{"to":"board"},"items":[{"name":"a"}],"options":{},"prompt":"a fox"}',
+      );
+      expect(result.text).toBe(result.finalJSON);
+    });
+
+    it('should handle nested empty objects and empty objects inside arrays terminated with {}', () => {
+      const result = accumulate([
+        [{ jsonPath: '$.nested.empty{}' }],
+        [{ jsonPath: '$.nested{}' }],
+        [{ jsonPath: '$.items[0]{}' }],
+        [{ jsonPath: '$.items[1]{}' }],
+        [{ jsonPath: '$.items[]' }],
+      ]);
+
+      expect(result.finalJSON).toBe('{"nested":{"empty":{}},"items":[{},{}]}');
+      expect(result.text).toBe(result.finalJSON);
+    });
+
+    it('should not strip {} from paths that carry a value', () => {
+      const result = accumulate([[{ jsonPath: '$.key{}', stringValue: 'a' }]]);
+
+      expect(result.finalJSON).toBe('{"key{}":"a"}');
+      expect(result.text).toBe(result.finalJSON);
+    });
+
     it('should ignore a string terminator', () => {
       const result = accumulate([
         [{ jsonPath: '$.location', stringValue: 'Boston', willContinue: true }],
@@ -735,6 +810,21 @@ describe('GoogleJSONAccumulator', () => {
 
       expect(result.finalJSON).toBe('{"location":"Boston"}');
       expect(result.text).toBe(result.finalJSON);
+    });
+
+    it('should close a continued string on a string terminator', () => {
+      const accumulator = new GoogleJSONAccumulator();
+
+      accumulator.processPartialArgs([
+        { jsonPath: '$.location', stringValue: 'Boston', willContinue: true },
+      ]);
+
+      const terminatorResult = accumulator.processPartialArgs([
+        { jsonPath: '$.location' },
+      ]);
+
+      expect(terminatorResult.textDelta).toBe('"');
+      expect(accumulator.finalize().closingDelta).toBe('}');
     });
 
     it('should continue into an empty container when children follow', () => {
@@ -755,6 +845,7 @@ describe('GoogleJSONAccumulator', () => {
       const result = accumulate([
         [{ jsonPath: '$' }],
         [{ jsonPath: '$[]' }],
+        [{ jsonPath: '${}' }],
         [{ jsonPath: '$.id', stringValue: 'x' }],
       ]);
 
@@ -818,7 +909,7 @@ describe('GoogleJSONAccumulator', () => {
 
       expect(accumulator.finalize()).toMatchInlineSnapshot(`
         {
-          "closingDelta": ""}",
+          "closingDelta": "}",
           "finalJSON": "{"location":"Boston, MA"}",
         }
       `);

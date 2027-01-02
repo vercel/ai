@@ -106,6 +106,9 @@
       "path": "../../packages/hume"
     },
     {
+      "path": "../../packages/inworld"
+    },
+    {
       "path": "../../packages/klingai"
     },
     {
@@ -149,6 +152,9 @@
     },
     {
       "path": "../../packages/revai"
+    },
+    {
+      "path": "../../packages/subquadratic"
     },
     {
       "path": "../../packages/tencent"

@@ -24,7 +24,7 @@ export type DeepgramTranscriptionAPITypes = {
 
   // Search and keywords
   search?: string;
-  keyterm?: string;
+  keyterm?: string | string[];
 
   // Speaker-related features
   diarize?: boolean;
@@ -33,4 +33,6 @@ export type DeepgramTranscriptionAPITypes = {
 
   // Miscellaneous
   filler_words?: boolean;
+  mip_opt_out?: boolean;
+  redact_usage?: boolean;
 };

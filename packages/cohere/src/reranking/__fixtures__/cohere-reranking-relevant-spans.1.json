@@ -1,0 +1,44 @@
+{
+  "id": "cc21c65d-cb9a-4cb3-aaff-5e2ff748c2b1",
+  "results": [
+    {
+      "index": 3,
+      "relevance_score": 0.85431355,
+      "relevant_spans": [
+        {
+          "start": 0,
+          "end": 139,
+          "score": 0.9983893
+        },
+        {
+          "start": 139,
+          "end": 165,
+          "score": 0.35565758
+        }
+      ]
+    },
+    {
+      "index": 0,
+      "relevance_score": 0.08602107,
+      "relevant_spans": [
+        {
+          "start": 0,
+          "end": 64,
+          "score": 0.29988983
+        }
+      ]
+    },
+    {
+      "index": 4,
+      "relevance_score": 0.04298833
+    }
+  ],
+  "meta": {
+    "api_version": {
+      "version": "2"
+    },
+    "billed_units": {
+      "input_tokens": 184
+    }
+  }
+}

@@ -27,11 +27,13 @@ export type AnthropicMessagesModelId =
   | 'claude-opus-4-8'
   | 'claude-opus-5'
   | 'claude-opus-5-5'
+  | 'claude-opus-5-6'
   | 'claude-fable-5'
   | 'claude-fable-5-1'
   | 'claude-fable-5-2'
   | 'claude-sonnet-5'
   | 'claude-sonnet-5-5'
+  | 'claude-sonnet-5-6'
   | (string & {});
 
 /**
@@ -174,6 +176,16 @@ export const anthropicLanguageModelOptions = lazySchema(() => {
       sendReasoning: z.boolean().optional(),
 
       /**
+       * Keep a system message that follows user or assistant messages in the
+       * `messages` array, even when no system message comes before it. By
+       * default the first system message becomes the top-level `system`
+       * prompt wherever it appears, which models without mid-conversation
+       * system message support require. Enable this only for models that
+       * support mid-conversation system messages.
+       */
+      midConversationSystemMessages: z.boolean().optional(),
+
+      /**
        * Allow tool definitions supplied by value in system-message tool changes.
        * Defaults to false. Enable only for server-controlled messages: inline
        * definitions can add tools or replace their configured restrictions.
@@ -215,12 +227,16 @@ export const anthropicLanguageModelOptions = lazySchema(() => {
               /**
                * Controls whether thinking content is included in the response.
                * - `"omitted"`: Thinking blocks are present but text is empty (default for Opus 4.7+).
-               * - `"summarized"`: Thinking content is returned. Required to see reasoning output.
+               * - `"summarized"`: Opus and Sonnet 5.6 return each summary at the end of its block.
+               * - `"titles"`: Stream short titles and estimated token counts on Opus and Sonnet 5.6.
                * - `"updates"`: Thinking updates are returned between tool calls.
                */
-              display: z.enum(['omitted', 'summarized', 'updates']).optional(),
+              display: z
+                .enum(['omitted', 'summarized', 'updates', 'titles'])
+                .optional(),
               /**
                * Controls how thinking blocks are bound to an assistant prefix.
+               * Defaults to `drop_block` on Opus and Sonnet 5.6.
                *
                * Requires the `thinking-binding-controls-2026-08-01` beta,
                * which is added automatically.
@@ -344,7 +360,8 @@ export const anthropicLanguageModelOptions = lazySchema(() => {
        * and tool calls. On models that always use adaptive thinking
        * (e.g. `claude-opus-5-5`), effort is the main lever for latency and cost.
        *
-       * The API default is `high` for most models and `medium` for `claude-opus-5-5`.
+       * The API default is `high` for most models and `medium` for
+       * `claude-opus-5-5` and `claude-sonnet-5-6`.
        */
       effort: z.enum(['low', 'medium', 'high', 'xhigh', 'max']).optional(),
 
@@ -365,7 +382,8 @@ export const anthropicLanguageModelOptions = lazySchema(() => {
 
       /**
        * Enable fast mode for faster inference (2.5x faster output token speeds).
-       * Only supported with claude-opus-4-6.
+       * Supported with claude-opus-4-6, claude-opus-4-8, claude-opus-5,
+       * claude-opus-5-5, claude-opus-5-6, and claude-fable-5-2.
        */
       speed: z.enum(['fast', 'standard']).optional(),
 

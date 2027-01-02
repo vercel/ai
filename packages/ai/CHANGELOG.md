@@ -1,5 +1,164 @@
 # ai
 
+## 6.0.356
+
+### Patch Changes
+
+- Updated dependencies [47f9262]
+  - @ai-sdk/gateway@3.0.261
+
+## 6.0.355
+
+### Patch Changes
+
+- 73e67bb: fix(ai): index tool parts in `processUIMessageStream` to avoid quadratic lookup cost during tool approval replay
+- Updated dependencies [e93bd34]
+  - @ai-sdk/gateway@3.0.260
+
+## 6.0.354
+
+### Patch Changes
+
+- Updated dependencies [40353e3]
+- Updated dependencies [a709691]
+  - @ai-sdk/gateway@3.0.259
+
+## 6.0.353
+
+### Patch Changes
+
+- Updated dependencies [ec80eb2]
+  - @ai-sdk/gateway@3.0.258
+
+## 6.0.352
+
+### Patch Changes
+
+- Updated dependencies [a07b1e8]
+- Updated dependencies [b2c4008]
+  - @ai-sdk/gateway@3.0.257
+
+## 6.0.351
+
+### Patch Changes
+
+- Updated dependencies [3782c36]
+- Updated dependencies [b2e6b41]
+  - @ai-sdk/gateway@3.0.256
+
+## 6.0.350
+
+### Patch Changes
+
+- Updated dependencies [fd93597]
+  - @ai-sdk/gateway@3.0.255
+
+## 6.0.349
+
+### Patch Changes
+
+- Updated dependencies [d54e919]
+  - @ai-sdk/gateway@3.0.254
+
+## 6.0.348
+
+### Patch Changes
+
+- Updated dependencies [95151e5]
+- Updated dependencies [a121a74]
+  - @ai-sdk/gateway@3.0.253
+
+## 6.0.347
+
+### Patch Changes
+
+- Updated dependencies [1813680]
+- Updated dependencies [597c2f4]
+  - @ai-sdk/gateway@3.0.252
+
+## 6.0.346
+
+### Patch Changes
+
+- Updated dependencies [ea7865f]
+  - @ai-sdk/gateway@3.0.251
+
+## 6.0.345
+
+### Patch Changes
+
+- Updated dependencies [4b5bd3e]
+  - @ai-sdk/gateway@3.0.250
+
+## 6.0.344
+
+### Patch Changes
+
+- Updated dependencies [dfd9d03]
+  - @ai-sdk/gateway@3.0.249
+
+## 6.0.343
+
+### Patch Changes
+
+- Updated dependencies [7f6afa5]
+- Updated dependencies [4c777ee]
+  - @ai-sdk/gateway@3.0.248
+
+## 6.0.342
+
+### Patch Changes
+
+- Updated dependencies [16d18b9]
+- Updated dependencies [12d1873]
+  - @ai-sdk/gateway@3.0.247
+
+## 6.0.341
+
+### Patch Changes
+
+- Updated dependencies [929eba0]
+  - @ai-sdk/gateway@3.0.246
+
+## 6.0.340
+
+### Patch Changes
+
+- Updated dependencies [0e66e3e]
+  - @ai-sdk/gateway@3.0.245
+
+## 6.0.339
+
+### Patch Changes
+
+- Updated dependencies [0ba4941]
+- Updated dependencies [2b42bf5]
+  - @ai-sdk/gateway@3.0.244
+
+## 6.0.338
+
+### Patch Changes
+
+- Updated dependencies [9e7f32b]
+  - @ai-sdk/provider-utils@4.0.69
+  - @ai-sdk/gateway@3.0.243
+
+## 6.0.337
+
+### Patch Changes
+
+- Updated dependencies [ca77a27]
+- Updated dependencies [3b63291]
+  - @ai-sdk/provider-utils@4.0.68
+  - @ai-sdk/gateway@3.0.242
+
+## 6.0.336
+
+### Patch Changes
+
+- Updated dependencies [b2e515b]
+  - @ai-sdk/gateway@3.0.241
+
 ## 6.0.335
 
 ### Patch Changes

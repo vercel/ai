@@ -1,0 +1,98 @@
+{
+  "id": "59aaac35-4af7-4d78-8b8d-70275f339eab",
+  "message": {
+    "role": "assistant",
+    "content": [
+      {
+        "type": "text",
+        "text": "Hello! It's great to connect with"
+      }
+    ]
+  },
+  "finish_reason": "MAX_TOKENS",
+  "usage": {
+    "billed_units": {
+      "input_tokens": 3,
+      "output_tokens": 8
+    },
+    "tokens": {
+      "input_tokens": 203,
+      "output_tokens": 8
+    },
+    "cached_tokens": 192
+  },
+  "logprobs": [
+    {
+      "text": "Hello",
+      "token_ids": [
+        28339
+      ],
+      "logprobs": [
+        -0.20925146
+      ]
+    },
+    {
+      "text": "!",
+      "token_ids": [
+        8
+      ],
+      "logprobs": [
+        -0.76003593
+      ]
+    },
+    {
+      "text": " It",
+      "token_ids": [
+        2332
+      ],
+      "logprobs": [
+        -0.35428324
+      ]
+    },
+    {
+      "text": "'s",
+      "token_ids": [
+        1914
+      ],
+      "logprobs": [
+        -0.00050567713
+      ]
+    },
+    {
+      "text": " great",
+      "token_ids": [
+        4153
+      ],
+      "logprobs": [
+        -0.26957017
+      ]
+    },
+    {
+      "text": " to",
+      "token_ids": [
+        1726
+      ],
+      "logprobs": [
+        -5.9604633e-07
+      ]
+    },
+    {
+      "text": " connect",
+      "token_ids": [
+        8671
+      ],
+      "logprobs": [
+        -0.70860577
+      ]
+    },
+    {
+      "text": " with",
+      "token_ids": [
+        1865
+      ],
+      "logprobs": [
+        -0.0005252174
+      ]
+    }
+  ]
+}

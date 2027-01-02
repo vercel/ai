@@ -28,8 +28,9 @@ import {
 } from './black-forest-labs-api';
 import {
   blackForestLabsFlux3ImageModelOptionsSchema,
-  blackForestLabsImageModelOptionsSchema,
   blackForestLabsLatestImageModelOptionsSchema,
+  blackForestLabsImageModelOptionsSchema,
+  blackForestLabsKleinImageModelOptionsSchema,
 } from './black-forest-labs-image-model-options';
 import type {
   BlackForestLabsAspectRatio,
@@ -66,7 +67,11 @@ export class BlackForestLabsImageModel implements ImageModelV3 {
   readonly specificationVersion = 'v3';
   readonly maxImagesPerCall = 1;
 
-  private get modelApi(): 'legacy' | 'flux-3-image' | 'latest' {
+  private get modelApi():
+    | 'legacy'
+    | 'flux-3-image'
+    | 'flux-3-image-klein'
+    | 'latest' {
     if (
       this.modelId === 'flux-pro' ||
       this.modelId === 'flux-dev' ||
@@ -81,7 +86,11 @@ export class BlackForestLabsImageModel implements ImageModelV3 {
       return 'flux-3-image';
     }
 
-    // Unknown model IDs inherit the latest supported image API.
+    if (this.modelId.startsWith('flux-3-image-klein')) {
+      return 'flux-3-image-klein';
+    }
+
+    // FLUX 3.1 Image and unknown model IDs inherit the latest supported image API.
     return 'latest';
   }
 
@@ -105,11 +114,13 @@ export class BlackForestLabsImageModel implements ImageModelV3 {
   }: Parameters<ImageModelV3['doGenerate']>[0]) {
     const warnings: Array<SharedV3Warning> = [];
     const modelApi = this.modelApi;
+    const acceptsDimensions =
+      modelApi === 'flux-3-image-klein' || modelApi === 'latest';
 
     const finalAspectRatio =
       aspectRatio ?? (size ? convertSizeToAspectRatio(size) : undefined);
 
-    if (size && !aspectRatio && modelApi !== 'latest') {
+    if (size && !aspectRatio && !acceptsDimensions) {
       warnings.push({
         type: 'unsupported',
         feature: 'size',
@@ -118,7 +129,7 @@ export class BlackForestLabsImageModel implements ImageModelV3 {
             ? 'Deriving aspect_ratio from size. FLUX 3 uses the resolution provider option to select output resolution.'
             : 'Deriving aspect_ratio from size. Use the width and height provider options to specify dimensions for models that support them.',
       });
-    } else if (size && aspectRatio && modelApi !== 'latest') {
+    } else if (size && aspectRatio && !acceptsDimensions) {
       warnings.push({
         type: 'unsupported',
         feature: 'size',
@@ -134,7 +145,7 @@ export class BlackForestLabsImageModel implements ImageModelV3 {
     const bflOptions = await parseProviderOptions({
       provider: 'blackForestLabs',
       providerOptions:
-        modelApi === 'latest' && size != null
+        acceptsDimensions && size != null
           ? {
               ...providerOptions,
               blackForestLabs: {
@@ -145,11 +156,13 @@ export class BlackForestLabsImageModel implements ImageModelV3 {
             }
           : providerOptions,
       schema:
-        modelApi === 'latest'
-          ? blackForestLabsLatestImageModelOptionsSchema
-          : modelApi === 'flux-3-image'
-            ? blackForestLabsFlux3ImageModelOptionsSchema
-            : blackForestLabsImageModelOptionsSchema,
+        modelApi === 'flux-3-image-klein'
+          ? blackForestLabsKleinImageModelOptionsSchema
+          : modelApi === 'latest'
+            ? blackForestLabsLatestImageModelOptionsSchema
+            : modelApi === 'flux-3-image'
+              ? blackForestLabsFlux3ImageModelOptionsSchema
+              : blackForestLabsImageModelOptionsSchema,
     });
 
     const inputImages: string[] =
@@ -170,7 +183,7 @@ export class BlackForestLabsImageModel implements ImageModelV3 {
     }
 
     if (modelApi !== 'legacy') {
-      const hasDimensions = modelApi === 'latest' && bflOptions?.width != null;
+      const hasDimensions = acceptsDimensions && bflOptions?.width != null;
       // The endpoint uses 21:9 and 9:21 instead of their reduced forms.
       let flux3AspectRatio = hasDimensions
         ? undefined
@@ -211,29 +224,40 @@ export class BlackForestLabsImageModel implements ImageModelV3 {
           functionality: 'FLUX 3 image masks',
         });
       }
-      if (seed != null && modelApi !== 'latest') {
+      if (seed != null && modelApi !== 'flux-3-image-klein') {
         warnings.push({ type: 'unsupported', feature: 'seed' });
       }
       const supportedOptions =
         modelApi === 'latest'
           ? [
               'height',
+              'mode',
               'outputFormat',
               'pollIntervalMillis',
               'pollTimeoutMillis',
               'resolution',
               'safetyTolerance',
-              'steps',
               'width',
             ]
-          : [
-              'grounding',
-              'pollIntervalMillis',
-              'pollTimeoutMillis',
-              'resolution',
-              'safetyTolerance',
-              'version',
-            ];
+          : modelApi === 'flux-3-image-klein'
+            ? [
+                'height',
+                'outputFormat',
+                'pollIntervalMillis',
+                'pollTimeoutMillis',
+                'resolution',
+                'safetyTolerance',
+                'steps',
+                'width',
+              ]
+            : [
+                'grounding',
+                'pollIntervalMillis',
+                'pollTimeoutMillis',
+                'resolution',
+                'safetyTolerance',
+                'version',
+              ];
       for (const [key, value] of Object.entries(bflOptions ?? {})) {
         if (value != null && !supportedOptions.includes(key)) {
           warnings.push({
@@ -254,14 +278,21 @@ export class BlackForestLabsImageModel implements ImageModelV3 {
             ? {
                 width: bflOptions?.width,
                 height: bflOptions?.height,
-                seed,
-                steps: bflOptions?.steps,
+                mode: bflOptions?.mode,
                 output_format: bflOptions?.outputFormat,
               }
-            : {
-                grounding: bflOptions?.grounding,
-                version: bflOptions?.version,
-              }),
+            : modelApi === 'flux-3-image-klein'
+              ? {
+                  width: bflOptions?.width,
+                  height: bflOptions?.height,
+                  seed,
+                  steps: bflOptions?.steps,
+                  output_format: bflOptions?.outputFormat,
+                }
+              : {
+                  grounding: bflOptions?.grounding,
+                  version: bflOptions?.version,
+                }),
         },
         warnings,
         bflOptions,

@@ -1,6 +1,6 @@
 # AI SDK - Kling AI Provider
 
-The **Kling AI provider** for the [AI SDK](https://ai-sdk.dev/docs) contains video model support for the [Kling AI API](https://app.klingai.com/global/dev/document-api/quickStart/productIntroduction/overview).
+The **Kling AI provider** for the [AI SDK](https://ai-sdk.dev/docs) contains video and image model support for the [Kling AI API](https://kling.ai/document-api).
 
 > **Deploying to Vercel?** With Vercel's AI Gateway you can access Kling AI (and hundreds of models from other providers) — no additional packages, API keys, or extra cost. [Get started with AI Gateway](https://vercel.com/ai-gateway).
 
@@ -28,11 +28,54 @@ You can import the default provider instance `klingai` from `@ai-sdk/klingai`:
 import { klingai } from '@ai-sdk/klingai';
 ```
 
-## Video Models
+## Video & Image Models
 
-This provider currently supports three video generation modes: text-to-video, image-to-video, and motion control.
+This provider supports Kling 4.0+ unified video (`kling-4.5-preview`, `kling-4.0`, `kling-4.0-flash`), Kling Image 4.0 (`kling-image-4.0`), and legacy v1–v3 video modes (text-to-video, image-to-video, reference-to-video, and motion control).
 
 > **Note:** Not all options are supported by every model version and mode combination. See the [KlingAI Capability Map](https://app.klingai.com/global/dev/document-api/apiReference/model/skillsMap) for detailed compatibility.
+
+### Unified Video Generation (Kling 4.0+)
+
+Available models: `kling-4.5-preview`, `kling-4.0`, `kling-4.0-flash`
+
+Kling 4.5 Preview (`kling-4.5-preview`) supports `480p` and `1080p` resolutions, 3–45s duration (when `duration` is omitted, an explicit duration in the prompt is used, otherwise 30s), `promptMode` (`'director' | 'precision'`; `'precision'` requires Kling enterprise allowlisting and errors otherwise), text-to-video with `'adaptive'` aspect ratio, first-frame (and optional last-frame) image-to-video, and Draft Mode (`draftId`) to convert a `480p` draft into a `1080p` video (`draft-to-video` only supports `1080p` resolution; any other resolution emits an unsupported warning and is omitted).
+
+```ts
+import { klingai } from '@ai-sdk/klingai';
+import { experimental_generateVideo } from 'ai';
+
+// Text-to-video draft at 480p
+const draft = await experimental_generateVideo({
+  model: klingai.video('kling-4.5-preview'),
+  prompt: 'A quiet rainstorm over a neon-lit alley at dusk.',
+  aspectRatio: 'adaptive',
+  duration: 15,
+  providerOptions: {
+    klingai: {
+      resolution: '480p',
+      promptMode: 'director',
+    },
+  },
+});
+
+const draftId = (
+  draft.providerMetadata?.klingai as
+    | { videos?: Array<{ id: string; expiresAt?: number }> }
+    | undefined
+)?.videos?.[0]?.id;
+
+// Render the draft at 1080p
+const { videos } = await experimental_generateVideo({
+  model: klingai.video('kling-4.5-preview'),
+  prompt: '',
+  providerOptions: {
+    klingai: {
+      draftId,
+      resolution: '1080p',
+    },
+  },
+});
+```
 
 ### Text-to-Video
 

@@ -3,16 +3,20 @@ import type {
   SharedV3Warning,
 } from '@ai-sdk/provider';
 import {
+  cancelResponseBody,
   combineHeaders,
   convertBase64ToUint8Array,
-  downloadBlob,
+  DownloadError,
+  fetchWithValidatedRedirects,
   lazySchema,
   parseJSON,
   parseProviderOptions,
   postFormDataToApi,
   postToApi,
+  readResponseWithSizeLimit,
   resolve,
   zodSchema,
+  type FetchFunction,
   type InferSchema,
 } from '@ai-sdk/provider-utils';
 import { z } from 'zod/v4';
@@ -82,9 +86,10 @@ export class ProdiaVideoModel implements Experimental_VideoModelV3 {
 
     if (options.image) {
       // img2vid: multipart form-data request
-      const imageData = await resolveVideoFileData(
+      const image = await resolveVideoFile(
         options.image,
         options.abortSignal,
+        this.config.fetch,
       );
       const formData = new FormData();
       formData.append(
@@ -92,11 +97,7 @@ export class ProdiaVideoModel implements Experimental_VideoModelV3 {
         new Blob([JSON.stringify(body)], { type: 'application/json' }),
         'job.json',
       );
-      formData.append(
-        'input',
-        new Blob([imageData.bytes], { type: imageData.mediaType }),
-        'input' + getExtension(imageData.mediaType),
-      );
+      formData.append('input', image, 'input' + getExtension(image.type));
 
       const result = await postFormDataToApi({
         url: `${this.config.baseURL}/job?price=true`,
@@ -249,26 +250,48 @@ function createVideoMultipartResponseHandler() {
   };
 }
 
-async function resolveVideoFileData(
+async function resolveVideoFile(
   file: NonNullable<
     Parameters<Experimental_VideoModelV3['doGenerate']>[0]['image']
   >,
   abortSignal?: AbortSignal,
-): Promise<{ bytes: Uint8Array; mediaType: string }> {
+  fetch?: FetchFunction,
+): Promise<Blob> {
   if (file.type === 'file') {
     const data =
       typeof file.data === 'string'
         ? convertBase64ToUint8Array(file.data)
         : file.data;
-    return { bytes: data, mediaType: file.mediaType };
+    return new Blob([data], { type: file.mediaType });
   }
-  // URL type - download via downloadBlob so the user-supplied URL is routed
-  // through the SSRF guard (validateDownloadUrl) instead of being fetched
-  // directly, preventing requests to private/internal addresses.
-  const blob = await downloadBlob(file.url, { abortSignal });
-  const arrayBuffer = await blob.arrayBuffer();
-  const mediaType = blob.type || 'application/octet-stream';
-  return { bytes: new Uint8Array(arrayBuffer), mediaType };
+
+  // In v6 downloadBlob cannot use the caller's download transport.
+  const { url } = file;
+  try {
+    const response = await fetchWithValidatedRedirects({
+      url,
+      abortSignal,
+      fetch,
+    });
+    if (!response.ok) {
+      await cancelResponseBody(response);
+      throw new DownloadError({
+        url,
+        statusCode: response.status,
+        statusText: response.statusText,
+      });
+    }
+
+    const bytes = await readResponseWithSizeLimit({ response, url });
+    return new Blob([bytes], {
+      type: response.headers.get('content-type') || 'application/octet-stream',
+    });
+  } catch (error) {
+    if (DownloadError.isInstance(error)) {
+      throw error;
+    }
+    throw new DownloadError({ url, cause: error });
+  }
 }
 
 function getExtension(mediaType: string): string {

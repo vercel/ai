@@ -104,6 +104,34 @@ describe('doGenerate', () => {
     });
   });
 
+  it.each([true, false])('passes store: %s through', async store => {
+    const model = createModel('gemini-3.5-transcribe');
+
+    await model.doGenerate({
+      audio: new Uint8Array([1, 2, 3, 4]),
+      mediaType: 'audio/wav',
+      providerOptions: { google: { store } },
+    });
+
+    expect(await server.calls[0].requestBodyJson).toEqual({
+      model: 'gemini-3.5-transcribe',
+      input: [{ type: 'audio', data: 'AQIDBA==', mime_type: 'audio/wav' }],
+      store,
+    });
+  });
+
+  it('omits store when it is not set', async () => {
+    const model = createModel('gemini-3.5-transcribe');
+
+    await model.doGenerate({
+      audio: new Uint8Array([1, 2, 3, 4]),
+      mediaType: 'audio/wav',
+      providerOptions: { google: { languageCodes: ['en-US'] } },
+    });
+
+    expect(await server.calls[0].requestBodyJson).not.toHaveProperty('store');
+  });
+
   it('omits generation_config when no transcription options are set', async () => {
     const model = createModel('gemini-3.5-transcribe');
 

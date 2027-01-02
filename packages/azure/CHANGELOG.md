@@ -1,5 +1,61 @@
 # @ai-sdk/azure
 
+## 3.0.163
+
+### Patch Changes
+
+- Updated dependencies [7d6f745]
+  - @ai-sdk/openai@3.0.151
+
+## 3.0.162
+
+### Patch Changes
+
+- 902835a: fix(azure): route mai-transcribe-2.5 to the Azure Speech API
+
+## 3.0.161
+
+### Patch Changes
+
+- ec5ec0e: fix(azure): read `promptCacheBreakpoint` on messages and content parts under both `providerOptions.azure` and `providerOptions.openai` for Azure OpenAI Responses models. A breakpoint under `openai` was ignored, so it was not sent.
+- Updated dependencies [ec5ec0e]
+- Updated dependencies [6ab4428]
+  - @ai-sdk/openai@3.0.150
+
+## 3.0.160
+
+### Patch Changes
+
+- Updated dependencies [e2da4bf]
+- Updated dependencies [1813680]
+- Updated dependencies [54d2aab]
+  - @ai-sdk/openai@3.0.149
+
+## 3.0.159
+
+### Patch Changes
+
+- Updated dependencies [d97e656]
+  - @ai-sdk/openai@3.0.148
+
+## 3.0.158
+
+### Patch Changes
+
+- Updated dependencies [9e7f32b]
+  - @ai-sdk/provider-utils@4.0.69
+  - @ai-sdk/openai@3.0.147
+  - @ai-sdk/deepseek@2.0.84
+
+## 3.0.157
+
+### Patch Changes
+
+- Updated dependencies [ca77a27]
+  - @ai-sdk/provider-utils@4.0.68
+  - @ai-sdk/deepseek@2.0.83
+  - @ai-sdk/openai@3.0.146
+
 ## 3.0.156
 
 ### Patch Changes
