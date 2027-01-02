@@ -215,8 +215,10 @@ export async function generateSpeech<
           throw new NoSpeechGeneratedError({ responses: [result.response] });
         }
 
+        const warnings = result.warnings ?? [];
+
         logWarnings({
-          warnings: result.warnings,
+          warnings,
           provider: resolvedModel.provider,
           model: resolvedModel.modelId,
         });
@@ -248,7 +250,7 @@ export async function generateSpeech<
               format: audio.format,
             },
             usage: result.usage,
-            warnings: result.warnings,
+            warnings,
             providerMetadata: result.providerMetadata,
             response: getTelemetryResponseMetadata(result.response),
           };
@@ -261,7 +263,7 @@ export async function generateSpeech<
 
         return new DefaultSpeechResult({
           audio,
-          warnings: result.warnings,
+          warnings,
           responses: [result.response],
           providerMetadata: result.providerMetadata,
         });
