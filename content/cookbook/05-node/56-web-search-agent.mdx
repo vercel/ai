@@ -176,25 +176,26 @@ For more configuration options and customization, see the [Exa AI SDK documentat
 
 <Note>Get your API key from the [Parallel Platform](https://parallel.ai).</Note>
 
-First, install the Parallel Web AI SDK tools:
+For AI SDK 7, use [Parallel tools](https://docs.parallel.ai/integrations/vercel#vercel-ai-sdk) version 1.1.0 or later.
 
 ```bash
 pnpm install @parallel-web/ai-sdk-tools
 ```
 
-Then, you can import and pass the tools into `generateText`, `streamText`, or your agent. Parallel Web provides two tools: `searchTool` for web search and `extractTool` for extracting web page content:
+Set `PARALLEL_API_KEY` in your environment. Use `fast` mode to find sources and `extractTool` to read selected URLs.
 
 ```ts
 import { generateText, isStepCount } from 'ai';
 __PROVIDER_IMPORT__;
-import { searchTool, extractTool } from '@parallel-web/ai-sdk-tools';
+import { createSearchTool, extractTool } from '@parallel-web/ai-sdk-tools';
 
 const { text } = await generateText({
   model: __MODEL__,
-  prompt: 'When was Vercel Ship AI?',
+  prompt:
+    'Find the Python proposal for inline script metadata. Read the proposal and cite its block delimiters.',
   tools: {
-    webSearch: searchTool,
-    webExtract: extractTool,
+    webSearch: createSearchTool({ mode: 'fast' }),
+    webFetch: extractTool,
   },
   stopWhen: isStepCount(3),
 });
