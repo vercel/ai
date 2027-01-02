@@ -3271,6 +3271,112 @@ describe('doGenerate', () => {
     `);
   });
 
+  it('should pass the raw schema when sanitizeJsonSchema = false', async () => {
+    prepareJsonFixtureResponse('google-text');
+
+    await provider.languageModel('gemini-pro').doGenerate({
+      providerOptions: {
+        google: {
+          sanitizeJsonSchema: false,
+        },
+      },
+      responseFormat: {
+        type: 'json',
+        schema: {
+          type: 'object',
+          properties: {
+            status: { const: 'active' },
+          },
+          required: ['status'],
+        },
+      },
+      prompt: TEST_PROMPT,
+    });
+
+    expect(await server.calls[0].requestBodyJson).toMatchInlineSnapshot(`
+      {
+        "contents": [
+          {
+            "parts": [
+              {
+                "text": "Hello",
+              },
+            ],
+            "role": "user",
+          },
+        ],
+        "generationConfig": {
+          "responseJsonSchema": {
+            "properties": {
+              "status": {
+                "const": "active",
+              },
+            },
+            "required": [
+              "status",
+            ],
+            "type": "object",
+          },
+          "responseMimeType": "application/json",
+        },
+      }
+    `);
+  });
+
+  it('should sanitize the schema when sanitizeJsonSchema = true (default)', async () => {
+    prepareJsonFixtureResponse('google-text');
+
+    await provider.languageModel('gemini-pro').doGenerate({
+      providerOptions: {
+        google: {
+          sanitizeJsonSchema: true,
+        },
+      },
+      responseFormat: {
+        type: 'json',
+        schema: {
+          type: 'object',
+          properties: {
+            status: { const: 'active' },
+          },
+          required: ['status'],
+        },
+      },
+      prompt: TEST_PROMPT,
+    });
+
+    expect(await server.calls[0].requestBodyJson).toMatchInlineSnapshot(`
+      {
+        "contents": [
+          {
+            "parts": [
+              {
+                "text": "Hello",
+              },
+            ],
+            "role": "user",
+          },
+        ],
+        "generationConfig": {
+          "responseJsonSchema": {
+            "properties": {
+              "status": {
+                "enum": [
+                  "active",
+                ],
+              },
+            },
+            "required": [
+              "status",
+            ],
+            "type": "object",
+          },
+          "responseMimeType": "application/json",
+        },
+      }
+    `);
+  });
+
   it('should not pass specification with responseFormat and structuredOutputs = false', async () => {
     prepareJsonFixtureResponse('google-text');
 
