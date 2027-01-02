@@ -1210,6 +1210,67 @@ describe('startAuthorization', () => {
     ).rejects.toThrow(/does not support code challenge method/);
   });
 
+  it.each([
+    'javascript:alert(1)',
+    'data:text/html;base64,PHNjcmlwdD5hbGVydCgxKTwvc2NyaXB0Pg==',
+    'file:///etc/passwd',
+    'myapp://oauth/callback',
+    'http://auth.example.com/auth',
+    'http://localhost:4000/auth',
+    'https://127.0.0.1/auth',
+  ])(
+    'rejects unsafe metadata authorization_endpoint %s',
+    async authorizationEndpoint => {
+      await expect(
+        startAuthorization('https://auth.example.com', {
+          metadata: {
+            ...validMetadata,
+            authorization_endpoint: authorizationEndpoint,
+          },
+          clientInformation: validClientInfo,
+          redirectUrl: 'http://localhost:3000/callback',
+        }),
+      ).rejects.toThrow(
+        /authorization endpoint URL is not allowed|not allowed/,
+      );
+    },
+  );
+
+  it('allows HTTP authorization_endpoint on the configured loopback origin', async () => {
+    const { authorizationUrl } = await startAuthorization(
+      'http://localhost:4000',
+      {
+        metadata: {
+          ...validMetadata,
+          issuer: 'http://localhost:4000',
+          authorization_endpoint: 'http://localhost:4000/auth',
+          token_endpoint: 'http://localhost:4000/tkn',
+        },
+        clientInformation: validClientInfo,
+        redirectUrl: 'http://localhost:3000/callback',
+      },
+    );
+
+    expect(authorizationUrl.toString()).toMatch(
+      /^http:\/\/localhost:4000\/auth\?/,
+    );
+  });
+
+  it('rejects loopback authorization_endpoint on a different origin than configured', async () => {
+    await expect(
+      startAuthorization('http://localhost:4000', {
+        metadata: {
+          ...validMetadata,
+          issuer: 'http://localhost:4000',
+          authorization_endpoint: 'http://localhost:9999/auth',
+          token_endpoint: 'http://localhost:4000/tkn',
+        },
+        clientInformation: validClientInfo,
+        redirectUrl: 'http://localhost:3000/callback',
+      }),
+    ).rejects.toThrow(/not allowed/);
+  });
+
   it('does not add trailing slash to pathless resource URL', async () => {
     const { authorizationUrl } = await startAuthorization(
       'https://auth.example.com',
@@ -4316,6 +4377,26 @@ describe('OAuth state validation', () => {
       state: vi.fn().mockResolvedValue('LEGITIMATE_STATE'),
       saveState: vi.fn(),
       storedState: vi.fn().mockResolvedValue('LEGITIMATE_STATE'),
+    });
+
+    await expect(
+      auth(provider, {
+        serverUrl: 'https://resource.example.com',
+        authorizationCode: 'auth-code-from-attacker-flow',
+        callbackState: 'ATTACKER_STATE',
+      }),
+    ).rejects.toThrow(/state/i);
+
+    expect(provider.saveTokens).not.toHaveBeenCalled();
+  });
+
+  it('should reject token exchange when storedState is implemented but returns undefined', async () => {
+    mockMetadataAndTokenFetch();
+
+    const provider = createMockProvider({
+      state: vi.fn().mockResolvedValue('LEGITIMATE_STATE'),
+      saveState: vi.fn(),
+      storedState: vi.fn().mockResolvedValue(undefined),
     });
 
     await expect(
