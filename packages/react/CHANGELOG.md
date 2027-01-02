@@ -1,5 +1,12 @@
 # @ai-sdk/react
 
+## 3.0.360
+
+### Patch Changes
+
+- Updated dependencies [2750ffb]
+  - ai@6.0.357
+
 ## 3.0.359
 
 ### Patch Changes
