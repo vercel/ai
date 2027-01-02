@@ -142,3 +142,34 @@ export function convertToLanguageModelV4FilePart(
 
   return convertInlineDataToFilePartData(content);
 }
+
+export type FilePartData =
+  | { type: 'data'; data: Uint8Array }
+  | { type: 'url'; url: URL; originalUrl?: string }
+  | { type: 'reference'; reference: ProviderReference }
+  | { type: 'text'; text: string };
+
+/**
+ * Reads a `FilePart['data']` (or `ImagePart['image']`) value the same way the
+ * SDK interprets it: URLs (including `data:` URLs decoded to `Uint8Array`),
+ * base64 strings, binary buffers, provider references, or inline text.
+ */
+export function readFilePartData(content: FilePart['data']): {
+  data: FilePartData;
+  mediaType: string | undefined;
+} {
+  const { data, mediaType } = convertToLanguageModelV4FilePart(content);
+  if (data.type === 'data') {
+    return {
+      data: {
+        type: 'data',
+        data:
+          typeof data.data === 'string'
+            ? convertDataContentToUint8Array(data.data)
+            : data.data,
+      },
+      mediaType,
+    };
+  }
+  return { data, mediaType };
+}
