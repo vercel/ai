@@ -1,0 +1,66 @@
+---
+title: LogBrew
+description: Monitor, trace, and debug AI SDK applications with LogBrew
+---
+
+# LogBrew Observability
+
+[LogBrew](https://logbrew.co) is an observability platform for error tracking, logs, distributed traces, and metrics. It ingests OpenTelemetry spans from the AI SDK over OTLP/HTTP and turns exception span events into grouped issues linked to the same trace. With the AI SDK, LogBrew captures:
+
+- Every `generateText`, `streamText`, and tool call span with model, token usage, and latency
+- Correlated exceptions grouped into issues and linked to their trace and release
+- Traces and issues you can inspect in the LogBrew dashboard, the CLI, or any AI agent connected to the hosted MCP server at `https://logbrew.co/mcp`
+
+## Setup
+
+LogBrew accepts OTLP/HTTP protobuf traces at `https://api.logbrew.co/v1/traces`. Register the AI SDK OpenTelemetry integration and point an OTLP trace exporter at LogBrew.
+
+Install the packages:
+
+<InstallPackages packages="ai @ai-sdk/otel @opentelemetry/sdk-node @opentelemetry/exporter-trace-otlp-proto" />
+
+Create a project at [logbrew.co](https://logbrew.co), generate a server ingest key, and set it in your environment:
+
+```bash filename=".env"
+LOGBREW_INGEST_KEY="lbw_ingest_..."
+```
+
+In Next.js, use the `register` hook in `instrumentation.ts` to load the OpenTelemetry setup only in the Node.js runtime:
+
+```ts filename="instrumentation.ts"
+export async function register() {
+  if (process.env.NEXT_RUNTIME === 'nodejs') {
+    await import('./instrumentation.node');
+  }
+}
+```
+
+Create `instrumentation.node.ts` alongside `instrumentation.ts` to start the OpenTelemetry SDK and register telemetry once at startup:
+
+```ts filename="instrumentation.node.ts"
+import { NodeSDK } from '@opentelemetry/sdk-node';
+import { OTLPTraceExporter } from '@opentelemetry/exporter-trace-otlp-proto';
+import { registerTelemetry } from 'ai';
+import { OpenTelemetry } from '@ai-sdk/otel';
+
+const sdk = new NodeSDK({
+  serviceName: 'my-ai-app',
+  traceExporter: new OTLPTraceExporter({
+    url: 'https://api.logbrew.co/v1/traces',
+    headers: {
+      'x-logbrew-key': process.env.LOGBREW_INGEST_KEY!,
+    },
+  }),
+});
+sdk.start();
+
+registerTelemetry(new OpenTelemetry());
+```
+
+If your application already runs an OpenTelemetry SDK, add a `BatchSpanProcessor` with the same `OTLPTraceExporter` to your existing `spanProcessors` instead of creating a second SDK.
+
+## Resources
+
+- [LogBrew OpenTelemetry guide](https://docs.logbrew.co/guides/opentelemetry)
+- [LogBrew MCP guide](https://docs.logbrew.co/guides/mcp)
+- [LogBrew pricing](https://logbrew.co/en/pricing)
