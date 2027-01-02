@@ -1171,4 +1171,44 @@ console.log(text);`,
     websiteUrl: 'https://clawfetch.ai',
     npmUrl: 'https://www.npmjs.com/package/@clawfetch/ai-sdk',
   },
+  {
+    slug: 'context-dev',
+    name: 'Context.dev',
+    description:
+      'Context.dev gives AI agents access to real-time web data through web search, scraping, crawling, website mapping, and document parsing. Search the web for relevant sources, extract webpage content as Markdown, HTML, or structured JSON, discover website URLs, crawl multiple pages, and convert documents into Markdown using a unified API. Basic web search and Markdown or HTML scraping are available without an API key.',
+    packageName: '@evensurface/context-dev-ai-sdk',
+    tags: [
+      'search',
+      'web',
+      'scraping',
+      'crawling',
+      'extraction',
+      'document-parsing',
+      'website-mapping',
+      'research',
+    ],
+    apiKeyEnvName: 'CONTEXT_DEV_API_KEY',
+    installCommand: {
+      pnpm: 'pnpm add @evensurface/context-dev-ai-sdk',
+      npm: 'npm install @evensurface/context-dev-ai-sdk',
+      yarn: 'yarn add @evensurface/context-dev-ai-sdk',
+      bun: 'bun add @evensurface/context-dev-ai-sdk',
+    },
+    codeExample: `import { generateText, gateway, isStepCount } from 'ai';
+import { contextSearch } from '@evensurface/context-dev-ai-sdk';
+const { text } = await generateText({
+  model: gateway('openai/gpt-5-mini'),
+  tools: {
+    search: contextSearch(),
+  },
+  stopWhen: isStepCount(3),
+  prompt: 'Find the latest Node.js LTS release and summarize what is new.',
+});
+console.log(text);`,
+    docsUrl:
+      'https://github.com/evensurface/context-dev-ai-sdk/blob/main/packages/context-dev-ai-sdk/README.md',
+    apiKeyUrl: 'https://www.context.dev/dashboard/api-keys',
+    websiteUrl: 'https://context.dev',
+    npmUrl: 'https://www.npmjs.com/package/@evensurface/context-dev-ai-sdk',
+  }
 ];
