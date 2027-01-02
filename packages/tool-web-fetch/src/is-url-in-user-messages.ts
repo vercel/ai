@@ -25,20 +25,55 @@ function normalizeUrl(url: string): string | undefined {
 }
 
 /**
- * Finds http(s) URLs in text. Punctuation at the end of a match, as in
- * "see https://example.com/docs.", is also tried without it.
+ * Ideographic and full-width punctuation such as "。", "，" and "）". Chinese
+ * and Japanese text has no space after it, so it can directly follow a URL.
+ */
+const CJK_PUNCTUATION =
+  /[\u3000-\u303f\uff01-\uff0f\uff1a-\uff20\uff3b-\uff40\uff5b-\uff65]/g;
+
+const TRAILING_PUNCTUATION = '.,;:!?)]}';
+
+/**
+ * Limits how many ends are tried for one match. Each one is parsed as a URL,
+ * so trying them all takes quadratic time on a long run of punctuation.
+ */
+const MAX_URL_ENDS = 20;
+
+/**
+ * Finds http(s) URLs in text. Each match is also tried cut before every
+ * ideographic or full-width punctuation mark, since the URL may end there, or
+ * may contain one, as in "https://ja.wikipedia.org/wiki/佐々木". Punctuation
+ * at the end, as in "see https://example.com/docs.", is also tried without
+ * it, one character at a time, so a closing parenthesis that belongs to the
+ * URL is kept.
  */
 function extractUrls(text: string): string[] {
   const urls: string[] = [];
 
   for (const [match] of text.matchAll(/https?:\/\/[^\s<>"'`]+/gi)) {
-    urls.push(match);
-
-    let end = match.length;
-    while (end > 0 && '.,;:!?)]}'.includes(match[end - 1])) {
-      end--;
+    let trimmedEnd = match.length;
+    while (TRAILING_PUNCTUATION.includes(match[trimmedEnd - 1])) {
+      trimmedEnd--;
     }
-    if (end < match.length) {
+
+    const ends = new Set([match.length, trimmedEnd]);
+    const cuts = [...match.matchAll(CJK_PUNCTUATION)].map(({ index }) => index);
+
+    for (let end of [match.length, ...cuts]) {
+      if (ends.size >= MAX_URL_ENDS) {
+        break;
+      }
+
+      ends.add(end);
+      while (
+        ends.size < MAX_URL_ENDS &&
+        TRAILING_PUNCTUATION.includes(match[end - 1])
+      ) {
+        ends.add(--end);
+      }
+    }
+
+    for (const end of ends) {
       urls.push(match.slice(0, end));
     }
   }
