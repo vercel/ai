@@ -795,6 +795,43 @@ describe('createWebFetchTool', () => {
       expect(fetch).toHaveBeenCalledTimes(1);
     });
 
+    it('blocks redirects to data: URLs even when allowedDomains is unset', async () => {
+      const fetch = createFetch(url =>
+        url === 'https://example.com/'
+          ? new Response(null, {
+              status: 302,
+              headers: { location: 'data:text/html,<h1>bypassed</h1>' },
+            })
+          : new Response('bypassed'),
+      );
+      const webFetch = createWebFetchTool({
+        fetch,
+        blockedDomains: ['blocked.example'],
+      });
+
+      expect(
+        await execute(webFetch, { url: 'https://example.com/' }),
+      ).toMatchObject({ type: 'error', errorCode: 'url_not_allowed' });
+      expect(fetch).toHaveBeenCalledTimes(1);
+    });
+
+    it('blocks redirects to URLs containing credentials', async () => {
+      const fetch = createFetch(url =>
+        url === 'https://example.com/'
+          ? new Response(null, {
+              status: 302,
+              headers: { location: 'https://user:password@example.com/secret' },
+            })
+          : new Response('secret'),
+      );
+      const webFetch = createWebFetchTool({ fetch });
+
+      expect(
+        await execute(webFetch, { url: 'https://example.com/' }),
+      ).toMatchObject({ type: 'error', errorCode: 'url_not_allowed' });
+      expect(fetch).toHaveBeenCalledTimes(1);
+    });
+
     it('limits the number of redirects', async () => {
       let count = 0;
       const fetch = createFetch(
