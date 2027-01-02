@@ -1,0 +1,119 @@
+---
+title: CLōD
+description: Use CLōD's OpenAI compatible API with the AI SDK.
+---
+
+# CLōD Provider
+
+[CLōD](https://clod.io) (LōD Technologies) runs an OpenAI-compatible inference API with text, image, video and audio models behind a single API key.
+
+## Setup
+
+The CLōD provider is available via the `@ai-sdk/openai-compatible` module as it is compatible with the OpenAI API.
+You can install it with
+
+<InstallPackages packages="@ai-sdk/openai-compatible" />
+
+## Provider Instance
+
+To use CLōD, you can create a custom provider instance with the `createOpenAICompatible` function from `@ai-sdk/openai-compatible`:
+
+```ts
+import { createOpenAICompatible } from '@ai-sdk/openai-compatible';
+
+const clod = createOpenAICompatible({
+  name: 'clod',
+  apiKey: process.env.CLOD_API_KEY,
+  baseURL: 'https://api.clod.io/v1',
+});
+```
+
+<Note>
+  You can get an API key from the [CLōD dashboard](https://app.clod.io).
+</Note>
+
+## Language Models
+
+You can interact with CLōD models using a provider instance.
+The first argument is the model id, e.g. `clod/gemma-4-31b-it`.
+
+```ts
+const model = clod('clod/gemma-4-31b-it');
+```
+
+<Note>
+  Model IDs start with `clod/`. You can see the full list at [https://api.clod.io/v1/models](https://api.clod.io/v1/models).
+  Each model entry has `supports_tools`, `supports_vision` and `supports_reasoning` flags.
+  Free models (e.g. `clod/trinity-mini`) do not support tools.
+</Note>
+
+### Example
+
+You can use CLōD language models to generate text with the `generateText` function:
+
+```ts
+import { createOpenAICompatible } from '@ai-sdk/openai-compatible';
+import { generateText } from 'ai';
+
+const clod = createOpenAICompatible({
+  name: 'clod',
+  apiKey: process.env.CLOD_API_KEY,
+  baseURL: 'https://api.clod.io/v1',
+});
+
+const { text } = await generateText({
+  model: clod('clod/gemma-4-31b-it'),
+  prompt: 'Reply with exactly: hello from clod',
+});
+```
+
+### Tools Example
+
+Tool calling works on paid models with tool support:
+
+```ts
+import { createOpenAICompatible } from '@ai-sdk/openai-compatible';
+import { generateText, tool } from 'ai';
+import { z } from 'zod';
+
+const clod = createOpenAICompatible({
+  name: 'clod',
+  apiKey: process.env.CLOD_API_KEY,
+  baseURL: 'https://api.clod.io/v1',
+});
+
+const { text, toolCalls } = await generateText({
+  model: clod('clod/nemotron-3p5-super-vl'),
+  prompt: 'What is the weather in Vancouver?',
+  tools: [
+    tool({
+      parameters: z.object({
+        city: z.string(),
+      }),
+    }),
+  ],
+});
+```
+
+<Note>
+  Free models do not support tools. Use a paid model like `clod/nemotron-3p5-super-vl` for tool calling.
+</Note>
+
+## Capabilities
+
+- `generateText`: Supported
+- `streamText`: Supported
+- JSON mode: Supported (uses `response_format: { type: "json_object" }`)
+- Tool calling: Supported on paid models only
+- Vision: Check model capabilities at [https://api.clod.io/v1/models](https://api.clod.io/v1/models)
+
+## Free Tier
+
+CLōD offers a free tier with no card required:
+- 50 requests per day
+- 200K tokens per day
+- Free text models: `clod/gemma-4-31b-it`, `clod/qwen3p5-9b`, `clod/trinity-mini`
+
+<Note>
+  Free models do not support tools or vision.
+</Note>
